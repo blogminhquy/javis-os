@@ -17,11 +17,11 @@ runs, and whatever a route keeps alive on purpose after a disconnect (a chat tur
 A connection with no session to follow (sign-in is off, or the route let it in some other way) is passed through
 untouched.
 
-A route that ends a session and gives the same device a new one in the same answer (a password change) wraps that
-in `handing_over`: the device's open connections move to the new session instead of being cut off.
+No exception for the device that ends its own session and gets a new one in the same answer (a password change):
+the server cannot tell that device's tabs from someone else holding a copy of the same cookie, and putting that
+someone out is what a password change is for. Its pages reconnect by themselves with the new cookie.
 """
 import asyncio
-import contextlib
 import threading
 
 CHECK_EVERY = 30.0          # seconds between two looks at a session nobody reported a change for
@@ -30,7 +30,6 @@ CLOSE_REASON = "session ended"
 
 _lock = threading.Lock()
 _open = {}                  # id(entry) -> entry, every watched connection of this process
-_held = set()               # session keys being handed over right now: their connections are not judged yet
 
 
 class _Entry:
@@ -56,29 +55,6 @@ def poke():
             entry.loop.call_soon_threadsafe(entry.wake.set)
         except RuntimeError:     # that loop is closed: its connections are gone with it
             pass
-
-
-@contextlib.contextmanager
-def handing_over(old_key):
-    """For a route that ends the session `old_key` and gives the same device a new one in the same answer.
-    Inside the block the connections of `old_key` are not judged; call the yielded function with the new session's
-    key and they follow that one from then on. Left without that call (the change failed), they are judged by
-    `old_key` again. An empty `old_key` (the caller had no session) does nothing."""
-    moved = []
-    if old_key:
-        with _lock:
-            _held.add(old_key)
-    try:
-        yield moved.append
-    finally:
-        if old_key:
-            with _lock:
-                _held.discard(old_key)
-                if moved and moved[-1]:
-                    for entry in _open.values():
-                        if entry.key == old_key:
-                            entry.key = moved[-1]
-            poke()
 
 
 def watched() -> int:
@@ -164,7 +140,7 @@ class SessionSockets:
         while True:
             entry.wake.clear()           # before the look: a change reported during it is not missed
             try:
-                ok = entry.key in _held or bool(self.alive(entry.key))
+                ok = bool(self.alive(entry.key))
             except Exception:            # noqa: BLE001 - cannot tell whether the session lives: it does not
                 ok = False
             if not ok:

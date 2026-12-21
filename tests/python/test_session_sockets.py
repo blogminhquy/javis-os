@@ -14,7 +14,7 @@ Contract:
    the listeners; `live_session_key` is "" for anything that is not a live session.
 6. The real app: sign-out, a removed device, "sign out my other devices", a locked account and expiry each close
    the sockets of that session and only those; a renewed session keeps its socket; with sign-in off nothing is
-   followed.
+   followed. A password change closes the sockets of the device that made it too; its new cookie opens new ones.
 7. A real uvicorn server: the client gets close code 1008, the route sees an ordinary disconnect, a neighbour
    socket of another session stays open.
 8. /ws/terminal: a page gone before the first message no longer leaves a viewer attached (that shell was never
@@ -182,49 +182,6 @@ async def middleware_checks():
     await w.inbox.put({"type": "websocket.receive", "text": "two"})
     await asyncio.wait_for(task, 2)
     check("2. two receives at once never share a message", pair.get("got") == ["one", "two"], str(pair))
-
-    # A device handed a new session keeps its connections; they follow the new session from then on.
-    live.update(old=True, new=False, old2=True)
-    held = {}
-
-    async def held_route(scope, receive, send):
-        await send({"type": "websocket.accept"})
-        held[scope["name"]] = await receive()
-
-    mw = ss.SessionSockets(held_route, session_key=lambda conn: conn.scope["name"],
-                           alive=lambda key: live.get(key, False))
-    w1, w2 = Wire(), Wire()
-    moved_task = asyncio.create_task(mw({**socket_scope(), "name": "old"}, w1.receive, w1.send))
-    failed_task = asyncio.create_task(mw({**socket_scope(), "name": "old2"}, w2.receive, w2.send))
-    await asyncio.sleep(0.05)
-    with ss.handing_over("old") as moved_to:
-        live.update(old=False, new=True)
-        ss.poke()
-        await asyncio.sleep(0.05)
-        check("2. a session being handed over is not judged yet", not moved_task.done())
-        moved_to("new")
-    await asyncio.sleep(0.05)
-    check("2. its connection lives on with the new session", not moved_task.done() and ss.watched() == 2)
-    with ss.handing_over("old2"):
-        await asyncio.sleep(0.02)
-    await asyncio.sleep(0.05)
-    check("2. a hand-over that moved nothing leaves a live session alone", not failed_task.done())
-    with ss.handing_over("old2"):
-        live["old2"] = False
-        ss.poke()
-        await asyncio.sleep(0.05)
-        check("2. (held while the change runs)", not failed_task.done())
-    await asyncio.wait_for(failed_task, 2)
-    check("2. a hand-over that gave no new session ends the connection with the old one",
-          held["old2"].get("type") == "websocket.disconnect")
-    live["new"] = False
-    ss.poke()
-    await asyncio.wait_for(moved_task, 2)
-    check("2. the moved connection ends with its new session", held["old"].get("type") == "websocket.disconnect"
-          and ss.watched() == 0 and await idle())
-    with ss.handing_over("") as moved_to:
-        moved_to("new")
-    check("2. a caller with no session hands nothing over", ss.watched() == 0)
 
     # 3. No poke at all: the periodic look.
     ss.CHECK_EVERY = 0.1
@@ -469,8 +426,8 @@ def new_cookie(response) -> str:
     return ""
 
 
-# The device that changes the password keeps its sockets (they move to its new session); every other device of
-# the account loses its own.
+# A password change ends every session of the account, the one of the device that made it included: the server
+# cannot tell that device's tabs from someone holding a copy of its cookie. The device reconnects with its new one.
 me_tok, their_tok = c.new_session(), c.new_session()
 me = client(me_tok)
 with me.websocket_connect("/ws") as my_ws, client(their_tok).websocket_connect("/ws") as their_ws:
@@ -483,9 +440,10 @@ with me.websocket_connect("/ws") as my_ws, client(their_tok).websocket_connect("
     check("6. the password change ends the old session and gives this device a new one", r.status_code == 200
           and not c.valid_session(me_tok) and c.valid_session(fresh) and fresh != me_tok, r.text[:200])
     check("6. ... the other device loses its socket", closed_code(their_ws) == 1008)
-    check("6. ... the device that changed it keeps its own", ping(my_ws))
+    check("6. ... and so does every socket opened with the old cookie of this one", closed_code(my_ws) == 1008)
+    with client(fresh).websocket_connect("/ws") as again:
+        check("6. ... which connects again with its new cookie", opened(again) and ping(again))
     c.drop_session(fresh)
-    check("6. ... which now ends with the new session", closed_code(my_ws) == 1008)
 lan_tok = c.new_session(user="lan")
 lan = client(lan_tok)
 with lan.websocket_connect("/ws") as lan_ws:
@@ -494,10 +452,8 @@ with lan.websocket_connect("/ws") as lan_ws:
     fresh = new_cookie(r)
     check("6. an account changing its own password gets a new session", r.status_code == 200
           and not c.valid_session(lan_tok) and c.valid_session(fresh), r.text[:200])
-    time.sleep(0.2)
-    check("6. ... and keeps its socket", ping(lan_ws))
+    check("6. ... and the sockets of its old one close", closed_code(lan_ws) == 1008)
     c.drop_session(fresh)
-    check("6. ... until that session ends", closed_code(lan_ws) == 1008)
 
 # Expiry: nobody reports it, the periodic look finds it.
 ss.CHECK_EVERY = 0.1

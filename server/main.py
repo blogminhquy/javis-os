@@ -2653,14 +2653,10 @@ async def auth_password(request: Request, current_password: str = Form(""),
     # 30 ngày, và việc đổi coi như không có tác dụng.
     # The new session keeps this device's "Keep me signed in" choice: changing the password on a borrowed device must
     # not turn its sign-in into a 30-day one.
-    old = request.cookies.get("javis_session", "")
-    keep = cfgmod.session_remembered(old)
-    # This device's open sockets move to its new session: it changed the password, it is not the one being put out.
-    with session_sockets.handing_over(cfgmod.live_session_key(old)) as moved_to:
-        cfgmod.clear_sessions(user=identity.OWNER_ID)   # the owner's devices; other accounts have their own passwords
-        fresh = cfgmod.new_session(*security_log.request_meta(request), remember=keep)
-        moved_to(cfgmod.live_session_key(fresh))
-    return _session_cookie(JSONResponse({"ok": True, "username": a.get("username", "")}), fresh, request,
+    keep = cfgmod.session_remembered(request.cookies.get("javis_session", ""))
+    cfgmod.clear_sessions(user=identity.OWNER_ID)   # the owner's devices; other accounts have their own passwords
+    return _session_cookie(JSONResponse({"ok": True, "username": a.get("username", "")}),
+                           cfgmod.new_session(*security_log.request_meta(request), remember=keep), request,
                            remember=keep)
 
 
@@ -2769,25 +2765,22 @@ async def me_password(request: Request):
     # Read before the change: it ends this session too, and a session that is gone reads as remembered, which would
     # turn a "Keep me signed in" left unticked into a 30-day cookie.
     keep = cfgmod.session_remembered(tok)
-    # This device's open sockets move to its new session (see session_sockets.handing_over); a change that fails
-    # leaves them on the old one.
-    with session_sockets.handing_over(cfgmod.live_session_key(tok)) as moved_to:
-        try:
-            await asyncio.to_thread(accounts.change_own_password, who.user_id,
-                                    str(body.get("current_password") or ""), str(body.get("password") or ""))
-        except accounts.AccountError as e:
-            if e.code == "wrong_password":
-                _login_fail(ip, who.user_id)
-                _sec(request, "login_fail", user=who.user_id, detail="wrong current password when setting a new one")
-                await asyncio.sleep(0.5)
-                return _password_error("wrong_password", 401)
-            return _password_error(e.code)
-        invites.revoke(who.user_id, why="the account set its own password")
-        _sec(request, "account_password_set", user=who.user_id,
-             detail="replaced a temporary password" if first else "changed its password")
-        fresh = cfgmod.new_session(*security_log.request_meta(request), remember=keep, user=who.user_id)
-        moved_to(cfgmod.live_session_key(fresh))
-    return _session_cookie(JSONResponse({"ok": True}), fresh, request, remember=keep)
+    try:
+        await asyncio.to_thread(accounts.change_own_password, who.user_id, str(body.get("current_password") or ""),
+                                str(body.get("password") or ""))
+    except accounts.AccountError as e:
+        if e.code == "wrong_password":
+            _login_fail(ip, who.user_id)
+            _sec(request, "login_fail", user=who.user_id, detail="wrong current password when setting a new one")
+            await asyncio.sleep(0.5)
+            return _password_error("wrong_password", 401)
+        return _password_error(e.code)
+    invites.revoke(who.user_id, why="the account set its own password")
+    _sec(request, "account_password_set", user=who.user_id,
+         detail="replaced a temporary password" if first else "changed its password")
+    return _session_cookie(JSONResponse({"ok": True}),
+                           cfgmod.new_session(*security_log.request_meta(request), remember=keep, user=who.user_id),
+                           request, remember=keep)
 
 
 @app.get("/invite")

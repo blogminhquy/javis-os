@@ -9,7 +9,7 @@ title: Open connections close when their sign-in session ends
 
 ### Bảo mật
 - **Hết phiên đăng nhập là kết nối đang mở cũng đóng theo.** Sau khi bạn đăng xuất, gỡ một thiết bị, đổi mật khẩu, khoá một tài khoản hoặc phiên hết hạn, một tab đang mở sẵn trước đây vẫn chat, gõ terminal và điều khiển trình duyệt được tiếp. Giờ máy chủ đóng ngay các kết nối đó và tab ấy về màn hình đăng nhập sau vài giây.
-- **Thiết bị khác và việc đang chạy không bị ảnh hưởng.** Máy vừa đổi mật khẩu giữ nguyên kết nối của mình, còn lượt chat đang chạy dở vẫn chạy nốt và lưu kết quả như khi bạn đóng tab.
+- **Thiết bị khác và việc đang chạy không bị ảnh hưởng.** Máy vừa đổi mật khẩu tự nối lại sau vài giây mà không phải đăng nhập lại, còn lượt chat đang chạy dở vẫn chạy nốt và lưu kết quả như khi bạn đóng tab.
 
 ## en
 ### Fixed
@@ -18,4 +18,4 @@ title: Open connections close when their sign-in session ends
 
 ### Security
 - **When a sign-in session ends, its open connections close too.** After you signed out, removed a device, changed the password, locked an account or the session expired, a tab that was already open could keep chatting, typing in the terminal and driving the browser. The server now closes those connections at once, and that tab returns to the sign-in screen within a few seconds.
-- **Other devices and running work are not affected.** The device that changes the password keeps its own connections, and a chat turn in progress still finishes and saves its result, as when you close a tab.
+- **Other devices and running work are not affected.** The device that changes the password reconnects by itself within a few seconds without signing in again, and a chat turn in progress still finishes and saves its result, as when you close a tab.

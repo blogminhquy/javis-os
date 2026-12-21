@@ -157,6 +157,14 @@ check("the page state names every field once (the picture offset is not the page
 
 // ---- strings
 const keys = Object.keys(VI).filter((x) => x.startsWith("brw.") || x.startsWith("page.browser."));
+// A socket closed with 1008: the session that opened it ended. The page gives up only when this device is signed out.
+check("after a session end, a device still signed in connects again", B.afterSessionEnd({ auth_required: true, authed: true }) === "retry");
+check("... a device signed out is told to sign in", B.afterSessionEnd({ auth_required: true, authed: false }) === "signin");
+check("... an install with sign-in off, or an answer that never came, tries again",
+  B.afterSessionEnd({ auth_required: false, authed: false }) === "retry" && B.afterSessionEnd(null) === "retry");
+check("the close handler asks before it gives up on 1008",
+  /if \(ev\.code === 1008\) \{ sessionEnded\(gen\); return; \}/.test(bp)
+  && /fetch\("\/auth\/status"\)[\s\S]{0,260}afterSessionEnd\(d\) === "retry"\) \{ connect\(\); return; \}[\s\S]{0,120}brw\.signin_needed/.test(bp));
 check("every brw key exists in English", keys.length > 80 && keys.every((x) => EN[x]));
 check("and every English one in Vietnamese", Object.keys(EN).filter((x) => x.startsWith("brw.")).every((x) => VI[x]));
 check("no long dashes", keys.every((x) => !/[–—]/.test(VI[x] + EN[x])));

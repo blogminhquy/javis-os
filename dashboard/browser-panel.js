@@ -124,9 +124,16 @@
     return waiting > 0 && !!m.own && !known[m.tab];
   }
 
+  /** What to do when the server closed the socket because its sign-in session ended (code 1008), given the answer
+   *  of /auth/status asked a moment later. This device may still be signed in with a newer session (it has just
+   *  changed the password): then it connects again. Only a device that is really signed out is told to sign in. */
+  function afterSessionEnd(status) {
+    return status && status.auth_required && !status.authed ? "signin" : "retry";
+  }
+
   var api = { SENT: SENT, diffInput: diffInput, fitRect: fitRect, clampView: clampView, toPage: toPage,
     parseFrame: parseFrame, keyFor: keyFor, modsOf: modsOf, displayUrl: displayUrl, hostOf: hostOf,
-    showsHome: showsHome, homeAnswer: homeAnswer, isNewTab: isNewTab };
+    showsHome: showsHome, homeAnswer: homeAnswer, isNewTab: isNewTab, afterSessionEnd: afterSessionEnd };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -838,11 +845,25 @@
     ws.onclose = function (ev) {
       if (!S || gen !== S.gen || S.gone) return;
       S.ws = null;
-      if (ev.code === 1008) { S.state = "error"; S.err = { code: "auth", message: tw("brw.signin_needed") }; drawAll(); return; }
+      if (ev.code === 1008) { sessionEnded(gen); return; }
       if (S.state === "taken" || S.state === "error") return;
       S.state = "reconnecting"; drawAll();
       retryLater();
     };
+  }
+  // 1008 = the session that opened this socket ended. Asked after a moment, so the cookie of a password change made
+  // on this device has arrived; a question that cannot be asked (network) counts as "try again".
+  function sessionEnded(gen) {
+    S.state = "reconnecting"; drawAll();
+    clearTimeout(S.retryTimer);
+    S.retryTimer = setTimeout(function () {
+      var mine = function () { return S && gen === S.gen && !S.gone; };
+      fetch("/auth/status").then(function (r) { return r.json(); }).catch(function () { return null; }).then(function (d) {
+        if (!mine()) return;
+        if (afterSessionEnd(d) === "retry") { connect(); return; }
+        S.state = "error"; S.err = { code: "auth", message: tw("brw.signin_needed") }; drawAll();
+      });
+    }, 1500);
   }
   function retryLater() {
     if (!S) return;
