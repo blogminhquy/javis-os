@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.782.2] - 2026-12-21
+### Fixed
+- **Desktop installs no longer fetch their history from the release server piece by piece.** The Windows and macOS installers download Javis in a compact form, so every look at the change history meant thousands of small downloads. Javis now downloads the missing part once (about 100 MB, in the background a few minutes after it starts) and does not need to ask the server again. Docker installs are not affected.
+
 ## [0.782.1] - 2026-12-21
 ### Fixed
 - **Javis no longer keeps asking the release server.** The newest version number is asked once every six hours (each machine at a slightly different time) and once when Javis starts, and the answer is kept on the machine. Before, every page load asked again, and some machines asked thousands of times a day.
