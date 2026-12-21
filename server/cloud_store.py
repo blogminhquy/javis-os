@@ -104,7 +104,7 @@ class Execution:
             return dict(self._check(c, revision+1))
         return self.store._write(save)
 
-    def accept(self, pick, revision, request_id):
+    def accept(self, pick, revision, request_id, *, prompt=None):
         self.get()
         if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 64:
             raise Conflict("request")
@@ -123,7 +123,11 @@ class Execution:
                 if not (previous["status"] == "unknown" and row["effective_target"] == "local"):
                     raise Conflict(previous["status"])
             if previous and row["effective_target"] == "cloud" and not previous["remote_id"]:
-                raise Conflict("missing_session")
+                # Only an explicit new request after a proven pre-submit failure may start a session.
+                if previous["status"] != "failed" or not c.execute(
+                        "SELECT 1 FROM cloud_events WHERE run_id=? AND seq=? AND source='preflight'",
+                        (previous["run_id"], previous["last_seq"])).fetchone():
+                    raise Conflict("missing_session")
             current = c.execute("SELECT s.*,p.pinned_reasoning FROM sessions s LEFT JOIN session_prefs p "
                                 "ON p.session_id=s.id WHERE s.id=?", (self.sid,)).fetchone()
             if (not current or current["brain"] != self.brain or current["channel"] != "web"
@@ -141,6 +145,8 @@ class Execution:
                       "updated_at,remote_id,url) VALUES(?,?,?,?,?,?,'preparing',?,?,?,?)",
                       (rid, row["binding_id"], self.owner, self.sid, request_id, uuid.uuid4().hex, now, now,
                        previous and previous["remote_id"], previous and previous["url"]))
+            if row["effective_target"] == "cloud" and prompt is not None:
+                self.store._insert_message(c, self.sid, "user", prompt, now, client_msg_id=request_id)
             return dict(c.execute("SELECT * FROM cloud_runs WHERE run_id=?", (rid,)).fetchone())
         return self.store._write(save)
 

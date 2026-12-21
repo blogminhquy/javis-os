@@ -94,7 +94,6 @@ async def execute(db, pick, run, prompt, publish):
     async def claude_turn(binary, env, cwd):
         remote = run["remote_id"]
         if not remote:
-            await asyncio.to_thread(claude.context, cwd, pick)
             code, out, err = await process(claude.create(binary, pick["env_ref"], pick["model_id"]), env, cwd)
             if code or "is not on GitHub" in out + err:
                 raise Conflict("unknown")
@@ -118,6 +117,8 @@ async def execute(db, pick, run, prompt, publish):
             with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
                 env = policy.profile(provider, pick["account_ref"])
                 env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+                if provider == "anthropic-cli" and not run["remote_id"]:
+                    await asyncio.to_thread(claude.context, cwd, pick)
                 await emit("status", {"status": "submitted"}, status="submitted")
                 submitted = True
                 if provider == "openai-oauth":
@@ -139,5 +140,6 @@ async def execute(db, pick, run, prompt, publish):
         logging.getLogger(__name__).warning("Cloud coordinator stopped (%s)", type(exc).__name__)
         status = "unknown" if submitted else "failed"
     finally:
-        await emit("status", {"status": status}, status=status, error=error)
+        await emit("status", {"status": status}, status=status, error=error,
+                   source="provider" if submitted else "preflight")
         await publish(dict(type="turn_done", session_id=db.sid))

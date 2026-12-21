@@ -17,12 +17,11 @@ def inherited_pick(store, row):
 
 
 def dispatch(db, pick, revision, request_id, prompt, publish):
-    run = db.accept(pick, revision, request_id)
+    run = db.accept(pick, revision, request_id, prompt=prompt)
     if run.get("duplicate"):
         return True
     if pick["effective_target"] == "local":
         return False
-    db.store.append_message(db.sid, "user", prompt, client_msg_id=request_id)
     start_remote(db, pick, run, prompt, publish)
     return True
 

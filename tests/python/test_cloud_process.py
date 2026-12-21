@@ -57,6 +57,26 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             self.assertFalse(cloud_runner.running("session"))
 
+    async def test_git_preparation_fails_before_submission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = sessions.SessionStore(Path(tmp)/"db")
+            sid = store.create_session()
+            db = cs.Execution(store, sid, "brain")
+            pick = dict(provider="anthropic-cli", account_ref="main", model_id="test", env_ref="env",
+                        principal="fixture", effective_target="cloud", full_name="org/app",
+                        base_ref="main", base_sha="a"*40)
+            db.select(pick, 0)
+            with patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"), \
+                 patch("cloud_policy.verified", return_value=("cli", "--environment", "env", "fixture")), \
+                 patch("cloud_claude.context", side_effect=OSError), patch("cloud_process.process") as cli:
+                run = db.accept(pick, 1, "first")
+                await cloud_process.execute(db, pick, run, "private prompt", AsyncMock())
+                cli.assert_not_called()
+                self.assertEqual(db.recent()["status"], "failed")
+                self.assertNotIn("submitted", str(db.events(run["run_id"])))
+                self.assertTrue(db.accept(pick, 1, "first")["duplicate"])
+                self.assertIsNone(db.accept(pick, 1, "manual-retry")["remote_id"])
+
     async def test_two_turns(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/"cli"

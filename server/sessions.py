@@ -1105,27 +1105,32 @@ class SessionStore:
             else json.dumps(content, ensure_ascii=False)
         now = time.time()
 
-        def _do(conn):
-            cur = conn.execute(
-                "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id, visual_content) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (session_id, role, stored, now, tc_json, client_msg_id or None, visual_content),
-            )
-            # 2026-11-09: a new message from a person brings an archived chat back to the list (like a mail reply).
-            # Javis's own replies and background reports do not: a report into an archived chat stays out of sight.
+        return self._write(lambda conn: self._insert_message(
+            conn, session_id, role, stored, now, tc_json, report, client_msg_id, visual_content))
+
+    @staticmethod
+    def _insert_message(conn, session_id, role, stored, now, tc_json=None, report=None,
+                        client_msg_id=None, visual_content=None):
+        """Share one transaction with a durable turn reservation when required."""
+        cur = conn.execute(
+            "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id, visual_content) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, role, stored, now, tc_json, client_msg_id or None, visual_content),
+        )
+        # 2026-11-09: a new message from a person brings an archived chat back to the list (like a mail reply).
+        # Javis's own replies and background reports do not: a report into an archived chat stays out of sight.
+        conn.execute(
+            "UPDATE sessions SET msg_count = msg_count + 1, updated_at = ?, "
+            "archived = CASE WHEN ? THEN 0 ELSE archived END WHERE id = ?",
+            (now, 1 if role == "user" else 0, session_id),
+        )
+        if report and report.get("key") and report.get("goal_id"):
             conn.execute(
-                "UPDATE sessions SET msg_count = msg_count + 1, updated_at = ?, "
-                "archived = CASE WHEN ? THEN 0 ELSE archived END WHERE id = ?",
-                (now, 1 if role == "user" else 0, session_id),
+                "INSERT OR IGNORE INTO report_receipts (session_id, report_key, goal_id, message_id) "
+                "VALUES (?, ?, ?, ?)",
+                (session_id, str(report["key"]), str(report["goal_id"]), cur.lastrowid),
             )
-            if report and report.get("key") and report.get("goal_id"):
-                conn.execute(
-                    "INSERT OR IGNORE INTO report_receipts (session_id, report_key, goal_id, message_id) "
-                    "VALUES (?, ?, ?, ?)",
-                    (session_id, str(report["key"]), str(report["goal_id"]), cur.lastrowid),
-                )
-            return cur.lastrowid
-        return self._write(_do)
+        return cur.lastrowid
 
     # ───────────── nhóm chat team (spec 2026-10-13 mục 5.3) ─────────────
 

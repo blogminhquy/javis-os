@@ -66,11 +66,18 @@
   }
   // The normal chat resync owns final messages. Replay only the latest public activity here.
   let cursor = "", last = 0, activity = "";
+  const previousRuns = new Set();
+  function switchRun(id) {
+    if (cursor) previousRuns.add(cursor);
+    if (previousRuns.size > 16) previousRuns.delete(previousRuns.values().next().value);
+    cursor = id; last = 0; activity = "";
+    run = {run_id: id};
+  }
   function consume(e) {
     if (!e || e.sid !== sid() || !active()) return;
     if (e.run_id !== cursor) {
-      if (cursor && !["thread", "status"].includes(e.type)) return;
-      cursor = e.run_id; last = 0; activity = "";
+      if (previousRuns.has(e.run_id) || (cursor && !["thread", "status"].includes(e.type))) return;
+      switchRun(e.run_id);
     }
     if (e.seq <= last) return;
     last = e.seq;
@@ -83,6 +90,7 @@
     const k = key();
     if (k === context && (!force || pending)) return;
     if (k !== context) {
+      previousRuns.clear();
       cursor = ""; last = 0; activity = "";
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
       editing = false;
@@ -95,10 +103,12 @@
     loading = true;
     try {
       if (sid()) {
+        const observed = cursor;
         const state = await json(endpoint(sid()) + params({brain: brain(), cursor, after: last}));
         if (n !== epoch || k !== key()) return;
+        if (cursor !== observed && state.run.run_id !== cursor) return;
         binding = state.binding; gate = !!state.gate;
-        if (state.run.run_id !== cursor) { cursor = state.run.run_id || ""; last = 0; activity = ""; }
+        if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           run = {...state.run};
           (state.events || []).forEach(consume);

@@ -1,6 +1,6 @@
 # Nghiệm thu Cloud và Local
 
-Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Chỉ có commit trong workspace. Không push, mở PR triển khai, merge, phát hành hoặc deploy. Không thay đổi dependency sản phẩm hay VERSION.
+Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Đã tích hợp main đến `6d33219f` trên nhánh tính năng và mở [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649). Không thay đổi dependency sản phẩm hay VERSION.
 
 ## Phạm vi
 
@@ -37,6 +37,14 @@ Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu
 | Chạy lại riêng bốn tệp lỗi trên nhánh đã commit | 4/4 qua. Không sửa test gốc. |
 
 Ba lỗi môi trường cũng tái hiện tại c92bcc2e. `test_antigravity_stop.py` cần tiến trình cha thu hồi tiến trình cháu đã dừng. Chạy qua Linux child subreaper, riêng pytest báo 11 pass và 1 skip theo nền tảng. `test_ba_loi_mac_va_telegram.py` cần HOME không có Codex. `test_terminal_cmd_goc.py` giả định PATH không có hai bản sao ~/.local/bin. Lần chạy lại dùng HOME tạm, PATH chỉ có venv/bin, /usr/bin và /bin. `test_ignore_files.py` bắt đúng tệp mới chưa track ở bản chụp giữa chặng. Đã đưa toàn bộ mã mới vào commit và chạy lại. Các nhóm đều được đếm theo tệp, runner không thống kê tổng số case skip bên trong từng tệp.
+
+## Rà soát trước khi merge
+
+- Ghi tin Cloud, tạo lượt và khóa phiên trong cùng giao dịch SQLite. Test chủ động làm INSERT thất bại rồi gửi lại, chỉ tạo một lượt.
+- Chuẩn bị Git trước khi đánh dấu đã gửi Claude. Nếu chuẩn bị thất bại và chưa gọi CLI, cho phép chủ gửi yêu cầu mới. Không tự gửi lại sau trạng thái chưa rõ.
+- Đổi lượt sẽ xóa trạng thái CI cũ. Test dashboard mô phỏng sự kiện trùng và phản hồi lịch sử từ lượt trước về trễ.
+- Bản tích hợp chạy qua 40/40 tệp liên quan, kiểm tra fragment, compileall, Ruff và mypy theo phạm vi trên. GitHub kiểm tra lại từng commit của PR.
+- Push nhánh tính năng và mở PR không chạy Release. Sau merge, main có thể tự đánh phiên bản, xuất bản Docker image latest và khiến các máy dùng Watchtower tự cập nhật.
 
 ## Nhật ký checkpoint
 

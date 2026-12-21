@@ -41,6 +41,24 @@ class ExecutionTests(unittest.TestCase):
                 self.assertTrue(dispatch(self.db, self.pick, 1, "request", "prompt", None))
                 start.assert_called_once()
 
+    def test_message_failure_rolls_back_admission(self):
+        import sqlite3
+        from cloud_runner import dispatch
+        self.db.select(self.pick, 0)
+        self.store._write(lambda conn: conn.execute(
+            "CREATE TRIGGER refuse_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'full'); END"))
+        with patch("cloud_runner.start_remote") as start:
+            with self.assertRaises(sqlite3.IntegrityError):
+                dispatch(self.db, self.pick, 1, "request", "prompt", None)
+            start.assert_not_called()
+            self.assertFalse(cs.locked(self.store, self.sid))
+            self.assertFalse(self.db.recent())
+            self.store._write(lambda conn: conn.execute("DROP TRIGGER refuse_message"))
+            for _ in range(2):
+                dispatch(self.db, self.pick, 1, "request", "prompt", None)
+            start.assert_called_once()
+            self.assertEqual(len(self.store.get_messages(self.sid)), 1)
+
     def test_duplicate_and_conflict(self):
         self.db.select(self.pick, 0)
         with self.assertRaises(cs.Conflict):
