@@ -182,9 +182,10 @@
     if (active() && chip) {
       const b = document.createElement("button");
       b.type = "button"; b.id = "executionPlace"; b.setAttribute("aria-haspopup", "dialog");
-      b.textContent = label(where()) + (locked() ? "" : cloud() ? " ▾" : "");
+      b.textContent = label(where());
       b.title = t(locked() ? "locked" : "settings");
       if (locked()) b.insertAdjacentHTML("beforeend", window.ic?.("lock") || "");
+      else if (cloud()) b.insertAdjacentHTML("beforeend", window.ic?.("chevron-down") || "");
       b.onclick = e => { e.stopPropagation(); dialog(); };
       chip.querySelector(".cp-pin-x")?.before(b);
       if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
@@ -268,6 +269,7 @@
     function action(text, fn) {
       const b = document.createElement("button"); b.type = "button"; b.textContent = text;
       b.onclick = () => { d.close(); fn(); }; d.append(b);
+      return b;
     }
     if (locked()) {
       const hint = document.createElement("p"); hint.textContent = t("explain"); d.append(hint);
@@ -287,7 +289,9 @@
     } else {
       if (cloud()) {
         for (const value of ["cloud", "local"]) {
-          action(label(value) + (where() === value ? " ✓" : ""), () => change({...binding, target_preference: value}));
+          const choice = action(label(value), () => change({...binding, target_preference: value}));
+          choice.setAttribute("aria-pressed", String(where() === value));
+          if (where() === value) choice.insertAdjacentHTML("beforeend", window.ic?.("check") || "");
         }
       } else action(t("models"), () => $("mbOpen").click());
       action(t("branch"), () => setTimeout(menu, 0));

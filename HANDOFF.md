@@ -49,6 +49,7 @@ Ba lỗi môi trường cũng tái hiện tại c92bcc2e. `test_antigravity_stop
 - Codex Local kiểm tra ID tài khoản trong hồ sơ trước khi chạy và từ chối đổi model tự động nếu model đã khóa biến mất khỏi danh mục. Có test đăng nhập lại cùng hồ sơ, thiếu xác thực trên đĩa và đổi danh mục giữa hai lượt.
 - Test WebSocket với lời chào và hai tài khoản đã tái hiện việc gọi đường tắt thuê bao dùng tài khoản chính. Phiên gắn repo nay dùng engine đã chọn. Chạy lại nhóm Cloud, CLI project và Fast Path đạt 13/13 tệp.
 - CI trên `60387a18` phát hiện thiếu cập nhật bảng route, lời gọi đồng bộ trong luồng async, cờ Windows, module trong bộ thử WebSocket giọng nói và đường chọn thư mục dùng chung cho bốn engine. Đã chuyển thao tác đọc sang luồng phụ, thêm cờ ẩn console và dùng hàm chọn thư mục hiện có với worktree đã kiểm chứng. Chỉ thêm hai module thực vào môi trường test giọng nói, giữ nguyên mọi assertion. Chụp lại bảng route bằng `python tests/python/test_route_table.py --update` và đối chiếu 989 mục cũ cùng thứ tự và nhóm cha. Thêm một router cùng năm endpoint. Chạy lại nhóm 51/51 và 5/5 tệp, có phần trùng.
+- Sau khi đồng bộ main 0.780.1, 52/52 tệp liên quan đã đạt. Nhóm CI cuối phát hiện dấu chọn chưa dùng thư viện icon của dashboard. Đã thay bằng icon Lucide của Javis, bổ sung aria-pressed và cập nhật phiên bản cache.
 - Push nhánh tính năng và mở PR không chạy Release. Sau merge, main có thể tự đánh phiên bản, xuất bản Docker image latest và khiến các máy dùng Watchtower tự cập nhật.
 
 ## Nhật ký checkpoint
