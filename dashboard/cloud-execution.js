@@ -1,0 +1,252 @@
+// One binding per owner web conversation. Keep the existing composer, model menu and transport.
+(function () {
+  "use strict";
+  function target(pick, cloud) {
+    if (!pick || !pick.full_name) return "";
+    return cloud && pick.target_preference !== "local" ? "cloud" : "local";
+  }
+  function select(old, name, ref) {
+    if (old && old.full_name === name) return old;
+    return { revision: old?.revision || 0, full_name: name, base_ref: ref || "", target_preference: "auto" };
+  }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { target, select }; return; }
+
+  const $ = id => document.getElementById(id);
+  const t = key => window.t(`execution.${key}`);
+  const sessions = () => window.JavisSessions;
+  const sid = () => sessions()?.current() || "";
+  const brain = () => sessions()?.brain() || "brain";
+  const key = () => JSON.stringify([brain(), sid()]);
+  const model = () => window.JavisModelBar?.selection() || {};
+  const endpoint = id => "/github/session/" + encodeURIComponent(id) + "/execution";
+  const params = values => "?" + new URLSearchParams(values);
+  const repaint = () => window.JavisGithubRepos?.renderExecution();
+  const menu = () => window.JavisComposerMenu?.openItem("github");
+  let enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
+  let pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
+  const active = () => context === key() && !!binding.full_name;
+  const locked = () => active() && !!(binding.locked_at || pending);
+  const cloud = () => providers.includes(model().provider);
+  const where = () => binding.locked_at ? binding.effective_target : target(binding, cloud());
+  const label = v => v === "cloud" ? "Cloud" : "Local";
+  const show = code => { status = code; render(); };
+  const draftKey = () => "javis.execution.owner." + brain();
+  function remember() {
+    if (sid()) return;
+    try {
+      if (binding.full_name) sessionStorage.setItem(draftKey(), JSON.stringify(binding));
+      else sessionStorage.removeItem(draftKey());
+    } catch (_) {}
+  }
+  async function json(url, data) {
+    const response = await fetch(url, data ? {method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(data)} : {});
+    const body = await response.json();
+    if (!response.ok || body.ok === false) throw Error(body.code || "network");
+    return body;
+  }
+  function snapshot() {
+    if (binding.locked_at) return {...binding};
+    const m = model();
+    return {...binding, provider: m.provider, model_id: m.model || "", effective_target: where(),
+      account_ref: cap.account_ref, brain: brain()};
+  }
+  async function check() {
+    if (!active() || pending) return;
+    const n = ++epoch, k = key(), m = model();
+    cap = {}; status = ""; render();
+    try {
+      const info = await json("/github/execution" + params({provider: m.provider || "", model: m.model || "",
+        repo: binding.full_name, branch: binding.base_ref || ""}));
+      if (n !== epoch || k !== key()) return;
+      cap = info; providers = info.providers; enabled = info.picker;
+      render();
+    } catch (_) { if (n === epoch) show("network"); }
+  }
+  async function refresh(force) {
+    const k = key();
+    if (k === context && (!force || pending)) return;
+    if (k !== context) {
+      context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
+      $("executionDialog")?.close();
+    }
+    const n = ++epoch;
+    loading = true;
+    try {
+      if (sid()) {
+        const state = await json(endpoint(sid()) + params({brain: brain()}));
+        if (n !== epoch || k !== key()) return;
+        binding = state.binding; run = state.run;
+      } else if (enabled) {
+        binding = JSON.parse(sessionStorage.getItem(draftKey()) || "{}");
+      }
+    } catch (_) {
+      if (k === key() && n === epoch && active()) status = "network";
+    } finally {
+      if (k === key() && n === epoch) {
+        loading = false; repaint(); render();
+        if (active() && !binding.locked_at) await check();
+      }
+    }
+  }
+  function save(id, data) {
+    return json(endpoint(id), data).then(d => d.binding);
+  }
+  function change(next) {
+    if (locked()) { dialog(); return Promise.resolve({ok: false}); }
+    const k = key(), id = sid();
+    binding = next; remember(); repaint();
+    saving = saving.then(async () => {
+      if (key() !== k) return false;
+      await check();
+      if (key() !== k || next !== binding) return false;
+      if (id) {
+        const result = await save(id, snapshot());
+        if (k !== key()) return false;
+        binding = result;
+      }
+      render(); repaint(); return true;
+    }).catch(async e => { if (k === key()) { await refresh(true); show(e.message); } return false; });
+    return saving.then(ok => ({ok, error: ok ? "" : t("stale")}));
+  }
+  function choose(name, ref) { return change(select(binding, name, ref)); }
+  function reason() {
+    if (status) return status;
+    if (!enabled && !binding.locked_at) return "disabled";
+    if (binding.locked_at) return run.error || run.status || "";
+    if (!cap.account_ref) return "checking";
+    if (where() === "cloud") return cap.reason || (model().provider === "anthropic-cli" ? "ack" : "");
+    return cap.local ? "local" : "unavailable";
+  }
+  function render() {
+    const button = $("executionProject"), note = $("executionNote");
+    if (!button) return;
+    const chip = $("ghChip");
+    button.hidden = !enabled || active() || !!chip;
+    $("executionPlace")?.remove();
+    if (active() && chip) {
+      const b = document.createElement("button");
+      b.type = "button"; b.id = "executionPlace"; b.setAttribute("aria-haspopup", "dialog");
+      b.textContent = label(where()) + (locked() ? "" : cloud() ? " ▾" : "");
+      b.title = t(locked() ? "locked" : "settings");
+      if (locked()) b.insertAdjacentHTML("beforeend", window.ic?.("lock-keyhole") || "");
+      b.onclick = e => { e.stopPropagation(); dialog(); };
+      chip.querySelector(".cp-pin-x")?.before(b);
+      if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
+    }
+    button.lastChild.textContent = t("project");
+    const code = active() ? reason() : "";
+    note.textContent = code ? t(code) : "";
+    note.hidden = !code;
+    if (active() && run.url) {
+      const a = document.createElement("a");
+      a.href = run.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.textContent = t("open"); note.append(" ", a); note.hidden = false;
+    }
+    if (active() && run.ci) note.append(" · CI " + run.ci);
+  }
+  function dialog() {
+    if (!active() || pending) return;
+    let d = $("executionDialog");
+    if (!d) {
+      d = document.createElement("dialog"); d.id = "executionDialog"; document.body.append(d);
+      d.setAttribute("aria-labelledby", "executionTitle");
+    }
+    const title = document.createElement("h2"), body = document.createElement("p");
+    title.id = "executionTitle"; title.textContent = t(locked() ? "locked" : "settings");
+    body.textContent = binding.full_name + " · " + binding.base_ref + " · " + label(where());
+    d.replaceChildren(title, body);
+    function action(text, fn) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = text;
+      b.onclick = () => { d.close(); fn(); }; d.append(b);
+    }
+    if (locked()) {
+      const hint = document.createElement("p"); hint.textContent = t("explain"); d.append(hint);
+      action(t("stay"), () => {});
+      action(t("another"), () => {
+        const old = binding;
+        sessions().new();
+        context = key(); pending = false; loading = false; ++epoch; run = {}; binding = {};
+        choose(old.full_name, old.base_ref);
+        setTimeout(() => $("mbOpen").click(), 0);
+      });
+    } else {
+      if (cloud()) {
+        for (const value of ["cloud", "local"]) {
+          action(label(value) + (where() === value ? " ✓" : ""), () => change({...binding, target_preference: value}));
+        }
+      } else action(t("models"), () => $("mbOpen").click());
+      action(t("branch"), menu);
+      action(t("retry"), check);
+      action(t("close"), () => {});
+    }
+    if (!d.open) d.showModal();
+  }
+  function beforeSend(hasContext, running) {
+    if (loading && enabled && sid()) return false;
+    if (!active()) return null;
+    if (pending || running) { show("running"); return false; }
+    if (where() === "cloud" && hasContext) { show("context"); return false; }
+    if (!binding.locked_at && (!enabled || !cap.account_ref ||
+        (where() === "cloud" ? cap.reason : !cap.local))) { render(); return false; }
+    pending = true; render();
+    return snapshot();
+  }
+  async function claim(id, data) {
+    const k = key();
+    if (sid() !== id) throw Error("stale");
+    context = k; pending = true; ++epoch; loading = false;
+    const selected = data.locked_at ? data : await save(id, data);
+    if (k !== key()) throw Error("stale");
+    binding = selected;
+    try { sessionStorage.removeItem(draftKey()); } catch (_) {}
+    render(); repaint(); return selected;
+  }
+  function release(id, code) {
+    if (id !== sid()) return;
+    pending = false;
+    refresh(true).then(() => { if (code && id === sid()) show(code); });
+  }
+  function guard() {
+    if (!locked()) return false;
+    dialog(); return true;
+  }
+  window.JavisExecution = { active, locked, guard, dialog, check, release, beforeSend, claim, render, choose,
+    branch: ref => change({...binding, base_ref: ref}), pick: () => active() ? binding : null,
+    enabled: () => enabled, provider: p => enabled && providers.includes(p),
+    connect: () => { returning = key(); window.JavisGithubRepos.connect(); },
+    event: frame => {
+      if (frame.session_id === sid() && active()) {
+        if (frame.event?.payload?.status) run.status = frame.event.payload.status;
+        render();
+      }
+    }};
+  window.addEventListener("javis:sessions-changed", () => refresh(false));
+  window.addEventListener("javis:github-connected", () => {
+    if (returning === key()) { returning = ""; menu(); }
+  });
+  window.addEventListener("javis:i18n", render);
+  document.addEventListener("click", e => {
+    if (e.target.closest("#mbOpen,#effBtn,#mbPop .mb-item") && guard()) {
+      e.preventDefault(); e.stopImmediatePropagation();
+    }
+  }, true);
+  async function init() {
+    const project = document.createElement("button");
+    project.type = "button"; project.id = "executionProject"; project.hidden = true;
+    project.setAttribute("aria-haspopup", "menu"); project.onclick = e => { e.stopPropagation(); menu(); };
+    project.innerHTML = (window.ic?.("folder") || "") + "<span></span>";
+    project.lastChild.textContent = t("project");
+    $("cpUnder").prepend(project);
+    const note = document.createElement("div");
+    note.id = "executionNote"; note.hidden = true; note.setAttribute("role", "status");
+    $("hudVoice").prepend(note);
+    try {
+      const info = window.JavisExecutionInfo || await json("/github/execution");
+      providers = info.providers || []; enabled = !!info.picker;
+      await refresh(true);
+    } catch (_) { render(); }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();

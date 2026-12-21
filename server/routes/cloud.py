@@ -64,6 +64,7 @@ def register(app, brain_key, resolve, ready, busy):
         cap = policy.capability(provider, model, m, repo, branch)
         if provider and not ready(m, provider):
             cap["reason"] = "unavailable"
+        cap["history"] = bool(get_store()._read("SELECT 1 FROM cloud_bindings WHERE full_name IS NOT NULL LIMIT 1", ()))
         return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
                     providers=[p for p in policy.PROVIDERS if policy.supports(p)])
 

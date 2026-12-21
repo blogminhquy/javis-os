@@ -1320,6 +1320,7 @@ function handleMessage(data) {
     if(data.type==='turn_done' && data.session_id===savedSessionId && _tinChoLuot) guiTinCho();
     return;
   }
+  if (data.type === "execution") { window.JavisExecution?.event(data); return; }
   if (data.type === "chat_ack") { _onChatAck(data); return; }
   if (data.type === "ui_action") {
     // Tool javis_ui (server) bảo dashboard mở trang / file / việc. ui-actions.js kiểm rồi làm
@@ -1695,6 +1696,7 @@ function handleMessage(data) {
   } else if (data.type === "system") {
     if (isActive) appendJavisMessage(data.content);
   } else if (data.type === "turn_done") {
+    if (window.JavisExecution?.active()) window.JavisExecution.release(data.session_id);
     // Lượt của phiên này kết thúc (xong / lỗi / bị dừng): bỏ cờ chạy, dọn buffer, refresh Lịch sử.
     // turn_done của lượt ĐÃ DỪNG mà về sau khi lượt mới đã gửi (câu nói chen ngang, lưới thời
     // gian nổ trước) thì chỉ là tiếng vọng: bỏ qua, không xoá trạng thái lượt mới đang chạy.
@@ -1954,6 +1956,15 @@ function _resendUnacked() {
   });
 }
 function _onChatAck(d) {
+  const waiting = _unacked.find(u => u.id === d.client_msg_id);
+  if (waiting?.payload?.execution) {
+    window.JavisExecution?.release(d.session_id, d.execution_error);
+    if (d.rejected) {
+      const rejected = turns[d.session_id];
+      if (rejected?.restoreExecution) rejected.restoreExecution();
+      else keepUnsentDraft(d.session_id, waiting.payload.brain, waiting.msg, waiting.atts, false);
+    } else if (turns[d.session_id]) delete turns[d.session_id].restoreExecution;
+  }
   _dropUnacked(d.client_msg_id);
   if (!d.dup || d.running) return;
   // The server already had this message and its turn ended while the socket was down: close the turn here and load
@@ -2118,6 +2129,10 @@ function sendMessage(text, opts) {
     _quote = null;
     renderChips();
   }
+  const execution = window.JavisExecution?.beforeSend(
+    atts.length || _tuGiong || handsFree || _slash.type !== "passthrough" || voiceMode === "live",
+    savedSessionId && turns[savedSessionId]?.running);
+  if (execution === false) return;
   const firstMessage = !savedSessionId;
   let modelSaved = true, modelClaim;
   if (!savedSessionId) {
@@ -2129,7 +2144,7 @@ function sendMessage(text, opts) {
     try { if (window.JavisPinnedFolder) _pinWait = window.JavisPinnedFolder.claimPending(savedSessionId); } catch (e) {}
     // Claim repositories after the folder pin. Both rewrite the folder list.
     try {
-      if (window.JavisGithubRepos) {
+      if (!execution && window.JavisGithubRepos) {
         const _sidNew = savedSessionId;
         _pinWait = (_pinWait || Promise.resolve()).then(() => window.JavisGithubRepos.claimPending(_sidNew), () => window.JavisGithubRepos.claimPending(_sidNew));
       }
@@ -2216,7 +2231,7 @@ function sendMessage(text, opts) {
   } catch (e) {}
   // Keep upload URLs for previews after reload.
   const draftTurn = recordTurn("user", msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })));
-  if (_pinWait || modelClaim) {
+  if (_pinWait || modelClaim || execution) {
     draftTurn.unsent = atts.map(({name, kind, path, url, sources, attachments}) =>
       ({name, kind, path, url, sources, attachments}));
     persistSession();
@@ -2240,7 +2255,7 @@ function sendMessage(text, opts) {
     }
   }
   // Attach pinned files and UI context every turn. Voice context also applies to hands-free typing.
-  outMsg = boiNguCanh(outMsg, _tuGiong || handsFree);
+  if (execution?.effective_target !== "cloud") outMsg = boiNguCanh(outMsg, _tuGiong || handsFree);
 
   chatInput.value = ""; chatInput.style.height = "auto";
   clearAttachments();
@@ -2264,7 +2279,21 @@ function sendMessage(text, opts) {
     _pinWait = Promise.all([Promise.resolve(_pinWait).catch(() => {}),
       modelClaim.then(ok => { modelSaved = ok; }, () => { modelSaved = false; })]);
   }
+  if (execution) {
+    _pinWait = Promise.resolve(_pinWait).then(async () => {
+      if (cancelled || !modelSaved || sid !== savedSessionId) { modelSaved = false; return; }
+      payload.execution = await window.JavisExecution.claim(sid, execution);
+      if (execution.effective_target === "cloud") payload.execution_text = msg;
+    }).catch(e => { modelSaved = false; window.JavisExecution.release(sid, e.message); });
+    sendingTurn.restoreExecution = () => {
+      if (restoreDraft()) {
+        chatInput.value = chatInput.value ? msg + "\n" + chatInput.value : msg;
+        runActions(turn.turnDone()); syncActiveUI();
+      }
+    };
+  }
   const restoreDraft = () => {
+    if (execution) window.JavisExecution.release(sid);
     if (cancelled || turns[sid] !== sendingTurn) return false;
     delete sendingTurn.cancelPending;
     sendingTurn.running = false;

@@ -7,3 +7,4 @@ Evidence uses isolated development data. No provider sandbox or production secre
 - 1. Red test with python tests/python/test_cloud_execution.py, missing cloud_store. Next add transactional selection and dispatch.
 - Baseline python tests/run.py github --jobs 4 and project_repos passed 23 + 2 files.
 - 1. SessionStore migration, admission, owner routes and guards added. Three execution and two policy cases passed. test_cloud_http.py passed against fixture GitHub with real Git develop worktree. Route access test caught sorting, corrected via its --update command. Next integrate composer.
+- 2. Added composer integration and eight-connection JS matrix. GitHub regression group 23/23. Initial browser click closed the menu via the document handler, now stopped on the shortcut. First full JS run 498/501. Fixed the turn_done hook, dynamic i18n key and deferred the execution module outside the core bundle. Retest in progress.

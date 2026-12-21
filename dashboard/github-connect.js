@@ -553,7 +553,10 @@
   // 2 and 3. Repos of the open conversation: + menu panel and chip
   // ============================================================
   var attached = [], held = null, heldBrain = "", heldBase = {}, seq = 0;
-  function names() { return attached.map(function (r) { return r.full_name; }); }
+  function execution() { return window.JavisExecution; }
+  function names() {
+    if (execution()?.active()) return [execution().pick().full_name];
+    return attached.map(function (r) { return r.full_name; }); }
   function announce() {
     try { window.dispatchEvent(new CustomEvent("javis:github-repos-changed", { detail: { sid: sid(), repos: attached } })); } catch (e) {}
   }
@@ -563,6 +566,7 @@
   // Owner, 21/11/2026: "cho anh nút x rõ ràng khi ghim ở khung chat". The chip is a group now: the name opens the
   // panel, the status icon opens the detail, and an X at its far end takes the repos off the chat.
   function renderChip() {
+    if (execution()) queueMicrotask(execution().render);
     var host = document.getElementById("cpCtx");
     if (!host) return;
     var chip = document.getElementById("ghChip");
@@ -590,6 +594,7 @@
   function chipClick(e) {
     e.stopPropagation();
     var t = e.target && e.target.closest ? e.target : null;
+    if (execution()?.guard()) return;
     if (t && t.closest(".cp-pin-x")) { chipRemove(); return; }
     if (t && t.closest(".gh-st")) { openDetail(sid()); return; }
     if (window.JavisComposerMenu) window.JavisComposerMenu.openItem("github");
@@ -628,7 +633,7 @@
   function chipBase() {
     var r = chatRepos();
     if (r.length !== 1) return "";
-    if (held) return r[0].base_branch;
+    if (held || execution()?.active()) return r[0].base_branch;
     var a = attached[0] || {};
     return a.base_branch && a.base_branch !== a.default_branch ? a.base_branch : "";
   }
@@ -647,7 +652,10 @@
     });
   }
   // One repo joins the chat. An empty chat holds it until the first message mints the session id.
-  function addRepo(name) {
+  function addRepo(name, row) {
+    if (execution()?.enabled() && !attached.length && !held) {
+      return execution().choose(name, row?.default_branch || "");
+    }
     var id = sid();
     if (!id) {
       var list = held ? held.slice() : [];
@@ -666,6 +674,7 @@
   // One repo leaves the chat. The server refuses while its worktree holds unsaved work (code "work_at_risk", with
   // risk and count); `force` is the person's "remove anyway" to that refusal.
   function removeRepo(name, force) {
+    if (execution()?.active()) return execution().choose("");
     var id = sid();
     if (!id) {
       var list = (held || []).filter(function (x) { return x !== name; });
@@ -705,6 +714,9 @@
   // menu "Change repo / Change branch" once repos are attached, a repo list split into "Selected" and "Repos", and a
   // branch list per repo. Three views in the same box; each one has a back row to the menu.
   function panel(box, menuApi) {
+    if (execution()?.guard()) { menuApi.close(); return; }
+    const original = [sid(), chatBrain()];
+    const valid = () => original[0] === sid() && original[1] === chatBrain();
     box.innerHTML = '<div class="cp-empty pg-loading">' + esc(tw("gh.loading")) + "</div>";
     // The + menu stops clicks from bubbling to the page, so the shared (i) handler of info-tip.js never sees them.
     box.addEventListener("click", function (e) {
@@ -719,6 +731,7 @@
     function load(fresh) {
       if (fresh) box.innerHTML = '<div class="cp-empty pg-loading">' + esc(tw("gh.loading")) + "</div>";
       api(fresh ? "/github/status?refresh=1" : "/github/status").then(function (st) {
+        if (!valid()) return;
         var state = statusState(st);
         ghStatus = state === "unknown" ? null : st;
         if (state === "unknown") {
@@ -730,7 +743,7 @@
         if (state === "off") {
           box.innerHTML = '<div class="cp-empty">' + esc(tw("gh.panel_not_connected")) + "</div>" +
             '<button type="button" class="cp-mi" data-go-connect="1">' + LOGO + '<span class="cp-mi-lbl">' + esc(tw("gh.open_connections")) + "</span></button>";
-          box.querySelector("[data-go-connect]").onclick = function () { menuApi.close(); goConnections(); };
+          box.querySelector("[data-go-connect]").onclick = function () { menuApi.close(); execution()?.enabled() ? execution().connect() : goConnections(); };
           return;
         }
         // The chip's X on a repo with unsaved work lands straight on the list, where that row asks what to do.
@@ -764,6 +777,10 @@
   }
   // Repos of the chat with their base branch: attached ones from the server, or the ones held on an empty chat.
   function chatRepos() {
+    if (execution()?.active()) {
+      const b = execution().pick();
+      return [{full_name: b.full_name, base_branch: b.base_ref}];
+    }
     if (held) return held.map(function (n) { return { full_name: n, base_branch: heldBase[n] || "" }; });
     return attached.map(function (r) { return { full_name: r.full_name, base_branch: r.base_branch || r.default_branch || "" }; });
   }
@@ -876,10 +893,10 @@
       if (pending[name]) return;
       pending[name] = kind;
       if (ask && ask.name === name) ask = null;
-      err.textContent = kind === "add" && !r.cloned ? tw("gh.cloning") : "";
+      err.textContent = kind === "add" && !r.cloned && !o.metadataOnly ? tw("gh.cloning") : "";
       draw();
       chain = chain.then(function () {
-        return kind === "add" ? o.add(name) : o.remove(name, !!force);
+        return kind === "add" ? o.add(name, r) : o.remove(name, !!force);
       }).then(null, function () { return { ok: false }; }).then(function (d) {   // a thrown call must not leave the row busy for good
         delete pending[name];
         if (!box.isConnected) return;
@@ -887,7 +904,7 @@
         if (!d || d.ok === false) {
           if (kind === "remove" && d && d.code === "work_at_risk") ask = { name: name, risk: d.risk, count: d.count };
           else err.textContent = (d && d.error) || tw("gh.err_net");
-        } else if (kind === "add") {
+        } else if (kind === "add" && !o.metadataOnly) {
           r.cloned = true;
         }
         draw();
@@ -922,13 +939,24 @@
   // The repo list of the main chat. Its back row leads to the short menu, or out of the panel once no repo is left.
   function reposView(box, menuApi, canBack) {
     outerBack(box, !canBack);
+    const original = [sid(), chatBrain()];
     var ask = askOnOpen;
     askOnOpen = null;
     repoList(box, {
       head: canBack ? backRow(tw("gh.menu")) + '<div class="cp-sep"></div>' : "",
       addUrl: addReposUrl(), brain: chatBrain, ask: ask,
       current: function () { return held ? held.slice() : names(); },
-      add: addRepo, remove: removeRepo,
+      metadataOnly: execution()?.enabled() && !attached.length,
+      add: function (name, row) {
+        if (original[0] !== sid() || original[1] !== chatBrain()) return {ok: false};
+        return addRepo(name, row).then(function (result) {
+          if (result.ok && execution()?.active()) menuApi.close();
+          return result;
+        });
+      },
+      remove: function (name, force) {
+        return original[0] === sid() && original[1] === chatBrain() ? removeRepo(name, force) : {ok: false};
+      },
       connections: function () { menuApi.close(); goConnections(); }
     });
     var back = box.querySelector("[data-gh-back]");
@@ -996,6 +1024,7 @@
   }
   // Save the chat's base branch for one repo. An empty chat keeps it with the held repos until the first message.
   function setBase(fullName, heldValue, branch) {
+    if (execution()?.active()) return execution().branch(branch).then(r => r.ok ? "" : r.error);
     var id = sid();
     if (!id) {
       if (heldValue) heldBase[fullName] = heldValue; else delete heldBase[fullName];
@@ -1171,6 +1200,14 @@
   }
 
   function init() {
+    if (document.getElementById("cpUnder")) {
+      api("/github/execution").then(function (info) {
+        if (info.picker || info.history) {
+          window.JavisExecutionInfo = info;
+          return import("/static/cloud-execution.js?v=1");
+        }
+      }).catch(function () { /* Older servers keep the original GitHub menu. */ });
+    }
     if (window.JavisComposerMenu) {
       window.JavisComposerMenu.register({ id: "github", order: 25, icon: LOGO, label: "gh.menu",
         hint: function () { return chipText(held || names(), 18); }, panel: panel });
@@ -1193,7 +1230,7 @@
   // `list`: the one repo list, for the pickers of team-github.js (team chat, project, assistant).
   // `statusState` / `whyText`: the one rule for reading GET /github/status, so a failed check reads "Could not check"
   // on every screen.
-  window.JavisGithubRepos = { mount: mount, connect: connect, claimPending: claimPending, refresh: refresh, decorate: decorate, openDetail: openDetail,
+  window.JavisGithubRepos = { renderExecution: renderChip, mount: mount, connect: connect, claimPending: claimPending, refresh: refresh, decorate: decorate, openDetail: openDetail,
     current: function () { return attached.slice(); }, logo: LOGO, list: repoList };
   Object.assign(window.JavisGithubRepos, { statusState: statusState, whyText: whyText });
 })();
