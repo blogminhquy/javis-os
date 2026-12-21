@@ -37671,6 +37671,7 @@ async def chatbots_create(request: Request, name: str = Form(...), agent_slug: s
                           gio_truc: str = Form(""), nhuong_tay_phut: str = Form(""),
                           ngoai_le: str = Form(""), xac_nhan_ngoai_le: str = Form(""),
                           nhan_ket_ban: str = Form(""), skip_labels: str = Form(""),
+                          pancake_only_labels: str = Form(""),
                           group_typing: str = Form(""), bell_gap_min: str = Form(""),
                           escalate_private: str = Form(""),
                           quiet_wait_s: str = Form(""), quota_fallback: str = Form(""),
@@ -37715,6 +37716,7 @@ async def chatbots_create(request: Request, name: str = Form(...), agent_slug: s
         "nhan_ket_ban": nhan_ket_ban,
         # Zalo labels the bot stays out of (0.281.0, personal Zalo): JSON list of label names.
         "skip_labels": skip_labels,
+        "pancake_only_labels": pancake_only_labels,
         # "Đang soạn tin" in groups once the bot decided to answer (personal Zalo): "0" = off, blank = on.
         "group_typing": group_typing,
         # Minutes between two owner bells of one chat (issue #1838): 0 = every time, blank = default 10.

@@ -1018,6 +1018,43 @@ class MessengerBot(HangLuot):
                     return False, d.get("error", "")
         return True, ""
 
+    async def send_images(self, paths, chat):
+        """Stage private photos with Meta. Never retry singly after an uncertain delivery."""
+        import mimetypes
+        if not chat or is_comment_chat(chat) or str(chat).startswith(IG_PREFIX) or not 2 <= len(paths) <= 30:
+            return {"ok": False, "error": "invalid Messenger album"}
+        images = []
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as client:
+            for path in paths:
+                p = Path(path)
+                mime = mimetypes.guess_type(p.name)[0] or ""
+                if not mime.startswith("image/"):
+                    return {"ok": False, "error": "expected an image"}
+                try:
+                    with p.open("rb") as photo:
+                        resp = await client.post(f"{GRAPH}/{self.page_id}/message_attachments", params=self._params(),
+                            data={"message": json.dumps({"attachment": {"type": "image", "payload": {"is_reusable": False}}})},
+                            files={"filedata": (p.name, photo, mime)})
+                    upload = resp.json() or {}
+                    if resp.is_error or not upload.get("attachment_id"):
+                        return {"ok": False, "fallback": True}
+                    images.append({"type": "image", "payload": {"attachment_id": str(upload["attachment_id"])}})
+                except (httpx.HTTPError, ValueError, OSError):
+                    # Staging sends nothing to the recipient.
+                    return {"ok": False, "fallback": True}
+            result = await self._post_json(client, f"{self.page_id}/messages", {
+                "recipient": {"id": raw_chat_id(chat)}, "messaging_type": "RESPONSE",
+                "message": {"attachments": images, "metadata": ECHO_TAG}})
+        if result.get("ok") and result.get("message_id"):
+            chat_files.remember_id(CHANNEL, result["message_id"])
+            self._note_sent(raw_chat_id(chat))
+            return {"ok": True}
+        if str(result.get("code")) == "100" and not result.get("net_error"):
+            return {"ok": False, "fallback": True}
+        return {"ok": False, "error": result.get("error") or localefmt.chu(
+            "Chưa xác nhận được đã gửi ảnh. Kiểm tra Messenger trước khi gửi lại.",
+            "Delivery unconfirmed. Check Messenger before resending.")}
+
     async def send_file(self, path, caption="", chat=None):
         """Upload the file with the message (multipart `filedata`). Returns (ok, error)."""
         chat = chat or (self.chat_ids[0] if self.chat_ids else "")
@@ -1203,6 +1240,17 @@ class MessengerBot(HangLuot):
             raise RuntimeError(f"larger than {MAX_DOWNLOAD_MB}MB")
         return r.content, str(r.headers.get("content-type") or "").split(";")[0].strip()
 
+    def _recording_folder(self, chat):
+        if not self.account_id or not self.download_dir:
+            return None
+        folder = self.download_dir(chat) if callable(self.download_dir) else self.download_dir
+        if not folder:
+            return None
+        folder = Path(folder)
+        if any(p.is_symlink() for p in (folder, folder.parent, folder.parent.parent)):
+            return None
+        return folder
+
     async def _attachment_text(self, client, att, chat, found=None) -> str:
         """One attachment as text for the bot. `found`, when given, collects what the runtime handles itself
         (`video_url`)."""
@@ -1225,22 +1273,54 @@ class MessengerBot(HangLuot):
             # The runtime watches it (frames, plus speech with a key) from `meta["video_url"]`, as for Zalo.
             if found is not None and url.startswith("https://") and not found.get("video_url"):
                 found["video_url"] = url
-            return localefmt.chu(f"[Người dùng gửi một video qua Messenger: {url}]",
+            line = localefmt.chu(f"[Người dùng gửi một video qua Messenger: {url}]",
                                  f"[The user sent a video on Messenger: {url}]")
+            if found is not None:
+                import video_vision
+                import zalo_attachments
+                folder = self._recording_folder(chat)
+                saved = None
+                if folder and url.startswith("https://"):
+                    saved, _ = await zalo_attachments.fetch_file({"url": url, "name": "video.mp4"},
+                                                                  folder, video_vision.MAX_VIDEO_BYTES)
+                found.setdefault("recordings", []).append({"kind": "video", "p": str(saved or ""), "source": line})
+                if saved and found.get("video_url") == url:
+                    found["video_path"] = str(saved)
+            return line
         try:
             data, mime = await self._download(client, url)
         except Exception as e:
             return f"[{atype}: {type(e).__name__}: {e}]"
         if atype == "audio":
-            if not self.stt_fn:
-                return stt.loi_thanh_dong("thieu_key")
-            try:
-                kq = await self.stt_fn(data, f"messenger_{int(time.time())}.mp4")
-            except Exception as e:
-                kq = {"ok": False, "noi_voi_javis": stt.loi_thanh_dong("loi", f"{type(e).__name__}: {e}")}
-            if not (kq or {}).get("ok"):
-                return (kq or {}).get("noi_voi_javis") or stt.loi_thanh_dong("loi")
-            return stt.khoi_thoai(kq.get("text"), "Messenger")
+            import uuid
+            folder = self._recording_folder(chat) if found is not None else None
+            saved = ""
+            if folder and data:
+                ext = {"audio/ogg": ".ogg", "audio/mpeg": ".mp3", "audio/webm": ".webm",
+                       "audio/wav": ".wav", "audio/opus": ".opus"}.get(mime.lower(), ".m4a")
+                try:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    dest = folder / f"messenger_{uuid.uuid4().hex}{ext}"
+                    await asyncio.to_thread(dest.write_bytes, data)
+                    saved = str(dest)
+                except OSError:
+                    pass  # Transcription can still succeed.
+            transcript = ""
+            line = stt.loi_thanh_dong("thieu_key")
+            if self.stt_fn:
+                try:
+                    kq = await self.stt_fn(data, f"messenger_{int(time.time())}.mp4") or {}
+                    if kq.get("ok"):
+                        transcript = str(kq.get("text") or "").strip()
+                        line = stt.khoi_thoai(transcript, "Messenger")
+                    else:
+                        line = kq.get("noi_voi_javis") or stt.loi_thanh_dong("loi")
+                except Exception as e:
+                    line = stt.loi_thanh_dong("loi", f"{type(e).__name__}: {e}")
+            if found is not None:
+                found.setdefault("recordings", []).append({"kind": "audio", "p": saved, "source": line,
+                                                           "transcript": transcript})
+            return line
         ddir = self.download_dir(chat) if callable(self.download_dir) else self.download_dir
         d = Path(ddir) if ddir else Path("messenger-inbox")
         d.mkdir(parents=True, exist_ok=True)
@@ -1403,7 +1483,11 @@ class MessengerBot(HangLuot):
         text = await self._event_text(client, ev, chat, found)
         if not text:
             return
-        if found.get("video_url"):
+        if found.get("recordings"):
+            meta["recordings"] = found["recordings"]
+        if found.get("video_path"):
+            meta["video_path"] = found["video_path"]
+        elif found.get("video_url"):
             meta["video_url"] = found["video_url"]
         waiting = self._referrals.pop(sender, None)
         if waiting and not found.get("ad"):

@@ -539,6 +539,7 @@
 "POST /conversations/{conv_id}/reply": "owner",
 "POST /conversations/{conv_id}/reply-when": "owner",
 "POST /conversations/{conv_id}/send-file": "owner",
+"POST /conversations/{conv_id}/send-images": "owner",
 "POST /conversations/{conv_id}/tags": "owner",
 "POST /conversations/{conv_id}/unblock": "owner",
 "POST /conversations/{conv_id}/unread": "owner",

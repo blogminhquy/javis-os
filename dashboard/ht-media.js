@@ -77,6 +77,19 @@
         "/media?p=" + encodeURIComponent(p) + (taiVe ? "&dl=1" : "");
     };
     var ra = { anh: "", file: null, chu: chuThich(text) };
+    if (Array.isArray(md.recordings)) {
+      var players = md.recordings.filter(function (r) {
+        return r && r.p && (r.kind === "audio" || r.kind === "video");
+      }).map(function (r) { return { kind: r.kind, src: quaMay(r.p, false), download: quaMay(r.p, true) }; });
+      if (players.length) {
+        if (paths.length) {
+          var rest = phanTich(Object.assign({}, t, { metadata: Object.assign({}, md, { recordings: null }) }), cid);
+          players = players.concat(rest.items || [rest]);
+        }
+        ra.items = players;
+        return ra;
+      }
+    }
     if (loai === "audio" || loai === "video" || paths.length) {
       var remaining = text.replace(TAI_VE, "").split(/\r?\n/);
       var recording = remaining.map(recordingLabel).find(Boolean);
@@ -130,6 +143,10 @@
   // HTML phan media cua bong bong (chua co chu thich). `esc` escape HTML, `ic` ve icon, `tw` dich chu.
   function html(pt, esc, ic, tw) {
     if (pt.items) return pt.items.map(function (item) { return html(item, esc, ic, tw); }).join("");
+    if (pt.kind === "audio" || pt.kind === "video") {
+      return "<" + pt.kind + ' controls playsinline preload="none" style="display:block;width:100%;max-width:100%;max-height:60vh" src="' +
+        esc(pt.src) + '"></' + pt.kind + '><a href="' + esc(pt.download) + '" download>' + esc(tw("ht.tai_ve")) + '</a>';
+    }
     if (pt.label && !pt.anh) return esc(tw(pt.label));
     if (pt.anh) {
       var src = esc(pt.anh);

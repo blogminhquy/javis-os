@@ -197,9 +197,12 @@ def merge_meta(old, new):
     out = dict(new)
     if old.get("ad") and not out.get("ad"):
         out["ad"] = old["ad"]
-    for k in TURN_MEDIA_KEYS:
-        if old.get(k) and not out.get(k):
-            out[k] = old[k]
+    if old.get("recordings"):
+        out["recordings"] = list(old["recordings"]) + list(new.get("recordings") or [])
+    if not any(new.get(k) for k in TURN_MEDIA_KEYS):
+        for k in TURN_MEDIA_KEYS:
+            if old.get(k):
+                out[k] = old[k]
     if isinstance(old.get("conversation_metadata"), dict) and old["conversation_metadata"]:
         out["conversation_metadata"] = {**old["conversation_metadata"], **(out.get("conversation_metadata") or {})}
     times = sorted(set(received_times(old) + received_times(new)))

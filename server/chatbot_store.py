@@ -855,6 +855,7 @@ def _public(b: dict) -> dict:
     # Chats the owner switched the bot off in (Chatbot v5), even though the audience would let it answer there.
     out["blocked"] = _clean_groups(out.get("blocked"))
     # Zalo labels to stay out of (0.281.0). A record from before has none: the bot answers every chat as before.
+    out["pancake_only_labels"] = clean_skip_labels(out.get("pancake_only_labels"))
     out["skip_labels"] = clean_skip_labels(out.get("skip_labels"))
     # Giờ trực (0.130.0). Thiếu khoá = bản ghi cũ = cả ngày; giá trị hỏng cũng đọc là cả ngày (xem `trong_gio_truc`).
     out["gio_truc"] = parse_gio_truc(out.get("gio_truc"))[0] or {}
@@ -1264,6 +1265,7 @@ def create_bot(data: dict) -> tuple[Optional[str], str]:
             # Random reply time in seconds, [min, max] (2026-12-04). None = not set: 3 to 10 (`reply_delay_of`).
             "reply_delay_s": clean_reply_delay(data.get("reply_delay_s")),
             # Zalo chat labels the bot stays out of (0.281.0, personal Zalo only), e.g. family and friends.
+            "pancake_only_labels": clean_skip_labels(data.get("pancake_only_labels")),
             "skip_labels": clean_skip_labels(data.get("skip_labels")),
             "handoff_to": str(data.get("handoff_to") or "").strip(),
             "created_at": _now(),
@@ -1308,7 +1310,7 @@ def _nhan_brain_cho_tk(bot: dict, just_added=()) -> None:
 _PATCHABLE = ("name", "icon", "groups", "people", "audience", "reply_when", "handoff_to",
               "agent_slug", "agent_brain", "brain", "bot_username", "token", "enabled",
               "nguon_tra_loi", "muc_quyen", "ngon_ngu", "account_ids", "reply_policy", "gio_truc",
-              "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "blocked",
+              "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "pancake_only_labels", "blocked",
               "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s", "quota_fallback",
               "reply_delay_s")
 # `channel` CỐ Ý đứng ngoài danh sách trắng. Đổi kênh của một bot đã tạo là đổi sang một CON
@@ -1458,8 +1460,8 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                         r = clean_reply_delay(v)
                         if r is not None:
                             b["reply_delay_s"] = r
-                elif k == "skip_labels":
-                    b["skip_labels"] = clean_skip_labels(v)
+                elif k in ("skip_labels", "pancake_only_labels"):
+                    b[k] = clean_skip_labels(v)
                 elif k == "handoff_to":
                     b["handoff_to"] = str(v or "").strip()
                 elif k == "agent_slug":

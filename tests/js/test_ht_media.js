@@ -119,6 +119,12 @@ check("available sticker uses the image and a readable fallback", M.html(withIma
 check("ordinary links stay visible", M.tomTat("https://example.org", tw) === "https://example.org");
 const voiceHint = "[Người dùng vừa gửi TIN THOẠI. Javis chưa nghe được vì chưa có bộ nghe nào - vào trang Models.]";
 const recording = "[Tin THOẠI qua Messenger. Javis đã nghe thành chữ (có thể nhầm vài từ) - hướng dẫn.]\nCòn hàng?";
+const playable = M.phanTich({ message_type: "audio", text: "Transcript", metadata: { recordings: [
+  {kind:"audio", p:"/a b.m4a"}, {kind:"video", p:"/c.mp4"}, {kind:"iframe", p:"/x"}
+] } }, 123);
+const players = M.html(playable, esc, ic, tw);
+check("local recordings use protected players", players.includes("<audio controls") && players.includes("<video controls")
+  && players.includes("/conversations/123/media?p=%2Fa%20b.m4a") && !players.includes("iframe") && playable.chu === "Transcript");
 const clip = "[The user sent a video on Messenger: https://video.example.org/a.mp4?sig=private]";
 for (const [raw, kind, label, cap] of [[voiceHint, "audio", "ht.voice", ""], [recording, "audio", "ht.voice", "Còn hàng?"], [clip, "video", "ht.video", ""]]) {
   const item = M.phanTich({message_type:kind,text:raw}, 1);

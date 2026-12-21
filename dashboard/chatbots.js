@@ -1114,6 +1114,11 @@
                 (b && b.nhan_ket_ban ? " checked" : "") + '> ' + esc(window.t("cb.nhan_ket_ban")) + infoBtn() + '</label>' +
               infoBody(esc(window.t("cb.hint_nhan_ket_ban"))) +
             '</div>' +
+            '<div id="cbPancakeTags" style="display:none">' +
+              '<label for="cbPancakeOnly">' + esc(window.t("cb.pancake_only")) + infoBtn() + '</label>' +
+              infoBody(esc(window.t("cb.hint_pancake_only"))) +
+              '<input id="cbPancakeOnly" value="' + esc(((b && b.pancake_only_labels) || []).join(", ")) + '">' +
+            '</div>' +
             // Never answer chats carrying these Zalo labels (0.281.0, personal Zalo only): the labels the owner set in the
             // Zalo app (Family, Friends...) are listed from the ticked accounts; one not listed can be typed below.
             '<div id="cbTagBox" style="display:none">' +
@@ -1722,6 +1727,9 @@
       box.querySelector("#cbRwBox").style.display = co ? "" : "none";
       box.querySelector("#cbKbBox").style.display = coZaloCaNhan() ? "" : "none";
       box.querySelector("#cbGtBox").style.display = co && coZaloCaNhan() ? "" : "none";
+      box.querySelector("#cbPancakeTags").style.display = tkDangChon().some(function (a) {
+        return a.channel === "pancake";
+      }) ? "" : "none";
       box.querySelector("#cbTagBox").style.display = coZaloCaNhan() ? "" : "none";
       if (coZaloCaNhan()) taiTag();
       // Không có nhóm thì nói vì sao, thay vì ẩn im lặng (0.102.1): chủ tưởng phải đưa bot vào nhóm mới hiện.
@@ -1916,6 +1924,7 @@
                     quota_fallback: (box.querySelector("#cbQuotaFallback") || {}).checked ? "1" : "0",
                     quiet_wait_s: quiet,
                     reply_delay_s: delay,
+                    pancake_only_labels: JSON.stringify(box.querySelector("#cbPancakeOnly").value.split(",")),
                     skip_labels: coZaloCaNhan() ? tagLuu() : "[]" };
       if (sua && !keepName) chung.old_name_as_alias = "1";
       if (nang.length) chung.xac_nhan_ngoai_le = "1";
