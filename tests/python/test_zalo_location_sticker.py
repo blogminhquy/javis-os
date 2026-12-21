@@ -85,6 +85,11 @@ check("a scaled latitude is refused, not cut short",
 check("prices in a title are not coordinates", zc._coordinates(["Kho 12.500, 30.000d"]) is None)
 check("a map link with few decimals still works", zc._coordinates(["@10.77,106.70,15z"]) == (10.77, 106.7))
 check("a sticker is still a sticker event", e and e["message_type"] == "sticker", e)
+sticker_url = "https://example.org/sticker.webp"
+with_image = zc.chuan_hoa_tin(CONN, raw(50, type="chat.sticker", text="[chat.sticker]",
+                                       attachment={"url": sticker_url}), NAMES)
+check("keep sticker artwork separate from photos", with_image["metadata"].get("sticker_url") == sticker_url
+      and "image_url" not in with_image["metadata"])
 e = zc.chuan_hoa_tin(CONN, raw(6, type="text", text="Giao tới 10.5, 106.5 nha"), NAMES)
 check("an ordinary text with numbers is untouched", e and e["text"] == "Giao tới 10.5, 106.5 nha"
       and "location" not in e["metadata"], e)

@@ -445,9 +445,30 @@ class HangLuot:
             "📥 Đã nhận, Javis làm tin này ngay sau câu đang trả lời.",
             "📥 Got it, Javis handles this right after the current answer."))
 
+    def _carry_if_waiting(self, chat, meta, previous, text):
+        """Defer a private reply only if the next turn can take all of its question.
+        Keep previously filed words separate from new ones to avoid duplicate inbox rows."""
+        waiting = self._cho.get(chat)
+        if not waiting or self._stop or len(previous) >= 2:
+            return False
+        nxt = waiting.get("meta") or {}
+        if (nxt.get("chat_type") != "private" or nxt.get("comment") or
+                nxt.get("user_id") != meta.get("user_id") or nxt.get("chat_id") != meta.get("chat_id")):
+            return False
+        words = waiting.get("texts") or []
+        if not any(words) or len("\n".join([*previous, text, *words])) > MAX_CHO_KY_TU:
+            return False
+        waiting["previous"] = [*previous, text]
+        waiting["meta"] = merge_meta(meta, nxt)
+        return True
+
     async def _turn(self, client, chat, text, meta=None):
         if self.giau_trang_thai:
-            # Customer-facing bots keep their own rule: messages sent meanwhile are merged into the next turn.
+            if (meta or {}).get("chat_type") == "private" and not meta.get("comment") and meta.get("user_id"):
+                current = dict(meta)
+                previous = current.pop("_queued_questions", [])
+                meta = dict(current, _queued_questions=previous,
+                            _defer_if_waiting=lambda: self._carry_if_waiting(chat, current, previous, text))
             return await self._handle_turn(client, chat, text, meta)
         sid = self._steer_sid(chat)
         token = steer_inbox.INBOX.open(sid)
@@ -516,4 +537,7 @@ class HangLuot:
                 cho = nxt
         if not cho or not cho.get("texts"):
             return
-        self._chay_luot(client, chat, "\n".join(cho["texts"]), cho.get("meta"))
+        meta = cho.get("meta")
+        if cho.get("previous"):
+            meta = dict(meta, _queued_questions=cho["previous"])
+        self._chay_luot(client, chat, "\n".join(cho["texts"]), meta)

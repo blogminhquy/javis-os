@@ -142,6 +142,70 @@ check("try: stage agent_escalated with escalate flag",
 check("try: reason is the bot's note", "lịch giao Tết" in str(t.get("reason")), t)
 check("try: no bell from a trial", len(BELL) == 3, BELL)
 
+
+for i, marker in enumerate(("[BAO_CHỦ]", "[BÁO_CHỦ]", "[ báo chủ ]", "[Ba\u0301o-Chu\u0309]")):
+    REPLY["v"] = f"Menu {marker} zalo_send_image: 10/11"
+    r = turn("Menu?", meta(chat=f"accent-{i}"))
+    check("mixed escalation never reaches the customer " + marker,
+          r.get("bao_chu") and not r.get("text") and not r.get("files") and
+          len(BELL) == 4 + i and "10/11" in BELL[-1], r)
+    check("silent helper recognises " + marker, chatbot_runtime.is_silent_answer(REPLY["v"]))
+    check("note removes the marker " + marker, chatbot_runtime.escalation_note(REPLY["v"]) == "Menu zalo_send_image: 10/11")
+check("ordinary words stay public", not chatbot_runtime.is_silent_answer("Em báo chủ [báo chí]"))
+REPLY["v"] = "Menu\n[PRIVATE_REPLY: [BÁO_CHỦ] gửi thiếu]"
+r = turn("Menu?", meta(chat="nested"))
+check("private reply cannot hide escalation", r.get("bao_chu") and not r.get("private_reply") and not r.get("text"))
+
+# A second private message arrives inside the first engine call, after the quiet wait.
+from unittest.mock import patch
+import bot_gateway
+
+
+async def compose_burst(count):
+    prompts, sent, filed, recorded = [], [], [], []
+
+    class Gateway(bot_gateway.HangLuot):
+        command_fn = precheck_fn = None
+        giau_trang_thai = True
+        _stop = False
+        _current, _cho = {}, {}
+
+        async def _handle_turn(self, client, chat, text, metadata):
+            result = await answer(text, metadata)
+            if result.get("text"):
+                sent.append(result["text"])
+
+    gateway = Gateway()
+
+    async def compose(text, metadata, progress, **kwargs):
+        check("queue hook never reaches the engine", not any(callable(v) for v in metadata.values()))
+        prompts.append(text)
+        if len(prompts) < count:
+            await gateway._dispatch(None, "burst", str(len(prompts) + 1), meta("burst"))
+        return {"text": "answer " + str(len(prompts))}
+
+    with patch.dict(chatbot_runtime._deps, answer=compose), \
+            patch.object(chatbot_runtime, "record_customer_message", side_effect=lambda c, m, t: filed.append(t)), \
+            patch.object(chatbot_runtime, "record_bot_message", side_effect=lambda c, m, t, **kw: recorded.append(t)):
+        await gateway._dispatch(None, "burst", "1", meta("burst"))
+        while gateway._current:
+            await asyncio.gather(*list(gateway._current.values()))
+    return prompts, sent, filed, recorded
+
+
+burst = asyncio.run(compose_burst(2))
+check("only the combined answer is sent and filed, with each customer message once",
+      burst == (["1", "1\n2"], ["answer 2"], ["1", "2"], ["answer 2"]), burst)
+burst = asyncio.run(compose_burst(4))
+check("continuous messages cannot suppress replies indefinitely", burst[1] == ["answer 3", "answer 4"], burst)
+
+for level in ("full", "auto"):
+    ok, err = chatbot_store.update_bot(bid, {"muc_quyen": level, "xac_nhan_rui_ro": True})
+    check("test bot has the requested access " + level, ok and chatbot_store.get_bot(bid)["muc_quyen"] == level, err)
+    burst = asyncio.run(compose_burst(2))
+    check("a turn with side effects is never replayed " + level,
+          burst[0] == ["1", "2"] and len(burst[1]) == 2, burst)
+
 if _fails:
     print(f"\n{len(_fails)} FAIL")
     sys.exit(1)

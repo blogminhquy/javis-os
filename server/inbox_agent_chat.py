@@ -329,7 +329,7 @@ def _who(m: dict, conv: dict, bot_name: str) -> str:
 
 
 def _message_line(m: dict, conv: dict, bot_name: str) -> str:
-    when = time.strftime("%d/%m %H:%M", time.localtime(float(m.get("created_at") or 0) or time.time()))
+    when = localefmt.format_ts(m.get("created_at") or time.time(), "%d/%m %H:%M")
     kind = str(m.get("message_type") or "text")
     text = conversations.chu_thich_anh(m.get("text")) if kind == "image" else m.get("text")
     body = _clip(text, MESSAGE_CLIP) or f"[{kind}]"
