@@ -173,3 +173,13 @@ def history(messages) -> list:
     while out and out[0]["role"] != "user":
         out.pop(0)
     return out
+
+
+# The messages of a chat as a person's own page shows them (GET /me/sessions/...) and as the owner's read-only view of
+# that person shows them (view_as.py, T9): their words and Javis's answers, nothing else (no tool calls, reactions,
+# pins, voice data). One helper for both, so the two views cannot drift apart.
+MESSAGE_KEYS = ("id", "role", "content", "ts", "content_sha")
+
+
+def visible_messages(msgs) -> list:
+    return [{k: m.get(k) for k in MESSAGE_KEYS if k in m} for m in msgs or [] if m.get("role") in ("user", "assistant")]

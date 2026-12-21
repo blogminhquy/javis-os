@@ -25744,14 +25744,8 @@ def _member_brain_view(user_id, brain_key) -> dict:
     return {"brain_ui": _brain_ui_value(key), "brain_name": name, "brain_open": True}
 
 
-_MEMBER_MSG_KEYS = ("id", "role", "content", "ts", "content_sha")
-
-
-def _member_messages(msgs) -> list:
-    """The messages of an account's chat as its page gets them: its words and Javis's answers, nothing else (no tool
-    calls, reactions, pins, voice data)."""
-    return [{k: m.get(k) for k in _MEMBER_MSG_KEYS if k in m} for m in msgs or []
-            if m.get("role") in ("user", "assistant")]
+# Its words and Javis's answers only; the same helper feeds the owner's read-only view (view_as.py).
+_member_messages = member_chat.visible_messages
 
 
 def _member_list_sync(user_id, brain, limit, before):
@@ -43025,6 +43019,22 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
 # order of every route registered before stays as it was.
 import routes.account_background as account_background_routes   # noqa: E402
 account_background_routes.register(app)
+
+
+# T9 (2026-12-20, view_as.py): the owner reads a person's chats, read-only; every read is logged and the person told.
+def _view_as_page():
+    html = (DASHBOARD_PATH / "view-as.html").read_text(encoding="utf-8").replace("?v=0", "?v=" + (_app_version() or "0"))
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate",
+                                       "Referrer-Policy": "no-referrer", "X-Frame-Options": "SAMEORIGIN"})
+
+
+def _view_as_brain_name(key: str) -> str:
+    return brain_label.display(_brain_root(key))
+
+
+import routes.view_as as view_as_routes   # noqa: E402
+view_as_routes.register(app, view_as_routes.ViewAsDeps(store=get_store, brain_name=_view_as_brain_name,
+                                                       member_send=_member_send, page=_view_as_page))
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

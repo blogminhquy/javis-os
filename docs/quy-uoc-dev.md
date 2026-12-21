@@ -839,6 +839,56 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   tên.
 - Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.
 
+## Nhật ký thao tác, mức dùng theo người và chủ xem như một người (C10, T9, từ 2026-12-20)
+
+Chat và Sub Brain là của riêng từng người: quản lý và Admin thấy mức dùng và nhật ký thao tác, không thấy nội dung.
+Chỉ chủ máy đọc được chat của một người, mỗi lần đọc đều ghi lại và người đó được báo.
+
+- **Cho plugin** (`server/account_activity.py`, chỉ plugin kèm app hay của gói đã cài, như `ctx.accounts`):
+  - `ctx.connection_audit(user_ids=None, since=None, limit=200)`: các lần gọi kết nối trong nhật ký hub
+    (`mcp_audit.jsonl` cộng bản xoay `.jsonl.1`), mới nhất trước, mỗi mục đúng các khoá `AUDIT_KEYS`: `ts` (giây epoch),
+    `user_id`, `connection`, `connector`, `label`, `tool`, `level` (mức hub của lượt), `kind` (đọc, ghi...), `ok`,
+    `args_keys`. Không bao giờ giá trị tham số, câu lỗi, kết quả, hay dòng terminal của chủ (`javis-terminal`, có câu
+    lệnh). Dòng không có `user_id` là của chủ (hub chỉ đóng dấu tài khoản khác), kể cả bot và việc nền của chủ; dòng
+    đóng dấu `-` (`identity.NO_ACCOUNT`, lượt không mang tài khoản nào) giữ `-`, không bao giờ thành của chủ.
+    `user_ids` None là mọi người; danh sách rỗng hay toàn mã sai là không ai. `limit` kẹp trong 1 đến 1000, `days` trong
+    1 đến 90 (0 thành 1).
+  - `ctx.usage_for(user_ids=None, days=7)`: từ `usage-events.jsonl` (khoá `who.user`, E4a), mỗi người mỗi ngày
+    `USAGE_KEYS`: `turns` (lần gọi model đã ghi; engine API ghi một lần mỗi vòng tool), `tokens_in`, `tokens_out`,
+    `cost_usd`, `estimated`, `plan_turns`, `unpriced_turns`; cộng `total` và `last_used` (dòng mức dùng mới nhất trong
+    khung, hay cuộc chat mới nhất của người đó). Chi phí: model API là Javis tự ước theo bảng giá (`estimated`); gói đăng
+    ký tính 0 (`plan_turns`), không lấy con số "tương đương" Claude Code báo; model không có trong bảng giá đếm vào
+    `unpriced_turns`. Một yêu cầu ghi lại hai lần (cùng `event_id`) chỉ đếm một; dòng `cli_detail`, `execution` và dòng
+    không nêu người bị bỏ. Ngày theo múi giờ đã đặt, tối đa 90 ngày.
+  - Cả hai đọc file từ cuối lên và dừng ở đầu khung giờ (`_lines_backwards`, chừa `_ORDER_SLACK_S` cho dòng ghi lệch),
+    nên lịch sử dài không tốn gì. Hợp đồng plugin (`plugin_api.contract()["activity"]`) ghi các khoá này.
+- **Chủ xem như một người** (`server/view_as.py`, route ở `server/routes/view_as.py`, lớp `owner`, route tự kiểm chủ
+  lần nữa): `GET /accounts/{id}/sessions` (danh sách chat của người đó, trang theo `next`) và
+  `GET /accounts/{id}/sessions/{session_id}/messages` (chữ của người và của Javis, không dòng tool; trang cũ hơn theo
+  con trỏ `before` mà trang trước trả, vì một trang có thể toàn dòng bị bỏ). Lọc tin dùng chung
+  `member_chat.visible_messages` với trang của chính người đó (`/me/sessions`), để hai bên không lệch nhau. Đọc thẳng kho phiên, không dùng
+  `Principal.acting_as`: người đọc vẫn là chủ. Tài khoản không có, mã của chủ, chat không phải của người đó: 404. Tài
+  khoản bị khoá vẫn xem được; không cần nhà cấp quyền (D12 chỉ đóng cửa của tài khoản).
+  - Đọc có tác dụng phụ mà cookie phiên là SameSite=lax, nên cả ba route từ chối yêu cầu do trang khác khởi xướng
+    (`Sec-Fetch-Site` là `cross-site` hay `same-site`, `web_security.started_elsewhere`): hai route dữ liệu trả 403,
+    không ghi gì, không báo ai; `/view-as` trả một trang ngắn có một nút mở lại trang xem từ chính Javis. Thiếu header
+    (curl, CLI), `none` (gõ địa chỉ) và `same-origin` vẫn qua. `SIDE_EFFECT_GET` chỉ so đường dẫn cố định nên không dùng.
+  - Mỗi lần đọc (danh sách hay một trang tin) ghi `viewed_as` vào nhật ký bảo mật (`user` là người bị xem, `detail` là
+    `owner read list` hay `owner read chat:<id>`). Lần bị từ chối không ghi.
+  - Người đó nhận thông báo trong chuông của mình (`inbox.add(..., user_id=...)`, chưa đọc, `source: "view_as"`), tối
+    đa một lần mỗi giờ (`NOTICE_EVERY_S`, giữ trong bộ nhớ, cộng khoá dedup theo giờ đồng hồ để khởi động lại không gửi
+    thêm trong cùng giờ). Giờ chỉ được đánh dấu sau khi thư đã vào chuông: ghi chuông lỗi thì lần đọc sau thử lại.
+    Ghi nhật ký bảo mật lỗi thì chỉ in ra stderr, lần đọc vẫn chạy. Ngôn ngữ là của người đó (lựa chọn đã lưu, rồi ngôn ngữ lúc tạo tài khoản, rồi của máy), không
+    bao giờ là ngôn ngữ trang của chủ. Trang đang mở của họ được làm mới chuông qua `_member_send`.
+  - Chỉ đọc: không route nào gửi, sửa, đổi tên, xoá hay đánh dấu đã đọc thay người khác.
+  - Trang xem: `GET /view-as?id=<mã>` (`dashboard/view-as.html`, `view-as.js`, `view-as.css`), trang riêng như trang đặt
+    mật khẩu: danh sách và chat cạnh nhau trên máy tính, từng cái một (có nút quay lại) từ 860px trở xuống; tin hiện như
+    chữ thường. Gói quản lý người dùng mở trang này bằng link (tab mới hay khung cùng nguồn; trang gửi
+    `X-Frame-Options: SAMEORIGIN`).
+  - File trong Sub Brain riêng của người đó: chủ đã mở được mọi brain (Sub Brain riêng chỉ của người đó và chủ,
+    `own_sub_brain.py`), nên không cần gì mới. Việc mở brain không ghi `viewed_as`.
+- Test: `tests/python/test_audit_view_as.py`, `tests/js/test_view_as.js`.
+
 ## Người trong nhóm chat team (G1, từ 2026-12-17)
 
 Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được người (tài khoản không phải chủ) vào nhóm; lõi nằm ở

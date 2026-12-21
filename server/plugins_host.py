@@ -598,6 +598,29 @@ class PluginContext:
         """call_tool for a plain (sync) webhook event handler, which runs in a worker thread."""
         return plugin_tool_calls.call_sync(name, args, self.vault_root, timeout)
 
+    # ---- what accounts did, without what they said (C10, 2026-12-20, account_activity.py) ----
+    # For the plugin that manages people: managers and Admins see usage and an action log, never content.
+
+    def connection_audit(self, user_ids=None, since=None, limit: int = 200) -> list:
+        """Connection calls from the hub audit, newest first: [{ts, user_id, connection, connector, label, tool, level,
+        kind, ok, args_keys}]. `user_ids` a list of account ids ("owner" for the owner; None for all), `since` epoch
+        seconds or an ISO time, `limit` 1 to 1000. Never the arguments' values, the error text or the result.
+        Only for a bundled plugin or a plugin of an installed pack."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may read the action log")
+        import account_activity
+        return account_activity.connection_audit(user_ids, since, limit)
+
+    def usage_for(self, user_ids=None, days: int = 7) -> dict:
+        """Per account per day model calls, tokens and cost over the last `days` days (1 to 90), with `last_used`:
+        {"from", "to", "accounts": {id: {"days": {day: {...}}, "total": {...}, "last_used"}}}. `cost_usd` is Javis's
+        estimate from its price table (`estimated`) for API models and 0 for subscription plans (`plan_turns`).
+        Only for a bundled plugin or a plugin of an installed pack."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may read usage")
+        import account_activity
+        return account_activity.usage_for(user_ids, days)
+
     def register_permission_provider(self, provider: Callable, kinds=None) -> None:
         """Answer "may this account do this" for accounts that are not the owner (access.py).
 
