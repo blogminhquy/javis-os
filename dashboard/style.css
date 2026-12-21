@@ -6525,3 +6525,20 @@ select.bp-parent { cursor: pointer; }
 #executionDialog input { width: 100%; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);
   font-size: 16px; color: var(--text); padding: 10px; margin-top: 6px; }
 #executionDialog a { color: var(--link-ink); }
+
+/* Cloud setup uses the same theme and composer controls as project settings. */
+#executionNote button { background: transparent; border: 0; color: var(--link-ink); font: inherit; cursor: pointer; text-decoration: underline; }
+#cloudSetup { width: min(412px, 92vw); max-height: 86dvh; padding: 22px; margin: auto; border-radius: 18px;
+  background: var(--bg2); color: var(--text); border: 1px solid var(--border); overflow: auto; overflow-wrap: anywhere; }
+#cloudSetup::backdrop { background: rgb(0 0 0 / .5); }
+#cloudSetup h2 { font-size: 19px; margin: 0; }
+#cloudSetup p { margin: 10px 0 16px; color: var(--text2); line-height: 1.5; }
+#cloudSetup strong { display: block; font-size: 15px; margin-bottom: 12px; }
+#cloudSetup a { display: block; color: var(--link-ink); padding-block: 8px; }
+#cloudSetup label { display: block; margin: 12px 0; font-size: 14px; }
+#cloudSetup input, #cloudSetup button { width: 100%; min-height: 44px; margin-top: 8px; border-radius: 10px; font-size: 16px;
+  background: var(--bg); color: var(--text); padding: 10px; border: 1px solid var(--border); white-space: normal; }
+#cloudSetup button { cursor: pointer; }
+#cloudSetup button:hover { background: var(--bg3); }
+#cloudSetup button.cloud-primary { background: var(--accent-solid); color: var(--on-accent, #111); font-weight: 600; }
+#cloudSetup button:disabled { opacity: .55; cursor: default; }

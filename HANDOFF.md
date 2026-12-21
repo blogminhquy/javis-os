@@ -2,6 +2,14 @@
 
 Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Đã tích hợp main đến `7e30f7df` trên nhánh tính năng và mở [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649). Không thay đổi dependency sản phẩm hay VERSION.
 
+## Thiết lập trong dashboard sau 0.781.2
+
+[PR #2655](https://github.com/blogminhquy/javis-os/pull/2655) đã đưa bộ chọn vào bản 0.781.2. Nhánh `feature/cloud-setup-dashboard` bổ sung thiết lập theo từng chat. Xem [hướng dẫn](docs/dev/cloud-local-execution.md). Cấu hình quản trị vẫn được tôn trọng. Khi chưa đặt biến môi trường, chủ dashboard có thể kiểm tra Cloud và chọn dùng sau khi kết quả khớp. Không tự gửi bản nháp.
+
+- Kiểm tra bằng `python tests/run.py test_cloud_ github project_repos test_route_access windows_no_console loop_blocking_budget --jobs 4 -v` và `python tests/run.py --js --jobs 4 -v`. Kiểm thử riêng bằng Chromium ở 320, 390 và 1440 px dùng dịch vụ giả lập. Luồng HTTP, SQLite, kiểm tra trùng phiên, tiếp tục hai lượt và dọn sau khi xóa chat có trong `tests/python/test_cloud_setup.py`.
+- Xác minh bằng phản hồi của model. Không có API xác nhận model thật trong phiên Claude hosted. CLI của Claude chỉ nhận tin, phải xác nhận phản hồi từ web. Phiên Codex trống chưa có dự án không chứng minh Cloud đã mở đúng mã. Không coi việc đăng nhập thành công là nghiệm thu checkout.
+- Khi cần ngừng sử dụng, chọn Local trước khi gửi hoặc mở chat mới. Quản trị viên có thể tắt cờ của hãng một cách tường minh. Giữ cơ sở dữ liệu khi quay lại bản trước và không tự gửi lại yêu cầu đang chờ kết quả.
+
 ## Kiểm tra sau khi phát hành 0.781.0
 
 [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649) đã vào main tại `ec29199a`, bản phát hành `e0c6fabd`. Các thay đổi sau đây thuộc nhánh riêng `fix/cloud-live-preflight`. Bộ chọn hiển thị mặc định trên bản mới. Không cần chỉnh Docker. Đặt `JAVIS_CLOUD_PICKER=0` để tắt. Cloud chỉ nhận yêu cầu khi bật riêng adapter và đã xác minh môi trường.

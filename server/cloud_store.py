@@ -5,6 +5,10 @@ import time
 import uuid
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS cloud_setup (
+ id TEXT PRIMARY KEY, scope TEXT NOT NULL, state TEXT NOT NULL,
+ created REAL NOT NULL, remote TEXT, nonce TEXT, sid TEXT REFERENCES sessions(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
@@ -29,6 +33,7 @@ CREATE TABLE IF NOT EXISTS cloud_events (
 );
 """
 FIELDS = "full_name repo_id base_ref base_sha provider model_id account_ref env_ref principal target_preference effective_target github_id reasoning".split()
+SETUP_TTL = 1800
 ACTIVE = ("preparing", "submitted", "running")
 BUSY = ACTIVE + ("unknown", "needs_input")
 UPDATES = {"remote_id", "url", "head_sha", "branch", "pr", "ci", "status", "error"}
@@ -147,6 +152,11 @@ class Execution:
             now = time.time()
             if not row["locked_at"]:
                 env = row["env_ref"] or ""
+                if row["effective_target"] == "cloud" and env.startswith("ui:"):
+                    claimed_setup = c.execute("UPDATE cloud_setup SET sid=? WHERE id=? AND state='ready' "
+                                              "AND sid IS NULL AND created>?", (self.sid, env[3:], now - SETUP_TTL))
+                    if not claimed_setup.rowcount:
+                        raise Conflict("unverified")
                 if row["provider"] == "anthropic-cli" and row["effective_target"] == "cloud" and env.startswith("env_"):
                     # Keep only a digest after deletion so the same hosted session cannot leak into a new chat.
                     remote = env.partition(":")[2]
