@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.783.0] - 2026-12-21
+### Cải thiện
+- **Chat Team: mỗi tin chỉ một cộng sự trả lời, và chỉ người đó đọc ngữ cảnh.** Tin không gọi tên ai giờ đi qua bộ chia việc của trưởng nhóm: một lượt gọi nhỏ trên model việc nền, chỉ đọc tin mới, vài tin gần nhất và danh sách thành viên, rồi chọn đúng một cộng sự. Trước đây trưởng nhóm luôn trả lời bằng toàn bộ ngữ cảnh, sau đó các cộng sự khác còn có thể nhảy vào thêm.
+- **Tin dễ thì suy luận ít.** Bộ chia việc đánh giá tin dễ hay khó: câu như "cảm ơn em" chạy ở mức suy luận thấp, việc như lên kế hoạch chạy ở mức của chính cộng sự. Mức này chỉ hạ xuống, không bao giờ vượt mức đã đặt cho cộng sự.
+- **Gọi tên thẳng (@) thì bỏ qua bộ chia.** Tin đi thẳng tới cộng sự được gọi như cũ. Bộ chia việc lỗi hay chậm thì trưởng nhóm trả lời như trước, không mất câu trả lời.
+
 ## [0.782.3] - 2026-12-21
 ### Cải thiện
 - **Thẻ cộng sự gọn hơn, không còn hàng chip tag dưới tên.** Muốn xem theo tag thì chọn tag ở ô lọc "Tất cả cộng sự" phía trên. Đủ tên tag vẫn đọc được khi rê chuột vào thẻ và trong nút (i).

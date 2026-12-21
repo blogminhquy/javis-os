@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.783.0] - 2026-12-21
+### Improved
+- **Team chat: one member answers each message, and only that member reads the context.** A message that names nobody now goes through the leader's router: one small call on the background model that reads only the new message, the last few messages and the member list, then picks exactly one member. Before, the leader always answered with the whole context and other members could then join in.
+- **Easy messages think less.** The router rates each message: a "thank you" runs at a low thinking level, a planning request runs at the member's own level. The level only goes down, never above what is set for the member.
+- **Naming a member (@) skips the router.** The message goes straight to that member as before. If the router fails or is slow, the leader answers as it used to, so no answer is lost.
+
 ## [0.782.3] - 2026-12-21
 ### Improved
 - **Partner cards are tidier, with no row of tag chips under the name.** To see one tag, pick it in the "All agents" filter above the list. The full tag list still shows when you hover a card and in its (i) panel.
