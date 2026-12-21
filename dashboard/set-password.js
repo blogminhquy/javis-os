@@ -112,6 +112,8 @@
     var out = form.querySelector(".sp-out");
     if (out) out.addEventListener("click", function () {
       fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(function () {})
+        // Inside the dashboard, chat copies kept in this browser leave too (chat-cache.js, "Leaving").
+        .then(function () { return root.JavisChatCache ? root.JavisChatCache.leave() : null; }).catch(function () {})
         .then(function () { root.location.replace("/"); });
     });
     form.addEventListener("input", function () { if (!form.classList.contains("sp-paused")) err.textContent = ""; });

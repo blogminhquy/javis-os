@@ -1890,6 +1890,7 @@ const ACK_WAIT_MS = 15000, UNACKED_TTL_MS = 30 * 60 * 1000;
 const MAX_RESENDS = 3;
 function _saveUnacked() {
   try {
+    if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left()) return;   // signed out since this page loaded: keep nothing
     if (_unacked.length) localStorage.setItem(UNACKED_KEY, JSON.stringify(_unacked.slice(-10)));
     else localStorage.removeItem(UNACKED_KEY);
   } catch (e) {}
@@ -2397,6 +2398,9 @@ window.JavisWsSend = function (obj) {
 // ============================================
 function persistSession() {
   try {
+    // This browser signed out after the page loaded (chat-cache.js, "Leaving"): a message that still arrives here,
+    // in this tab before it reloads or in another tab, must not put the chat back.
+    if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left()) return;
     localStorage.setItem(SESSION_KEY, JSON.stringify({
       convo: convo.slice(-200),
       sessionId: savedSessionId,
@@ -5947,9 +5951,8 @@ if (document.getElementById("settingsBtn")) {
   });
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     await fetch("/auth/logout", { method: "POST" });
-    // Chats kept in this browser leave with the session, as the Account page's sign-out button does (console.js).
-    try { if (window.JavisChatCache) await window.JavisChatCache.clear(); } catch (e) {}
-    try { [SESSION_KEY, "javis_workspace_view", "javis_ws_last_chat"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    // Every chat copy kept in this browser leaves with the session, in every open tab (chat-cache.js, "Leaving").
+    try { if (window.JavisChatCache) await window.JavisChatCache.leave(); } catch (e) {}
     location.reload();
   });
   document.getElementById("disableAuthBtn").addEventListener("click", async (e) => {
