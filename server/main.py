@@ -19205,7 +19205,7 @@ async def _account_chat_send(user, owner_chat, text) -> tuple:
     if not await asyncio.to_thread(own):
         return False, "no longer the account's own linked chat"
     import invite_delivery
-    return await asyncio.to_thread(invite_delivery.send_text, channel, _raw_chat(channel, cid), text)
+    return await asyncio.to_thread(invite_delivery.send_text, channel, _raw_chat(channel, cid), text, uid)
 
 
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",

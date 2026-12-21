@@ -167,11 +167,14 @@ def _life(ttl) -> int:
     return max(MIN_TTL, min(MAX_TTL, life))
 
 
-def _store(user_id, token: str, reset: bool, life: int, source: str) -> dict:
+def _store(user_id, token: str, reset: bool, life: int, source: str, since=None) -> dict:
     """Check the account again, end its password and sessions when `reset`, and keep the hash of `token` as its one
-    live link. Returns what `create` returns."""
+    live link. Returns what `create` returns. `since`: the account record the link was made for (`accounts.since`);
+    a record made again under the same id meanwhile is refused (InviteError "unknown") with nothing stored."""
     with _lock:
         uid = check(user_id, reset)
+        if since is not None and abs(accounts.since(uid) - since) > 1e-6:
+            raise InviteError("unknown", reason="account made again while the link was sent", user=uid)
         if reset and accounts.get(uid)["has_password"]:
             accounts.clear_password(uid)
         now = time.time()
@@ -201,8 +204,11 @@ def create_sent(user_id, send, reset=False, ttl=None, source=""):
     sessions end, only once `send` said True: a link that was not sent leaves nothing behind, neither a token nor a
     changed account, and the account's earlier link (if any) still works. Returns {"expires", "reset"} (never the
     link) or None when it was not sent. The account is checked before sending and again after (InviteError as for
-    `create`); an account changed meanwhile gets no link, and the one sent does not work."""
-    check(user_id, reset)
+    `create`); an account changed meanwhile gets no link, and the one sent does not work. The check after is pinned
+    to the account record seen before (`accounts.since`): an account removed and made again under the same id while
+    the link was on its way is refused, so the old person's chat never holds a link to the new account."""
+    uid = check(user_id, reset)
+    since0 = accounts.since(uid)
     life = _life(ttl)
     token = secrets.token_urlsafe(32)
     try:
@@ -212,7 +218,7 @@ def create_sent(user_id, send, reset=False, ttl=None, source=""):
         sent = False
     if not sent:
         return None
-    made = _store(user_id, token, bool(reset), life, source)
+    made = _store(uid, token, bool(reset), life, source, since=since0)
     return {"expires": made["expires"], "reset": made["reset"]}
 
 

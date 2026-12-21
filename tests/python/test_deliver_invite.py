@@ -235,6 +235,64 @@ except invites.InviteError as e:
 invite_delivery._send = fake_send
 accounts.set_status("vy", accounts.ACTIVE)
 
+
+def remake_while_sending(channel, chat_id, text):
+    fake_send(channel, chat_id, text)
+    accounts.remove("vy")
+    accounts.create("vy", "Vy moi")
+    return True, ""
+
+
+accounts.set_status("vy", accounts.ACTIVE)
+accounts.set_password("vy", "dacomatkhau1")
+invite_delivery._send = remake_while_sending
+try:
+    with contextlib.redirect_stderr(err):
+        pack.create_invite("vy", reset=True, deliver="linked_chat")
+    check("4. removed and made again while sending: refused", False)
+except invites.InviteError as e:
+    check("4. removed and made again while sending: refused, the new account has no link",
+          e.code == "unknown" and not rows_of("vy") and invites.pending("vy") is None, e.code)
+invite_delivery._send = fake_send
+try:
+    invites.redeem(TOKENS[-1], "mat-khau-moi-1")
+    check("4. the link sent to the old person does not open the new account", False)
+except invites.InviteError as e:
+    check("4. the link sent to the old person does not open the new account", e.code == "invalid")
+link("vy", "telegram", "703")
+accounts.set_password("vy", "dacomatkhau1")
+
+# 6. a malformed linked_at in the store never breaks the list
+_raw = json.loads(channel_links.path().read_text(encoding="utf-8"))
+for _k, _v in _raw["links"].items():
+    if _v.get("user_id") == "lan":
+        _v["linked_at"] = "not a number" if _v["channel"] == "telegram" else {"x": 1}
+channel_links.path().write_text(json.dumps(_raw), encoding="utf-8")
+check("6. a malformed linked_at is tolerated", [r["channel"] for r in pack.linked_chats("lan")] == ["telegram", "zalo"],
+      pack.linked_chats("lan"))
+
+# 10. send_text: one message as the channel counts it, the note in the recipient's language
+import user_prefs  # noqa: E402
+user_prefs.update("lan", {"ui_lang": "en"})
+SENT.clear()
+ok, _e = invite_delivery.send_text("telegram", "700", "a" + "\U0001F600" * 3000, "lan")
+body = SENT[-1][2] if SENT else ""
+units = len(body.encode("utf-16-le")) // 2
+check("10. Telegram: cut to 3900 UTF-16 units", ok and units <= invite_delivery.REPORT_MAX["telegram"] and units > 3800,
+      units)
+check("10. ... never through an emoji", body.encode("utf-16-le").decode("utf-16-le") == body
+      and all(ord(ch) < 0xD800 or ord(ch) > 0xDFFF for ch in body))
+check("10. the note is in the recipient's language", body.endswith("(more, read the full text in the Javis bell)"),
+      body[-60:])
+user_prefs.update("lan", {"ui_lang": "vi"})
+SENT.clear()
+invite_delivery.send_text("zalo", "zlan", "b" * 5000, "lan")
+check("10. Zalo: cut to 1900 characters, note in Vietnamese", SENT and len(SENT[-1][2]) <= 1900
+      and SENT[-1][2].endswith("(còn nữa, xem đầy đủ trong chuông của Javis)"), SENT[-1][2][-60:] if SENT else "")
+SENT.clear()
+invite_delivery.send_text("telegram", "700", "ngắn thôi", "lan")
+check("10. a short text goes as it is", SENT and SENT[-1][2] == "ngắn thôi", SENT)
+
 try:
     pack.create_invite("vy", deliver="linked_chat")
     check("1. account errors still raise (has_password)", False)

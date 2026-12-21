@@ -478,10 +478,15 @@ trả về (`server/invite_delivery.py`):
   nên chưa có địa chỉ công khai thì không tạo gì (`no_public_address`).
 - `invites.create_sent`: chỉ lưu token, và với `reset` chỉ xoá mật khẩu cùng các phiên, SAU KHI đã gửi được. Không gửi
   được thì không còn token nào, mật khẩu cũ còn nguyên, link cũ vẫn dùng được. Tài khoản đổi trong lúc gửi (bị khoá)
-  thì không lưu gì và ném `InviteError` như `create`.
+  thì không lưu gì và ném `InviteError` như `create`. Bản ghi tài khoản được ghim từ trước khi gửi
+  (`accounts.since`): id bị xoá rồi tạo lại trong lúc gửi thì bị từ chối (`unknown`), không lưu gì.
 - Tin đi thẳng qua Bot API, chữ thường, tắt xem trước link (dịch vụ bot không tải địa chỉ). Không ghi vào phiên chat
   dashboard của chat đã gắn, chuông của chủ, hộp thư khách hay nhật ký nào; nhật ký bảo mật chỉ ghi kênh
   (`invite_delivered`, `invite_not_delivered`), không ghi link hay mã chat. Tin theo ngôn ngữ của chính tài khoản.
+- Gọi có `deliver` là CHẶN chờ mạng (tối đa 15 giây mỗi chat thử). Route HTTP đồng bộ của plugin chạy trong luồng
+  phụ nên gọi thẳng được; từ mã async, và từ handler công cụ (handler đồng bộ chạy ngay trên vòng sự kiện), phải gọi
+  qua `await asyncio.to_thread(ctx.create_invite, id, reset, "linked_chat")`. Lõi không tự đẩy handler công cụ đồng bộ
+  ra luồng phụ: đổi vậy là đổi cách chạy của mọi plugin đang có.
 - `ctx.linked_chats(id)` trả `[{"channel", "label"}]`, mỗi kênh một dòng, đúng những chat ở trên, không mã chat hay tên.
 - `ctx.notify_account(id, title, text, level="info")`: một mẩu trong chuông của đúng tài khoản đó (`inbox.add` với
   `user_id`), `level` là `info`, `important` hay `urgent`, chữ do gói dịch sẵn. Chủ, tài khoản không tồn tại, mức khác

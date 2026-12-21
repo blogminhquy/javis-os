@@ -695,7 +695,11 @@ class PluginContext:
         (`linked_chats`) and the plugin never sees it. Sent: {"delivered": "telegram" | "zalo", "expires", "reset"},
         no `url_path`. Not sent: {"delivered": "", "reason": "no_linked_chat" | "no_public_address" | "send_failed"}
         and nothing changed (no link made, the password of a reset kept, the earlier link still working); the link is
-        never handed back instead. With a reset the password and sessions end only once the link was sent."""
+        never handed back instead. With a reset the password and sessions end only once the link was sent.
+
+        With `deliver` this call BLOCKS on the network (up to 15 seconds per chat it tries). From a sync HTTP route
+        handler that is fine (it runs in a worker thread). From async code, and from a tool handler (sync tool handlers
+        run on the event loop), call it as `await asyncio.to_thread(ctx.create_invite, id, reset, "linked_chat")`."""
         self._account_manager("make invite links")
         if deliver not in (None, "", "linked_chat"):
             raise ValueError("deliver must be None or 'linked_chat'")

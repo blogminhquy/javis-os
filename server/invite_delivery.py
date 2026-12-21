@@ -39,7 +39,8 @@ DELIVER_LINKED_CHAT = "linked_chat"
 LABELS = {"telegram": "Telegram", "zalo": "Zalo"}
 ORDER = ("telegram", "zalo")
 SEND_TIMEOUT = 15.0
-REPORT_MAX = {"telegram": 3900, "zalo": 1900}    # characters of one message (Telegram takes 4096, Zalo about 2000)
+# One message: Telegram takes 4096 UTF-16 code units, Zalo about 2000 characters (counted as `_units` does).
+REPORT_MAX = {"telegram": 3900, "zalo": 1900}
 _SECTION = {"telegram": "telegram", "zalo": "zalo_bot"}
 
 
@@ -74,9 +75,18 @@ def _chats(user_id) -> list:
                 and str(r.get("chat_id")) not in owners]
         if not mine or not access.channel_allowed(uid, channel):
             continue
-        for r in sorted(mine, key=lambda r: -int(r.get("linked_at") or 0)):
+        for r in sorted(mine, key=_linked_at, reverse=True):
             out.append({"channel": channel, "chat_id": str(r["chat_id"])})
     return out
+
+
+def _linked_at(row) -> float:
+    """When a chat was linked, 0 for a value that is not a finite number (a hand-edited store)."""
+    try:
+        t = float(row.get("linked_at") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return t if t == t and abs(t) != float("inf") else 0.0
 
 
 def linked_chats(user_id) -> list:
@@ -99,12 +109,37 @@ def public_base() -> str:
         return ""
 
 
+def _language(user_id) -> str:
+    """The account's own interface language, "" when it cannot be told (lang_registry then picks the default)."""
+    if not user_id:
+        return ""
+    try:
+        return (localefmt.job_languages(user_id) or {}).get("interface") or ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _units(text: str, channel: str) -> int:
+    """Length as the channel counts it: Telegram counts UTF-16 code units, Zalo characters."""
+    return len(text.encode("utf-16-le")) // 2 if channel == "telegram" else len(text)
+
+
+def _cut(text: str, limit: int, channel: str) -> str:
+    """The longest start of `text` within `limit` units of the channel. Cut between code points, so a character
+    outside the basic plane (an emoji, two UTF-16 units) is never split."""
+    if channel != "telegram":
+        return text[:max(0, limit)]
+    used = 0
+    for i, ch in enumerate(text):
+        used += 2 if ord(ch) > 0xFFFF else 1
+        if used > limit:
+            return text[:i]
+    return text
+
+
 def message(user_id, link: str, life: int, reset: bool) -> str:
     """The text sent with the link, in the account's own language."""
-    try:
-        lang = (localefmt.job_languages(user_id) or {}).get("interface") or ""
-    except Exception:  # noqa: BLE001
-        lang = ""
+    lang = _language(user_id)
     days = max(1, round(int(life) / 86400))
     if reset:
         vi = (f"Mật khẩu Javis của bạn vừa được đặt lại. Mở link này để đặt mật khẩu mới (dùng một lần, hết hạn sau "
@@ -147,11 +182,11 @@ def _send(channel, chat_id, text) -> tuple:
     return False, f"HTTP {getattr(r, 'status_code', '?')}"
 
 
-def send_text(channel, chat_id, text) -> tuple:
+def send_text(channel, chat_id, text, user_id="") -> tuple:
     """A background report of an account to its own linked chat (C11 fix of C7, 2026-12-20): the text as plain text,
     cut to what one message of that channel holds (the full text stays in the account's bell). The caller has checked
-    that the chat is the account's own; this checks the bot. (ok, short error), never raises. Blocking: call it from a
-    worker thread (main._account_chat_send)."""
+    that the chat is the account's own; this checks the bot. The note on a cut text is in `user_id`'s own language.
+    (ok, short error), never raises. Blocking: call it from a worker thread (main._account_chat_send)."""
     try:
         import channel_context
         body = channel_context.strip_control_blocks(str(text or "")).strip()
@@ -162,10 +197,11 @@ def send_text(channel, chat_id, text) -> tuple:
     if not _bot(channel):
         return False, "bot off"
     cap = REPORT_MAX.get(channel, 1900)
-    if len(body) > cap:
-        more = localefmt.chu("... (còn nữa, xem đầy đủ trong chuông của Javis)",
-                             "... (more, read the full text in the Javis bell)")
-        body = body[:cap - len(more) - 2].rstrip() + "\n\n" + more
+    if _units(body, channel) > cap:
+        more = lang_registry.chon_ban_dich(_language(user_id), {
+            "vi": "... (còn nữa, xem đầy đủ trong chuông của Javis)",
+            "en": "... (more, read the full text in the Javis bell)"})
+        body = _cut(body, cap - _units(more, channel) - 2, channel).rstrip() + "\n\n" + more
     try:
         return _send(channel, chat_id, body)
     except Exception as e:  # noqa: BLE001
