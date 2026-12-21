@@ -1911,7 +1911,7 @@
   "cb.group_typing": "Show \"typing...\" in groups when the bot is about to reply",
   "cb.hint_group_typing": "Personal Zalo only. In a group the bot shows \"typing...\" only after it has decided to answer (it was called, or the judge chose to speak up), and keeps it until the reply is sent. A message the bot reads and leaves alone shows nothing, so the group never sees typing that leads nowhere. Private chats always show it, as before.",
   "cb.pancake_only": "Only reply to Pancake private chats with these tags",
-  "cb.hint_pancake_only": "Separate tag names with commas. One match is enough. Leave blank to disable. Requires Pancake chat 1.3.2 or later. With an older pack the bot stays silent while filtering.",
+  "cb.hint_pancake_only": "Separate tag names with commas. One match is enough. Leave blank to disable. Requires Pancake chat 1.3.3 or later. With an older pack the bot stays silent while filtering.",
   "cb.skip_tags": "Never answer chats with these Zalo tags",
   "cb.hint_skip_tags": "Tick the tags you set in the Zalo app (for example Family, Friends, Work). In a chat carrying one of them the bot stays completely silent; its messages still reach the Inbox as usual. A chat you gave its own exception follows that exception. In every other chat the bot still sees the chat's tags, so it knows who it is talking to. A tag changed in Zalo reaches the bot within about a minute.",
   "cb.ph_skip_tags": "Other tags, separated by commas",

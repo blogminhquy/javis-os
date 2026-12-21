@@ -1911,7 +1911,7 @@
   "cb.group_typing": "Hiện \"đang soạn tin...\" trong nhóm khi bot sắp trả lời",
   "cb.hint_group_typing": "Chỉ áp dụng cho Zalo cá nhân. Trong nhóm, bot chỉ bật dòng \"đang soạn tin...\" sau khi đã quyết định trả lời (được gọi tên, hoặc bộ phán xử chọn lên tiếng), và giữ tới lúc gửi xong. Tin bot đọc rồi im thì không hiện gì, nên nhóm không thấy cảnh đang soạn rồi thôi. Chat riêng luôn hiện như trước.",
   "cb.pancake_only": "Pancake chỉ trả lời tin riêng có nhãn",
-  "cb.hint_pancake_only": "Nhập tên nhãn cách nhau bằng dấu phẩy. Có một nhãn trùng là đủ. Để trống để bỏ lọc. Cần gói Pancake hội thoại 1.3.2 trở lên. Với gói cũ, bot sẽ im khi bật lọc.",
+  "cb.hint_pancake_only": "Nhập tên nhãn cách nhau bằng dấu phẩy. Có một nhãn trùng là đủ. Để trống để bỏ lọc. Cần gói Pancake hội thoại 1.3.3 trở lên. Với gói cũ, bot sẽ im khi bật lọc.",
   "cb.skip_tags": "Không trả lời các cuộc chat có tag Zalo",
   "cb.hint_skip_tags": "Tick các tag bạn đã gắn trong app Zalo (ví dụ Gia đình, Bạn bè, Công ty). Cuộc chat mang một trong các tag này thì bot im hoàn toàn, tin vẫn vào Hòm thư như thường. Cuộc chat bạn đã đặt ngoại lệ riêng vẫn theo ngoại lệ đó. Với các cuộc chat khác, bot vẫn được biết tag của cuộc chat để hiểu mình đang nói với ai. Đổi tag trong Zalo thì khoảng một phút sau bot thấy.",
   "cb.ph_skip_tags": "Tag khác, cách nhau bằng dấu phẩy",
