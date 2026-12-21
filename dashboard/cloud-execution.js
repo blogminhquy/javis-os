@@ -145,6 +145,34 @@
     }
     if (active() && run.ci) note.append(" · CI " + run.ci);
   }
+  function resultPanel(d, action) {
+    const id = sid(), rid = run.run_id, k = key();
+    const branch = document.createElement("input"), sha = document.createElement("input");
+    const hint = document.createElement("p");
+    for (const [input, name, value] of [[branch, "branchName", run.branch], [sha, "sha", run.head_sha]]) {
+      input.placeholder = t(name); input.setAttribute("aria-label", t(name));
+      input.value = value || ""; input.readOnly = !!value; d.append(input);
+    }
+    hint.textContent = run.head_sha ? "CI · " + run.ci : t("noRef"); d.append(hint);
+    const submit = async create => {
+      if (key() !== k || rid !== run.run_id) return;
+      try {
+        const resp = await fetch(endpoint(id) + "/result", {method: "POST", headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({brain: brain(), run_id: rid, branch: branch.value.trim(), sha: sha.value.trim(), create})});
+        const result = await resp.json();
+        if (k !== key() || rid !== run.run_id) return;
+        if (!result.ok) { show(result.code || "repo"); return; }
+        Object.assign(run, result); render(); dialog();
+      } catch (_) { if (k === key()) show("network"); }
+    };
+    action(t("verify"), () => submit(false));
+    if (!run.head_sha) return;
+    const a = document.createElement("a");
+    a.href = "https://github.com/" + binding.full_name + (run.pr ? "/pull/" + run.pr + "/files" : "/commit/" + run.head_sha);
+    a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = run.pr ? "PR #" + run.pr : t("diff");
+    d.append(a);
+    if (!run.pr && enabled) action(t("draftPR"), () => submit(true));
+  }
   function dialog() {
     if (!active() || pending) return;
     let d = $("executionDialog");
@@ -162,6 +190,7 @@
     }
     if (locked()) {
       const hint = document.createElement("p"); hint.textContent = t("explain"); d.append(hint);
+      if (where() === "cloud" && run.remote_id) resultPanel(d, action);
       action(t("stay"), () => {});
       action(t("another"), () => {
         const old = binding;

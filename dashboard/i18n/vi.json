@@ -1,4 +1,10 @@
 {
+  "execution.branchName": "Nhánh kết quả trên GitHub",
+  "execution.sha": "SHA đầy đủ của commit",
+  "execution.noRef": "Chưa có nhánh kết quả đã xác minh.",
+  "execution.verify": "Kiểm tra trên GitHub",
+  "execution.diff": "Xem thay đổi",
+  "execution.draftPR": "Tạo PR nháp",
   "execution.project": "Chọn dự án",
   "execution.settings": "Cài đặt dự án",
   "execution.locked": "Phiên này đã khóa cấu hình",

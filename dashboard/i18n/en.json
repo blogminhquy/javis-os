@@ -1,4 +1,10 @@
 {
+  "execution.branchName": "Result branch on GitHub",
+  "execution.sha": "Full commit SHA",
+  "execution.noRef": "No verified result branch yet.",
+  "execution.verify": "Verify on GitHub",
+  "execution.diff": "View changes",
+  "execution.draftPR": "Create draft PR",
   "execution.project": "Choose project",
   "execution.settings": "Project settings",
   "execution.locked": "Session settings locked",

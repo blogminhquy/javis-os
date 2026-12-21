@@ -6522,3 +6522,6 @@ select.bp-parent { cursor: pointer; }
   #executionPlace, #executionProject { min-height: 44px; }
   .hud-voice:has(#executionProject) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
 }
+#executionDialog input { width: 100%; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);
+  font-size: 16px; color: var(--text); padding: 10px; margin-top: 6px; }
+#executionDialog a { color: var(--link-ink); }

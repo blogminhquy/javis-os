@@ -4,6 +4,7 @@ import time
 import uuid
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
  sid TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
  binding_id TEXT UNIQUE NOT NULL, owner TEXT NOT NULL, brain TEXT NOT NULL,

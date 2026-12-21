@@ -100,9 +100,27 @@ def register(app, brain_key, resolve, ready, busy):
             m = config.read_settings().get("model", {})
             route = resolve(m, store.get_session(sid))
             pick = make_pick(db, data, m, route) if data.get("full_name") else None
-            return dict(ok=True, binding=public(db.select(pick, data["revision"])))
+            recipe = ""
+            if pick and pick["env_ref"]:
+                from cloud_results import remember_setup
+                recipe = remember_setup(db, pick)
+            return dict(ok=True, recipe=recipe, binding=public(db.select(pick, data["revision"])))
         except (cs.Conflict, repos.RepoError, GitHubError) as e:
             return error(e, current)
+
+    @r.post("/github/session/{sid}/execution/result")
+    def result(sid: str, data: dict):
+        import cloud_results
+        db = cs.Execution(get_store(), sid, brain_key(data.get("brain") or "brain"))
+        try:
+            create = data.get("create") is True
+            if create and not policy.enabled("picker"):
+                raise cs.Conflict("disabled")
+            result = cloud_results.update(db, str(data.get("run_id")), str(data.get("branch")),
+                                          str(data.get("sha")), create)
+            return dict(ok=True, **result)
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return error(exc)
 
     app.include_router(r)
 
