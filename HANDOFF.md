@@ -5,3 +5,5 @@ Evidence uses isolated development data. No provider sandbox or production secre
 
 - 0. Checked CLI help and official docs. Installed Codex alpha lacks exec Cloud. Stable 0.179.0 uses --env and supports exec resume --cloud. Claude 2.1.353 supports --cloud but is signed out. No verified sandbox, keep remote submission disabled unless explicitly configured.
 - 1. Red test with python tests/python/test_cloud_execution.py, missing cloud_store. Next add transactional selection and dispatch.
+- Baseline python tests/run.py github --jobs 4 and project_repos passed 23 + 2 files.
+- 1. SessionStore migration, admission, owner routes and guards added. Three execution and two policy cases passed. test_cloud_http.py passed against fixture GitHub with real Git develop worktree. Route access test caught sorting, corrected via its --update command. Next integrate composer.

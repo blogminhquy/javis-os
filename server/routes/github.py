@@ -41,7 +41,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -107,7 +107,8 @@ def _root(brain: str) -> str:
 
 
 def _make_router() -> APIRouter:
-    r = APIRouter()
+    from routes.cloud import protect
+    r = APIRouter(dependencies=[Depends(protect)])
 
     @r.get("/github/status")
     async def gh_status():

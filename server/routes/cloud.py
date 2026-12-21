@@ -1,0 +1,125 @@
+"""Execution routes share the existing GitHub connection and dashboard owner policy."""
+import re
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+import cloud_policy as policy
+import cloud_store as cs
+import coding_store
+import config
+import github_repos as repos
+import plan_accounts
+from github_api import GitHubError
+from sessions import get_store
+
+
+def public(b):
+    return {k: b[k] for k in ("full_name", "base_ref", "provider", "model_id", "revision", "locked_at",
+                              "target_preference", "effective_target", "account_ref") if k in b}
+
+
+def error(e, current=None):
+    return JSONResponse({"ok": False, "code": str(e) if isinstance(e, cs.Conflict) else "repo",
+                         "binding": public(current or {})}, status_code=409)
+
+
+def make_pick(db, data, mcfg, route):
+    provider, _, _, model = route
+    name = repos.norm_full_name(data["full_name"])
+    pref = data.get("target_preference", "auto")
+    where = policy.target(provider, pref)
+    if (provider, model or "", where) != (data.get("provider"), data.get("model_id"), data.get("effective_target")):
+        raise cs.Conflict("model")
+    if coding_store.thu_muc_cua_phien(db.sid):
+        raise cs.Conflict("context")
+    client = repos.client()
+    repo = client.repo(name)
+    branch = repos.norm_branch(data.get("base_ref") or repo.get("default_branch"))
+    sha = client.branch_sha(name, branch)
+    if (not repo.get("id") or repo.get("full_name", "").lower() != name.lower()
+            or not re.fullmatch("[0-9a-f]{40}", sha or "")):
+        raise cs.Conflict("repo")
+    account = plan_accounts.current(mcfg, provider)
+    if data.get("account_ref") != account:
+        raise cs.Conflict("account")
+    env = ""
+    if where == "cloud":
+        try:
+            _, _, env = policy.verified(provider, account, model, name, branch, sha)
+        except cs.Conflict:
+            pass  # A draft can outlive a login. Recheck before dispatch.
+    return dict(full_name=name, base_ref=branch, base_sha=sha, repo_id=repo["id"], provider=provider,
+                model_id=model or "", account_ref=account, env_ref=env, github_id=repos.user_id(),
+                target_preference=pref, effective_target=where,
+                reasoning=db.store.get_session(db.sid).get("pinned_reasoning") or "")
+
+
+def register(app, brain_key, resolve, ready, busy):
+    r = APIRouter()
+
+    @r.get("/github/execution")
+    def capability(provider: str = "", model: str = "", repo: str = "", branch: str = ""):
+        m = config.read_settings().get("model", {})
+        cap = policy.capability(provider, model, m, repo, branch)
+        if provider and not ready(m, provider):
+            cap["reason"] = "unavailable"
+        return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
+                    providers=[p for p in policy.PROVIDERS if policy.supports(p)])
+
+    @r.get("/github/session/{sid}/execution")
+    def read(sid: str, brain: str, after: int = 0, run_id: str = ""):
+        db = cs.Execution(get_store(), sid, brain_key(brain))
+        try:
+            b = db.get()
+            run = db.recent() if b else {}
+            rid = run_id or run.get("run_id")
+            return dict(ok=True, binding=public(b), run=run, events=db.events(rid, after) if rid else [])
+        except cs.Conflict as e:
+            return error(e)
+
+    @r.put("/github/session/{sid}/execution")
+    def select(sid: str, data: dict):
+        store = get_store()
+        brain = brain_key(data.get("brain") or "brain")
+        db = cs.Execution(store, sid, brain)
+        current = {}
+        try:
+            if not policy.enabled("picker") and data.get("full_name"):
+                raise cs.Conflict("disabled")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", sid):
+                raise cs.Conflict("scope")
+            if not store.get_session(sid):
+                store.create_session(session_id=sid, brain=brain)
+            current = db.get()
+            if current.get("locked_at") or busy(sid):
+                raise cs.Conflict("locked")
+            if current.get("revision", 0) != data.get("revision"):
+                raise cs.Conflict("stale")
+            m = config.read_settings().get("model", {})
+            route = resolve(m, store.get_session(sid))
+            pick = make_pick(db, data, m, route) if data.get("full_name") else None
+            return dict(ok=True, binding=public(db.select(pick, data["revision"])))
+        except (cs.Conflict, repos.RepoError, GitHubError) as e:
+            return error(e, current)
+
+    app.include_router(r)
+
+
+async def protect(request: Request):
+    """Legacy mutation endpoints must not alter a selected or locked execution."""
+    from fastapi import HTTPException
+    sid = request.path_params.get("sid")
+    if not sid:
+        return
+    store = get_store()
+    if store.session_user(sid) != "owner":
+        raise HTTPException(403, "scope")
+    b = cs.binding(store, sid)
+    if not b.get("full_name"):
+        return
+    if request.method != "GET":
+        path = request.url.path
+        if (cs.blocks_local(store, sid) or path.endswith(("/repos", "/detach", "/base", "/pin"))
+                or path.endswith("/" + sid)):
+            raise HTTPException(409, {"code": "locked", "binding": public(b)})

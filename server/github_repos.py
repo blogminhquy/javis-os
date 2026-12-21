@@ -1003,7 +1003,14 @@ def prepare(brain: str, brain_root: str, full_names: List[str]) -> List[str]:
         n = norm_full_name(fn)
         if n.lower() in {o.lower() for o in out}:
             continue
-        out.append(ensure_clone(brain, brain_root, n)["full_name"])
+        import cloud_policy
+        if cloud_policy.enabled("picker"):
+            try:
+                out.append(norm_full_name(client().repo(n)["full_name"]))
+            except GitHubError as exc:
+                raise RepoError(_c(f"Không đọc được {n}", f"Cannot read {n}")) from exc
+        else:
+            out.append(ensure_clone(brain, brain_root, n)["full_name"])
     return out
 
 

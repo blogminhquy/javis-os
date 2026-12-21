@@ -860,6 +860,8 @@ class SessionStore:
             self._conn.executescript(_READ_SQL)
             self._conn.executescript(_USERS_SQL)
             self._conn.executescript(_PREFS_SQL)
+            import cloud_store
+            self._conn.executescript(cloud_store.SCHEMA)
             if not had_read:
                 # Chats from before the upgrade count as read, so the history does not light up all at once.
                 self._conn.execute("INSERT OR IGNORE INTO session_read(session_id, read_at) "

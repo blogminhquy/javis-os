@@ -1,0 +1,119 @@
+"""Choose a destination before entering any Local turn machinery."""
+import asyncio
+import cloud_store as cs
+
+
+def dispatch(db, pick, revision, request_id, prompt, publish):
+    run = db.accept(pick, revision, request_id)
+    if run.get("duplicate"):
+        return True
+    if pick["effective_target"] == "local":
+        return False
+    db.store.append_message(db.sid, "user", prompt, client_msg_id=request_id)
+    start_remote(db, pick, run, prompt, publish)
+    return True
+
+
+_tasks = set()
+
+
+def start_remote(db, pick, run, prompt, publish):
+    from cloud_process import execute
+    task = asyncio.create_task(execute(db, pick, run, prompt, publish))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+def verify(db, pick, snapshot, route, mcfg, inherited, payload):
+    import coding_store
+    import github_repos as repos
+    import cloud_policy as policy
+    import plan_accounts
+
+    if not isinstance(snapshot, dict) or not pick.get("full_name"):
+        raise cs.Conflict("stale")
+    if not policy.enabled("picker") and not (pick["locked_at"] and pick["effective_target"] == "local"):
+        raise cs.Conflict("disabled")
+    if any(snapshot.get(k) != pick[k] for k in ("revision", "provider", "model_id", "effective_target",
+                                                "full_name", "base_ref", "account_ref")):
+        raise cs.Conflict("stale")
+    provider = pick["provider"]
+    if (provider, pick["model_id"]) != (route[0], route[3] or ""):
+        raise cs.Conflict("model")
+    if (policy.target(provider, pick["target_preference"]) != pick["effective_target"]
+            or plan_accounts.current(mcfg, provider) != pick["account_ref"]):
+        raise cs.Conflict("account")
+    if payload.get("voice") or payload.get("action") not in (None, "", "chat"):
+        raise cs.Conflict("context")
+    if not pick["locked_at"] and (coding_store.thu_muc_cua_phien(db.sid)
+                                  or set(inherited) - {pick["full_name"]}):
+        raise cs.Conflict("context")
+    if pick["effective_target"] == "cloud":
+        if any(payload.get(k) for k in ("attachments", "files", "origin_chat", "wf_run")):
+            raise cs.Conflict("context")
+        if payload.get("message", "").strip() != payload.get("execution_text", "").strip():
+            raise cs.Conflict("context")
+        if len(payload["message"]) > 32000:
+            raise cs.Conflict("size")
+        _, _, env = policy.verified(provider, pick["account_ref"], pick["model_id"],
+                                    pick["full_name"], pick["base_ref"], pick["base_sha"])
+        if env != pick["env_ref"]:
+            raise cs.Conflict("stale")
+    if repos.user_id() != pick["github_id"]:
+        raise cs.Conflict("account")
+    client = repos.client()
+    if client.repo(pick["full_name"]).get("id") != pick["repo_id"]:
+        raise cs.Conflict("repo")
+    if not pick["locked_at"] and client.branch_sha(pick["full_name"], pick["base_ref"]) != pick["base_sha"]:
+        raise cs.Conflict("ref_changed")
+
+
+def prepare_local(db, pick, root):
+    import github_repos as repos
+    if not pick["locked_at"]:
+        repos._set_session_base(db.sid, pick["full_name"], pick["base_ref"])
+    repos.add(db.sid, db.brain, root, pick["full_name"])
+    repos.revive_worktrees(db.sid, db.brain)
+    attached = repos.session_repos(db.sid, db.brain)
+    if (len(attached) != 1 or attached[0]["full_name"] != pick["full_name"]
+            or attached[0]["base_branch"] != pick["base_ref"] or not attached[0].get("worktree")):
+        raise cs.Conflict("context")
+
+
+def finish_local(store, sid, status):
+    b = cs.binding(store, sid)
+    if b.get("effective_target") == "local" and b["locked_at"]:
+        db = cs.Execution(store, sid, b["brain"])
+        run = db.recent()
+        if run and run["status"] in ("preparing", "running"):
+            db.record(run["run_id"], "status", {"status": status}, source="local", status=status)
+
+
+async def intercept(store, payload, brain, route, mcfg, inherited, root, publish, reply, busy):
+    import github_repos as repos
+    from github_api import GitHubError
+    sid = payload.get("session_id") or ""
+    snapshot = payload.get("execution")
+    pick = cs.binding(store, sid)
+    if not snapshot and not pick.get("full_name"):
+        return False
+    request = payload.get("client_msg_id")
+    ack = dict(type="chat_ack", session_id=sid, client_msg_id=request, dup=False)
+    try:
+        db = cs.Execution(store, sid, brain)
+        db.get()
+        if busy:
+            raise cs.Conflict("running")
+        await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload)
+        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish):
+            try:
+                await asyncio.to_thread(prepare_local, db, pick, root)
+            except Exception:
+                finish_local(store, sid, "failed")
+                raise cs.Conflict("worktree") from None
+            return False
+        await reply(ack)
+    except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+        code = str(exc) if isinstance(exc, cs.Conflict) else "repo"
+        await reply(dict(ack, rejected=True, execution_error=code))
+    return True

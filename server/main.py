@@ -155,6 +155,8 @@ import webpush       # thông báo đẩy trình duyệt (Web Push, tự mã ho�
 import stt            # nghe tin thoại (Whisper qua Groq) -> chữ, cho kênh Telegram/Zalo
 import luot_dang_chay # sổ lượt chat đang chạy theo brain: tool giao việc tự biết khung chat nào hỏi
 import tool_label     # một dòng mô tả lệnh gọi công cụ (lệnh nào, file nào) cho khối tiến trình
+import cloud_store
+import cloud_runner
 import turn_plan     # the engine's task plan (TodoWrite, update_plan) for the plan card in the chat
 import nghe_sua       # sửa chữ nghe nhầm theo ngữ cảnh (David -> Javis) + hotwords cho Whisper
 import transcript_fix  # rewrites what the mic heard at the end of a dictation: the main brain, with the chat as context
@@ -11534,6 +11536,8 @@ async def _revive_chat_worktrees(ws, sid: str, brain: str) -> None:
     goes on."""
     try:
         import github_repos
+        if cloud_store.blocks_local(get_store(), sid):
+            return
         if await asyncio.to_thread(github_repos.missing_worktrees, sid):
             if ws is not None:
                 await ws.send_text(json.dumps({"type": "status", "content": localefmt.chu(
@@ -11562,6 +11566,8 @@ def _work_dir_revived(sid: str, brain: str = "") -> str:
         return ""
     try:
         import github_repos
+        if cloud_store.blocks_local(get_store(), sid):
+            return ""
         if github_repos.missing_worktrees(sid):
             github_repos.revive_worktrees(sid, brain)
     except Exception as e:  # noqa: BLE001
@@ -11577,7 +11583,11 @@ async def _seed_chat_repos(ws, row, brain: str, persona) -> None:
     sid = (row or {}).get("id") or ""
     if not sid:
         return
+    if cloud_store.blocks_local(get_store(), sid):
+        return
     await _revive_chat_worktrees(ws, sid, brain)
+    if cloud_store.locked(get_store(), sid):
+        return
     try:
         import github_repos
         names = await asyncio.to_thread(_inherited_repos, row, persona, brain)
@@ -25053,9 +25063,10 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     # the background, so the reply is never held up by a test suite or a push.
     try:
         import github_work
-        _gt = asyncio.create_task(github_work.after_turn(str(conv_sid), brain, user_message))
-        _PUSH_TASKS.add(_gt)
-        _gt.add_done_callback(_PUSH_TASKS.discard)
+        if not cloud_store.blocks_local(store, str(conv_sid)):
+            _gt = asyncio.create_task(github_work.after_turn(str(conv_sid), brain, user_message))
+            _PUSH_TASKS.add(_gt)
+            _gt.add_done_callback(_PUSH_TASKS.discard)
     except Exception as _e:  # noqa: BLE001
         print(f"[github after turn] {type(_e).__name__}: {_e}", file=sys.stderr)
     try:  # 0.341.0: automatic learning records the turn; judging happens later, off the reply path
@@ -26344,6 +26355,11 @@ async def _chat_socket(ws):
             # `_route`, `_tried`, `_hops_left` (0.354.0): run_turn reruns the turn on the next route after a quota error
             # that came before any output (_chat_next_route); `_hops_left` 0 means this run may not hand over.
             ws = _SendProxy(conv_sid, runtime_trace)  # các nhánh engine bên dưới dùng ws proxy này
+            _binding = cloud_store.binding(store, conv_sid)
+            if _binding.get("full_name"):
+                if cloud_store.blocks_local(store, conv_sid):
+                    raise cloud_store.Conflict("execution")
+                _hops_left = 0
             _t_turn0 = time.monotonic()
             _first_out = {}
 
@@ -26473,6 +26489,10 @@ async def _chat_socket(ws):
             if not _route:
                 await _seed_chat_repos(ws, _row0, brain, _persona)
             prov, kind, api_key, api_model = _route or _chat_provider_for_session(mcfg, _row0)
+            if _binding.get("full_name") and (
+                    (prov, api_model or "", plan_accounts.current(mcfg, prov)) !=
+                    (_binding["provider"], _binding["model_id"], _binding["account_ref"])):
+                raise cloud_store.Conflict("account")
             # Owner, 05/11/2026: tell the composer which model really answers, so its chip stops showing the chosen
             # model with a green dot while a fallback card does the work. `rerouted`: run_turn already wrote the line.
             try:
@@ -28125,6 +28145,7 @@ async def _chat_socket(ws):
             # Local import: tests exec run_turn from its source in a namespace without this module's globals.
             from improvement_task_skill_turn import TaskSkillTurn as _TaskSkillTurn
             _task_skills = _TaskSkillTurn()
+            _local_outcome = "failed"
             try:
                 final_text = await _do_turn(
                     conv_sid, user_message, brain, turn_tag, runtime_trace, has_attachments,
@@ -28172,7 +28193,9 @@ async def _chat_socket(ws):
                     runtime_trace,
                     "COMPLETED_WITH_ERROR" if runtime_trace and runtime_trace.had_error else "COMPLETED",
                 )
+                _local_outcome = "failed" if runtime_trace and runtime_trace.had_error else "completed"
             except asyncio.CancelledError:
+                _local_outcome = "canceled"
                 _engine_outcome_turn(conv_sid, "cancelled")
                 _CONTEXT_RUNTIME.finish(runtime_trace, "CANCELLED", "cancelled")
                 await send_raw({"type": "system", "content": localefmt.chu("Đã dừng lượt này.", "Stopped this turn."),
@@ -28201,6 +28224,9 @@ async def _chat_socket(ws):
                 await send_raw({"type": "turn_done", "session_id": conv_sid,
                                 **context_runtime.event_fields(runtime_trace), **_engine_outcome_pop(conv_sid)})
                 _CHAT_RUNTIME.finish_job(conv_sid, asyncio.current_task())
+                if hasattr(store, "_read"):
+                    import cloud_runner
+                    cloud_runner.finish_local(store, conv_sid, _local_outcome)
                 # Javis Gate: ChatGPT or Claude sent work into this chat and may have stopped waiting for it. The bridge
                 # rings the owner's phone once the outside AI has not picked the answer up (it cannot wake by itself).
                 try:
@@ -28841,6 +28867,11 @@ async def _chat_socket(ws):
                 action = payload.get("action")
                 if action == "reset":
                     continue                        # client tự quản phiên; reset KHÔNG còn giết lượt nào
+                _bound_sid = str(payload.get("session_id") or "")
+                if (action in ("typing", "resume_now", "steer", "voice_answer", "stop")
+                        and cloud_store.blocks_local(store, _bound_sid)):
+                    await send_client({"type": "execution_blocked", "session_id": _bound_sid, "code": "locked"})
+                    continue
                 if action == "typing":
                     # 0.382.0: the owner started typing. Reopen this conversation's engine process if it was closed for
                     # being idle, so the message lands on a warm one (warm_pool.prewarm; bounded by the same budget).
@@ -28976,6 +29007,14 @@ async def _chat_socket(ws):
                 brain = payload.get("brain", "brain")
                 _cfg_luot = cfgmod.read_settings()
                 mcfg = _cfg_luot.get("model", {})
+                if payload.get("execution") or cloud_store.binding(store, _cmid_sid).get("full_name"):
+                    _bound_row = store.get_session(_cmid_sid) or {}
+                    _route_now = _chat_provider_for_session(mcfg, _bound_row)
+                    if await cloud_runner.intercept(
+                            store, payload, _brain_key(brain), _route_now, mcfg,
+                            _inherited_repos(_bound_row, None, brain), str(_brain_root(brain)),
+                            send_raw, send_client, _CHAT_RUNTIME.get_job(_cmid_sid)):
+                        continue
                 # Tin từ MIC: sửa TÊN nghe nhầm ("David", "Jarvis", "Gia vít" -> "Javis" và từ vựng
                 # người dùng khai) TRƯỚC khi lưu, bằng so khớp âm tất định của nghe_sua - không phải
                 # AI hay STT phụ. 0.64.32 gỡ lớp này cùng lúc với việc chặn AI viết lại câu, làm
@@ -30133,6 +30172,11 @@ def sessions_rename(session_id: str, title: str = Form(...)):
 
 @app.post("/sessions/{session_id}/delete")
 async def sessions_delete(session_id: str):
+    b = cloud_store.binding(get_store(), session_id)
+    if b:
+        db = cloud_store.Execution(get_store(), session_id, b["brain"])
+        if db.recent().get("status") in cloud_store.BUSY:
+            return JSONResponse({"ok": False, "code": "running"}, status_code=409)
     return await _delete_chat(session_id)
 
 
@@ -30391,6 +30435,8 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
     26/11/2026: `agent_pin` (the owner's own pick on the chip) in a partner's chat also sets that partner's chat pin, so
     its next chats open on it; an empty provider clears both, back to the model in the partner's settings. Background
     work keeps the partner's own model either way."""
+    if cloud_store.locked(get_store(), session_id):
+        return {"ok": False, "status": 409, "error": "locked"}
     prov = (provider or "").strip()
     if prov and not _provider_def(prov):
         return {"ok": False, "status": 400, "error": localefmt.chu(f"provider không tồn tại: {prov}",
@@ -30433,6 +30479,8 @@ async def sessions_set_model(session_id: str, provider: str = Form(""),
     user có thể đổi model trước cả tin nhắn đầu tiên (cùng khuôn /sessions/{id}/project).
     CHỦ Ý không đi qua _set_main_model: hàm đó ghi mốc nhật ký usage cho việc đổi bộ não
     TOÀN CỤC, ghim theo phiên mà đi qua đó là rác hoá biểu đồ token."""
+    if cloud_store.locked(get_store(), session_id):
+        return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     if automatic is True:
         # A suggested initial model is a stamp, never a click: do not lift quota/lock
         # marks, change a partner's pin, or count the suggestion as a new vote.
@@ -30454,6 +30502,8 @@ async def sessions_set_reasoning(session_id: str, level: str = Form(""), brain: 
     """Ghim mức suy nghĩ cho MỘT cửa sổ chat (rỗng = gỡ, theo lại cài đặt). Owner, 25/11/2026: "khi chat riêng với agent
     thì phải sử dụng model và mức suy nghĩ theo cửa sổ chat của chat đó", và các cửa sổ không nhảy chéo sang nhau. Không
     đụng cài đặt chung, thẻ model hay file của trợ lý."""
+    if cloud_store.locked(get_store(), session_id):
+        return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     lv = (level or "").strip()
     if lv and lv not in engine.REASONING_LEVELS:
         return JSONResponse({"error": localefmt.chu("mức suy nghĩ không hợp lệ", "invalid reasoning level")},
@@ -30482,6 +30532,8 @@ def sessions_set_project(session_id: str, project_id: str = Form(""),
     ngay lúc bấm gửi, nên đây là cách duy nhất để chat mới tạo trong lúc đang mở một project
     rơi đúng vào project đó ngay từ tin nhắn đầu. Xem sessions.set_project.
     """
+    if cloud_store.locked(get_store(), session_id):
+        return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     pid = (project_id or "").strip()
     store = get_store()
     if pid and not store.get_project(pid):
@@ -37898,6 +37950,8 @@ coding_routes.register(app, coding_routes.CodingDeps(
 # clones per brain (outside the brain tree) and the repos attached to a conversation.
 import routes.github as github_routes   # noqa: E402
 github_routes.register(app, github_routes.GitHubDeps(brain_root=lambda b: str(_brain_root(b))))
+import routes.cloud as cloud_routes   # noqa: E402
+cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job)
 import github_work   # noqa: E402
 # 0.363.0: the gate result (and from G3 the PR and CI news) lands in the chat that owns the repo, plus the inbox.
 def _github_team(sid: str):
@@ -38088,6 +38142,7 @@ github_routes._DEPS.busy_jobs = github_work.busy_jobs
 @app.on_event("startup")
 async def _github_watcher():
     """0.364.0: watch every pushed commit's CI and PR until it settles (github_work.run_watcher)."""
+    await asyncio.to_thread(cloud_store.recover, get_store())
     t = asyncio.create_task(github_work.run_watcher())
     _PUSH_TASKS.add(t)
 
