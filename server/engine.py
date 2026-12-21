@@ -27,6 +27,7 @@ import httpx
 import fast_mode   # composer Fast mode bolt: per-provider parameters (0.164.0)
 import limit_learner
 import localefmt
+import provider_presets   # sellers that need a per-conversation header (OpenCode Go)
 import vision_input
 import steer_inbox   # 0.206.0: messages the owner sends while a turn runs
 import tool_result_reuse   # 2026-11-17: repeated results become references, JSON compact
@@ -1293,6 +1294,7 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
     Stream token-by-token + usage token ở chunk cuối. label chỉ dùng cho thông báo lỗi.
     extra_payload: provider-specific fields merged last (DeepSeek's thinking switch)."""
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))   # OpenCode Go: x-opencode-session, else nothing
     payload = {"model": model, "messages": messages, "stream": True,
                "stream_options": {"include_usage": True}}   # → chunk cuối kèm usage token
     if reasoning not in (None, "", "off") and send_reasoning:
@@ -1440,6 +1442,7 @@ async def openai_compat_chat_with_mcp(api_key, model, messages, reasoning, mcp_t
         yield {"type": "error", "content": _c("Chưa đặt Base URL cho OpenAI Compatible trong trang Models.", "No Base URL set for OpenAI Compatible on the Models page.")}
         return
     headers = {"Authorization": f"Bearer {api_key or 'none'}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))   # one id for every tool round of the turn
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(url, headers, model, messages,
                                   mcp_tools, mcp_route, {}, "OpenAI Compatible"):
@@ -1709,6 +1712,7 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
         return {"status": "error", "error_code": "provider_not_supported", "input": 0, "output": 0}
     url, actual_model = endpoints[provider]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))
     if provider == "openrouter":
         headers.update({"HTTP-Referer": "http://localhost:7777", "X-Title": "Javis OS"})
     payload = {

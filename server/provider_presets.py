@@ -19,9 +19,15 @@ Rules for an entry:
 - `console` is where the key is made, the console root rather than a deep link, because deep links move.
 - `plan` marks a monthly coding plan (paid by subscription, not per token); the picker lists those first, in their
   own group.
+- `session_header` names a header the seller requires on every request, carrying one stable id per conversation.
+  OpenCode Go answers 400 MissingSessionID without `x-opencode-session` (enforced from 2026-09). `session_headers()`
+  adds it for any request to that seller's address, so every path (chat, tool rounds, background work, the model
+  list) sends it without the owner typing a header.
 """
 from __future__ import annotations
 
+import hashlib
+import uuid
 from urllib.parse import urlparse
 
 OPENAI = "openai-compat"
@@ -56,6 +62,11 @@ PRESETS = (
      "base": "https://router.huggingface.co/v1", "console": "https://huggingface.co/settings/tokens", "models": []},
     {"id": "mimo", "card": OPENAI, "name": "Xiaomi MiMo",
      "base": "https://api.xiaomimimo.com/v1", "console": "https://platform.xiaomimimo.com", "models": []},
+    # Chat Completions models of the Go plan (GLM, Kimi, DeepSeek, MiMo...). Its MiniMax and Qwen models speak only the
+    # Anthropic format and its GPT/Grok models only the Responses API, so they do not run on this card.
+    {"id": "opencode-go", "card": OPENAI, "name": "OpenCode Go", "plan": True,
+     "base": "https://opencode.ai/inference/go/openai/v1", "console": "https://opencode.ai", "models": [],
+     "session_header": "x-opencode-session"},
     # ---- Claude Compatible ----
     {"id": "kimi-code-a", "card": ANTHROPIC, "name": "Kimi Code", "plan": True,
      "base": "https://api.kimi.com/coding", "console": "https://www.kimi.com/code",
@@ -109,3 +120,45 @@ def suggested_models(card: str, base: str) -> list:
     """Model names to offer when the gateway at `base` lists none: the preset's stable aliases, else []."""
     p = match(card, base)
     return list(p["models"]) if p else []
+
+
+def _conversation_key() -> str:
+    """The conversation the current request belongs to, from the turn the host bound (never from model output):
+    the dashboard chat session, else the channel chat, else the background job. "" when nothing is bound."""
+    try:
+        import turn_context
+        turn = turn_context.current() or {}
+    except Exception:
+        turn = {}
+    if turn.get("session_id"):
+        return "session:" + str(turn["session_id"])
+    if turn.get("chat_id"):
+        return "chat:" + str(turn.get("kenh") or "") + ":" + str(turn["chat_id"])
+    if turn.get("job"):
+        return "job:" + str(turn["job"])
+    return ""
+
+
+def session_value() -> str:
+    """One stable, opaque id per conversation. Hashed, so no chat or user id leaves the machine as it is. With no
+    conversation bound (a one-off background call) a fresh id per call: a shared fixed id would lump unrelated
+    work into one session on the seller's side."""
+    key = _conversation_key()
+    if not key:
+        return "javis-" + uuid.uuid4().hex
+    return "javis-" + hashlib.sha256(("javis-session:" + key).encode("utf-8")).hexdigest()[:32]
+
+
+def session_headers(url: str) -> dict:
+    """Extra headers a seller requires for a request to `url` (its chat, models or any other path), else {}."""
+    target = _norm(url)
+    if not target:
+        return {}
+    for p in PRESETS:
+        name = p.get("session_header")
+        if not name:
+            continue
+        base = _norm(p["base"])
+        if target == base or target.startswith(base + "/"):
+            return {name: session_value()}
+    return {}

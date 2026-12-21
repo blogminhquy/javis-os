@@ -10885,7 +10885,8 @@ async def _openai_list_models(base: str, key: str, timeout: float = 20) -> dict:
     async with httpx.AsyncClient(timeout=timeout) as c:
         for url, at in _openai_list_urls(base):
             try:
-                r = await c.get(url, headers=headers)
+                # A seller that needs a per-conversation header (OpenCode Go) may refuse the list without it too.
+                r = await c.get(url, headers={**headers, **provider_presets.session_headers(url)})
             except Exception as e:
                 out["why"] = out["why"] or type(e).__name__
                 break   # the host itself did not answer: another path on it will not either
@@ -31017,7 +31018,7 @@ async def openai_compat_connect(request: Request):
         payload = {"model": typed[0], "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=15)) as c:
-                r = await c.post(url, headers=headers, json=payload)
+                r = await c.post(url, headers={**headers, **provider_presets.session_headers(url)}, json=payload)
         except Exception as e:
             return {"ok": False, "error": localefmt.chu(f"Không gọi được {url} ({type(e).__name__}). Kiểm tra lại Base URL.",
                                                         f"Could not reach {url} ({type(e).__name__}). Check the Base URL.")}
