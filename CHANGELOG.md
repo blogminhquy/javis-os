@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.783.1] - 2026-12-21
+### Sửa lỗi
+- **Terminal không còn giữ mãi một shell không ai xem.** Trang terminal đóng ngay lúc vừa mở thì shell phía máy chủ không bao giờ được dọn, bốn lần là hết chỗ mở terminal. Giờ nó được dọn sau 30 phút như mọi shell bỏ không.
+- **Trình duyệt trong Javis luôn tự tắt khi bỏ không.** Khi bước khôi phục tab bị lỗi lúc khởi động, Chromium vẫn chạy và chiếm RAM mà không có hẹn giờ tự tắt.
+### Bảo mật
+- **Hết phiên đăng nhập là kết nối đang mở cũng đóng theo.** Sau khi bạn đăng xuất, gỡ một thiết bị, đổi mật khẩu, khoá một tài khoản hoặc phiên hết hạn, một tab đang mở sẵn trước đây vẫn chat, gõ terminal và điều khiển trình duyệt được tiếp. Giờ máy chủ đóng ngay các kết nối đó và tab ấy về màn hình đăng nhập sau vài giây.
+- **Thiết bị khác và việc đang chạy không bị ảnh hưởng.** Máy vừa đổi mật khẩu tự nối lại sau vài giây mà không phải đăng nhập lại, còn lượt chat đang chạy dở vẫn chạy nốt và lưu kết quả như khi bạn đóng tab.
+
 ## [0.783.0] - 2026-12-21
 ### Cải thiện
 - **Chat Team: mỗi tin chỉ một cộng sự trả lời, và chỉ người đó đọc ngữ cảnh.** Tin không gọi tên ai giờ đi qua bộ chia việc của trưởng nhóm: một lượt gọi nhỏ trên model việc nền, chỉ đọc tin mới, vài tin gần nhất và danh sách thành viên, rồi chọn đúng một cộng sự. Trước đây trưởng nhóm luôn trả lời bằng toàn bộ ngữ cảnh, sau đó các cộng sự khác còn có thể nhảy vào thêm.
