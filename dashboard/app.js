@@ -5947,7 +5947,9 @@ if (document.getElementById("settingsBtn")) {
   });
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     await fetch("/auth/logout", { method: "POST" });
-    try { localStorage.removeItem("javis_ws_last_chat"); } catch (e) {}   // which chat each partner opened in
+    // Chats kept in this browser leave with the session, as the sign-out button in Settings does (console.js).
+    try { if (window.JavisChatCache) await window.JavisChatCache.clear(); } catch (e) {}
+    try { [SESSION_KEY, "javis_workspace_view", "javis_ws_last_chat"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
     location.reload();
   });
   document.getElementById("disableAuthBtn").addEventListener("click", async (e) => {
