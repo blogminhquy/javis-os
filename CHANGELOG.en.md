@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.776.2] - 2026-12-21
+### Fixed
+- Bots hold the whole reply when an owner handoff marker includes Vietnamese accents. Read-only bots in private chats on the shared queue can combine follow-up questions while a reply is being drafted. Personal Zalo skips the typing indicator for reactions alone.
+- The inbox shows all photos in a batch and readable Zalo sticker and contact labels. Voice messages retain transcripts and hide internal instructions. Agent discussions use the configured time zone.
+- Long single-line tool results take less time to process.
+- A local GitHub check timeout blocks the push without starting a code repair. Each repository can set its own time limit through the API.
+
 ## [0.776.1] - 2026-12-21
 ### Fixed
 - Store packages with translations now show assistant names, roles, workflows and connection instructions in your interface language. Assistants use your selected reply language for assignments.

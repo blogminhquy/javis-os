@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.776.2] - 2026-12-21
+### Sửa lỗi
+- Bot giữ lại cả câu khi gặp dấu báo chủ có dấu tiếng Việt. Khi khách nhắn thêm lúc bot đang soạn, bot chỉ đọc trên các kênh dùng hàng chờ chung có thể trả lời gộp. Zalo cá nhân không hiện đang soạn khi bot chỉ thả cảm xúc.
+- Hội thoại hiện đủ ảnh trong tin gộp và thay mã nhãn dán, danh thiếp Zalo bằng lời dễ đọc. Tin thoại giữ bản chép lời và ẩn hướng dẫn nội bộ. Bàn với Agent dùng múi giờ đã chọn.
+- Javis xử lý nhanh hơn khi công cụ trả về một dòng rất dài.
+- Kiểm tra GitHub hết giờ sẽ chặn đẩy mã và báo lý do, không tự mở vòng sửa lỗi. Có thể đặt thời hạn riêng cho từng kho qua API.
+
 ## [0.776.1] - 2026-12-21
 ### Sửa lỗi
 - Các gói có bản dịch hiển thị tên trợ lý, vai trò, quy trình và hướng dẫn kết nối theo ngôn ngữ giao diện. Trợ lý dùng ngôn ngữ trả lời đã chọn khi nhận việc.
