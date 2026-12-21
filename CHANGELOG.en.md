@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.776.3] - 2026-12-21
+### Fixed
+- Saving workflow steps after switching languages in another tab preserves both versions of the name and description.
+- Imported Agency Agents assistants keep custom roles. Telegram and project commands recognize both original and translated assistant names.
+
 ## [0.776.2] - 2026-12-21
 ### Fixed
 - Bots hold the whole reply when an owner handoff marker includes Vietnamese accents. Read-only bots in private chats on the shared queue can combine follow-up questions while a reply is being drafted. Personal Zalo skips the typing indicator for reactions alone.

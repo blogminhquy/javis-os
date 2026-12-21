@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.776.3] - 2026-12-21
+### Sửa lỗi
+- Khi bạn đổi ngôn ngữ ở tab khác rồi lưu các bước của quy trình, Javis giữ nguyên tên và mô tả trong cả hai ngôn ngữ.
+- Trợ lý nhập từ Agency Agents giữ vai trò bạn đã sửa. Telegram và công cụ quản lý dự án nhận cả tên gốc lẫn tên đã dịch.
+
 ## [0.776.2] - 2026-12-21
 ### Sửa lỗi
 - Bot giữ lại cả câu khi gặp dấu báo chủ có dấu tiếng Việt. Khi khách nhắn thêm lúc bot đang soạn, bot chỉ đọc trên các kênh dùng hàng chờ chung có thể trả lời gộp. Zalo cá nhân không hiện đang soạn khi bot chỉ thả cảm xúc.
