@@ -113,7 +113,7 @@ async function keptChats() {
 
   // Background answer: app.js refreshes the kept copy of a chat that is not on screen.
   check("a chat that answered off screen has its copy refreshed",
-    /data\.type === "turn_saved" && sid && sid !== savedSessionId && _phienCache\.has\(sid\)\) _taiPhien\(sid\)/.test(APP));
+    /data\.type === "turn_saved" && sid && sid !== savedSessionId && _phienCache\.has\(sid\)\) _taiPhien\(sid, true\)/.test(APP));
 }
 
 async function warming() {
