@@ -247,8 +247,8 @@ async function wiring() {
     await vm.runInContext("(async () => {" + body + "})()", ctx);
     return seen;
   };
-  const viaApp = handler(app, 'getElementById("logoutBtn")'), viaSettings = handler(read("dashboard/console.js"), "lo.onclick = async");
-  for (const [name, body] of [["navbar", viaApp], ["Settings", viaSettings]]) {
+  const viaApp = handler(app, 'getElementById("logoutBtn")'), viaAccount = handler(read("dashboard/console.js"), "lo.onclick = async");
+  for (const [name, body] of [["Settings window", viaApp], ["Account page", viaAccount]]) {
     const seen = body ? await signOut(body) : { cache: 0, reloadedWith: null };
     check("sign-out (" + name + "): the kept chats, the main chat's last messages and the partner view are gone before the reload",
       seen.cache === 1 && seen.reloadedWith === "other", seen);

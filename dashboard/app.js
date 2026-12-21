@@ -5947,7 +5947,7 @@ if (document.getElementById("settingsBtn")) {
   });
   document.getElementById("logoutBtn").addEventListener("click", async () => {
     await fetch("/auth/logout", { method: "POST" });
-    // Chats kept in this browser leave with the session, as the sign-out button in Settings does (console.js).
+    // Chats kept in this browser leave with the session, as the Account page's sign-out button does (console.js).
     try { if (window.JavisChatCache) await window.JavisChatCache.clear(); } catch (e) {}
     try { [SESSION_KEY, "javis_workspace_view", "javis_ws_last_chat"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
     location.reload();
