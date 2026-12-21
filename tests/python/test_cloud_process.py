@@ -1,5 +1,6 @@
 """Two live subprocess fixture turns per adapter, deliberately no network or real accounts."""
 from _paths import ROOT  # noqa: F401 - initialize test paths
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +31,32 @@ else:
 
 
 class ProcessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_socket_lifetime(self):
+        import cloud_runner
+        from types import SimpleNamespace
+        finished = asyncio.Event()
+        started = asyncio.Event()
+
+        async def worker(*args):
+            started.set()
+            await finished.wait()
+
+        async def subscriber():
+            cloud_runner.start_remote(SimpleNamespace(sid="session"), {}, {}, "", None)
+            await asyncio.Event().wait()
+
+        with patch("cloud_process.execute", side_effect=worker):
+            ws = asyncio.create_task(subscriber())
+            await asyncio.wait_for(started.wait(), timeout=2)
+            ws.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await ws
+            self.assertTrue(cloud_runner.running("session"))
+            self.assertEqual(cloud_runner.snapshot(), [{"session_id":"session", "text":"", "cloud":True}])
+            finished.set()
+            await asyncio.sleep(0)
+            self.assertFalse(cloud_runner.running("session"))
+
     async def test_two_turns(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/"cli"

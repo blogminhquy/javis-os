@@ -1,7 +1,12 @@
 """GitHub response fixtures for Cloud. No working tree or CI mutations."""
 from _paths import ROOT  # noqa: F401 - initialize test paths
 import unittest
-from unittest.mock import Mock
+import tempfile
+from pathlib import Path
+from unittest.mock import Mock, patch
+import sessions
+from cloud_store import Execution
+from cloud_results import update, poll
 from cloud_results import inspect
 from cloud_store import Conflict
 
@@ -49,6 +54,35 @@ class ResultTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             inspect(self.gh, self.b, "feature", "a"*40, True)
         self.gh.create_pull.assert_not_called()
+
+    def test_existing_run_ci_restart_and_duplicate_pr(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("github_repos.client", return_value=self.gh), \
+                patch("github_repos.user_id", return_value=7):
+            store = sessions.SessionStore(Path(tmp) / "state")
+            sid = store.create_session()
+            db = Execution(store, sid, "brain")
+            pick = dict(self.b, provider="openai-oauth", model_id="test", github_id=7, effective_target="cloud")
+            db.select(pick, 0)
+            run = db.accept(pick, 1, "first")["run_id"]
+            db.record(run, "thread", {}, remote_id="fixture", status="completed")
+            update(db, run, "feature", "a"*40)
+            self.gh.create_pull.return_value = self.pr
+            self.assertEqual(update(db, run, "feature", "a"*40, True)["pr"], 4)
+            with self.assertRaisesRegex(Conflict, "stale"):
+                update(db, run, "feature", "a"*40, True)
+            self.gh.create_pull.assert_called_once()
+            self.gh.find_pull.return_value = self.pr
+            self.gh.check_runs.return_value = [dict(name="build",status="completed",conclusion="failure")]
+            store._write(lambda c: c.execute("UPDATE cloud_runs SET updated_at=0"))
+            reopened = sessions.SessionStore(store.db_path)
+            poll(reopened)
+            self.assertEqual(db.recent()["ci"], "red")
+            self.assertEqual(db.recent()["status"], "completed")
+            self.gh.merge_pull.assert_not_called()
+            db.accept(pick, 1, "second")
+            self.assertIsNone(db.recent()["head_sha"])
+            self.assertIsNone(db.recent()["ci"])
+
 
 if __name__ == "__main__":
     unittest.main()

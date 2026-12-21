@@ -27,14 +27,25 @@ def dispatch(db, pick, revision, request_id, prompt, publish):
     return True
 
 
-_tasks = set()
+_tasks = {}
+
+
+def running(sid):
+    return any(session == sid and not task.done() for task, session in _tasks.items())
+
+
+def snapshot():
+    # ChatRuntime owns transport. Never put an unverified remote cancellation in its Local job map.
+    return [{"session_id": sid, "text": "", "cloud": True}
+            for task, sid in _tasks.items() if not task.done()]
 
 
 def start_remote(db, pick, run, prompt, publish):
     from cloud_process import execute
     task = asyncio.create_task(execute(db, pick, run, prompt, publish))
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+    _tasks[task] = db.sid
+    task.add_done_callback(_tasks.pop)
+    return task
 
 
 def verify(db, pick, snapshot, route, mcfg, inherited, payload):

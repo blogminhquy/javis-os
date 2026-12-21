@@ -26269,7 +26269,7 @@ async def _chat_socket(ws):
         "type": "hello",
         "stop_tag": conn_tag,
         "capabilities": ["adaptive_voice_v1"],
-        "running": _CHAT_RUNTIME.snapshot(),
+        "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),
         # Lượt đang chờ gói thuê bao mở lại hạn mức, để F5 xong thẻ "tự chạy lại" còn dựng được.
         "resumes": limit_resume.REGISTRY.snapshot(),
     })
@@ -29010,7 +29010,8 @@ async def _chat_socket(ws):
                 _cmid_sid = str(payload.get("session_id") or "")
                 if _cmid and _cmid_sid and store.message_by_client_id(_cmid_sid, _cmid):
                     await send_client({"type": "chat_ack", "session_id": _cmid_sid, "client_msg_id": _cmid,
-                                       "dup": True, "running": bool(_CHAT_RUNTIME.get_job(_cmid_sid))})
+                                       "dup": True, "running": bool(_CHAT_RUNTIME.get_job(_cmid_sid))
+                                       or cloud_runner.running(_cmid_sid)})
                     continue
                 _voice_raw = str(payload.get("voice_text") or user_message).strip()
                 brain = payload.get("brain", "brain")
