@@ -618,6 +618,7 @@
         nutLuu.disabled = true;
         try {
           const saved = await api("/workflows", { method: "POST", body: fd({ name: ten.trim(), description: mota,
+            ...(w ? { initial_name: (w.name || "").trim(), initial_description: w.description || "" } : {}),
             group: nhom.trim() || NHOM_MD, steps: JSON.stringify(steps),
             status: w ? w.status : "active", slug: w ? w.slug : "", brain: brain() }) });
           if (!saved.ok) { alert(loiLuu(saved.error)); return; }
@@ -953,6 +954,7 @@
         // KHÔNG gửi `group`: form không còn ô nhóm, mà gửi một giá trị đoán ra là ghi đè nhóm
         // người dùng vừa đổi ở cột trái. Server thấy thiếu field là giữ nguyên nhóm đang có.
         const saved = await api("/agents", { method: "POST", body: fd({ name, role: box.querySelector("#agRole").value,
+          ...(a ? { initial_name: (a.name || "").trim(), initial_role: a.role || "" } : {}),
           prompt: box.querySelector("#agPrompt").value, skills: sk, model: mName, model_provider: mProv,
           reasoning: (box.querySelector("#agReasoning") || {}).value || "high",
           ...(a && a.system ? {} : { chatgpt_voice: (box.querySelector("#agCallVoice") || {}).value || "" }),

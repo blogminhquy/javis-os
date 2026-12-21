@@ -1139,7 +1139,9 @@ def _project_agent_find(root: str, ref: str):
     path = _agent_md_path(root, ref)
     if path is not None:
         return path.stem, (_read_md(path)[0] or {}).get("name") or path.stem
-    hits = [a for a in agents_index(root, kem_prompt=False) if str(a.get("name") or "").strip().lower() == ref.lower()]
+    hits = [a for a in agents_index(root, kem_prompt=False)
+            if any(str(label).strip().casefold() == ref.casefold()
+                   for label in (a.get("name", ""), *a.get("aliases", ())))]
     return (hits[0]["slug"], hits[0].get("name") or hits[0]["slug"]) if len(hits) == 1 else None
 
 
@@ -13193,8 +13195,9 @@ def _display_metadata(meta: dict, language: str) -> dict:
         return meta
     display = dict(meta)
     fallback = lang_registry.DU_PHONG_GIAO_DIEN
-    # Agency Agents ships its original English labels alongside the Vietnamese wrapper.
-    if str(meta.get("nguon", "")).startswith("msitarzewski/agency-agents/") and meta.get("ten_goc"):
+    # Older saves kept the upstream description even when the owner changed the role.
+    if (not meta.get("updated") and meta.get("ten_goc")
+            and str(meta.get("nguon", "")).startswith("msitarzewski/agency-agents/")):
         display.setdefault("name_en", meta["ten_goc"])
         display.setdefault("role_en", meta.get("description"))
     for key in ("name", "role", "description"):
@@ -13206,16 +13209,30 @@ def _display_metadata(meta: dict, language: str) -> dict:
     return display
 
 
-def _edited_label(meta: dict, key: str, value: str) -> str:
-    """A form may echo a localized label. Preserve its original unless the owner renamed it."""
-    if key not in meta or meta[key] == value:
+def _agent_labels(meta: dict, language: str, slug: str) -> dict:
+    """Keep canonical and translated names usable in commands, independent of the active UI."""
+    display = _display_metadata(meta, language)
+    labels = {"name": display.get("name") or slug, "role": display.get("role", "")}
+    fallback = lang_registry.DU_PHONG_GIAO_DIEN
+    translated = display if language == fallback else _display_metadata(meta, fallback)
+    names = (meta.get("name"), translated.get("name"))
+    aliases = sorted({label for label in names if isinstance(label, str) and label and label != labels["name"]})
+    if aliases:
+        labels["aliases"] = aliases
+    return labels
+
+
+def _edited_label(meta: dict, key: str, value: str, initial=None) -> str:
+    """Compare with the label the form opened with. The request locale may have changed."""
+    if key not in meta:
         return value
-    if _display_metadata(meta, localefmt.ngon_ngu_giao_dien()).get(key) == value:
+    if isinstance(initial, str):
+        if initial == value:
+            return meta[key]
+    elif value == meta[key] or any(value == meta.get(f"{key}_{code}") for code in lang_registry.ma_list()):
         return meta[key]
     for code in lang_registry.ma_list():
         meta.pop(f"{key}_{code}", None)
-    if str(meta.get("nguon", "")).startswith("msitarzewski/agency-agents/"):
-        meta[key + "_en"] = value
     return value
 
 
@@ -13234,9 +13251,8 @@ def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
         if javis_core.is_core_slug(f.stem):
             continue   # reserved for the system assistant (GET /agents adds it first)
         meta, body = _read_md(f)
-        meta = _display_metadata(meta, language)
-        out.append({"slug": f.stem, "name": meta.get("name", f.stem),
-                    "role": meta.get("role", ""), "skills": meta.get("skills", []) or [],
+        out.append({"slug": f.stem, **_agent_labels(meta, language, f.stem),
+                    "skills": meta.get("skills", []) or [],
                     "model": meta.get("model", ""), **_agent_tag_fields(meta),
                     "model_provider": meta.get("model_provider", ""),
                     "chatgpt_voice": meta.get("chatgpt_voice", ""),
@@ -13254,9 +13270,8 @@ def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
             if javis_core.is_core_slug(f.stem) or f.stem in own or _agent_file(brain, f.stem):
                 continue
             meta, body = _read_md(f)
-            meta = _display_metadata(meta, language)
-            out.append({"slug": f.stem, "name": meta.get("name", f.stem),
-                        "role": meta.get("role", ""), "skills": meta.get("skills", []) or [],
+            out.append({"slug": f.stem, **_agent_labels(meta, language, f.stem),
+                        "skills": meta.get("skills", []) or [],
                         "model": meta.get("model", ""), **_agent_tag_fields(meta),
                         "model_provider": meta.get("model_provider", ""),
                         "chatgpt_voice": meta.get("chatgpt_voice", ""),
@@ -13431,7 +13446,8 @@ async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = 
                      avatar_palette: str = Form(None), avatar_color: str = Form(None),
                      avatar_eye: str = Form(None), avatar_eye_color: str = Form(None),
                      avatar_eye_size: str = Form(None), avatar_image: str = Form(None), tags: str = Form(None),
-                     reasoning: str = Form(None), chatgpt_voice: str = Form(None)):
+                     reasoning: str = Form(None), chatgpt_voice: str = Form(None),
+                     initial_name: str = Form(None), initial_role: str = Form(None)):
     # Trợ lý MỚI đặt tên file không dấu ("Bống Work" -> bong-work.md), đúng quy ước slug của Javis. Trước
     # 0.88.1 tên giữ nguyên dấu; các file đó vẫn đọc, sửa, xoá được nhờ skill_router.valid_file_slug.
     # TẠO MỚI = form không gửi slug. Nhóm chat team (spec 2026-10-13 mục 5.1): tạo mới mà slug suy từ tên đã có file thì
@@ -13520,8 +13536,13 @@ async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = 
             except agent_tags.TagError as e:
                 return _loi_tag(str(e), 409 if str(e) == "stale_client" else 400)
             meta = dict(previous or {})
-            saved_name = _edited_label(meta, "name", name)
-            saved_role = _edited_label(meta, "role", role)
+            # Preserve imported labels on the first save when only unrelated settings change.
+            display = _display_metadata(meta, lang_registry.DU_PHONG_GIAO_DIEN)
+            for field in ("name_en", "role_en"):
+                if display.get(field):
+                    meta.setdefault(field, display[field])
+            saved_name = _edited_label(meta, "name", name, initial_name)
+            saved_role = _edited_label(meta, "role", role, initial_role)
             if isinstance(reasoning, str) and reasoning in engine.REASONING_LEVELS:
                 meta["reasoning"] = reasoning
             meta.update({"type": "agent", "name": saved_name, "slug": slug, "role": saved_role,
@@ -16025,7 +16046,8 @@ def list_workflows(brain: str = Query("brain")):
 @app.post("/workflows")
 async def save_workflow(name: str = Form(...), description: str = Form(""), steps: str = Form("[]"),
                         status: str = Form("active"), slug: str = Form(""), brain: str = Form("brain"),
-                        group: str = Form(NHOM_MAC_DINH)):
+                        group: str = Form(NHOM_MAC_DINH), initial_name: str = Form(None),
+                        initial_description: str = Form(None)):
     slug = slug or _ascii_slug(name)
     try:
         steps_list = json.loads(steps)
@@ -16035,8 +16057,8 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
     await asyncio.to_thread(_fork_inherited_workflow, brain, slug)   # F1b: edit the sub brain's own copy
     _wf_path = _workflows_dir(brain) / f"{slug}.md"
     meta = dict(_read_md(_wf_path)[0] or {}) if _wf_path.is_file() else {}
-    name = _edited_label(meta, "name", name)
-    description = _edited_label(meta, "description", description)
+    name = _edited_label(meta, "name", name, initial_name)
+    description = _edited_label(meta, "description", description, initial_description)
     meta.update({"type": "workflow", "name": name, "slug": slug, "status": status,
                  "group": (group or "").strip() or NHOM_MAC_DINH,
                  "description": description, "steps": steps_list, "updated": _today()})
@@ -35377,6 +35399,7 @@ _TG_AGENT_OFF = frozenset({"off", "tat", "huy", "none", "stop"}) | _TG_JAVIS_KEY
 def _tg_agent_rows(brain_root) -> list:
     """[{"slug", "name"}] of the brain's agents. `slug` is the REAL file stem (see `_cli_agent`)."""
     out = []
+    language = localefmt.ngon_ngu_giao_dien()
     try:
         for f in sorted(_agents_dir(brain_root).glob("*.md")):
             if javis_core.is_core_slug(f.stem):
@@ -35385,7 +35408,9 @@ def _tg_agent_rows(brain_root) -> list:
                 meta, _ = _read_md(f)
             except Exception:
                 meta = {}
-            out.append({"slug": f.stem, "name": str((meta or {}).get("name") or f.stem)})
+            labels = _agent_labels(meta or {}, language, f.stem)
+            labels.pop("role")
+            out.append({"slug": f.stem, **labels})
     except Exception as e:
         print(f"[tg agents] {type(e).__name__}: {e}", file=__import__('sys').stderr)
     return out
@@ -35397,7 +35422,8 @@ def _tg_agent_find(rows, query) -> list:
     k = _agent_name_key(query)
     if not k:
         return []
-    return [r for r in rows if k in (_agent_name_key(r["slug"]), _agent_name_key(r["name"]))]
+    return [r for r in rows if any(k == _agent_name_key(label)
+                                   for label in (r["slug"], r["name"], *r.get("aliases", ())))]
 
 
 _TG_MENTION_WORDS = 8   # longest agent name, in words, that a mention is tried against
@@ -35424,7 +35450,7 @@ def _tg_agent_mention(text, rows, bot_username=""):
     for n in range(len(words), 0, -1):
         end = words[n - 1].end()
         key = _agent_name_key(body[:end].rstrip(",.:;!?"))
-        hits = [r for r in rows if key in (_agent_name_key(r["slug"]), _agent_name_key(r["name"]))]
+        hits = _tg_agent_find(rows, key)
         if hits or key in _TG_JAVIS_KEYS:
             rest = re.sub(r"^[\s,:;]*(?:-\s+)?", "", body[end:])
             if not hits:

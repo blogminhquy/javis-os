@@ -189,6 +189,65 @@ def test_store_agent_and_workflow_language(monkeypatch):
     assert entry(main.workflows_index("brain"), "review")["name"] == "Custom"
 
 
+def test_workflow_save_after_locale_change(monkeypatch):
+    monkeypatch.setattr(localefmt, "_cau_hinh", lambda: {"ui_lang": "vi"})
+    folder = main._workflows_dir("brain")
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "bilingual.md"
+    path.write_text("---\nname: Duyệt\nname_en: Review\ndescription: Đọc kỹ\ndescription_en: Read carefully\n---\n",
+                    encoding="utf-8")
+    # An English editor is still open after a second tab switches to Vietnamese.
+    asyncio.run(main.save_workflow("Review", "Read carefully", "[]", "active", "bilingual", "brain", "Team"))
+    data = main._read_md(path)[0]
+    assert (data["name"], data["description"]) == ("Duyệt", "Đọc kỹ")
+    assert (data["name_en"], data["description_en"]) == ("Review", "Read carefully")
+    # A deliberate rename to the original name is different from an untouched field.
+    asyncio.run(main.save_workflow("Duyệt", "Read carefully", "[]", "active", "bilingual", "brain", "Team",
+                                   initial_name="Review", initial_description="Read carefully"))
+    data = main._read_md(path)[0]
+    assert "name_en" not in data and data["description_en"] == "Read carefully"
+
+
+def test_imported_agent_custom_role_and_lookup(monkeypatch):
+    monkeypatch.setattr(localefmt, "_cau_hinh", lambda: {"ui_lang": "en"})
+    folder = main._agents_dir("brain")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "curator.md").write_text(
+        "---\nname: Người duyệt\nname_en: Curator Pro\nrole: Draft only. Never publish.\n"
+        "updated: 2026-10-01\nnguon: msitarzewski/agency-agents/curator.md\nten_goc: Curator\n"
+        "description: Publish posts\n---\nCheck the draft.", encoding="utf-8")
+    prompt = main._agent_chat_prompt("brain", "curator")
+    assert "Draft only. Never publish." in prompt and "Publish posts" not in prompt
+    for lang_code in ("en", "vi"):
+        monkeypatch.setattr(localefmt, "_cau_hinh", lambda: {"ui_lang": lang_code})
+        rows = main._tg_agent_rows("brain")
+        for label in ("Người duyệt", "Curator Pro"):
+            assert main._tg_agent_find(rows, label)[0]["slug"] == "curator"
+            kind, hits, rest = main._tg_agent_mention("@" + label + " check", rows)
+            assert kind == "agent" and hits[0]["slug"] == "curator" and rest == "check"
+            assert main._project_agent_find("brain", label)[0] == "curator"
+        rows.append({"slug": "another", "name": "Curator Pro"})
+        assert main._tg_agent_mention("@Curator Pro check", rows)[0] == "ambiguous"
+
+
+def test_agent_rename_to_translation(monkeypatch):
+    monkeypatch.setattr(localefmt, "_cau_hinh", lambda: {"ui_lang": "en"})
+    folder = main._agents_dir("brain")
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "local-editor.md"
+    path.write_text("---\nname: Biên tập\nname_en: Copy editor\nrole: Đọc\nrole_en: Read\n---\nReview.",
+                    encoding="utf-8")
+    result = asyncio.run(main.save_agent(name="Copy editor", role="Read", slug="local-editor", prompt="Review.",
+                                         brain="brain", model="", model_provider="", skills="", group=None,
+                                         avatar_shape=None, avatar_palette=None, avatar_color=None, avatar_eye=None,
+                                         avatar_eye_color=None, avatar_eye_size=None, avatar_image=None, tags=None,
+                                         initial_name="Biên tập", initial_role="Đọc"))
+    assert result["ok"]
+    data = main._read_md(path)[0]
+    assert (data["name"], data["role"]) == ("Copy editor", "Read")
+    assert "name_en" not in data and "role_en" not in data
+
+
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
