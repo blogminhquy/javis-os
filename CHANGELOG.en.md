@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.777.1] - 2026-12-21
+### Fixed
+- Chatbot settings now show the correct version for tag filtering. Update the Pancake chat pack to 1.3.3 or later before enabling the filter.
+
 ## [0.777.0] - 2026-12-21
 ### Added
 - In chatbot settings, enter tag names to answer only Pancake private chats with at least one matching tag. Leave blank to keep existing behavior. Filtering requires Pancake chat 1.3.2 or later to read tags.

@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.777.1] - 2026-12-21
+### Sửa lỗi
+- Cài đặt chatbot đã ghi đúng phiên bản cần để lọc theo nhãn. Hãy cập nhật gói Pancake hội thoại lên 1.3.3 trở lên trước khi bật bộ lọc.
+
 ## [0.777.0] - 2026-12-21
 ### Thêm mới
 - Trong cài đặt chatbot, nhập tên nhãn để bot chỉ trả lời tin riêng Pancake có ít nhất một nhãn đã chọn. Để trống để trả lời như trước. Khi bật lọc, cần gói Pancake hội thoại 1.3.2 trở lên để bot đọc được nhãn.
