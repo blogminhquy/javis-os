@@ -3094,6 +3094,8 @@ def invalidate_cache():
             # signed in again while its bot sends). The new credentials or the disabled state
             # apply right after.
             mcp_client.pool.invalidate(c["id"], defer_if_starting=True, defer_if_busy=True)
+            import npx_cache
+            npx_cache.start_reset(c["id"])    # the connection changed: its failed starts no longer count
     except Exception:
         pass
 
@@ -4228,6 +4230,8 @@ async def validate_connection(conn_id, *, api_test_path=None):
     spec = mcp_client._conn_spec(conn)
     try:
         spec["headers"].update(await mcp_client._oauth_headers(conn))
+        import npx_cache
+        npx_cache.start_reset(conn.get("id") or "")   # a person pressed Test: no wait left over from failed starts
         tools = await mcp_client.pool.list_tools(spec, fresh=True)   # the Test button reaches the server
     except Exception as e:
         if conn.get("connector_id") in ("composio", "zalo"):

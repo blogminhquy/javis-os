@@ -564,10 +564,23 @@ class McpStdioSession:
         async with self._lock:
             if self._init_done:
                 return
+            import npx_cache
+            guarded = npx_cache.package_specs(self.command, self.args) is not None
             if not self.alive():
+                left = npx_cache.start_wait(self._online_key()) if guarded else 0
+                if left > 0:
+                    # The last starts of this npx connector failed: do not run npx (and download the package) again
+                    # on every caller's retry. See npx_cache.START_WAITS.
+                    import localefmt
+                    mins = int(left // 60) + 1
+                    self.last_init_error = localefmt.chu(
+                        f"Kết nối này vừa khởi động hỏng; Javis tự thử lại sau {mins} phút. Bấm kiểm tra, lưu lại kết "
+                        "nối hoặc đăng nhập lại để thử ngay.",
+                        f"This connection failed to start; next automatic try in {mins} min. Press test, save the "
+                        "connection or sign in again to try now.")
+                    raise RuntimeError(self.last_init_error)
                 await self._check_npx_folder()
                 await self.start()
-            import npx_cache
             folder = self.npx_check.get("dir") if self._cold_start else None
             npx_cache.claim(folder)
             try:
@@ -581,6 +594,7 @@ class McpStdioSession:
                 self._init_done = True
                 self.last_init_error = ""
                 npx_cache.online_done(self._online_key())
+                npx_cache.start_reset(self._online_key())
             except Exception as e:
                 # Never reuse a process whose handshake failed. A second `initialize` sent to the
                 # same pid would keep a server that hangs at startup alive for good, reading as
@@ -590,6 +604,8 @@ class McpStdioSession:
                 await self._discard_process()
                 if npx_cache.stale_metadata(" ".join(self._stderr) + " " + str(e)):
                     npx_cache.want_online(self._online_key())
+                if guarded:
+                    npx_cache.start_failed(self._online_key())
                 raise
             finally:
                 npx_cache.release(folder)

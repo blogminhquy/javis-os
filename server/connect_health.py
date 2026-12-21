@@ -310,6 +310,8 @@ async def check_by_id(conn_id, pool=None) -> dict:
     if not conn:
         return _hien({"ok": False, "kind": "unknown", "message": "Không tìm thấy kết nối",
                       "checked_at": time.time(), "tools": 0})
+    import npx_cache
+    npx_cache.start_reset(conn_id)    # a person pressed the test button: no wait left over from failed starts
     return _hien(await check_one(conn, pool))
 
 
