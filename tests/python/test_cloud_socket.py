@@ -19,6 +19,7 @@ class SocketTests(unittest.TestCase):
         import fast_path_runtime
         self.assertTrue(fast_path_runtime.is_small_talk("hello"))
         self.enterContext(patch("main._brain_root", return_value=root.name))
+        (Path(root.name) / ".git").write_text("fixture")
         store = main.get_store()
         brain = main._brain_key("brain")
         sid = store.create_session(brain=brain)

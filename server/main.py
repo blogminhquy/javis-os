@@ -11546,6 +11546,12 @@ def _cwd_luot_chat(row, brain: str) -> str:
     Coding", còn repo đã bị gỡ khỏi sổ hay worktree đã bị xoá tay thì `cwd_cua_phien` trả ""
     và lượt này về lại brain thay vì chết ở một đường dẫn không còn tồn tại.
     """
+    # A bound turn carries only its validated worktree. Never fall back to the clone or brain.
+    verified = (row or {}).get("_verified_worktree")
+    if verified:
+        if not (Path(verified) / ".git").is_file():
+            raise cloud_store.Conflict("worktree")
+        return verified
     try:
         sid = (row or {}).get("id") or ""
         if sid:
@@ -11581,7 +11587,7 @@ async def _revive_chat_worktrees(ws, sid: str, brain: str) -> None:
     goes on."""
     try:
         import github_repos
-        if cloud_store.blocks_local(get_store(), sid):
+        if await asyncio.to_thread(lambda: cloud_store.blocks_local(get_store(), sid)):
             return
         if await asyncio.to_thread(github_repos.missing_worktrees, sid):
             if ws is not None:
@@ -11628,10 +11634,8 @@ async def _seed_chat_repos(ws, row, brain: str, persona) -> None:
     sid = (row or {}).get("id") or ""
     if not sid:
         return
-    if cloud_store.blocks_local(get_store(), sid):
-        return
     await _revive_chat_worktrees(ws, sid, brain)
-    if cloud_store.binding(get_store(), sid):
+    if await asyncio.to_thread(lambda: cloud_store.binding(get_store(), sid)):
         # A locked selection or an explicit removal takes priority over inherited repos.
         return
     try:
@@ -25151,7 +25155,7 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     # the background, so the reply is never held up by a test suite or a push.
     try:
         import github_work
-        if not cloud_store.blocks_local(store, str(conv_sid)):
+        if not await asyncio.to_thread(cloud_store.blocks_local, store, str(conv_sid)):
             _gt = asyncio.create_task(github_work.after_turn(str(conv_sid), brain, user_message))
             _PUSH_TASKS.add(_gt)
             _gt.add_done_callback(_PUSH_TASKS.discard)
@@ -26443,9 +26447,9 @@ async def _chat_socket(ws):
             # `_route`, `_tried`, `_hops_left` (0.354.0): run_turn reruns the turn on the next route after a quota error
             # that came before any output (_chat_next_route); `_hops_left` 0 means this run may not hand over.
             ws = _SendProxy(conv_sid, runtime_trace)  # các nhánh engine bên dưới dùng ws proxy này
-            _binding = cloud_store.binding(store, conv_sid)
+            _binding = await asyncio.to_thread(cloud_store.binding, store, conv_sid)
             if _binding.get("full_name"):
-                if cloud_store.blocks_local(store, conv_sid):
+                if not _binding["locked_at"] or _binding["effective_target"] == "cloud":
                     raise cloud_store.Conflict("execution")
                 _hops_left = 0
             _t_turn0 = time.monotonic()
@@ -26577,9 +26581,9 @@ async def _chat_socket(ws):
             if not _route:
                 await _seed_chat_repos(ws, _row0, brain, _persona)
             prov, kind, api_key, api_model = _route or _chat_provider_for_session(mcfg, _row0)
-            _bound_cwd = ""
             if _binding.get("full_name"):
-                _bound_cwd = await asyncio.to_thread(cloud_runner.checked_local_cwd, conv_sid, brain, _binding)
+                _row0["_verified_worktree"] = await asyncio.to_thread(
+                    cloud_runner.checked_local_cwd, conv_sid, brain, _binding)
                 import cloud_policy
                 if ((prov, api_model or "", cloud_policy.account_ref(mcfg, prov)) !=
                         (_binding["provider"], _binding["model_id"], _binding["account_ref"])
@@ -26625,7 +26629,7 @@ async def _chat_socket(ws):
             # cwd: brain như cũ, TRỪ phiên của trang Coding thì là repo/worktree của nó
             # (xem _cwd_luot_chat). Phiên coding đổi cwd nên transcript `--resume` của Claude
             # Code nằm theo thư mục đó, đúng ý: mỗi repo một mạch riêng.
-            cli = claude_engine(system_prompt=SYSTEM_PROMPT, cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), tag=turn_tag)
+            cli = claude_engine(system_prompt=SYSTEM_PROMPT, cwd=_cwd_luot_chat(_row0, brain), tag=turn_tag)
             cli.session_id = _row0.get("cli_session_id") or None    # --resume đúng mạch phiên này
             final_text = ""
             ws.can_hold = _hops_left > 0      # 0.354.0: hold a quota error back while another route may take over
@@ -26834,7 +26838,7 @@ async def _chat_socket(ws):
                 actual_model = api_model or None
                 sysprompt, _sub_plan = await _subscription_system_prompt(
                     "grok-cli", actual_model or "", kind)
-                kcli = grok_cli.GrokCLI(cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), model=actual_model,
+                kcli = grok_cli.GrokCLI(cwd=_cwd_luot_chat(_row0, brain), model=actual_model,
                                         tag=turn_tag, instructions=sysprompt)
                 kcli.mode = _muc_quyen_luot_chat(_row0, user_message)
                 # Hub trỏ BRAIN kể cả khi cwd là repo: MCP, cron và nhắc hẹn thuộc bộ não của
@@ -26955,7 +26959,7 @@ async def _chat_socket(ws):
                 _a_stable = not _persona
                 sysprompt, _sub_plan = await _subscription_system_prompt(
                     "antigravity-cli", actual_model or "", kind, stable=_a_stable)
-                acli = antigravity_cli.AntigravityCLI(cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), model=actual_model,
+                acli = antigravity_cli.AntigravityCLI(cwd=_cwd_luot_chat(_row0, brain), model=actual_model,
                                                       tag=turn_tag, instructions=sysprompt)
                 acli.mode = _muc_quyen_luot_chat(_row0, user_message)
                 # Hub trỏ BRAIN kể cả khi cwd là repo - xem chú thích ở nhánh Grok.
@@ -27123,7 +27127,7 @@ async def _chat_socket(ws):
                 # cwd=brain (để Codex đọc được Javis/skills + .claude/skills mirror bằng tool file
                 # native, như nhánh workflow) + instructions=sysprompt (kèm ROUTER SKILL) → Codex
                 # dùng được skill. Mỗi hội thoại dashboard giữ riêng codex_thread_id để resume.
-                ccli = CodexCLI(cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), model=actual_model, tag=turn_tag, instructions=sysprompt)
+                ccli = CodexCLI(cwd=_cwd_luot_chat(_row0, brain), model=actual_model, tag=turn_tag, instructions=sysprompt)
                 ccli.steer = True   # 0.213.0: the chat engine takes messages mid-way (codex_steer.py)
                 ccli.warm_key = conv_sid   # 0.382.0: keep app-server and the thread for the next turn (warm_pool)
                 # Hub vẫn trỏ BRAIN kể cả khi cwd là repo: MCP, cron và nhắc hẹn thuộc về bộ
@@ -28332,7 +28336,7 @@ async def _chat_socket(ws):
                 _CHAT_RUNTIME.finish_job(conv_sid, asyncio.current_task())
                 if hasattr(store, "_read"):
                     import cloud_runner
-                    cloud_runner.finish_local(store, conv_sid, _local_outcome)
+                    await asyncio.to_thread(cloud_runner.finish_local, store, conv_sid, _local_outcome)
                 # Javis Gate: ChatGPT or Claude sent work into this chat and may have stopped waiting for it. The bridge
                 # rings the owner's phone once the outside AI has not picked the answer up (it cannot wake by itself).
                 try:
@@ -28975,7 +28979,7 @@ async def _chat_socket(ws):
                     continue                        # client tự quản phiên; reset KHÔNG còn giết lượt nào
                 _bound_sid = str(payload.get("session_id") or "")
                 if (action in ("typing", "resume_now", "steer", "voice_answer", "stop")
-                        and cloud_store.blocks_local(store, _bound_sid)):
+                        and await asyncio.to_thread(cloud_store.blocks_local, store, _bound_sid)):
                     await send_client({"type": "execution_blocked", "session_id": _bound_sid, "code": "locked"})
                     continue
                 if action == "typing":
@@ -29114,9 +29118,8 @@ async def _chat_socket(ws):
                 brain = payload.get("brain", "brain")
                 _cfg_luot = cfgmod.read_settings()
                 mcfg = _cfg_luot.get("model", {})
-                _bound_row = store.get_session(_cmid_sid) or {}
-                if (payload.get("execution") or cloud_store.binding(store, _cmid_sid).get("full_name")
-                        or cloud_runner.inherited_pick(store, _bound_row)):
+                _bound_row = await asyncio.to_thread(cloud_runner.execution_row, store, _cmid_sid, bool(payload.get("execution")))
+                if _bound_row is not None:
                     _route_now = _chat_provider_for_session(mcfg, _bound_row)
                     if await cloud_runner.intercept(
                             store, payload, _brain_key(brain), _route_now, mcfg,
@@ -30282,11 +30285,6 @@ def sessions_rename(session_id: str, title: str = Form(...)):
 
 @app.post("/sessions/{session_id}/delete")
 async def sessions_delete(session_id: str):
-    b = cloud_store.binding(get_store(), session_id)
-    if b:
-        db = cloud_store.Execution(get_store(), session_id, b["brain"])
-        if db.recent().get("status") in cloud_store.ACTIVE:
-            return JSONResponse({"ok": False, "code": "running", "error": "running"}, status_code=409)
     return await _delete_chat(session_id)
 
 
@@ -30546,7 +30544,7 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
     26/11/2026: `agent_pin` (the owner's own pick on the chip) in a partner's chat also sets that partner's chat pin, so
     its next chats open on it; an empty provider clears both, back to the model in the partner's settings. Background
     work keeps the partner's own model either way."""
-    if cloud_store.locked(get_store(), session_id):
+    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
         return {"ok": False, "status": 409, "error": "locked"}
     prov = (provider or "").strip()
     if prov and not _provider_def(prov):
@@ -30590,7 +30588,7 @@ async def sessions_set_model(session_id: str, provider: str = Form(""),
     user có thể đổi model trước cả tin nhắn đầu tiên (cùng khuôn /sessions/{id}/project).
     CHỦ Ý không đi qua _set_main_model: hàm đó ghi mốc nhật ký usage cho việc đổi bộ não
     TOÀN CỤC, ghim theo phiên mà đi qua đó là rác hoá biểu đồ token."""
-    if cloud_store.locked(get_store(), session_id):
+    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
         return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     if automatic is True:
         # A suggested initial model is a stamp, never a click: do not lift quota/lock
@@ -30613,7 +30611,7 @@ async def sessions_set_reasoning(session_id: str, level: str = Form(""), brain: 
     """Ghim mức suy nghĩ cho MỘT cửa sổ chat (rỗng = gỡ, theo lại cài đặt). Owner, 25/11/2026: "khi chat riêng với agent
     thì phải sử dụng model và mức suy nghĩ theo cửa sổ chat của chat đó", và các cửa sổ không nhảy chéo sang nhau. Không
     đụng cài đặt chung, thẻ model hay file của trợ lý."""
-    if cloud_store.locked(get_store(), session_id):
+    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
         return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     lv = (level or "").strip()
     if lv and lv not in engine.REASONING_LEVELS:
@@ -38268,7 +38266,7 @@ github_routes._DEPS.busy_jobs = github_work.busy_jobs
 @app.on_event("startup")
 async def _github_watcher():
     """0.364.0: watch every pushed commit's CI and PR until it settles (github_work.run_watcher)."""
-    await asyncio.to_thread(cloud_store.recover, get_store())
+    await asyncio.to_thread(lambda: cloud_store.recover(get_store()))
     t = asyncio.create_task(github_work.run_watcher())
     _PUSH_TASKS.add(t)
 

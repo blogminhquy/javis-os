@@ -1,6 +1,6 @@
 # Nghiệm thu Cloud và Local
 
-Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Đã tích hợp main đến `6d33219f` trên nhánh tính năng và mở [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649). Không thay đổi dependency sản phẩm hay VERSION.
+Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Đã tích hợp main đến `7e30f7df` trên nhánh tính năng và mở [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649). Không thay đổi dependency sản phẩm hay VERSION.
 
 ## Phạm vi
 
@@ -48,6 +48,7 @@ Ba lỗi môi trường cũng tái hiện tại c92bcc2e. `test_antigravity_stop
 - Tin nhắn chờ gắn với ID lượt. Mất đồng bộ thì khôi phục bản nháp. Kiểm thử JS đạt 502/502 tệp sau khi cập nhật bản dịch và xử lý kết nối lại.
 - Codex Local kiểm tra ID tài khoản trong hồ sơ trước khi chạy và từ chối đổi model tự động nếu model đã khóa biến mất khỏi danh mục. Có test đăng nhập lại cùng hồ sơ, thiếu xác thực trên đĩa và đổi danh mục giữa hai lượt.
 - Test WebSocket với lời chào và hai tài khoản đã tái hiện việc gọi đường tắt thuê bao dùng tài khoản chính. Phiên gắn repo nay dùng engine đã chọn. Chạy lại nhóm Cloud, CLI project và Fast Path đạt 13/13 tệp.
+- CI trên `60387a18` phát hiện thiếu cập nhật bảng route, lời gọi đồng bộ trong luồng async, cờ Windows, module trong bộ thử WebSocket giọng nói và đường chọn thư mục dùng chung cho bốn engine. Đã chuyển thao tác đọc sang luồng phụ, thêm cờ ẩn console và dùng hàm chọn thư mục hiện có với worktree đã kiểm chứng. Chỉ thêm hai module thực vào môi trường test giọng nói, giữ nguyên mọi assertion. Chụp lại bảng route bằng `python tests/python/test_route_table.py --update` và đối chiếu 989 mục cũ cùng thứ tự và nhóm cha. Thêm một router cùng năm endpoint. Chạy lại nhóm 51/51 và 5/5 tệp, có phần trùng.
 - Push nhánh tính năng và mở PR không chạy Release. Sau merge, main có thể tự đánh phiên bản, xuất bản Docker image latest và khiến các máy dùng Watchtower tự cập nhật.
 
 ## Nhật ký checkpoint

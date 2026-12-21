@@ -193,7 +193,7 @@ async def serialized(request: Request):
         yield
 
 
-async def protect(request: Request, _serialized=Depends(serialized)):
+def protect(request: Request, _serialized=Depends(serialized)):
     """Legacy mutation endpoints must not alter a selected or locked execution."""
     from fastapi import HTTPException
     sid = request.path_params.get("sid")

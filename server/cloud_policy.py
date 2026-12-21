@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import winproc
 import re
 import subprocess
 from pathlib import Path
@@ -131,7 +132,8 @@ def probe(provider, account):
 
     def read(*args):
         p = subprocess.run([binary, *args], env=env, cwd=Path.home(), stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8, text=True, check=False)
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8, text=True, check=False,
+                           **winproc.kwargs_no_window())
         return p.stdout if not p.returncode else ""
 
     version = read("--version").split()

@@ -54,6 +54,11 @@ with tempfile.TemporaryDirectory() as root:
     case = TestCase()
     pick = cs.binding(store, sid)
     attached = github_repos.session_repos(sid, brain)[0]
+    row = dict(id=sid, _verified_worktree=cloud_runner.checked_local_cwd(sid, brain, pick))
+    with patch("coding_store.cwd_cua_phien", return_value=attached["clone"]):
+        assert main._cwd_luot_chat(row, brain) == attached["worktree"]
+        with case.assertRaises(cs.Conflict):
+            main._cwd_luot_chat(dict(row, _verified_worktree=root + "/gone"), brain)
     with patch("coding_store.cwd_cua_phien", return_value=attached["clone"]), case.assertRaises(cs.Conflict):
         cloud_runner.checked_local_cwd(sid, brain, pick)
     with patch("github_repos.session_repos", return_value=[dict(attached, worktree=root + "/gone")]), \

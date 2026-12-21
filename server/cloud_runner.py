@@ -16,6 +16,14 @@ def inherited_pick(store, row):
     return names[0]
 
 
+def execution_row(store, sid, requested):
+    """Read the session and its execution scope off the WebSocket event loop."""
+    row = store.get_session(sid) or {}
+    if requested or cs.binding(store, sid).get("full_name") or inherited_pick(store, row):
+        return row
+    return None
+
+
 def dispatch(db, pick, revision, request_id, prompt, publish):
     run = db.accept(pick, revision, request_id, prompt=prompt)
     if run.get("duplicate"):
@@ -151,34 +159,34 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
     from github_api import GitHubError
     sid = payload.get("session_id") or ""
     snapshot = payload.get("execution")
-    pick = cs.binding(store, sid)
+    pick = await asyncio.to_thread(cs.binding, store, sid)
     request = payload.get("client_msg_id")
     ack = dict(type="chat_ack", session_id=sid, client_msg_id=request, dup=False)
     try:
         db = cs.Execution(store, sid, brain)
-        db.get()
+        await asyncio.to_thread(db.get)
         if not snapshot and not pick.get("full_name"):
-            inherited_name = inherited_pick(store, store.get_session(sid)) if not pick else ""
+            inherited_name = await asyncio.to_thread(lambda: inherited_pick(store, store.get_session(sid))) if not pick else ""
             if inherited_name:
                 if payload.get("execution_skip") != inherited_name:
                     raise cs.Conflict("stale")
-                db.select(None, 0)
+                await asyncio.to_thread(db.select, None, 0)
             return False
         if busy:
             raise cs.Conflict("running")
         if not ready:
             raise cs.Conflict("unavailable")
         await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload, codex_model)
-        original = store.get_session(sid)
+        original = await asyncio.to_thread(store.get_session, sid)
         if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)
             except Exception:  # noqa: BLE001 - Git and filesystem errors must not escape over the socket
                 import coding_store
-                if not pick["locked_at"] and not coding_store.thu_muc_cua_phien(sid):
-                    db.reject_local(pick["revision"], request, original)
+                if not pick["locked_at"] and not await asyncio.to_thread(coding_store.thu_muc_cua_phien, sid):
+                    await asyncio.to_thread(db.reject_local, pick["revision"], request, original)
                 else:
-                    finish_local(store, sid, "failed")
+                    await asyncio.to_thread(finish_local, store, sid, "failed")
                 raise cs.Conflict("worktree") from None
             return False
         await reply(ack)

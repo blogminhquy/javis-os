@@ -1,6 +1,7 @@
 """Bounded coordinator subprocesses. No local engine, chat context, shell or after_turn."""
 import asyncio
 import os
+import winproc
 import signal
 import tempfile
 
@@ -15,7 +16,7 @@ _slots = asyncio.Semaphore(2)
 async def process(argv, env, cwd, text="", consume=None):
     proc = await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env=env, cwd=cwd, start_new_session=os.name == "posix")
+        env=env, cwd=cwd, start_new_session=os.name == "posix", **winproc.kwargs_no_window())
 
     async def read(stream, callback):
         kept = bytearray()
