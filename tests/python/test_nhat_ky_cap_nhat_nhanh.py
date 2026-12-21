@@ -9,8 +9,9 @@ thì đủ lâu để người dùng tưởng trang hỏng, mà không có lỗi
 
 Ba điều file này khoá lại:
   1. `/changelog` trả THEO TRANG (mặc định 20 bản), kèm `total` tính trên danh sách đầy đủ.
-  2. Gọi lại trong TTL thì KHÔNG đụng mạng lần nữa; `refresh=1` mới ép tải lại.
-  3. GitHub hỏng KHÔNG làm trang trắng: vẫn trả phần nhật ký của bản đang cài.
+  2. Trang KHÔNG BAO GIỜ tự ra mạng (2026-12-21): nhật ký bản mới đọc từ bản release_feed.py giữ trên đĩa,
+     parse lại chỉ khi bản đó đổi. `refresh=1` chỉ xin release_feed một lượt kiểm sớm.
+  3. Chưa có bản giữ (mạng hỏng từ đầu) KHÔNG làm trang trắng: vẫn trả phần nhật ký của bản đang cài.
 
 Chạy:
     python tests/run.py nhat_ky_cap_nhat_nhanh
@@ -48,24 +49,9 @@ REMOTE_MD = _md(51)          # GitHub có thêm một bản chưa cài
 _dem = {"mang": 0}
 
 
-class _Resp:
-    status_code = 200
-    text = REMOTE_MD
-
-
 class _Client:
     def __init__(self, *a, **k):
-        pass
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *a):
-        return False
-
-    async def get(self, url):
-        _dem["mang"] += 1
-        return _Resp()
+        _dem["mang"] += 1       # any client built here would be a request: the page must build none
 
 
 class _HttpxGia:
@@ -79,10 +65,34 @@ main._CL_LOCAL.update({"sig": ("gia",), "releases": main._parse_changelog(LOCAL_
 main._cl_local_releases = lambda: main._CL_LOCAL["releases"]
 
 
-def reset():
-    main._CL_REMOTE.update({"at": 0.0, "releases": [], "err": None})
+import release_feed  # noqa: E402
+
+_dem["parse"] = 0
+_parse_goc = main._parse_changelog
+
+
+def _parse_dem(md):
+    _dem["parse"] += 1
+    return _parse_goc(md)
+
+
+main._parse_changelog = _parse_dem
+
+
+def reset(kept=REMOTE_MD, error=""):
+    """`kept`: the newest release's changelog as release_feed.py holds it on disk (None = never downloaded)."""
+    release_feed.forget()
+    release_feed._load()["error"] = error
+    f = release_feed.folder() / "CHANGELOG.md"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if kept is None:
+        f.unlink(missing_ok=True)
+    else:
+        f.write_text(kept, encoding="utf-8")
+    main._CL_REMOTE.update({"at": 0.0, "stamp": None, "releases": [], "err": None})
     main._CL_MERGED.update({"key": None, "data": None})
     _dem["mang"] = 0
+    _dem["parse"] = 0
 
 
 async def chay():
@@ -107,14 +117,15 @@ async def chay():
     d3 = await main.changelog_index(limit=0)
     check("limit=0 vẫn lấy được tất cả", len(d3["releases"]) == 51)
 
-    # ── 2. Cache: gọi lại thì không đụng mạng ────────────────────────────────
-    check("lần đầu có ra mạng đúng một lần", _dem["mang"] == 1)
+    # ── 2. Không ra mạng, và chỉ parse bản giữ một lần ───────────────────────
+    check("vẽ ba trang không ra mạng lần nào", _dem["mang"] == 0)
+    check("bản giữ trên đĩa chỉ parse một lần", _dem["parse"] == 1)
     for _ in range(5):
         await main.changelog_index(limit=20)
-    check("gọi thêm 5 lần nữa KHÔNG ra mạng lần nào", _dem["mang"] == 1)
+    check("gọi thêm 5 lần nữa KHÔNG ra mạng, không parse lại", _dem["mang"] == 0 and _dem["parse"] == 1)
 
     await main.changelog_index(limit=20, refresh=True)
-    check("refresh=True mới ép tải lại", _dem["mang"] == 2)
+    check("refresh=True khi không có địa chỉ để hỏi: vẫn không ra mạng", _dem["mang"] == 0)
 
     # ── 3. Payload phải nhỏ ──────────────────────────────────────────────────
     d = await main.changelog_index(limit=20)
@@ -126,23 +137,14 @@ async def chay():
 asyncio.run(chay())
 
 
-# ── 4. GitHub hỏng thì trang vẫn có nội dung ─────────────────────────────────
-class _ClientHong(_Client):
-    async def get(self, url):
-        _dem["mang"] += 1
-        raise OSError("mạng hỏng")
-
-
+# ── 4. Chưa tải được bản nào thì trang vẫn có nội dung ───────────────────────
 async def chay_mat_mang():
-    reset()
-    _HttpxGia.AsyncClient = _ClientHong
-    try:
-        d = await main.changelog_index(limit=20)
-        check("mất mạng vẫn trả nhật ký của bản đang cài", len(d["releases"]) == 20)
-        check("mất mạng thì nêu lỗi ra chứ không giấu", bool(d["error"]))
-        check("mất mạng thì không bịa ra bản mới", d["update_available"] is False)
-    finally:
-        _HttpxGia.AsyncClient = _Client
+    reset(kept=None, error="ConnectError: no network")
+    d = await main.changelog_index(limit=20)
+    check("mất mạng vẫn trả nhật ký của bản đang cài", len(d["releases"]) == 20)
+    check("mất mạng thì nêu lỗi ra chứ không giấu", bool(d["error"]))
+    check("mất mạng thì không bịa ra bản mới", d["update_available"] is False)
+    check("mất mạng cũng không tự ra mạng", _dem["mang"] == 0)
 
 
 asyncio.run(chay_mat_mang())

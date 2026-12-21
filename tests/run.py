@@ -63,7 +63,8 @@ def child_env(base=None) -> dict:
     env = _live_env.scrub(dict(os.environ if base is None else base))
     env.update(PYTHONIOENCODING="utf-8", JAVIS_NO_REAL_JUDGE_ENGINE="1", JAVIS_NO_REAL_REVIEW_ENGINE="1",
                JAVIS_NO_REAL_TEAM_ENGINE="1", JAVIS_NO_STT_MODEL_DISCOVERY="1",
-               JAVIS_INSTALL_PING_URL="")   # no test reaches the real install counter (server/install_ping.py)
+               JAVIS_INSTALL_PING_URL="",   # no test reaches the real install counter (server/install_ping.py)
+               JAVIS_RELEASE_FEED_URL="")   # nor git.javisos.com for VERSION and release files (server/release_feed.py)
     return env
 
 

@@ -986,6 +986,28 @@ tiết kỹ thuật và việc máy chủ đếm (CL8) phải làm: `docs/dev/in
   cho mọi file test. Test nào cần gửi thì trỏ biến đó vào máy giả trên 127.0.0.1, như `test_install_ping.py`.
 - `tests/python/test_install_ping.py` canh các điều trên và việc `PRIVACY.md` còn nói đủ: công tắc, 12 tháng, không lưu IP.
 
+## Hỏi máy chủ phát hành: chỉ `release_feed.py`, 6 tiếng một lần (từ 2026-12-21)
+
+Ngày 21/12/2026 Worker sau `git.javisos.com` hết 100.000 yêu cầu một ngày: mỗi lần gọi `/version` là một lần tải
+`VERSION`, `CHANGELOG.md` và `ANNOUNCEMENTS.json` thì tải lại mỗi một đến hai phút, không lưu gì ra đĩa. Chủ repo chốt
+2026-12-21:
+
+- **Chỉ `server/release_feed.py` được hỏi các file phát hành.** Nó hỏi `VERSION` 6 tiếng một lần cộng một khoảng ngẫu
+  nhiên (`INTERVAL`, `JITTER`) và một lần sau khi khởi động; chỉ khi `VERSION` nêu bản mà máy chưa giữ file thì mới tải
+  `CHANGELOG.md`, các bản dịch và `ANNOUNCEMENTS.json`. Mọi yêu cầu gửi `If-None-Match`, kết quả lưu ở
+  `STATE_DIR/release-feed/`.
+- **Route và mã khác chỉ đọc** `release_feed.latest()`, `text()`, `stamp()`: không bao giờ ra mạng. Đừng thêm
+  `httpx.get` tới `git.javisos.com` trong một route hay một vòng hỏi của dashboard; cần file mới thì thêm tên vào
+  `main._release_feed_names()`.
+- Nút "Kiểm tra lại" xin một lượt sớm (`check("manual")`), cách lần hỏi trước ít nhất `MANUAL_GAP`.
+- Hệ quả: tin trong `ANNOUNCEMENTS.json` tới máy cùng bản phát hành kế tiếp, không phải trong vài phút.
+- **Test không hỏi máy chủ thật:** `tests/python/_paths.py` và `tests/run.py` đặt `JAVIS_RELEASE_FEED_URL=""`;
+  `test_release_feed.py` trỏ biến đó vào máy giả trên 127.0.0.1.
+- Cùng đợt: kết nối `npx` khởi động hỏng thì lần chạy lại phải chờ (`npx_cache.START_WAITS`: 1 phút, 5 phút, 30 phút,
+  6 tiếng), vì mỗi lần chạy lại có thể tải lại gói từ `git.javisos.com`. Hành động của người (nút kiểm tra, lưu kết
+  nối, đăng nhập lại Zalo) gọi `npx_cache.start_reset`. Thêm vòng tự thử lại mới thì đi qua `mcp_client`, đừng tự gọi
+  `npx` theo chu kỳ.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

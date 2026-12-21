@@ -253,6 +253,8 @@ def _renew(sess, conn, own_ids):
         # The running javis-zalo still holds the old session in memory. One in the middle of a send is closed when
         # the send is over; the next call starts it again on the new session.
         mcp_client.pool.invalidate(conn["id"], defer_if_starting=True, defer_if_busy=True)
+        import npx_cache
+        npx_cache.start_reset(conn["id"])    # signed in again: start now, whatever failed before
     except Exception as e:  # noqa: BLE001
         print(f"[zalo_login] restart {conn['id']}: {type(e).__name__}: {e}", file=sys.stderr)
     try:
