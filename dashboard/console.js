@@ -397,7 +397,9 @@
   // page opens instead (an old link, a bell notice).
   async function renderLockPage(el, id) {
     const gen = _renderGen;
+    el.innerHTML = `<div class="pg-loading pg-page">${esc(window.t("common.loading"))}</div>`;
     if (_pluginMenuP) { try { await _pluginMenuP; } catch (e) {} }
+    if (!window.JavisLockedPage && window.JavisNapCham) { try { await window.JavisNapCham.cho(["locked"]); } catch (e) {} }
     if (gen !== _renderGen) return;
     const slot = String(id).slice(5);
     const opener = _railPlugins.find(p => p.unlocks === slot);
@@ -1015,8 +1017,7 @@
     _renderGen++;   // đổi trang → vô hiệu mọi render async đang dở (guard bổ sung cho renderer đã có)
     // 0.417.0: code của trang này có thể chưa nạp (nap-cham.js). Chờ ĐỦ nhóm rồi mới vẽ; trong lúc chờ mà người dùng đã
     // sang trang khác thì dừng hẳn, đừng vẽ (renderWorkspace mượn khung chat: vẽ vào trang đã tháo là mất khung chat).
-    // A locked item's page ("lock:<slot>") is drawn by locked-page.js (pageGroupsOf; inline here for the node tests).
-    const nhomCan = NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
+    const nhomCan = NHOM_TRANG[id];
     if (nhomCan && window.JavisNapCham) {
       const gen = _renderGen;
       // 2026-11-09: the page's code is still on its way: the shared "Loading..." look, not the placeholder that read
