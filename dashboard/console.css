@@ -2482,15 +2482,6 @@ label.acc-ck { cursor: pointer; }
   text-overflow: ellipsis; white-space: nowrap; }
 .ws-item-text small { font-size: 11.5px; color: var(--text3); overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
-/* Tag của agent (0.100.0): chip xuống dòng trong cột, mỗi chip tự cắt chữ, không đẩy cột ra ngang. */
-.ws-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; min-width: 0; }
-/* Khối chữ mặc định chỉ rộng bằng dòng dài nhất, nên hai chip ngắn cũng bị đẩy xuống hai dòng: hàng
-   có chip thì khối chữ giãn hết phần còn lại của hàng. */
-.ws-item-text:has(> .ws-tags) { flex: 1 1 auto; }
-.ws-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px;
-  background: var(--surface-2); color: var(--text2); border: 1px solid var(--line, transparent); }
-.ws-tag-more { color: var(--text3); }
 .ws-tag-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 6px 8px;
   border-radius: 8px; font-size: 12px; line-height: 1.4; background: var(--info-wash); color: var(--info-ink);
   overflow-wrap: anywhere; flex-basis: 100%; }
@@ -4569,21 +4560,17 @@ span.tmp-lead { cursor: default; }
 .ws-sys { flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.5;
   color: var(--accent); background: var(--accent-wash); border: 1px solid var(--accent); }
 .ws-item-wrap.he > .ws-item { border-left: 3px solid var(--accent); border-radius: 9px; }
-/* 2026-11-08 (owner): the card's second line, under the name and beside the avatar: System badge, then tag chips. One
-   line, never wrapping, level with the time and Auto corner on the right. workspace.js fitCardTags sizes it up to that
-   corner and folds the chips that would be cut into "+n"; only the first chip may shrink, and only when it is alone.
-   Before that runs (hidden page) the last line of the text keeps 104px clear for the corner (rule above). */
+/* 2026-11-08: the card's second line, under the name and beside the avatar, holds the System badge (Javis Core). Tag
+   chips left the card on 2026-12-21. One line, never wrapping, level with the time and Auto corner on the right.
+   workspace.js fitCardSub caps it at that corner. Before that runs (hidden page) the last line of the text keeps 104px
+   clear for the corner (rule above). */
 .ws-item-sub { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; overflow: hidden; }
-/* The System badge shrinks like the first chip when the corner needs the room (narrow column): its own ellipsis, never
+/* The System badge shrinks when the corner needs the room (narrow column): its own ellipsis, never
    under the time. */
 .ws-item-sub .ws-sys { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12px; padding: 0 7px; line-height: 16px; }
-.ws-item-sub .ws-tags { flex: 0 1 auto; flex-wrap: nowrap; margin-top: 0; overflow: hidden; }
-.ws-item-sub .ws-tag { flex: none; font-size: 12px; line-height: 16px; }
-.ws-item-sub .ws-tag:first-child { flex: 0 1 auto; min-width: 2.6em; }
-.ws-item-sub.measure .ws-tag:first-child { flex: none; }
 @media (max-width: 900px) {
-  .ws-item-sub .ws-sys, .ws-item-sub .ws-tag { font-size: 14px; line-height: 20px; }
+  .ws-item-sub .ws-sys { font-size: 14px; line-height: 20px; }
 }
 .ws-item-time { flex: none; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
 
