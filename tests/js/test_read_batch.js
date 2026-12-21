@@ -123,8 +123,12 @@ async function onlyTheMomentsOwnReads() {
     await get(win, "/agents/get?slug=" + partners[i] + "&brain=b");
     await get(win, "/sessions?brain=b&limit=21&channel=agent%3A" + partners[i] + "&bots=1&unread_first=1");
     const sid = "cccccc00000" + i;
+    // workspace.js asks which chat is newest BEFORE the remembered chat opens (2026-12-21): asked after, this read
+    // was recorded under the partner's own channel, one more per partner clicked.
+    const newest = get(win, "/sessions?brain=b&channel=agent%3A" + partners[i] + "&limit=1");
     F.visit("chat", { sid });
     await get(win, "/sessions/" + sid + "?limit=30&tools=0");
+    await newest;
     await get(win, "/sessions/" + sid + "/meta");
     await wait(30);
   }
@@ -220,7 +224,14 @@ function wiring() {
   const loads = app.match(/_taiPhien\([^)]*\)/g) || [];
   check("app.js: only the chat being opened is read as part of the moment, every other chat load is aside",
     loads.filter((x) => x === "_taiPhien(id)").length === 1 && /const fresh = _taiPhien\(id\);/.test(app)
-    && loads.filter((x) => /, true\)$/.test(x)).length === loads.length - 2 && /gop\.aside\(ask\)/.test(app), loads);
+    && loads.filter((x) => /, true\)$/.test(x)).length === loads.length - 2 && /batcher\.aside\(ask\)/.test(app), loads);
+  const ws = read("dashboard/workspace.js");
+  check("the Partners page asks which chat is newest before the remembered chat opens",
+    /var newest = api\("\/sessions\?brain=" \+ b \+ "&channel="[^\n]*\n\s+openEarly\(\);\n\s+var r = null;\n\s+try \{ r = await newest; \}/.test(ws));
+  check("signing out forgets which chat each partner opened in (both sign-out buttons)",
+    /auth\/logout[\s\S]{0,260}?removeItem\("javis_ws_last_chat"\)[\s\S]{0,120}?location\.reload\(\)/.test(app)
+    && /auth\/logout[\s\S]{0,360}?removeItem\("javis_ws_last_chat"\)[\s\S]{0,120}?location\.reload\(\)/.test(read("dashboard/console.js"))
+    && /LAST_CHAT_KEY = "javis_ws_last_chat"/.test(ws));
   check("the Partners page ends the chat moment before it reads the partner clicked",
     /chatReady\(false\); veGiua\(item\);\s*\n[^\n]*\n\s*try \{ if \(window\.JavisFetchGop && window\.JavisFetchGop\.endMoment\) window\.JavisFetchGop\.endMoment\("chat"\); \}/.test(read("dashboard/workspace.js")));
   for (const f of ["dashboard/fetch-gop.js", "tests/js/test_read_batch.js"]) {

@@ -3799,6 +3799,7 @@
       await fetch("/auth/logout", { method: "POST" });
       // 2026-11-08: chats kept in this browser for a quick first paint (chat-cache.js) leave with the session.
       try { if (window.JavisChatCache) await window.JavisChatCache.clear(); } catch (e) {}
+      try { localStorage.removeItem("javis_ws_last_chat"); } catch (e) {}   // which chat each partner opened in
       location.reload();
     };
     const dis = document.getElementById("acDisable");

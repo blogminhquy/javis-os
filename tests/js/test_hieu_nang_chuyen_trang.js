@@ -161,7 +161,10 @@ async function workspace() {
   vm.createContext(ctx); vm.runInContext(section, ctx);
   const p = ctx.moPhien({ slug: "a" }, false);
   const net = order.filter((x) => x !== "vePhai");
-  check("the remembered chat opens before the 'which chat is newest' answer", net[0] === "open:s-old" && net[1] === "api");
+  // 2026-12-21: the question leaves first, so it is not recorded among the chat's own reads (fetch-gop.js); both are
+  // on their way before any answer.
+  check("the remembered chat opens before the 'which chat is newest' answer, and the question leaves first",
+    net[0] === "api" && net[1] === "open:s-old" && reqs.length === 1, net);
   reqs[0]({ sessions: [{ id: "s-old" }] });
   check("still the newest: it is not opened a second time", (await p) === true && order.filter((x) => x.indexOf("open:") === 0).length === 1);
   order.length = 0;
