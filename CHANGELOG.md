@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.781.1] - 2026-12-21
+### Bảo mật
+- **Đăng xuất xong, trình duyệt không còn giữ lại nội dung chat.** Trước đây sau khi đăng xuất, trình duyệt vẫn có thể còn bản lưu của cuộc chat chính, mục tiêu đang đặt cho chat, tin vừa gõ chưa gửi xong và danh sách mã cuộc chat. Giờ tất cả được xoá cùng lúc, ở cả ba nút đăng xuất (cửa sổ Cài đặt, trang Tài khoản, màn hình đặt mật khẩu).
+- **Tab khác đang mở cũng thoát theo.** Nếu bạn mở Javis ở hai tab rồi đăng xuất ở một tab, tab còn lại tự tải lại về màn hình đăng nhập và không ghi lại cuộc chat vào trình duyệt nữa, kể cả khi có tin trả lời đến đúng lúc đó.
+
 ## [0.781.0] - 2026-12-21
 ### Thêm mới
 - **Chọn nơi chạy mã trong chat GitHub.** Khi bật tính năng thử nghiệm, bạn có thể chọn Local hoặc một kết nối Cloud đã xác minh. Phiên giữ nguyên repo, nhánh và model sau lần gửi đầu tiên.
