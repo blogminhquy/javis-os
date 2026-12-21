@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.777.0] - 2026-12-21
+### Added
+- In chatbot settings, enter tag names to answer only Pancake private chats with at least one matching tag. Leave blank to keep existing behavior. Filtering requires Pancake chat 1.3.2 or later to read tags.
+- Play new Messenger voice notes and videos in the inbox when Javis can download them, even without transcription.
+- Send 2 to 30 photos together in a Messenger Page chat. Javis can fall back to individual photos when Meta rejects the album format.
+
 ## [0.776.5] - 2026-12-21
 ### Fixed
 - **The Partners page no longer shows "Could not open conversation" because one request to the server failed.** The partner's remembered chat stays on screen, readable and ready for a message, instead of being cleared with an error.
