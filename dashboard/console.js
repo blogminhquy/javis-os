@@ -3799,6 +3799,8 @@
       await fetch("/auth/logout", { method: "POST" });
       // 2026-11-08: chats kept in this browser for a quick first paint (chat-cache.js) leave with the session.
       try { if (window.JavisChatCache) await window.JavisChatCache.clear(); } catch (e) {}
+      // 2026-12-21: so do the main chat's last messages, the partner view and which chat each partner opened in.
+      try { ["javis.session.v1", "javis_workspace_view", "javis_ws_last_chat"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
       location.reload();
     };
     const dis = document.getElementById("acDisable");

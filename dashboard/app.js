@@ -2813,8 +2813,8 @@ function _taiPhien(id, ahead) {
   const cur = _phienDangTai.get(id);
   if (cur && Date.now() - (cur.at || 0) < STALE_MS) return cur;
   const ask = () => fetch(_urlPhien(id));
-  const gop = ahead && typeof window !== "undefined" ? window.JavisFetchGop : null;
-  const p = (gop && gop.aside ? gop.aside(ask) : ask()).then(r => r.json()).then(sess => {
+  const batcher = ahead && typeof window !== "undefined" ? window.JavisFetchGop : null;
+  const p = (batcher && batcher.aside ? batcher.aside(ask) : ask()).then(r => r.json()).then(sess => {
     if (sess && !sess.error) _ghiCachePhien(id, sess);
     return sess;
   }).finally(() => { if (_phienDangTai.get(id) === p) _phienDangTai.delete(id); });
@@ -5946,7 +5946,11 @@ if (document.getElementById("settingsBtn")) {
     } catch (err) { bao(false, window.t("app.err_net_low")); }
   });
   document.getElementById("logoutBtn").addEventListener("click", async () => {
-    await fetch("/auth/logout", { method: "POST" }); location.reload();
+    await fetch("/auth/logout", { method: "POST" });
+    // Chats kept in this browser leave with the session, as the Account page's sign-out button does (console.js).
+    try { if (window.JavisChatCache) await window.JavisChatCache.clear(); } catch (e) {}
+    try { [SESSION_KEY, "javis_workspace_view", "javis_ws_last_chat"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    location.reload();
   });
   document.getElementById("disableAuthBtn").addEventListener("click", async (e) => {
     const curEl = document.getElementById("setAuthCur");
