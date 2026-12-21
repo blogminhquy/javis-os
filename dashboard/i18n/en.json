@@ -1,4 +1,8 @@
 {
+  "execution.logs": "Read HTTP status via Gate",
+  "execution.permission": "Count HTTP statuses on the Javis host over the last 5 minutes, up to 100 lines. Only counts go into your draft. Permission expires in 60 seconds.",
+  "execution.allow": "Allow once",
+  "execution.deny": "Deny",
   "execution.branchName": "Result branch on GitHub",
   "execution.sha": "Full commit SHA",
   "execution.noRef": "No verified result branch yet.",

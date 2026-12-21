@@ -1,4 +1,8 @@
 {
+  "execution.logs": "Đọc trạng thái HTTP qua Gate",
+  "execution.permission": "Đếm mã HTTP trên máy chạy Javis trong 5 phút qua, tối đa 100 dòng. Chỉ thêm số liệu vào bản nháp. Quyền hết hạn sau 60 giây.",
+  "execution.allow": "Cho phép một lần",
+  "execution.deny": "Từ chối",
   "execution.branchName": "Nhánh kết quả trên GitHub",
   "execution.sha": "SHA đầy đủ của commit",
   "execution.noRef": "Chưa có nhánh kết quả đã xác minh.",

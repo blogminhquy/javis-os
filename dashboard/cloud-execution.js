@@ -22,7 +22,7 @@
   const params = values => "?" + new URLSearchParams(values);
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
-  let enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
+  let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
   let pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
   const active = () => context === key() && !!binding.full_name;
   const locked = () => active() && !!(binding.locked_at || pending);
@@ -76,7 +76,7 @@
       if (sid()) {
         const state = await json(endpoint(sid()) + params({brain: brain()}));
         if (n !== epoch || k !== key()) return;
-        binding = state.binding; run = state.run;
+        binding = state.binding; run = state.run; gate = !!state.gate;
       } else if (enabled) {
         binding = JSON.parse(sessionStorage.getItem(draftKey()) || "{}");
       }
@@ -166,6 +166,31 @@
       } catch (_) { if (k === key()) show("network"); }
     };
     action(t("verify"), () => submit(false));
+    if (gate) action(t("logs"), async () => {
+      const post = async data => {
+        const res = await fetch(endpoint(id) + "/gate", {method: "POST", headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({...data, brain: brain(), run_id: rid})});
+        const reply = await res.json();
+        if (!reply.ok || key() !== k || run.run_id !== rid) throw Error("scope");
+        return reply;
+      };
+      try {
+        const {nonce, service} = await post({});
+        title.textContent = service;
+        body.textContent = t("permission");
+        d.replaceChildren(title, body);
+        action(t("deny"), () => post({nonce, allow: false}).catch(() => {}));
+        action(t("allow"), async () => {
+          try {
+            const {counts} = await post({nonce, allow: true});
+            const input = $("chatInput");
+            input.value += (input.value ? "\n" : "") + service + " · HTTP (5 min) " + JSON.stringify(counts);
+            input.dispatchEvent(new Event("input", {bubbles: true})); input.focus();
+          } catch (_) { if (k === key()) show("scope"); }
+        });
+        d.showModal();
+      } catch (_) { if (k === key()) show("disabled"); }
+    });
     if (!run.head_sha) return;
     const a = document.createElement("a");
     a.href = "https://github.com/" + binding.full_name + (run.pr ? "/pull/" + run.pr + "/files" : "/commit/" + run.head_sha);

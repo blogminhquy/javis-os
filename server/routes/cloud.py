@@ -75,7 +75,7 @@ def register(app, brain_key, resolve, ready, busy):
             b = db.get()
             run = db.recent() if b else {}
             rid = run_id or run.get("run_id")
-            return dict(ok=True, binding=public(b), run=run, events=db.events(rid, after) if rid else [])
+            return dict(ok=True, binding=public(b), run=run, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
@@ -120,6 +120,23 @@ def register(app, brain_key, resolve, ready, busy):
                                           str(data.get("sha")), create)
             return dict(ok=True, **result)
         except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return error(exc)
+
+    @r.post("/github/session/{sid}/execution/gate")
+    def gate(sid: str, data: dict):
+        import cloud_gate
+        db = cs.Execution(get_store(), sid, brain_key(data.get("brain") or "brain"))
+        try:
+            b, run = db.get(), db.recent()
+            if (not policy.enabled("picker") or b.get("effective_target") != "cloud"
+                    or not run.get("remote_id") or run["run_id"] != data.get("run_id")):
+                raise cs.Conflict("scope")
+            scope = (db.owner, db.brain, sid, run["run_id"])
+            if not data.get("nonce"):
+                return dict(ok=True, **cloud_gate.request(scope))
+            counts = cloud_gate.consume(scope, str(data["nonce"]), data.get("allow") is True)
+            return dict(ok=True, counts=counts)
+        except (cs.Conflict, OSError) as exc:
             return error(exc)
 
     app.include_router(r)
