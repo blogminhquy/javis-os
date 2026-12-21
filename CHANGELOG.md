@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.779.1] - 2026-12-21
+### Sửa lỗi
+- **Bấm nhanh qua nhiều cộng sự không còn kéo theo yêu cầu thừa.** Sau bản 0.776.5, mỗi cộng sự vừa bấm lướt qua vẫn để lại một yêu cầu đọc trong lần mở hội thoại kế tiếp. Giờ lần mở kế tiếp chỉ đọc đúng hội thoại đang mở.
+### Bảo mật
+- **Đăng xuất thì trình duyệt xoá các hội thoại đã lưu tạm.** Trước đó, trên máy dùng chung, nút đăng xuất trong cửa sổ Cài đặt vẫn để lại bản sao hội thoại lưu trong trình duyệt, và cả hai nút đăng xuất (cửa sổ Cài đặt và trang Tài khoản) đều để lại các tin nhắn gần nhất của khung chat chính, cộng sự đang xem và hội thoại gần nhất của từng cộng sự. Giờ những thứ đó được xoá khi đăng xuất. Vài ghi nhớ nhỏ khác, như mục tiêu của hội thoại, vẫn còn lại. Dữ liệu trên máy chủ không đổi.
+
 ## [0.779.0] - 2026-12-21
 ### Thêm mới
 - Chọn giờ trực riêng cho từng ngày. Với tin riêng Messenger và Zalo OA ở chế độ AI, có thể cho bot trả lời ngoài giờ trực nếu khách chờ quá số phút đã chọn.
