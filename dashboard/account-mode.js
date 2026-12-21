@@ -1,6 +1,6 @@
 /* account-mode.js - who is signed in on this browser: the owner, or another account (a member) (E2, 2026-12-17).
 
-   Javis Team lets the owner give other people their own sign-in. Their dashboard is the same page, held to what they
+   Javis Business lets the owner give other people their own sign-in. Their dashboard is the same page, held to what they
    were granted: the brain picker lists only their brains with no create, upload, delete, rename, export or reorder,
    the Account page is theirs (linked Telegram and Zalo chats, menu order), and the menu follows their own order.
    Every module that draws one of those asks here, once, instead of each reading /auth/status again.

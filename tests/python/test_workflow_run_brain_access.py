@@ -207,5 +207,11 @@ check("5. plugins_host still refuses the tool to an account at the call",
 out = asyncio.run(outer(stamped(identity.OWNER_ID, SHOP)))
 check("5. control: the owner's call goes through", "RESULT MARK-SHOP" in out, out)
 
+# 6. A customer bot never gets the tool: it would list and read the owner's runs of the bot's brain.
+import mcp_hub  # noqa: E402
+check("6. javis_workflow is owner-only: hidden from a customer bot", "javis_workflow" in mcp_hub.OWNER_ONLY_TOOLS
+      and "javis_workflow" in mcp_hub.hidden_tools(""))
+check("6. ... and from an account's turn", "javis_workflow" in mcp_hub.hidden_tools("lan"))
+
 print("\nFAIL:" if _fails else "\nOK - workflow_run_brain_access", _fails or "")
 raise SystemExit(1 if _fails else 0)
