@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.776.1] - 2026-12-21
+### Fixed
+- Store packages with translations now show assistant names, roles, workflows and connection instructions in your interface language. Assistants use your selected reply language for assignments.
+
 ## [0.776.0] - 2026-12-21
 ### Added
 - **Password links go straight to the person's own Telegram or Zalo.** A user-management pack can now have Javis send an invite or reset link to the private chat that person linked with the owner's bot, so whoever pressed reset never sees the link. If it cannot be sent, no link is made and the old password stays.
