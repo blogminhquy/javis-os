@@ -16,8 +16,12 @@ runs, and whatever a route keeps alive on purpose after a disconnect (a chat tur
 
 A connection with no session to follow (sign-in is off, or the route let it in some other way) is passed through
 untouched.
+
+A route that ends a session and gives the same device a new one in the same answer (a password change) wraps that
+in `handing_over`: the device's open connections move to the new session instead of being cut off.
 """
 import asyncio
+import contextlib
 import threading
 
 CHECK_EVERY = 30.0          # seconds between two looks at a session nobody reported a change for
@@ -26,10 +30,11 @@ CLOSE_REASON = "session ended"
 
 _lock = threading.Lock()
 _open = {}                  # id(entry) -> entry, every watched connection of this process
+_held = set()               # session keys being handed over right now: their connections are not judged yet
 
 
 class _Entry:
-    __slots__ = ("key", "loop", "wake", "over", "ended", "pending", "watcher")
+    __slots__ = ("key", "loop", "wake", "over", "ended", "pending", "watcher", "receiving")
 
     def __init__(self, key, loop):
         self.key = key
@@ -39,6 +44,7 @@ class _Entry:
         self.ended = False
         self.pending = None                  # the route's `receive` still waiting below, kept across calls
         self.watcher = None
+        self.receiving = asyncio.Lock()      # one `receive` at a time, so two callers never share a message
 
 
 def poke():
@@ -50,6 +56,29 @@ def poke():
             entry.loop.call_soon_threadsafe(entry.wake.set)
         except RuntimeError:     # that loop is closed: its connections are gone with it
             pass
+
+
+@contextlib.contextmanager
+def handing_over(old_key):
+    """For a route that ends the session `old_key` and gives the same device a new one in the same answer.
+    Inside the block the connections of `old_key` are not judged; call the yielded function with the new session's
+    key and they follow that one from then on. Left without that call (the change failed), they are judged by
+    `old_key` again. An empty `old_key` (the caller had no session) does nothing."""
+    moved = []
+    if old_key:
+        with _lock:
+            _held.add(old_key)
+    try:
+        yield moved.append
+    finally:
+        if old_key:
+            with _lock:
+                _held.discard(old_key)
+                if moved and moved[-1]:
+                    for entry in _open.values():
+                        if entry.key == old_key:
+                            entry.key = moved[-1]
+            poke()
 
 
 def watched() -> int:
@@ -85,18 +114,19 @@ class SessionSockets:
         gone = {"type": "websocket.disconnect", "code": CLOSE_CODE, "reason": CLOSE_REASON}
 
         async def guarded_receive():
-            if entry.ended:
-                return gone
             # The wait below must end when the session does, so it races the route's own `receive`. That one is
             # kept when this call is cancelled (a route waiting with a timeout): the next call picks it up, and no
             # message is lost in between.
-            task = entry.pending or loop.create_task(receive())
-            entry.pending = task
-            await asyncio.wait({task, entry.over}, return_when=asyncio.FIRST_COMPLETED)
-            if task.done():
-                entry.pending = None
-                return task.result()
-            return gone
+            async with entry.receiving:
+                if entry.ended:
+                    return gone
+                task = entry.pending or loop.create_task(receive())
+                entry.pending = task
+                await asyncio.wait({task, entry.over}, return_when=asyncio.FIRST_COMPLETED)
+                if task.done():
+                    entry.pending = None
+                    return task.result()
+                return gone
 
         async def guarded_send(message):
             kind = message.get("type")
@@ -107,7 +137,8 @@ class SessionSockets:
             try:
                 await send(message)
             except RuntimeError:
-                # Closed from here while this message waited for room in the write buffer.
+                # A server that makes a send wait (for room in its write buffer) refuses it this way once the
+                # close from here went out in between. uvicorn 0.51 never waits there; this is for one that does.
                 if entry.ended:
                     raise OSError(CLOSE_REASON) from None
                 raise
@@ -133,7 +164,7 @@ class SessionSockets:
         while True:
             entry.wake.clear()           # before the look: a change reported during it is not missed
             try:
-                ok = bool(self.alive(entry.key))
+                ok = entry.key in _held or bool(self.alive(entry.key))
             except Exception:            # noqa: BLE001 - cannot tell whether the session lives: it does not
                 ok = False
             if not ok:

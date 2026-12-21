@@ -79,6 +79,12 @@ def socket_scope(cookie=""):
     return {"type": "websocket", "path": "/ws", "headers": headers, "query_string": b""}
 
 
+async def idle() -> bool:
+    """True when nothing but the caller is still running on this loop."""
+    await asyncio.sleep(0.02)
+    return not [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+
+
 async def middleware_checks():
     live = {"k1": True}
     seen = {}
@@ -102,7 +108,8 @@ async def middleware_checks():
                                                                                         w.send)
     check("1. a key that cannot be read means not followed", seen["receive"] == w.receive)
 
-    # 2. A followed socket, ended by a poke.
+    # 2. A followed socket, ended by a poke. The periodic look is out of reach here, so only the poke can do it.
+    ss.CHECK_EVERY = 60
     log = {}
 
     async def route(scope, receive, send):
@@ -110,6 +117,7 @@ async def middleware_checks():
         log["watched_after_accept"] = ss.watched()
         log["first"] = await receive()
         log["second"] = await receive()             # still waiting when the session ends
+        log["second_at"] = time.monotonic()
         try:
             await send({"type": "websocket.send", "text": "late"})
             log["late_send"] = "sent"
@@ -130,8 +138,18 @@ async def middleware_checks():
     await asyncio.sleep(0.05)
     check("2. a poke for a live session closes nothing", not task.done() and "second" not in log)
     live["k1"] = False
-    threading.Thread(target=ss.poke).start()        # 3. from another thread, as a sign-out request does
+    poked = {}
+
+    def poke_later():
+        time.sleep(0.05)
+        poked["at"] = time.monotonic()
+        ss.poke()
+
+    threading.Thread(target=poke_later).start()     # 3. from another thread, as a sign-out request does
+    await asyncio.sleep(1.0)        # this loop is asleep when the poke comes: only a thread-safe wake-up reaches it
     await asyncio.wait_for(task, 2)
+    check("3. a poke from another thread wakes a sleeping loop at once", log["second_at"] - poked["at"] < 0.5,
+          str(log.get("second_at", 0) - poked.get("at", 0)))
     check("2. the pending receive gets a disconnect with 1008", (log.get("second") or {}).get("type")
           == "websocket.disconnect" and log["second"].get("code") == 1008, str(log.get("second")))
     closes = [m for m in w.sent if m.get("type") == "websocket.close"]
@@ -140,8 +158,76 @@ async def middleware_checks():
     check("2. nothing is sent after the close", w.sent[-1].get("type") == "websocket.close")
     check("2. a later receive is a disconnect too", (log.get("third") or {}).get("type") == "websocket.disconnect")
     check("2. nothing stays registered", ss.watched() == 0)
+    check("2. ... and no task is left running", await idle())
+
+    async def leaving_route(scope, receive, send):
+        await send({"type": "websocket.accept"})
+
+    w = Wire()
+    await ss.SessionSockets(leaving_route, session_key=lambda conn: "k1", alive=lambda key: True)(
+        socket_scope("k1"), w.receive, w.send)
+    check("2. a route that ends by itself takes its watcher with it", ss.watched() == 0 and await idle())
+
+    # Two receives at once (no route does it today) each get their own message, as without the middleware.
+    pair = {}
+
+    async def double_route(scope, receive, send):
+        await send({"type": "websocket.accept"})
+        pair["got"] = sorted(m["text"] for m in await asyncio.gather(receive(), receive()))
+
+    w = Wire()
+    task = asyncio.create_task(ss.SessionSockets(double_route, session_key=lambda conn: "k1",
+                                                 alive=lambda key: True)(socket_scope("k1"), w.receive, w.send))
+    await w.inbox.put({"type": "websocket.receive", "text": "one"})
+    await w.inbox.put({"type": "websocket.receive", "text": "two"})
+    await asyncio.wait_for(task, 2)
+    check("2. two receives at once never share a message", pair.get("got") == ["one", "two"], str(pair))
+
+    # A device handed a new session keeps its connections; they follow the new session from then on.
+    live.update(old=True, new=False, old2=True)
+    held = {}
+
+    async def held_route(scope, receive, send):
+        await send({"type": "websocket.accept"})
+        held[scope["name"]] = await receive()
+
+    mw = ss.SessionSockets(held_route, session_key=lambda conn: conn.scope["name"],
+                           alive=lambda key: live.get(key, False))
+    w1, w2 = Wire(), Wire()
+    moved_task = asyncio.create_task(mw({**socket_scope(), "name": "old"}, w1.receive, w1.send))
+    failed_task = asyncio.create_task(mw({**socket_scope(), "name": "old2"}, w2.receive, w2.send))
+    await asyncio.sleep(0.05)
+    with ss.handing_over("old") as moved_to:
+        live.update(old=False, new=True)
+        ss.poke()
+        await asyncio.sleep(0.05)
+        check("2. a session being handed over is not judged yet", not moved_task.done())
+        moved_to("new")
+    await asyncio.sleep(0.05)
+    check("2. its connection lives on with the new session", not moved_task.done() and ss.watched() == 2)
+    with ss.handing_over("old2"):
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.05)
+    check("2. a hand-over that moved nothing leaves a live session alone", not failed_task.done())
+    with ss.handing_over("old2"):
+        live["old2"] = False
+        ss.poke()
+        await asyncio.sleep(0.05)
+        check("2. (held while the change runs)", not failed_task.done())
+    await asyncio.wait_for(failed_task, 2)
+    check("2. a hand-over that gave no new session ends the connection with the old one",
+          held["old2"].get("type") == "websocket.disconnect")
+    live["new"] = False
+    ss.poke()
+    await asyncio.wait_for(moved_task, 2)
+    check("2. the moved connection ends with its new session", held["old"].get("type") == "websocket.disconnect"
+          and ss.watched() == 0 and await idle())
+    with ss.handing_over("") as moved_to:
+        moved_to("new")
+    check("2. a caller with no session hands nothing over", ss.watched() == 0)
 
     # 3. No poke at all: the periodic look.
+    ss.CHECK_EVERY = 0.1
     live["k2"] = True
     got = {}
 
@@ -159,6 +245,7 @@ async def middleware_checks():
     await asyncio.wait_for(task, 2)
     check("3. an end nobody reported is found by the periodic look", got["m"].get("type") == "websocket.disconnect"
           and ss.watched() == 0)
+    check("3. the receive that was still waiting below is not left running", await idle())
 
     def broken_alive(key):
         raise RuntimeError("store unreadable")
@@ -170,6 +257,7 @@ async def middleware_checks():
     # 4. A receive given up on loses nothing.
     live["k3"] = True
     order = []
+    gave_up = asyncio.Event()
 
     async def impatient_route(scope, receive, send):
         await send({"type": "websocket.accept"})
@@ -178,13 +266,14 @@ async def middleware_checks():
                 await asyncio.wait_for(receive(), 0.05)
             except asyncio.TimeoutError:
                 order.append("timeout")
+        gave_up.set()
         order.append((await receive())["text"])
         order.append((await receive())["text"])
 
     mw = ss.SessionSockets(impatient_route, session_key=lambda conn: "k3", alive=lambda key: live.get(key, False))
     w = Wire()
     task = asyncio.create_task(mw(socket_scope("k3"), w.receive, w.send))
-    await asyncio.sleep(0.25)
+    await asyncio.wait_for(gave_up.wait(), 5)
     await w.inbox.put({"type": "websocket.receive", "text": "one"})
     await w.inbox.put({"type": "websocket.receive", "text": "two"})
     await asyncio.wait_for(task, 2)
@@ -356,8 +445,7 @@ try:
 except Exception:  # noqa: BLE001
     check("6. the ended session cannot open a new socket", True)
 
-# "Sign out my other devices" and a locked account.
-ss.CHECK_EVERY = 0.1
+# "Sign out my other devices" and a locked account, each reported at once too.
 keep_tok, gone_tok, lan_tok = c.new_session(), c.new_session(), c.new_session(user="lan")
 with client(keep_tok).websocket_connect("/ws") as keep_ws, client(gone_tok).websocket_connect("/ws") as gone_ws, \
         client(lan_tok).websocket_connect("/ws") as lan_ws:
@@ -370,11 +458,54 @@ with client(keep_tok).websocket_connect("/ws") as keep_ws, client(gone_tok).webs
     accounts.set_status("lan", accounts.LOCKED)
     check("6. locking an account closes its socket", closed_code(lan_ws) == 1008)
     check("6. ... and nobody else's", ping(keep_ws))
-    # Expiry: nobody reports it, the periodic look finds it.
-    kkey = c.live_session_key(keep_tok)
-    c.SESSIONS[kkey] = time.time() - c._SESSION_TTL - 60
-    check("6. an expired session loses its socket without anyone reporting it", closed_code(keep_ws) == 1008)
 accounts.set_status("lan", accounts.ACTIVE)
+c.drop_session(keep_tok)
+
+
+def new_cookie(response) -> str:
+    for part in response.headers.get("set-cookie", "").split(";"):
+        if part.strip().startswith("javis_session="):
+            return part.strip().split("=", 1)[1]
+    return ""
+
+
+# The device that changes the password keeps its sockets (they move to its new session); every other device of
+# the account loses its own.
+me_tok, their_tok = c.new_session(), c.new_session()
+me = client(me_tok)
+with me.websocket_connect("/ws") as my_ws, client(their_tok).websocket_connect("/ws") as their_ws:
+    check("6. two devices of the owner are connected", opened(my_ws) and opened(their_ws))
+    r = me.post("/auth/password", data={"current_password": "sai-mat-khau", "password": "matkhau-moi-456"})
+    check("6. a wrong current password changes nothing", r.status_code == 401 and c.valid_session(me_tok)
+          and ping(my_ws) and ping(their_ws), r.text[:200])
+    r = me.post("/auth/password", data={"current_password": "matkhau123", "password": "matkhau-moi-456"})
+    fresh = new_cookie(r)
+    check("6. the password change ends the old session and gives this device a new one", r.status_code == 200
+          and not c.valid_session(me_tok) and c.valid_session(fresh) and fresh != me_tok, r.text[:200])
+    check("6. ... the other device loses its socket", closed_code(their_ws) == 1008)
+    check("6. ... the device that changed it keeps its own", ping(my_ws))
+    c.drop_session(fresh)
+    check("6. ... which now ends with the new session", closed_code(my_ws) == 1008)
+lan_tok = c.new_session(user="lan")
+lan = client(lan_tok)
+with lan.websocket_connect("/ws") as lan_ws:
+    check("6. the account's socket opens (before its password change)", opened(lan_ws))
+    r = lan.post("/me/password", json={"current_password": "riengtu123", "password": "doi-moi-789a"})
+    fresh = new_cookie(r)
+    check("6. an account changing its own password gets a new session", r.status_code == 200
+          and not c.valid_session(lan_tok) and c.valid_session(fresh), r.text[:200])
+    time.sleep(0.2)
+    check("6. ... and keeps its socket", ping(lan_ws))
+    c.drop_session(fresh)
+    check("6. ... until that session ends", closed_code(lan_ws) == 1008)
+
+# Expiry: nobody reports it, the periodic look finds it.
+ss.CHECK_EVERY = 0.1
+old_tok = c.new_session()
+with client(old_tok).websocket_connect("/ws") as old_ws:
+    check("6. (a socket to let expire)", opened(old_ws))
+    c.SESSIONS[c.live_session_key(old_tok)] = time.time() - c._SESSION_TTL - 60
+    check("6. an expired session loses its socket without anyone reporting it", closed_code(old_ws) == 1008)
 time.sleep(0.2)
 check("6. nothing stays registered afterwards (2)", ss.watched() == 0, str(ss.watched()))
 
