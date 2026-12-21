@@ -13,7 +13,7 @@
     GET  /github/local?brain=                  repos cloned in this brain
     POST /github/local/remove                  brain, full_name: delete the local clone (GitHub untouched)
     GET  /github/local/checks                  the repo's local check commands (saved, or suggested from its CI)
-    POST /github/local/checks                  brain, full_name, commands (one per line) or reset=1
+    POST /github/local/checks                  brain, full_name, commands (one per line), timeout_s or reset=1
     POST /github/local/automerge               brain, full_name, on: the per-repo auto-merge switch (default on)
     POST /github/local/review                  brain, full_name, on, provider: the per-repo cross-review switch (default
                                                off) and its pinned reviewer ("" = the chat's own engine)
@@ -181,11 +181,14 @@ def _make_router() -> APIRouter:
 
     @r.post("/github/local/checks")
     async def gh_checks_set(brain: str = Form(""), full_name: str = Form(...), commands: str = Form(""),
-                            reset: str = Form("")):
+                            reset: str = Form(""), timeout_s: int = Form(None)):
         """`commands`: one command per line (a line ending in a backslash continues). `reset=1` goes back to the
         commands Javis suggests from the repo's CI."""
         if str(reset).strip() in ("1", "true"):
             return await _call(github_repos.set_checks, brain, full_name, None)
+        if timeout_s is not None and not commands.strip():
+            # A budget-only update must not replace the suggested checks with an empty list.
+            return await _call(github_repos.set_checks, brain, full_name, None, timeout_s=timeout_s)
         lines, buf = [], ""
         for raw in str(commands or "").splitlines():
             buf = (buf + "\n" + raw) if buf else raw
@@ -196,7 +199,7 @@ def _make_router() -> APIRouter:
             buf = ""
         if buf.strip():
             lines.append({"run": buf.strip()})
-        return await _call(github_repos.set_checks, brain, full_name, lines)
+        return await _call(github_repos.set_checks, brain, full_name, lines, timeout_s=timeout_s)
 
     @r.post("/github/local/automerge")
     async def gh_automerge(brain: str = Form(""), full_name: str = Form(...), on: str = Form("1")):

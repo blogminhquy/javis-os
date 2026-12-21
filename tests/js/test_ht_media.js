@@ -95,6 +95,40 @@ const sentDoc = M.phanTich({ sender_type: "human", message_type: "file", text: "
 check("a file sent with + is a download card, no bracketed text",
   sentDoc.file && sentDoc.file.ten === "bao-gia.pdf" && sentDoc.file.coDung === "2 KB" && /&dl=1$/.test(sentDoc.file.href) && sentDoc.chu === "");
 check("the chat list says Photo for an image sent with no caption", M.tomTat("[mau.png]", (k) => k) === "ht.anh");
+const batch = ["a.jpg", "b.png", "c.webp"].map(n => "[The user sent a photo on Messenger, downloaded to: /inbox/" + n + "]");
+const combined = batch.join("\n") + "\nCaption";
+const multi = M.phanTich({message_type: "image", text: combined}, 12);
+const photos = M.html(multi, esc, ic, tw);
+check("all images in order, no local path in caption", multi.chu === "Caption" &&
+  (photos.match(/<img /g) || []).length === 3 && photos.indexOf("a.jpg") < photos.indexOf("b.png") &&
+  photos.indexOf("b.png") < photos.indexOf("c.webp") && photos.includes("/conversations/12/media?"));
+check("flattened preview is clean", M.tomTat(combined.replace(/\n/g, " "), tw) === "ht.photos: Caption");
+check("truncated preview hides incomplete download records", !M.tomTat(combined.slice(0,-15), tw).includes("/inbox"));
+const mixed = M.phanTich({message_type: "image", text: batch[0] + "\n[File downloaded to: /inbox/B.pdf]"}, 14);
+check("a file beside a photo is still downloadable", M.html(mixed, esc, ic, tw).includes("B.pdf") && !mixed.chu);
+const sticker = '[chat.sticker: {"id":123,"catId":456,"type":7}]';
+const contact = '[chat.recommended: {"gUid":123,"phone":"0123","qrCodeUrl":"https://example.org"}]';
+for (const [kind, raw, label] of [["sticker", sticker, "ht.sticker"], ["other", contact, "ht.contact"]]) {
+  const item = M.phanTich({message_type: kind, text: raw}, 2);
+  check("no raw payload for " + kind, M.html(item, esc, ic, tw) === label && !item.chu && M.tomTat(raw, tw) === label);
+  check("plain text remains text " + kind, !M.html(M.phanTich({message_type: "text", text: raw}), esc, ic, tw));
+}
+const withImage = M.phanTich({message_type:"sticker", text:sticker, metadata:{sticker_url:ZL}});
+check("available sticker uses the image and a readable fallback", M.html(withImage, esc, ic, tw).includes(ZL) &&
+    M.html(withImage, esc, ic, tw).includes("ht.sticker"));
+check("ordinary links stay visible", M.tomTat("https://example.org", tw) === "https://example.org");
+const voiceHint = "[Người dùng vừa gửi TIN THOẠI. Javis chưa nghe được vì chưa có bộ nghe nào - vào trang Models.]";
+const recording = "[Tin THOẠI qua Messenger. Javis đã nghe thành chữ (có thể nhầm vài từ) - hướng dẫn.]\nCòn hàng?";
+const clip = "[The user sent a video on Messenger: https://video.example.org/a.mp4?sig=private]";
+for (const [raw, kind, label, cap] of [[voiceHint, "audio", "ht.voice", ""], [recording, "audio", "ht.voice", "Còn hàng?"], [clip, "video", "ht.video", ""]]) {
+  const item = M.phanTich({message_type:kind,text:raw}, 1);
+  check("hide internal hints but keep the transcript " + kind, M.html(item, esc, ic, tw) === label && item.chu === cap);
+  check("no technical preview for " + kind, M.tomTat(raw.slice(0,64),tw) === label);
+}
+check("brackets in the customer transcript are retained", M.phanTich({
+  message_type:"audio", text:recording + "\n[Size M]"}).chu === "Còn hàng?\n[Size M]");
+check("an image with a voice note never includes the agent instructions", M.phanTich({
+  message_type:"image", text:batch[0] + "\n" + recording}).chu === "Còn hàng?");
 const cv = fs.readFileSync(path.join(__dirname, "../../dashboard/conversations.js"), "utf8");
 check("hòm thư phân tích ảnh cho mọi tin không phải chữ, không chỉ tin của khách",
   /var wantMedia = t\.sender_type === "customer" \|\| \(t\.message_type && t\.message_type !== "text"\);/.test(cv)

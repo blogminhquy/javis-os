@@ -16,7 +16,28 @@
   var DUOI_ANH = /\.(png|jpe?g|gif|webp|bmp|heic)$/i;
   // Dong tai ve do gateway ghep, ca ban tieng Viet lan tieng Anh (localefmt.chu).
   // Ma unicode ben duoi = cum "da tai ve" co dau, viet bang ma unicode de file code khong chua chu Viet tran.
-  var TAI_VE = /\[[^\]\n]*?(?:\u0111\u00e3 t\u1ea3i v\u1ec1|downloaded to):\s*([^\]\n]+)\]/i;
+  var TAI_VE = /\[[^\]\n]*?(?:\u0111\u00e3 t\u1ea3i v\u1ec1|downloaded to):\s*([^\]\n]+)\]/gi;
+
+  function downloads(text) {
+    return Array.from(text.matchAll(TAI_VE), function (match) { return match[1].trim(); });
+  }
+
+  // Speech recognition adds a one-line instruction for the model before the transcript.
+  // An inbox preview may end halfway through that instruction or a signed video URL.
+  function recordingLabel(text) {
+    if (/^\s*\[(?:Tin THO\u1ea0I qua .+?\. Javis |Ng\u01b0\u1eddi d\u00f9ng (?:v\u1eeba )?g\u1eedi (?:m\u1ed9t )?tin tho\u1ea1i(?:\. Javis| nh\u01b0ng Javis| qu\u00e1 d\u00e0i))/i.test(text)) return "ht.voice";
+    if (/^\s*\[(?:The user sent a video on|Ng\u01b0\u1eddi d\u00f9ng g\u1eedi m\u1ed9t video qua) Messenger: https:\/\//i.test(text)) return "ht.video";
+    return "";
+  }
+
+  // Older Zalo events can hold the original JSON envelope, including contact identifiers.
+  function eventLabel(text) {
+    if (/^\s*\[(?:chat\.)?sticker\s*[:\]]/i.test(text)) return "ht.sticker";
+    if (/^\s*\[chat\.(?:contact|businesscard|namecard|card)\s*[:\]]/i.test(text) ||
+        (/^\s*(?:\[(?:chat\.recommended|other):\s*)?\{/i.test(text) &&
+         /"(?:qrCodeUrl|gUid)"\s*:|recommen(?:d)?ed\.user/i.test(text))) return "ht.contact";
+    return "";
+  }
 
   function laHttps(u) { return /^https:\/\/\S+$/i.test(String(u || "").trim()); }
 
@@ -49,13 +70,31 @@
     var md = t.metadata || {};
     var loai = String(t.message_type || "");
     var text = String(t.text || "");
-    var m = TAI_VE.exec(text);
-    var duong = m ? m[1].trim() : "";
+    var paths = downloads(text);
+    var duong = paths[0] || "";
     var quaMay = function (p, taiVe) {
       return "/conversations/" + encodeURIComponent(String(cid || t.conversation_id || "")) +
         "/media?p=" + encodeURIComponent(p) + (taiVe ? "&dl=1" : "");
     };
     var ra = { anh: "", file: null, chu: chuThich(text) };
+    if (loai === "audio" || loai === "video" || paths.length) {
+      var remaining = text.replace(TAI_VE, "").split(/\r?\n/);
+      var recording = remaining.map(recordingLabel).find(Boolean);
+      if (recording) {
+        ra.chu = remaining.filter(function (line) { return !recordingLabel(line); }).join("\n").trim();
+        if (!paths.length) {
+          ra.label = recording;
+          return ra;
+        }
+      }
+    }
+    var label = loai === "sticker" ? "ht.sticker" : (loai === "other" ? eventLabel(text) : "");
+    if (label) {
+      ra.label = label;
+      ra.chu = "";
+      if (label === "ht.sticker" && laHttps(md.sticker_url || md.image_url)) ra.anh = md.sticker_url || md.image_url;
+      return ra;
+    }
     // An image or file the owner sent from the inbox (+ button, 2026-11-24): kept on this machine, served the same way.
     var sent = md.sent_file && typeof md.sent_file === "object" && md.sent_file.p ? md.sent_file : null;
     if (sent) {
@@ -63,6 +102,14 @@
       if (DUOI_ANH.test(sentName)) ra.anh = quaMay(String(sent.p), false);
       else ra.file = { href: quaMay(String(sent.p), true), ten: sentName, coDung: coDungLuong(sent.size) };
       return ra;
+    }
+    if (paths.length > 1) {
+      var items = paths.map(function (path) {
+        return DUOI_ANH.test(path) ? { anh: quaMay(path, false) } :
+          { file: { href: quaMay(path, true), ten: tenFile(path), coDung: "" } };
+      });
+      // Keep the first item for callers such as the pin bar.
+      return Object.assign(ra, items[0], { items: items });
     }
     if (loai === "image" || (duong && DUOI_ANH.test(duong))) {
       if (laHttps(md.image_url)) ra.anh = String(md.image_url).trim();
@@ -82,12 +129,14 @@
 
   // HTML phan media cua bong bong (chua co chu thich). `esc` escape HTML, `ic` ve icon, `tw` dich chu.
   function html(pt, esc, ic, tw) {
+    if (pt.items) return pt.items.map(function (item) { return html(item, esc, ic, tw); }).join("");
+    if (pt.label && !pt.anh) return esc(tw(pt.label));
     if (pt.anh) {
       var src = esc(pt.anh);
       return '<a class="ht-anh" href="' + src + '" target="_blank" rel="noopener noreferrer">' +
         '<img src="' + src + '" alt="" loading="lazy" referrerpolicy="no-referrer"' +
         ' onerror="this.parentNode.classList.add(\'hong\')">' +
-        '<span class="ht-anh-hong">' + ic("image") + " " + esc(tw("ht.anh_hong")) + "</span></a>";
+        '<span class="ht-anh-hong">' + ic("image") + " " + esc(tw(pt.label || "ht.anh_hong")) + "</span></a>";
     }
     if (pt.file) {
       return '<a class="ht-file" href="' + esc(pt.file.href) + '" target="_blank" rel="noopener noreferrer" download>' +
@@ -103,10 +152,21 @@
   // Anh -> nhan "Anh" (kem chu thich neu co); file da tai ve -> ten file.
   function tomTat(text, tw) {
     var s = String(text || "");
-    var m = TAI_VE.exec(s);
+    var label = eventLabel(s) || recordingLabel(s);
+    if (label) return tw(label);
+    // The inbox flattens and clips the last message at 200 characters, sometimes inside a path.
+    var paths = downloads(s);
+    // The preview is a single line. Do not include a speech instruction after a photo.
+    if (paths.length && recordingLabel(s.replace(TAI_VE, "").trim())) return tw(paths.length > 1 ? "ht.photos" : "ht.anh");
+    s = s.replace(/\[[^\[\]\n]*(?:\u0111\u00e3 t\u1ea3i v\u1ec1|downloaded to):[^\]\n]*$/i, "").trim();
+    if (paths.length > 1) {
+      var summary = paths.every(function (path) { return DUOI_ANH.test(path); }) ? "ht.photos" : "ht.files";
+      var caption = chuThich(s);
+      return tw(summary) + (caption ? ": " + caption : "");
+    }
     var cap = chuThich(s);
-    if (m) {
-      var ten = tenFile(m[1].trim());
+    if (paths.length) {
+      var ten = tenFile(paths[0]);
       return (DUOI_ANH.test(ten) ? tw("ht.anh") : ten) + (cap ? ": " + cap : "");
     }
     if (laHttps(s.trim()) && (DUOI_ANH.test(s.trim()) || /zdn\.vn\//i.test(s))) return tw("ht.anh");

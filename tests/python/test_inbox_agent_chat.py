@@ -74,6 +74,16 @@ def check(name, cond, extra=""):
         _fails.append(name)
 
 
+
+from datetime import datetime, timezone, timedelta
+from unittest.mock import patch
+
+stamp = datetime(2026, 12, 20, 17, 12, tzinfo=timezone.utc).timestamp()
+for offset, expected in [(7, "21/12 00:12"), (-5, "20/12 12:12")]:
+    with patch.object(iac.localefmt, "tz", return_value=timezone(timedelta(hours=offset))):
+        line = iac._message_line({"created_at": stamp, "text": "Hi"}, {}, "Lan")
+        check("customer message uses the configured timezone " + expected, expected in line, line)
+
 # ---- the engine, faked one level below `_tg_answer` so the real shell (sessions, storing, end of turn) runs ----
 CALLS = []
 ANSWER = {"text": ""}

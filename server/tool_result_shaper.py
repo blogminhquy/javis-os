@@ -538,14 +538,20 @@ def soft_lines(text: str, width: int = SOFT_LINE_CHARS) -> list:
 
     The preview and javis_query both number lines this way, so a result that is one enormous line (minified
     HTML, a JSON-less export) can still be read from start to end by line number."""
+    if width < 1:
+        raise ValueError("width must be positive")
     out = []
     for line in text.splitlines():
-        while len(line) > width:
-            cut = line.rfind(" ", width // 2, width)
-            cut = cut + 1 if cut > 0 else width
-            out.append(line[:cut])
-            line = line[cut:]
-        out.append(line)
+        # Copy only the emitted chunk. Copying the remaining suffix each time blocks the
+        # event loop for large single-line responses (both preview and query use this).
+        start = 0
+        while len(line) - start > width:
+            end = start + width
+            space = line.rfind(" ", start + width // 2, end)
+            cut = space + 1 if space > start else end
+            out.append(line[start:cut])
+            start = cut
+        out.append(line[start:])
     return out
 
 

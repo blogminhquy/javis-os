@@ -158,6 +158,13 @@ check("ModuleNotFoundError counts as could-not-run", g.classify(1, "ModuleNotFou
 slow = g.run_checks(r, [{"name": "slow", "run": "sleep 30"}], timeout_s=10)
 check("a command over the time budget is stopped and fails", slow[0]["status"] == "fail" and slow[0]["seconds"] < 25)
 
+check("a timeout is distinguishable from a failed assertion", slow[0].get("timed_out"))
+from unittest.mock import patch
+with patch.object(g.time, "monotonic", side_effect=[0, 11]):
+    expired = g.run_checks(r, [{"name": "late", "run": "true"}], timeout_s=10)
+check("time exhausted between commands still blocks shipping",
+      expired[0]["status"] == "fail" and expired[0].get("timed_out"))
+
 # ---- 7.3 Secrets ----
 tok = "ghp_" + "A1b2C3d4" * 5
 d = f"""diff --git a/config.py b/config.py

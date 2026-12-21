@@ -189,6 +189,20 @@ check("private: indicator from the start of the turn, whatever the group switch"
 check("private: no hook handed to the turn", METAS and "_on_compose" not in METAS[-1])
 check("private: still going while the reply was sent", SENT and SENT[0][4] > SENT[0][3], SENT)
 
+for reaction in ("", "heart"):
+    reset()
+    ANSWER.update(call_hook=False, out={"text": "", "files": [], "im_lang": True, "reaction": reaction})
+    bot = make_bot(dict(CFG))
+    reacted = []
+
+    async def fake_react(*args):
+        reacted.append(args[-1])
+
+    bot._react = fake_react
+    asyncio.run(bot.xu_ly(private_msg()))
+    check("private silence or reaction alone shows no typing " + reaction,
+          not TYPING and not SENT and reacted == ([reaction] if reaction else []), (TYPING, reacted))
+
 # The live setting, read from the bot record.
 check("unset group_typing is on", chatbot_store.group_typing_on({}) and chatbot_store.group_typing_on({"group_typing": None}))
 check("False / '0' is off", not chatbot_store.group_typing_on({"group_typing": False})

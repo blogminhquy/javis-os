@@ -80,6 +80,35 @@ check("the prompt asks for a reproducing test and forbids skipping tests", "TÁI
 block = github_repos.prompt_block("chat", BRAIN)
 check("spec 7.1: the repo's AGENTS.md reaches the prompt of every engine", "Always run make lint." in block)
 
+from unittest.mock import patch
+import github_gate
+
+timeout = {"name": "build", "run": "make", "status": "fail", "timed_out": True, "output": "", "seconds": 600}
+with patch.object(github_gate, "run_checks", return_value=[timeout]) as checks, \
+        patch.object(github_work, "request_fix", return_value=True) as fix, \
+        patch.object(github_work, "learn_from_gate") as learn:
+    github_repos.set_checks(BRAIN, "acme/app", [{"run": "make"}])
+    (wt / "src/a.py").write_text("a = 4\n", encoding="utf-8")
+    run()
+    check("timeout blocks shipping without a code repair or a false lesson",
+          not fix.called and not learn.called and github_work.st().get("chat", "acme/app")["exec"] == "stuck")
+    github_repos.set_checks(BRAIN, "acme/app", [{"run": "make"}], timeout_s=2700)
+    run()
+    check("changing the budget retries the unchanged worktree with the saved deadline",
+          checks.call_count == 2 and checks.call_args.args[-1] == 2700)
+    check("budget survives a command edit", github_repos.set_checks(BRAIN, "acme/app", [{"run": "true"}])["timeout_s"] == 2700)
+    preserved = github_repos.set_checks(BRAIN, "acme/app", None, timeout_s=1800)
+    check("budget-only update preserves the commands",
+          preserved["timeout_s"] == 1800 and preserved["checks"][0]["run"] == "true")
+    for bad in (0, 7201):
+        try:
+            github_repos.set_checks(BRAIN, "acme/app", None, timeout_s=bad)
+        except github_repos.RepoError:
+            check("invalid budget leaves the setting alone", github_repos.get_checks(BRAIN, "acme/app")["timeout_s"] == 1800)
+        else:
+            check("invalid budget rejected", False)
+    check("reset restores default time", github_repos.set_checks(BRAIN, "acme/app", None)["timeout_s"] == 600)
+
 fake.close()
 print()
 if _fails:

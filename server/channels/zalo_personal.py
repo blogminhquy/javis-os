@@ -1306,14 +1306,10 @@ class Transport:
                     meta["bo_do_n"] = dropped
                     if cu:
                         _apply_group_carry(meta, cu)
-                # "Đang soạn tin" while the reply is written. Private chat (0.413.0): from the start of the turn, after
-                # TYPING_DELAY so a quick silent turn shows nothing. Group: only once `chatbot_runtime` knows the turn
-                # will be answered (judge said reply, not taken over), with no delay: most group turns end in silence
-                # by design, and an indicator followed by nothing reads as a person who changed their mind.
+                # Groups have a judge. In private chats only the finished answer tells
+                # us whether this is a real send, a reaction, or a silent handoff.
                 go = TypingHandle(self.conn_id, thread, loai)
-                if not nhom:
-                    go.start()
-                elif self.group_typing():
+                if nhom and self.group_typing():
                     meta["_on_compose"] = lambda: go.start(0)
                 if sticker_key:
                     _STICKER_TURNS[sticker_key] = time.time()
@@ -1358,6 +1354,8 @@ class Transport:
                     else:
                         cau = str(out or "").strip()
                     if (cau or anh) and zc._BOTS.get(self.conn_id) is self:
+                        if not nhom:
+                            go.start(0)
                         sent = None
                         if cau:
                             sent = await self._gui(thread, cau, loai, meta, receipt_row=receipt_row)

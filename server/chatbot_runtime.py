@@ -367,6 +367,8 @@ hoặc lời nhờ giúp mà tài liệu ở trên trả lời được. Nếu l
 # bell, with the customer's words and the bot's one-line note, so they answer by hand from the Bot inbox. Stands BEFORE
 # the Agent file like the personal Zalo paragraph: the owner's own rules read later and win.
 BAO_CHU = "[BAO_CHU]"
+# Models also spell the marker in Vietnamese, including decomposed accents.
+_OWNER_MARKER = re.compile(r"\[\s*b(?:á|a\u0301?)o[\s_-]+ch(?:ủ|u\u0309?)\s*\]", re.I)
 BAO_CHU_NOTE_MAX = 300
 # Default gap between two owner bells of one chat (a bot may set its own, `bell_gap_min`, 0 = ring every time). Issue
 # #1838: an escalation inside the gap used to be dropped, and since the customer gets no reply on an escalation, a dropped
@@ -402,17 +404,17 @@ def escalation_note(dap: Any) -> Optional[str]:
     Any answer holding the marker is an escalation, never text for the customer: a marker that leaked out to a
     stranger is the worst outcome, so even a turn that did not get the paragraph is caught here."""
     t = str(dap or "")
-    i = t.lower().find(BAO_CHU.lower())
-    if i < 0:
+    note, count = _OWNER_MARKER.subn(" ", t)
+    if not count:
         return None
-    note = (t[:i] + " " + t[i + len(BAO_CHU):]).replace(IM_LANG, " ")
+    note = note.replace(IM_LANG, " ")
     return " ".join(note.split())[:BAO_CHU_NOTE_MAX]
 
 
 def is_silent_answer(dap: Any) -> bool:
     """The Agent chose not to send anything: [IM_LANG], or [BAO_CHU] (silent towards the customer too)."""
     t = str(dap or "").lower()
-    return IM_LANG.lower() in t or BAO_CHU.lower() in t
+    return IM_LANG.lower() in t or _OWNER_MARKER.search(t) is not None
 
 
 def bell_gap_seconds(cfg: dict) -> int:
@@ -3181,6 +3183,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # a callable must never reach the engine, the inbox or a log.
         meta = dict(meta or {})
         on_compose = meta.pop("_on_compose", None)
+        defer_if_waiting = meta.pop("_defer_if_waiting", None)
+        previous = meta.pop("_queued_questions", [])
         cfg = chatbot_store.get_bot(bot_id)
         if not cfg:
             return {"text": "", "files": [], "im_lang": True}
@@ -3282,6 +3286,9 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
             print(f"[chatbot {bot_id}] stepping aside in chat {chat_id}: a staff member answered from the channel app",
                   file=sys.stderr)
             return {"text": "", "files": [], "im_lang": True}
+        # Already recorded on their own turns. Only the engine needs the combined question.
+        if previous and callable(defer_if_waiting):
+            text = bot_gateway.noi_tin([*previous, text])
         _compose_started(on_compose)
         cfg["_kenh_luot"] = kenh_luot
         # Several short messages (issue #1833): the capability table of bot_split decides, for the hint and the join below.
@@ -3407,6 +3414,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
             reaction = rp_dec.reaction or None       # the judge chose one when it let the bot speak
         if kenh_luot not in bot_reaction.CHANNELS:
             reaction = None
+        # Check before separating a private reply, which can itself contain the marker.
+        note = None if loi_ky_thuat else escalation_note(dap)
         # The bot's one private message to a commenter (2026-11-30, `[PRIVATE_REPLY: ...]`, bot_private_reply): always
         # out of the public text; passed on only on a comment turn of a Page that allows it (`private_reply_allowed`).
         private_text = None
@@ -3422,7 +3431,6 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # không gửi gì, không vào Hộp thư như một câu bot nói, không tính vào bộ đếm bí/gọi người.
         # Bot chose to stay quiet AND hand the message to the owner (0.280.0): same as [IM_LANG] towards the customer,
         # plus the Javis bell. Checked first: an answer holding both markers must still reach the owner.
-        note = None if loi_ky_thuat else escalation_note(dap)
         if need_human is not None and (note is not None or IM_LANG.lower() in dap.lower()
                                        or not (dap.strip() or (out or {}).get("files"))):
             # Nothing for the customer, only the marker (or with [IM_LANG]/[BAO_CHU]): the same as [BAO_CHU], with the
@@ -3510,7 +3518,14 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
             return {"text": "", "files": [], "im_lang": True}
         # Zalo chat riêng: khách đã nhắn thêm chữ trong lúc bot soạn thì câu này là CŨ (0.172.0). Không gửi, không vào
         # Hộp thư như lời bot nói; lượt kế tiếp đọc cả tin mới lẫn tin của lượt này và trả lời một lần.
+        stale = False
         if not loi_ky_thuat and dap and _luot_cu(meta):
+            stale = True
+        elif (not loi_ky_thuat and dap and callable(defer_if_waiting)
+              and not turn_sends and cfg.get("muc_quyen") in ("suggest", "read_docs")):
+            # Only read-only turns are safe to repeat. A tool may already have acted for the customer.
+            stale = defer_if_waiting()
+        if stale:
             chatbot_log.ghi(bot_id, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,

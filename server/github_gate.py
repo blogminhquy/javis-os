@@ -289,9 +289,9 @@ def run_checks(worktree: str, checks: List[Dict[str, str]], timeout_s: int = CHE
     for c in checks:
         left = deadline - time.monotonic()
         if left <= 0:
-            results.append({"name": c["name"], "run": c["run"], "status": "skipped",
+            results.append({"name": c["name"], "run": c["run"], "status": "fail", "timed_out": True,
                             "output": "time budget used up", "seconds": 0})
-            continue
+            break
         t0 = time.monotonic()
         shell = ["bash", "-e", "-c", c["run"]] if os.name != "nt" else ["cmd", "/c", c["run"]]
         try:
@@ -301,15 +301,18 @@ def run_checks(worktree: str, checks: List[Dict[str, str]], timeout_s: int = CHE
         except FileNotFoundError as e:
             results.append({"name": c["name"], "run": c["run"], "status": "skipped", "output": str(e), "seconds": 0})
             continue
+        timed_out = False
         try:
             out, _ = p.communicate(timeout=left)
             status = classify(p.returncode, out)
         except subprocess.TimeoutExpired:
+            timed_out = True
             _kill_tree(p)
             out = (p.communicate()[0] or "") if p.stdout else ""
             out += "\n[stopped: time budget used up]"
             status = "fail"
-        results.append({"name": c["name"], "run": c["run"], "status": status, "output": (out or "")[-OUTPUT_TAIL:],
+        results.append({"name": c["name"], "run": c["run"], "status": status, "timed_out": timed_out,
+                        "output": (out or "")[-OUTPUT_TAIL:],
                         "seconds": round(time.monotonic() - t0, 1)})
         if status == "fail":
             break
@@ -512,6 +515,9 @@ def summary(report: Dict[str, Any]) -> str:
         lines.append(c(f"Kiểm tra ở máy: {ok}/{len(res)} đạt{extra_vi}.", f"Local checks: {ok}/{len(res)} passed{extra_en}."))
     for r in report.get("failed") or []:
         cmd = r["run"].splitlines()[0][:120]
+        if r.get("timed_out"):
+            lines.append(c(f"Hết thời gian kiểm tra khi chạy `{cmd}`.", f"Local checks timed out at `{cmd}`."))
+            continue
         lines.append(c(f"Đỏ: `{cmd}`", f"Failed: `{cmd}`"))
     if report.get("merge_block"):
         what = ", ".join(f"{x['path']} ({x['kind']})" for x in report["merge_block"][:5])

@@ -349,6 +349,26 @@ check("...and the answer says the columns are positional", "no row was taken" in
 txt = query.text_view(lines, "tr_x", search="line 3997")
 check("text search returns the matching line with its number", "3998: line 3997:" in txt, txt[:200])
 one_line = " ".join(f"<p>block {i} with some words</p>" for i in range(6000))       # one line, about 190,000 chars
+
+class MeasuredLine(str):
+    # Count copied characters deterministically, independent of the test machine's speed.
+    copied = 0
+
+    def splitlines(self):
+        return [self]
+
+    def __getitem__(self, key):
+        part = super().__getitem__(key)
+        MeasuredLine.copied += len(part)
+        return MeasuredLine(part)
+
+
+long_line = MeasuredLine("ab cd ef " * 1000)
+chunks = shaper.soft_lines(long_line, 8)
+check("long lines are sliced in linear space without copying each remaining suffix",
+      MeasuredLine.copied <= 2 * len(long_line) and "".join(chunks) == long_line, MeasuredLine.copied)
+check("word breaks and blank lines preserve query offsets",
+      shaper.soft_lines("abcde fgij\n\nx", 8) == ["abcde ", "fgij", "", "x"])
 soft = shaper.soft_lines(one_line)
 check("one enormous line is split into numbered pieces, nothing lost",
       len(soft) > 100 and "".join(soft) == one_line and max(len(x) for x in soft) <= shaper.SOFT_LINE_CHARS)
