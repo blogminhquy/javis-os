@@ -47,6 +47,7 @@ Ba lỗi môi trường cũng tái hiện tại c92bcc2e. `test_antigravity_stop
 - Rà soát lần hai đã bổ sung kiểm tra tài khoản API, phương thức đăng nhập Claude, SHA sau thời gian chờ và worktree trước khi chạy. Với Codex chỉ dùng môi trường đã xác minh ghim đúng SHA. Máy chủ kiểm tra lại khi xóa phiên và giải phóng tiến trình khi đầu ra quá giới hạn.
 - Tin nhắn chờ gắn với ID lượt. Mất đồng bộ thì khôi phục bản nháp. Kiểm thử JS đạt 502/502 tệp sau khi cập nhật bản dịch và xử lý kết nối lại.
 - Codex Local kiểm tra ID tài khoản trong hồ sơ trước khi chạy và từ chối đổi model tự động nếu model đã khóa biến mất khỏi danh mục. Có test đăng nhập lại cùng hồ sơ, thiếu xác thực trên đĩa và đổi danh mục giữa hai lượt.
+- Test WebSocket với lời chào và hai tài khoản đã tái hiện việc gọi đường tắt thuê bao dùng tài khoản chính. Phiên gắn repo nay dùng engine đã chọn. Chạy lại nhóm Cloud, CLI project và Fast Path đạt 13/13 tệp.
 - Push nhánh tính năng và mở PR không chạy Release. Sau merge, main có thể tự đánh phiên bản, xuất bản Docker image latest và khiến các máy dùng Watchtower tự cập nhật.
 
 ## Nhật ký checkpoint

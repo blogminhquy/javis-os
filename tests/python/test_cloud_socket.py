@@ -13,6 +13,46 @@ import main
 
 
 class SocketTests(unittest.TestCase):
+    def test_local_greeting_must_reach_the_selected_profile(self):
+        import cloud_policy
+        import cloud_store
+        import fast_path_runtime
+        self.assertTrue(fast_path_runtime.is_small_talk("hello"))
+        self.enterContext(patch("main._brain_root", return_value=root.name))
+        store = main.get_store()
+        brain = main._brain_key("brain")
+        sid = store.create_session(brain=brain)
+        db = cloud_store.Execution(store, sid, brain)
+        api = TestClient(main.app, base_url="http://127.0.0.1")
+        pick = db.select(dict(provider="openai-oauth", model_id="fixture-codex", account_ref="extra",
+                              full_name="org/demo", base_ref="main", target_preference="local",
+                              effective_target="local", github_id=1, repo_id=2, base_sha="b"*40,
+                              principal=cloud_policy.principal("openai-oauth", "profile-b")), 0)
+        gh = Mock()
+        gh.branch_sha.return_value = "b"*40
+        gh.repo.return_value = {"id":2}
+        route = ("openai-oauth", "oauth", "", "fixture-codex")
+        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=1), \
+             patch("main._route_ready", return_value=True), patch("main._chat_provider_for_session", return_value=route), \
+             patch("cloud_runner.prepare_local"), patch("cloud_runner.checked_local_cwd", return_value=root.name), \
+             patch("plan_accounts.current", return_value="extra"), patch("plan_accounts.home", return_value=Path(root.name)), \
+             patch("codex_steer._codex_account", return_value="profile-b"), patch("main._apply_codex_hub"), \
+             patch("openai_oauth.write_codex_auth"), patch("openai_oauth.valid_creds", return_value={"account_id":"profile-a"}) as primary, \
+             patch("main._FAST_PATH.prepare", return_value=None) as shortcut, patch("main.CodexCLI") as cli, \
+             patch("main._plan_account_apply", side_effect=RuntimeError("fixture stop before dispatch")) as apply, \
+             patch("github_work.after_turn"), \
+             api.websocket_connect("/ws", headers={"host":"127.0.0.1:7777","origin":"http://127.0.0.1:7777"}) as ws:
+            self.assertEqual(ws.receive_json()["type"], "hello")
+            ws.send_json(dict(session_id=sid, brain="brain", client_msg_id="greet", message="hello", execution=pick))
+            frames = [ws.receive_json()]
+            self.assertFalse(frames[0].get("rejected"), frames[0])
+            while frames[-1]["type"] != "turn_done":
+                frames.append(ws.receive_json())
+            self.assertEqual(apply.call_count, 1, frames)
+            self.assertEqual(apply.call_args.args[:2], (cli.return_value, "openai-oauth"))
+            shortcut.assert_not_called()
+            primary.assert_not_called()
+
     def test_codex_public_turns(self):
         """Use the socket and message history with a deterministic official CLI protocol fixture."""
         import cloud_store

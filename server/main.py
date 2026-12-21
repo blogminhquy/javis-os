@@ -26741,7 +26741,8 @@ async def _chat_socket(ws):
             # Phiên cộng sự: Fast Path bỏ memory và lịch sử, dùng prompt riêng - không hợp
             # với trợ lý (trợ lý cần ĐÚNG sysprompt của mình, không phải capsule rút gọn).
             # Neither for a conversation in a project with rules: the capsule has no project block.
-            if (kind in ("oauth", "cli") and not _schedule_action and not _persona
+            # The direct subscription call uses the main login, bypassing the profile locked for this repo.
+            if (kind in ("oauth", "cli") and not _schedule_action and not _persona and not _binding.get("full_name")
                     and not _project_has_rules(_row0.get("project_id") or "")):
                 try:
                     _plan = await asyncio.to_thread(
