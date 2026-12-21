@@ -50,11 +50,14 @@
   // Signing out here also takes the chat copies out of this browser (chat-cache.js, "Leaving"). The dashboard has
   // that file loaded. The page of its own (set-password.html) fetches it only now: loaded from the start, its
   // listener would reload an invite page, whose link is already gone from the address bar, when another tab signs out.
+  // This file's own "?v=" stamp, so the fetched file is the one of this version and not a copy a proxy kept.
+  var STAMP = "";
+  try { STAMP = (document.currentScript.src.match(/\?v=[\w.]+$/) || [""])[0]; } catch (e) { /* node, no stamp */ }
   function leaveChats() {
     if (root.JavisChatCache && root.JavisChatCache.leave) return root.JavisChatCache.leave();
     return new Promise(function (done) {
       var s = document.createElement("script");
-      s.src = "/static/chat-cache.js";
+      s.src = "/static/chat-cache.js" + STAMP;
       s.onload = function () {
         var kept = root.JavisChatCache;
         Promise.resolve(kept && kept.leave ? kept.leave() : null).then(done, done);

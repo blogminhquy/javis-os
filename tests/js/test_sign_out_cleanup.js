@@ -59,7 +59,7 @@ function between(src, from, a, b) {
 const HANDLERS = {
   "Settings window": "(async () => {" + between(APP, 'getElementById("logoutBtn")', 'await fetch("/auth/logout"', "location.reload();") + "})()",
   "Account page": "(async () => {" + between(CONSOLE, "lo.onclick = async", 'await fetch("/auth/logout"', "location.reload();") + "})()",
-  "set-password screen": "(function (root) {\n" + fnSrc(SETPW, "leaveChats") + "\nreturn " +
+  "set-password screen": "(function (root) {\n" + line(SETPW, /^ {2}var STAMP = "";\n[^\n]*$/m) + "\n" + fnSrc(SETPW, "leaveChats") + "\nreturn " +
     between(SETPW, 'querySelector(".sp-out")', 'fetch("/auth/logout"', 'root.location.replace("/"); })') + "; })(window)",
 };
 
@@ -114,8 +114,9 @@ function browser() {
       encodeURIComponent, parseInt, clearTimeout, navigator: {}, Object, Number,
       // A script added to the page loads the real file (set-password.js fetches chat-cache.js this way).
       document: { createElement: () => ({}), head: { appendChild(el) {
-        setImmediate(() => { vm.runInContext(read("dashboard" + el.src.replace(/^\/static/, "")), ctx); el.onload(); });
-      } } },
+        t.net.push("GET " + el.src);
+        setImmediate(() => { vm.runInContext(read("dashboard" + el.src.replace(/^\/static/, "").replace(/\?.*$/, "")), ctx); el.onload(); });
+      } }, currentScript: { src: "https://j.example/static/set-password.js?v=1.2.3" } },
       setTimeout: (f, ms) => setTimeout(f, (ms || 0) / 50),      // the 2.5 s recording window passes in 50 ms
       indexedDB: { open() { const r = { result: db }; setImmediate(() => r.onsuccess && r.onsuccess()); return r; } },
       location: { origin: "https://j.example", reload() { t.reloads++; }, replace() { t.reloads++; } },
@@ -237,6 +238,8 @@ async function pageOfItsOwn() {
   await wait(20);
   check("sign-out on the set-password page of its own: the chat copies go and an open dashboard tab reloads",
     b.leftovers().length === 0 && alone.reloads === 1 && a.reloads === 1, { left: b.leftovers(), alone: alone.reloads, dashboard: a.reloads });
+  check("it fetches the file with its own version stamp, so no proxy hands it an older copy",
+    alone.net.includes("GET /static/chat-cache.js?v=1.2.3"), alone.net);
 }
 
 // A page opened before an update can hold the earlier chat-cache.js (clear() only) and lazy-load today's console.js.
@@ -247,6 +250,15 @@ async function earlierCache() {
   await vm.runInContext(HANDLERS["Account page"], ctx);
   check("the Account page's sign-out still clears the kept chats on a page that holds the earlier chat-cache.js",
     seen.cleared === 1 && seen.reloads === 1, seen);
+  // The same page lazy-loads today's workspace.js, teams.js and chat-goal.js: they must go on storing as before.
+  const b = browser(), old = b.tab();
+  old.ctx.JavisChatCache = { clear: async () => {} };
+  old.ctx.luuViTri(CHAT_ID);
+  old.ctx.rememberChat("b|agent:vu", CHAT_ID);
+  old.ctx.markAtSeen(1);
+  old.ctx.goals.them({ sid: CHAT_ID, brain: "b", dk: CHAT_TEXT, toiDa: 3 }, Date.now());
+  check("on such a page the partner view, the team read marks and the goals are still stored",
+    JSON.stringify(b.leftovers()) === JSON.stringify(["javis.goals.v1", "javis.teams.atSeen", "javis_workspace_view", "javis_ws_last_chat"]), b.leftovers());
 }
 
 async function secondTab() {
