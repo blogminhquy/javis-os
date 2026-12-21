@@ -132,6 +132,19 @@ const type = (text) => { search.value = text; search.oninput({ isComposing: fals
   await P.veKho({}, host, false, "all");
   check("an empty Store still opens on All", /class="kho-tab on" data-kho-loai="all"/.test(host.innerHTML));
 
+  // Store categories are filter keys. Render pack translations for new, unknown categories.
+  catalog.packs = [pack({ nhom: "Nghiên cứu", category_label: { vi: "Nghiên cứu", en: "Research" },
+    name: { vi: "Tìm kiếm", en: "Search tool" } })];
+  win.JavisI18n = globalThis.JavisI18n = { lang: () => "en", catLabel: x => x };
+  await P.veKho({}, host, false, "all");
+  check("English category on the card, sidebar and mobile dropdown, stable filter key",
+    host.innerHTML.includes('data-kho-nhom="Nghiên cứu"><span>Research</span>') &&
+    host.innerHTML.includes('value="Nghiên cứu">Research (1)') &&
+    host.innerHTML.includes('class="kho-nhom">Research</span>'));
+  win.JavisI18n.lang = () => "vi";
+  await P.veKho({}, host, false, "all");
+  check("Vietnamese category is still available", host.innerHTML.includes('class="kho-nhom">Nghiên cứu</span>'));
+  delete globalThis.JavisI18n;
   globalThis.Alpine = alpineBefore;
   if (fails) { console.log("\nFAIL - test_store_all_tab: " + fails); process.exit(1); }
   console.log("\nOK - test_store_all_tab");

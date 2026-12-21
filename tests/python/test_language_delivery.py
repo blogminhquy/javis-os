@@ -150,6 +150,45 @@ def test_new_member_default_is_separate_from_preferences(monkeypatch):
     assert localefmt.job_languages("newreader") == {"interface":"vi","output":"vi"}
     assert "ui_lang" not in user_prefs.get("anotherreader")
 
+
+def test_store_agent_and_workflow_language(monkeypatch):
+    prefs = {"ui_lang": "en"}
+    monkeypatch.setattr(localefmt, "_cau_hinh", lambda: prefs)
+    agents, workflows = main._agents_dir("brain"), main._workflows_dir("brain")
+    for folder in (agents, workflows):
+        folder.mkdir(parents=True, exist_ok=True)
+    (agents / "editor.md").write_text(
+        "---\nname: Biên tập\nname_en: Editor\nrole: Đọc bản thảo\nrole_en: Read drafts\n---\nReview.",
+        encoding="utf-8")
+    (agents / "planner.md").write_text(
+        "---\nname: Lập kế hoạch\nrole: Viết kế hoạch\nten_goc: Planner\n"
+        "nguon: msitarzewski/agency-agents/planner.md\ndescription: Draft plans\n---\nPlan.",
+        encoding="utf-8")
+    (workflows / "review.md").write_text(
+        "---\nname: Duyệt\nname_en: Review\ndescription: Đọc kỹ\ndescription_en: Read carefully\n---\n",
+        encoding="utf-8")
+
+    def entry(items, slug):
+        return next(i for i in items if i["slug"] == slug)
+
+    agent = entry(main.agents_index("brain", kem_prompt=False), "editor")
+    assert (agent["name"], agent["role"]) == ("Editor", "Read drafts")
+    imported = entry(main.agents_index("brain", kem_prompt=False), "planner")
+    assert (imported["name"], imported["role"]) == ("Planner", "Draft plans")
+    workflow = entry(main.workflows_index("brain"), "review")
+    assert (workflow["name"], workflow["description"]) == ("Review", "Read carefully")
+    asyncio.run(main.save_workflow("Review", "Read carefully", "[]", "active", "review", "brain", "Team"))
+    prefs.update(ui_lang="vi", output_language="en")
+    assert entry(main.agents_index("brain"), "editor")["name"] == "Biên tập"
+    assert entry(main.agents_index("brain"), "planner")["name"] == "Lập kế hoạch"
+    assert "**Editor**. Role: Read drafts" in main._agent_chat_prompt("brain", "editor")
+    workflow = entry(main.workflows_index("brain"), "review")
+    assert (workflow["name"], workflow["description"]) == ("Duyệt", "Đọc kỹ")
+    prefs.update(ui_lang="en")
+    asyncio.run(main.save_workflow("Custom", "Check", "[]", "active", "review", "brain", "Team"))
+    assert entry(main.workflows_index("brain"), "review")["name"] == "Custom"
+
+
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))

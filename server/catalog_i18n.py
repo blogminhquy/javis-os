@@ -61,8 +61,8 @@ def lop_phu(ma: str) -> dict:
 
 
 def _dat(dich: dict, goc: dict, khoa: str) -> None:
-    v = dich.get(khoa)
-    if isinstance(v, str) and v:
+    v = dich.get(khoa) if isinstance(dich, dict) else None
+    if isinstance(v, str) and v.strip():
         goc[khoa] = v
 
 
@@ -75,22 +75,33 @@ def phu(muc: list, ma: str | None = None) -> list:
         d = ban.get(c.get("id"))
         if not isinstance(d, dict):
             continue
-        for k in ("name", "description", "group_line", "guide", "risk"):
-            _dat(d, c, k)
-        fd = d.get("fields") or {}
-        for f in c.get("fields") or []:
-            _dat(fd.get(f.get("key")) or {}, f, "label")
-            _dat(fd.get(f.get("key")) or {}, f, "placeholder")
-        for s, sd in zip(c.get("steps") or [], d.get("steps") or []):
-            if isinstance(sd, dict):
-                _dat(sd, s, "text")
-                _dat(sd, s, "link_label")
-        links_dich = ((d.get("setup") or {}).get("links")) or []
-        if links_dich and isinstance(c.get("setup"), dict) and c["setup"].get("links"):
-            # `setup` là tham chiếu thẳng vào catalog gốc đang cache: chép ra trước khi sửa,
-            # nếu không bản tiếng Anh dính vào catalog và lần sau tiếng Việt cũng ra tiếng Anh.
-            c["setup"] = copy.deepcopy(c["setup"])
-            for l, ld in zip(c["setup"]["links"], links_dich):
-                if isinstance(l, dict) and isinstance(ld, dict):
-                    _dat(ld, l, "label")
+        apply_translation(c, d)
     return muc
+
+
+def apply_translation(entry: dict, translation: dict) -> None:
+    """Copy display text only. Field keys, permissions, URLs and wizard actions belong to the original."""
+    for key in ("name", "description", "group_line", "guide", "risk"):
+        _dat(translation, entry, key)
+    fields = translation.get("fields")
+    if isinstance(fields, dict):
+        for field in entry.get("fields") or []:
+            translated = fields.get(field.get("key"))
+            for key in ("label", "placeholder"):
+                _dat(translated, field, key)
+    steps = entry.get("steps") or []
+    translated_steps = translation.get("steps")
+    if isinstance(translated_steps, list) and len(steps) == len(translated_steps):
+        for step, translated in zip(steps, translated_steps):
+            for key in ("text", "link_label"):
+                _dat(translated, step, key)
+    setup = translation.get("setup")
+    links = setup.get("links") if isinstance(setup, dict) else None
+    original = entry.get("setup")
+    if (isinstance(links, list) and links and isinstance(original, dict)
+            and isinstance(original.get("links"), list) and len(links) == len(original["links"])):
+        # The setup object is shared with the cached connector, including across users.
+        entry["setup"] = copy.deepcopy(original)
+        for link, translated in zip(entry["setup"]["links"], links):
+            if isinstance(link, dict):
+                _dat(translated, link, "label")
