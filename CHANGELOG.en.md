@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.776.4] - 2026-12-21
+### Security
+- **Workflow history shows an account only the runs of brains it may open.** The `javis_workflow` tool now checks the brain of each run: a run in another brain reads as an unknown id, and the list for a brain the account cannot open is empty. The owner still sees every run as before.
+- **Customer bots no longer get `javis_workflow`.** A stranger chatting with a bot could ask it to list and read the owner's workflow runs in the bot's brain. The tool is now owner-only.
+
 ## [0.776.3] - 2026-12-21
 ### Fixed
 - Saving workflow steps after switching languages in another tab preserves both versions of the name and description.

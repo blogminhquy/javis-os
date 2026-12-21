@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.776.4] - 2026-12-21
+### Bảo mật
+- **Lịch sử quy trình chỉ cho tài khoản xem lần chạy của brain nó được mở.** Tool `javis_workflow` giờ hỏi quyền brain của từng lần chạy: lần chạy ở brain khác hiện như id không có, danh sách của brain không được mở thì trống. Chủ máy vẫn xem mọi lần chạy như trước.
+- **Chatbot trả lời khách không còn dùng được `javis_workflow`.** Trước đây khách lạ có thể nhờ bot liệt kê và đọc các lần chạy quy trình của chủ trong brain của bot. Giờ tool này chỉ dành cho chủ máy.
+
 ## [0.776.3] - 2026-12-21
 ### Sửa lỗi
 - Khi bạn đổi ngôn ngữ ở tab khác rồi lưu các bước của quy trình, Javis giữ nguyên tên và mô tả trong cả hai ngôn ngữ.
