@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.782.0] - 2026-12-21
+### Thêm mới
+- **Thiết lập Cloud ngay trong chat GitHub.** Bấm Local rồi chọn Cloud. Javis kiểm tra tài khoản và dự án, hướng dẫn kết nối Codex hoặc Claude Code và giữ nguyên bản nháp. Không cần sửa Docker hay biến môi trường.
+
 ## [0.781.2] - 2026-12-21
 ### Cải thiện
 - **Chọn Cloud hoặc Local ngay trong chat GitHub.** Sau khi cập nhật, chọn một repo để thấy nơi chạy cạnh tên repo. Nếu chưa bật Cloud, Javis chọn sẵn Local. Không cần chỉnh Docker để hiện bộ chọn.
