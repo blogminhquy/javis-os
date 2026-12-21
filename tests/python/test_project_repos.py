@@ -103,6 +103,7 @@ os.environ.pop("JAVIS_CLOUD_PICKER", None)
 r = client.post(f"/projects/{pid}/repos", data={"repos": "acme/app"})
 check("default picker saves metadata without cloning", r.status_code == 200
       and st.project_repo_names(pid) == ["acme/app"] and not github_repos.find(B, "acme/app"), r.text)
+st.set_project_repos(pid, [])  # Re-add from an empty list to test the legacy path.
 os.environ["JAVIS_CLOUD_PICKER"] = "0"
 r = client.post(f"/projects/{pid}/repos", data={"repos": "acme/app"})
 os.environ.pop("JAVIS_CLOUD_PICKER")
