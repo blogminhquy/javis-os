@@ -1073,13 +1073,14 @@
             '<details' + (hours.week || hours.wait_minutes ? " open" : "") + '><summary>' +
               esc(window.t("cb.hours_advanced")) + '</summary>' +
               '<label><input type="checkbox" id="cbByDay"' + (hours.week ? " checked" : "") + '> ' +
-                esc(window.t("cb.by_day")) + '</label>' +
-              '<div id="cbWeek"><div class="cb-hint">' + esc(window.t("cb.week_hint")) + '</div>' +
+                esc(window.t("cb.by_day")) + infoBtn() + '</label>' +
+              infoBody(esc(window.t("cb.week_hint"))) +
+              '<div id="cbWeek">' +
                 weekHtml(hours) + '</div>' +
-              '<div class="cb-gio-truc"><label>' + esc(window.t("cb.wait_minutes")) +
+              '<div class="cb-gio-truc"><label>' + esc(window.t("cb.wait_minutes")) + infoBtn() +
                 ' <input type="number" id="cbWaitMinutes" min="0" max="1440" step="1" placeholder="0" value="' +
                 esc(hours.wait_minutes || "") + '"></label></div>' +
-              '<div class="cb-hint">' + esc(window.t("cb.wait_hint")) + '</div></details>' +
+              infoBody(esc(window.t("cb.wait_hint"))) + '</details>' +
             // Owner yield (0.172.0 personal Zalo; Zalo OA and Messenger since issue #1693): minutes the bot stays out of a
             // chat after the owner, or a staff member in the channel's own app, types into it by hand; 0 = never. Left blank = not set: the channel default (10 minutes, groups silent as before), shown
             // as a placeholder so saving the form does not turn an unset bot into an explicit 10.

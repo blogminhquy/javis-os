@@ -9960,6 +9960,10 @@ async def _finish_oauth(state, code, error="", error_description=""):
 @app.get("/connect/oauth/callback")
 async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), error: str = Query(""),
                                  error_description: str = Query("")):
+    return await _oauth_callback_response(state, code, error, error_description)
+
+
+async def _oauth_callback_response(state, code, error, error_description):
     res = await _finish_oauth(state, code, error, error_description)
     if res.get("retry_url"):
         return RedirectResponse(url=res["retry_url"], status_code=302)
@@ -19314,17 +19318,18 @@ async def _account_chat_send(user, owner_chat, text) -> tuple:
     return await asyncio.to_thread(invite_delivery.send_text, channel, _raw_chat(channel, cid), text, uid)
 
 
-async def _send_report_external(key, user, web_status, target, text, *, attempts=0, buttons=None, viec=None):
+async def _send_report_external(key, user, web_status, target, text, *, attempts=0, buttons=None, viec=None, ngan=""):
     """A web copy never stands in for a transport receipt. Recheck the recipient
     on every attempt. Do not replay ambiguous timeouts or multipart sends."""
     try:
         if user == identity.OWNER_ID:
-            ok, error = await _gui_qua_kenh(target, text, viec=viec, buttons=buttons)
+            ok, error = await _gui_qua_kenh(target, text, ngan=ngan, viec=viec, buttons=buttons)
         else:
-            ok, error = await _account_chat_send(user, target, text)
+            ok, error = await _account_chat_send(user, target, ngan or text)
     except Exception as exc:
         ok, error = False, type(exc).__name__
     if key:
+        text = ngan or text
         retry = None
         if (not ok and attempts < 3 and str(target).lstrip("-").isdigit() and not buttons
                 and len(text) <= 3000 and len(telegram_bot._chunks(text)) == 1
@@ -19470,8 +19475,8 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
         # Each channel on its own: one that fails does not stop the other or lose the report.
         web_status = ("sent" if ok else "failed") if chat and in_chat else "skipped"
         key = (vao_hom or {}).get("id") if kind == "report" or dedup else None
-        ok2, err2 = await _send_report_external(key, to, web_status, ext, ngan or text,
-                                               buttons=buttons, viec=viec)
+        ok2, err2 = await _send_report_external(key, to, web_status, ext, text,
+                                               ngan=ngan, buttons=buttons, viec=viec)
         # A keyed report has a caller tracking this specific firing. Unkeyed
         # notices retain the original "reached any channel" contract.
         if dedup and not ok2:
@@ -43269,18 +43274,18 @@ view_as_routes.register(app, view_as_routes.ViewAsDeps(store=get_store, brain_na
                                                        member_send=_member_send, page=_view_as_page))
 
 
-# Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one
-# finishes. read_batch.py. Registered at the end so the route table only grows at the end.
-@app.post("/batch")
-async def batch_reads(request: Request):
-    import read_batch
-    return await read_batch.handle(app, request)
-
-
 @app.get("/callback")
 async def local_mcp_callback(request: Request, state: str = "", code: str = "",
                              error: str = "", error_description: str = ""):
     peer = request.client.host if request.client else ""
     if not oauth_mcp.short_callback_allowed(state, peer, request.headers):
         return Response(status_code=404)
-    return await connect_oauth_callback(state, code, error, error_description)
+    return await _oauth_callback_response(state, code, error, error_description)
+
+
+# Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one
+# finishes. read_batch.py. Registered at the end so the route table only grows at the end.
+@app.post("/batch")
+async def batch_reads(request: Request):
+    import read_batch
+    return await read_batch.handle(app, request)

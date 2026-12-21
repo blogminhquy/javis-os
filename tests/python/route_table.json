@@ -9835,20 +9835,20 @@
  {
   "order": 987,
   "type": "APIRoute",
-  "path": "/batch",
-  "name": "batch_reads",
+  "path": "/callback",
+  "name": "local_mcp_callback",
   "methods": [
-   "POST"
+   "GET"
   ],
   "trong": null
  },
  {
   "order": 988,
   "type": "APIRoute",
-  "path": "/callback",
-  "name": "local_mcp_callback",
+  "path": "/batch",
+  "name": "batch_reads",
   "methods": [
-   "GET"
+   "POST"
   ],
   "trong": null
  }
