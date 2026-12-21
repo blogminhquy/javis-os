@@ -8,9 +8,16 @@ wf:<slug>) hoặc vào trang Cộng sự.
 
 Khoá brain: kho ghi `_brain_key` = đường dẫn tuyệt đối đã resolve của brain, nên ở đây cũng
 resolve `ctx.vault_root` cùng cách. `vault_root` rỗng thì báo lỗi rõ, không rơi về brain khác.
+
+Brain access (2026-12-21): the turn of an account that is not the owner (`account_background.turn_account`) reads only
+runs whose brain it may open (`account_background.brain_open`, the same question its chat and its Kanban jobs ask).
+A run of any other brain reads as not found, so an id cannot be probed; op=runs lists nothing for a brain it may not
+open. The owner's turns (and turns that name no account) are unchanged. The tool only reads: no op changes a run.
+The hub and `plugins_host._make_call` still keep this tool out of an account's turn; this check is the second wall.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from pathlib import Path
 
@@ -43,6 +50,24 @@ def _khoa(ctx) -> str:
     return str(Path(ctx.vault_root).resolve())
 
 
+def _account() -> str:
+    """The account of the turn running now, "" for the owner's turns (account_background.turn_account)."""
+    import account_background
+    return account_background.turn_account()
+
+
+def _brain_readable(who: str, brain) -> bool:
+    """May the turn's actor read runs of this brain folder. The owner: always. An account: only a brain it may open.
+    Never raises: in doubt, no."""
+    if not who:
+        return True
+    try:
+        import account_background
+        return bool(brain) and account_background.brain_open(who, str(brain))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _gio(ts: float) -> str:
     # Máy chủ Docker chạy giờ UTC, không phải giờ Việt Nam, nên PHẢI gắn múi giờ người dùng
     # đã chọn (localefmt) chứ không dùng datetime.fromtimestamp trần (mặc định giờ hệ thống) -
@@ -53,7 +78,7 @@ def _gio(ts: float) -> str:
         return "?"
 
 
-def _liet_ke(args, ctx) -> str:
+def _liet_ke(args, ctx, who: str = "") -> str:
     if not ctx.vault_root:
         return chu("ERROR: chưa biết đang làm việc trên brain nào nên không xem được lịch sử.", "ERROR: No active brain for workflow history.")
     slug = str((args or {}).get("slug") or "").strip() or None
@@ -61,7 +86,10 @@ def _liet_ke(args, ctx) -> str:
         limit = max(1, min(int((args or {}).get("limit") or 10), _LIST_MAX))
     except Exception:
         limit = 10
-    ds = workflow_runs.get_store().gan_nhat(_khoa(ctx), slug=slug, limit=limit)
+    khoa = _khoa(ctx)
+    # A brain the account may not open lists nothing, worded like a brain with no runs.
+    ds = workflow_runs.get_store().gan_nhat(khoa, slug=slug, limit=limit) if _brain_readable(who, khoa) else []
+    ds = [r for r in ds if _brain_readable(who, r.get("brain"))] if who else ds
     if not ds:
         return chu("Chưa có lần chạy quy trình nào", "No workflow runs") + (chu(" của ", " for ") + f"'{slug}'" if slug else "") + "."
     dong = []
@@ -73,12 +101,13 @@ def _liet_ke(args, ctx) -> str:
     return _cat_toan("\n".join(dong))
 
 
-def _xem(args, ctx) -> str:
+def _xem(args, ctx, who: str = "") -> str:
     rid = str((args or {}).get("id") or "").strip()
     if not rid:
         return chu("ERROR: op=show cần id của lần chạy (lấy từ op=runs).", "ERROR: op=show requires a run ID from op=runs.")
     r = workflow_runs.get_store().lay(rid)
-    if not r:
+    # A run of a brain the account may not open reads exactly like a missing id.
+    if not r or not _brain_readable(who, r.get("brain")):
         return chu(f"ERROR: không có lần chạy id {rid}.", f"ERROR: No run with ID {rid}.")
     ra = [f"{r['name']} ({r['slug']}) · {r['nhan']} · {chu('bắt đầu', 'started')} {_gio(r['started_at'])}"
           + (f" · {chu('xong', 'finished')} {_gio(r['finished_at'])}" if r.get("finished_at") else ""),
@@ -103,10 +132,11 @@ def _xem(args, ctx) -> str:
 
 async def _chay(args, ctx) -> str:
     op = str((args or {}).get("op") or "").strip().lower()
+    who = _account()
     if op == "runs":
-        return _liet_ke(args, ctx)
+        return await asyncio.to_thread(_liet_ke, args, ctx, who)
     if op == "show":
-        return _xem(args, ctx)
+        return await asyncio.to_thread(_xem, args, ctx, who)
     return chu("ERROR: op phải là 'runs' (liệt kê lần chạy) hoặc 'show' (xem một lần).", "ERROR: Choose runs or show.")
 
 

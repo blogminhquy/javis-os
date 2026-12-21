@@ -820,7 +820,9 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   hỏi lại mức ở mỗi lần gọi, plugin hỏi `account_background.create_refusal` trước khi ghi: việc Kanban cần brain ghi
   được, nhắc hẹn cần brain mở được, việc lặp cần Sub Brain riêng. Không chạy quy trình (`wf:`), không việc script,
   không trợ lý, không giọng đọc hay cuộc gọi, không `notify_agent`, không sửa (huỷ rồi tạo lại). `javis_workflow` không
-  mở (đọc lịch sử chạy của mọi người theo id).
+  mở (đọc lịch sử chạy của mọi người theo id). Lớp thứ hai (2026-12-21): chính plugin `javis-workflow` hỏi
+  `account_background.brain_open` cho brain của từng lần chạy khi lượt là của tài khoản; brain không mở được thì
+  `op=show` báo như id không có, `op=runs` không liệt kê gì. Chủ giữ nguyên. Tool chỉ đọc, không op nào sửa lần chạy.
 - **Ghi người tạo:** việc Kanban có cột `user_id` như mọi việc; nhắc hẹn có `user_id` và `user_since`
   (`accounts.since`, để id bị xoá rồi cấp lại không thừa hưởng gì); file việc lặp có khoá
   `account: {id, since}`. Tài khoản không ghi được `Javis/` nên không tự đặt khoá đó. Chủ sửa việc lặp ở trang Nhiệm vụ

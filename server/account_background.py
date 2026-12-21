@@ -53,8 +53,8 @@ MAX_QUEUED_JOBS = 20
 MIN_REPEAT_MIN = 15
 
 # The plugin tools an account's chat turn may call for this, all from the bundled plugins below. Everything else a
-# plugin registers stays out of an account's turn (mcp_hub, plugins_host). `javis_workflow` stays out: it reads the
-# history of every workflow run by id, whoever ran it.
+# plugin registers stays out of an account's turn (mcp_hub, plugins_host). `javis_workflow` stays out, and since
+# 2026-12-21 the plugin also refuses an account any run of a brain it may not open (`brain_open`), as not found.
 TOOL_PLUGINS = {"javis_task": "javis-task", "javis_schedule": "javis-schedule"}
 TOOLS = frozenset(TOOL_PLUGINS)
 PLUGIN_SOURCE = "bundled"
