@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.782.1] - 2026-12-21
+### Sửa lỗi
+- **Javis không còn hỏi máy chủ phát hành liên tục.** Số phiên bản mới chỉ được hỏi 6 tiếng một lần (mỗi máy lệch nhau một chút) và một lần khi Javis khởi động, kết quả lưu lại trên máy. Trước đây mỗi lần mở trang là một lần hỏi, có máy hỏi hàng nghìn lần một ngày.
+- **Nhật ký cập nhật và tin cộng đồng chỉ tải khi có bản mới.** Trang Cập nhật và chuông tin tức đọc bản đã lưu nên mở nhanh hơn. Tin cộng đồng mới sẽ tới máy cùng bản phát hành kế tiếp. Nút `Kiểm tra lại` vẫn hỏi sớm được, cách nhau ít nhất 10 phút.
+- **Kết nối khởi động hỏng không còn tải lại gói mỗi 20 giây.** Kết nối chạy bằng `npx` (như Zalo) hỏng thì các lần thử tự động giãn ra: 1 phút, 5 phút, 30 phút, rồi 6 tiếng. Bấm kiểm tra, lưu lại kết nối hoặc đăng nhập lại là thử ngay.
+
 ## [0.782.0] - 2026-12-21
 ### Thêm mới
 - **Thiết lập Cloud ngay trong chat GitHub.** Bấm Local rồi chọn Cloud. Javis kiểm tra tài khoản và dự án, hướng dẫn kết nối Codex hoặc Claude Code và giữ nguyên bản nháp. Không cần sửa Docker hay biến môi trường.
