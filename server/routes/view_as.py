@@ -54,6 +54,10 @@ def _refused(request: Request):
     return None
 
 
+# The same theme line as dashboard/view-as.html: light unless the saved choice says dark or dim.
+_THEME_SCRIPT = "<script>(function(){try{var m=localStorage.getItem('javis.theme'),L=m!=='dark'&&m!=='dim';if(m==='auto'){var p=/^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})$/.exec(localStorage.getItem('javis.theme.schedule')||'')||[0,6,0,18,0],a=p[1]*60+ +p[2],b=p[3]*60+ +p[4],d=new Date(),n=d.getHours()*60+d.getMinutes();L=a!==b&&(a<b?n>=a&&n<b:n>=a||n<b);}if(L)document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>"
+
+
 def _elsewhere_page(request: Request) -> HTMLResponse:
     """What a link on another site gets instead of the viewer: one sentence and a button that opens the viewer from
     this page (a same-origin navigation). Nothing is read, logged or sent until the owner presses it."""
@@ -64,8 +68,9 @@ def _elsewhere_page(request: Request) -> HTMLResponse:
     button = html.escape(localefmt.chu("Mở trang xem", "Open the view"))
     body = ('<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, '
             'initial-scale=1"><meta name="referrer" content="no-referrer"><title>Javis OS</title>'
-            '<link rel="stylesheet" href="/static/fonts/fonts.css"><link rel="stylesheet" href="/static/style.css">'
-            '</head><body style="height:auto;margin:0;padding:24px 16px;font-size:17px;background:var(--bg);'
+            + _THEME_SCRIPT + '<link rel="stylesheet" href="/static/fonts/fonts.css">'
+            '<link rel="stylesheet" href="/static/style.css"></head>'
+            '<body style="height:auto;margin:0;padding:24px 16px;font-size:17px;background:var(--bg);'
             'color:var(--text);font-family:var(--font)"><p>' + words + '</p><a href="' + again + '" style="display:'
             'inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:10px;background:'
             'var(--accent-solid);color:var(--on-accent);text-decoration:none;font-weight:600">' + button +

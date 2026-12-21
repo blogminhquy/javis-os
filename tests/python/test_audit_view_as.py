@@ -339,6 +339,7 @@ for site in ("cross-site", "same-site"):
     r = cl.get("/view-as?id=lan", headers={"Sec-Fetch-Site": site, "Sec-Fetch-Mode": "navigate"})
     check(f"{site}: the viewer page is a refusal with one button to open it from here",
           r.status_code == 403 and 'href="/view-as?id=lan"' in r.text and "view-as.js" not in r.text, r.text[:300])
+    check(f"{site}: the refusal page follows the saved theme (light by default)", "javis.theme" in r.text)
 check("a refused cross-site read is not logged", len(viewed()) == n_views, viewed()[:1])
 check("and tells nobody", len(lan_bell()) == n_bell, lan_bell())
 for site in ("same-origin", "none"):
