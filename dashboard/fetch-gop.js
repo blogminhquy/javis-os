@@ -270,7 +270,11 @@
     catch (e) { return []; }
   }
   function writeManifest(kind, list) {
-    try { localStorage.setItem(manifestKey(kind), JSON.stringify(list.slice(0, BATCH_MAX))); } catch (e) {}
+    // The lists name chats by id, so none is stored once this browser signed out (chat-cache.js, "Leaving").
+    try {
+      if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left()) return;
+      localStorage.setItem(manifestKey(kind), JSON.stringify(list.slice(0, BATCH_MAX)));
+    } catch (e) {}
   }
   // A recording that ran its whole window replaces the manifest; one cut short (the moment came again) only adds.
   function endRec(r, whole) {

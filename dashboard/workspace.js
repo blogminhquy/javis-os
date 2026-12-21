@@ -376,10 +376,14 @@
   function luuViTri(id) {
     var item = dangChon();
     if (!id || !item) return;
-    try { localStorage.setItem(VI_TRI_KEY, JSON.stringify({
-      brain: brain(), kind: S.loai, slug: item.slug, sessionId: id,
-      mainSessionId: _phienTruoc,
-    })); } catch (e) {}
+    try {
+      // Signed out since this page loaded (chat-cache.js, "Leaving"): no chat id is stored from then on.
+      if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left()) return;
+      localStorage.setItem(VI_TRI_KEY, JSON.stringify({
+        brain: brain(), kind: S.loai, slug: item.slug, sessionId: id,
+        mainSessionId: _phienTruoc,
+      }));
+    } catch (e) {}
   }
   function cacBuoc(item) { return (item && item.steps) || []; }
   // Khổ màn hình mà cột trái là NGĂN KÉO (xem khối .wspage trong console.css) - phải khớp số
@@ -1970,6 +1974,7 @@
     try {
       var keys = Object.keys(_phienGanNhat);
       keys.slice(0, Math.max(0, keys.length - LAST_CHAT_MAX)).forEach(function (k) { delete _phienGanNhat[k]; });
+      if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left()) return;   // signed out: see luuViTri
       localStorage.setItem(LAST_CHAT_KEY, JSON.stringify(_phienGanNhat));
     } catch (e) {}
   }

@@ -47,6 +47,25 @@
   if (!root || typeof document === "undefined") return;
 
   function t(key) { return root.t ? root.t(key) : key; }
+  // Signing out here also takes the chat copies out of this browser (chat-cache.js, "Leaving"). The dashboard has
+  // that file loaded. The page of its own (set-password.html) fetches it only now: loaded from the start, its
+  // listener would reload an invite page, whose link is already gone from the address bar, when another tab signs out.
+  // This file's own "?v=" stamp, so the fetched file is the one of this version and not a copy a proxy kept.
+  var STAMP = "";
+  try { STAMP = (document.currentScript.src.match(/\?v=[\w.]+$/) || [""])[0]; } catch (e) { /* node, no stamp */ }
+  function leaveChats() {
+    if (root.JavisChatCache && root.JavisChatCache.leave) return root.JavisChatCache.leave();
+    return new Promise(function (done) {
+      var s = document.createElement("script");
+      s.src = "/static/chat-cache.js" + STAMP;
+      s.onload = function () {
+        var kept = root.JavisChatCache;
+        Promise.resolve(kept && kept.leave ? kept.leave() : null).then(done, done);
+      };
+      s.onerror = done;
+      document.head.appendChild(s);
+    });
+  }
   // Lucide "eye", inline: the standalone page loads no icon set.
   var EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
     + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 '
@@ -112,6 +131,7 @@
     var out = form.querySelector(".sp-out");
     if (out) out.addEventListener("click", function () {
       fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(function () {})
+        .then(leaveChats).catch(function () {})
         .then(function () { root.location.replace("/"); });
     });
     form.addEventListener("input", function () { if (!form.classList.contains("sp-paused")) err.textContent = ""; });

@@ -176,7 +176,11 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2883 (2026-12-21, +1.1 KB): a chat switch batches only that chat's own reads. fetch-gop.js gained aside() and
 //    endMoment(), and app.js marks every chat load made ahead of need. Both files wrap or make the very first reads,
 //    so this is start-up code by nature; it removes up to 35 wasted reads from each partner click.
-const CEILING = 2883 * 1024;
+//    2887 (2026-12-21, +4.5 KB): signing out removes every chat copy from the browser in every open tab. chat-cache.js
+//    gained the one sign-out step, the check every writer of chat data makes before it stores (app.js, fetch-gop.js,
+//    chat-goal.js) and the listener that makes other tabs leave. The check must exist before the first message is
+//    stored and the listener before another tab signs out, so this is start-up code by nature.
+const CEILING = 2887 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

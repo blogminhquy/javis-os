@@ -237,7 +237,10 @@
     try { ds = tuKho(localStorage.getItem(KHO_KEY)); } catch (e) { ds = []; }
   }
   function luu() {
-    try { localStorage.setItem(KHO_KEY, veKho(ds)); } catch (e) { /* chế độ riêng tư, node */ }
+    // Signed out since this page loaded (chat-cache.js, "Leaving"): a goal holds chat text, so it is not stored.
+    try {
+      if (!(typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left())) localStorage.setItem(KHO_KEY, veKho(ds));
+    } catch (e) { /* chế độ riêng tư, node */ }
     nghe.forEach(function (f) { try { f(); } catch (e) { /* một người nghe hỏng không chặn người khác */ } });
   }
 

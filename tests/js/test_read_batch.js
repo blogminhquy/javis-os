@@ -228,33 +228,7 @@ async function wiring() {
   const ws = read("dashboard/workspace.js");
   check("the Partners page asks which chat is newest before the remembered chat opens",
     /var newest = api\("\/sessions\?brain=" \+ b \+ "&channel="[^\n]*\n\s+openEarly\(\);\n\s+var r = null;\n\s+try \{ r = await newest; \}/.test(ws));
-  // Both sign-out buttons, run for real: what the browser kept of the chats is gone before the page reloads.
-  const KEPT = ["javis.session.v1", "javis_workspace_view", "javis_ws_last_chat"];
-  const handler = (src, from) => {
-    const at = src.indexOf('await fetch("/auth/logout", { method: "POST" });', src.indexOf(from));
-    return src.slice(at, src.indexOf("location.reload();", at) + "location.reload();".length);
-  };
-  const signOut = async (body) => {
-    const kept = { other: "stays" }; KEPT.forEach((k) => { kept[k] = "x"; });
-    const seen = { cache: 0, reloadedWith: null };
-    const ctx = {
-      SESSION_KEY: "javis.session.v1", fetch: async () => ({}),
-      localStorage: { removeItem: (k) => { delete kept[k]; } },
-      window: { JavisChatCache: { clear: async () => { seen.cache++; } } },
-      location: { reload: () => { seen.reloadedWith = Object.keys(kept).sort().join(","); } },
-    };
-    vm.createContext(ctx);
-    await vm.runInContext("(async () => {" + body + "})()", ctx);
-    return seen;
-  };
-  const viaApp = handler(app, 'getElementById("logoutBtn")'), viaAccount = handler(read("dashboard/console.js"), "lo.onclick = async");
-  for (const [name, body] of [["Settings window", viaApp], ["Account page", viaAccount]]) {
-    const seen = body ? await signOut(body) : { cache: 0, reloadedWith: null };
-    check("sign-out (" + name + "): the kept chats, the main chat's last messages and the partner view are gone before the reload",
-      seen.cache === 1 && seen.reloadedWith === "other", seen);
-  }
-  check("the keys the sign-out removes are the ones the pages write",
-    /SESSION_KEY = "javis\.session\.v1"/.test(app) && /VI_TRI_KEY = "javis_workspace_view"/.test(ws) && /LAST_CHAT_KEY = "javis_ws_last_chat"/.test(ws));
+  // What signing out removes from this browser: tests/js/test_sign_out_cleanup.js.
   check("the Partners page ends the chat moment before it reads the partner clicked",
     /chatReady\(false\); veGiua\(item\);\s*\n[^\n]*\n\s*try \{ if \(window\.JavisFetchGop && window\.JavisFetchGop\.endMoment\) window\.JavisFetchGop\.endMoment\("chat"\); \}/.test(read("dashboard/workspace.js")));
   for (const f of ["dashboard/fetch-gop.js", "tests/js/test_read_batch.js"]) {
