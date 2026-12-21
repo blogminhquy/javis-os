@@ -1,0 +1,7 @@
+# Cloud and Local execution
+
+Base c92bcc2e on feature/cloud-local-execution. No publication or deployment.
+Evidence uses isolated development data. No provider sandbox or production secrets.
+
+- 0. Checked CLI help and official docs. Installed Codex alpha lacks exec Cloud. Stable 0.179.0 uses --env and supports exec resume --cloud. Claude 2.1.353 supports --cloud but is signed out. No verified sandbox, keep remote submission disabled unless explicitly configured.
+- 1. Red test with python tests/python/test_cloud_execution.py, missing cloud_store. Next add transactional selection and dispatch.

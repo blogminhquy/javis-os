@@ -1,0 +1,59 @@
+"""Execution invariants. No credentials or network required."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server"))
+import sessions
+import cloud_store as cs
+
+
+class ExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = sessions.SessionStore(Path(self.tmp.name) / "chat.db")
+        self.sid = self.store.create_session(brain="brain")
+        self.db = cs.Execution(self.store, self.sid, "brain")
+        self.pick = dict(full_name="org/repo", base_ref="main", provider="openai-oauth",
+                         model_id="test", target_preference="auto", account_ref="a",
+                         env_ref="env", repo_id=42, base_sha="1"*40, effective_target="cloud")
+
+    def test_draft_and_reopen_never_touch_local(self):
+        with patch("github_repos.ensure_clone", side_effect=AssertionError), \
+             patch("github_repos.ensure_worktree", side_effect=AssertionError):
+            self.db.select(self.pick, 0)
+            self.assertTrue(cs.blocks_local(self.store, self.sid))
+            self.db.accept(self.pick, 1, "request")
+            reopened = sessions.SessionStore(self.store.db_path)
+            self.assertTrue(cs.blocks_local(reopened, self.sid))
+            self.assertTrue(cs.locked(reopened, self.sid))
+
+    def test_cloud_bypasses_local_completion(self):
+        from cloud_runner import dispatch
+        self.db.select(self.pick, 0)
+        with patch("github_work.after_turn", side_effect=AssertionError), \
+             patch("github_repos.seed_session", side_effect=AssertionError), \
+             patch("github_repos.revive_worktrees", side_effect=AssertionError):
+            with patch("cloud_runner.start_remote") as start:
+                self.assertTrue(dispatch(self.db, self.pick, 1, "request", "prompt", None))
+                start.assert_called_once()
+
+    def test_duplicate_and_conflict(self):
+        self.db.select(self.pick, 0)
+        with self.assertRaises(cs.Conflict):
+            self.db.select(self.pick, 0)
+        first = self.db.accept(self.pick, 1, "r")
+        self.assertEqual(first["run_id"], self.db.accept(self.pick, 1, "r")["run_id"])
+        with self.assertRaises(cs.Conflict):
+            self.db.accept(self.pick, 1, "s")
+        with self.assertRaises(cs.Conflict):
+            self.db.select(None, 1)
+        with self.assertRaises(cs.Conflict):
+            cs.Execution(self.store, self.sid, "other").get()
+
+
+if __name__ == "__main__":
+    unittest.main()
