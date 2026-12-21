@@ -182,6 +182,65 @@ async function workspace() {
   check("another partner still gets its right column drawn", order[0] === "vePhai");
   reqs[3]({ sessions: [{ id: "s-new" }] });
   await p4;
+
+  // 2026-12-21: the remembered chat survives a reload, and a failed "which chat is newest" read no longer ends the open.
+  const store = {};
+  const fresh = (failing) => {
+    const c = {
+      opening: 0, ready: false, active: true, setTimeout, clearTimeout, S: { loai: "agent", sessionCuaPhien: {} },
+      _phienGanNhat: { "b|agent:a": "s-old" }, khoaGanNhat: (x) => "b|agent:" + x.slug, LAST_CHAT_KEY: "javis_ws_last_chat", LAST_CHAT_MAX: 3,
+      localStorage: { setItem: (k, v) => { store[k] = String(v); } }, errors: [], opened: [], cur: null,
+      chatReady(v) { c.ready = v; }, veGiua() {}, vePhai() {}, phaiDaVeCho: () => false, veBuoc() {}, luuViTri() {},
+      ganCongHuong() {}, brain: () => "b", kenh: (x) => "agent:" + x.slug, fd: (x) => x, t: (k) => k,
+      conDangXem: () => true, dangChon: () => ({ slug: "a" }), tienDoHienTai: () => ({}),
+      veLoi(m) { c.errors.push(m); }, clearOpenError() {}, reconnecting: () => false, CORE_SESSION_WAIT_MS: 15000,
+      api: (url) => (failing(url) ? Promise.reject(new Error("502")) : Promise.resolve({ sessions: [{ id: "s-9" }] })),
+    };
+    c.window = { JavisSessions: { current: () => c.cur, new: () => { c.cur = null; },
+      open: async (id) => { c.opened.push(id); c.cur = id; } } };
+    vm.createContext(c); vm.runInContext(section, c);
+    return c;
+  };
+  let w = fresh(() => true);
+  let ok = await w.moPhien({ slug: "a" }, false);
+  check("the newest-chat read fails: the remembered chat stays open, no error, the chat box unlocks",
+    ok === true && w.cur === "s-old" && w.opened.join() === "s-old" && w.errors.length === 0 && w.ready === true,
+    { ok, cur: w.cur, opened: w.opened, errors: w.errors });
+  w = fresh(() => true);
+  ok = await w.moPhien({ slug: "never-opened" }, false);
+  check("with nothing remembered a failed read is still an error", ok === false && w.errors.length === 1 && w.ready === false);
+  w = fresh(() => false);
+  for (const slug of ["p1", "p2", "p3", "p4"]) await w.moPhien({ slug }, false);
+  const kept = JSON.parse(store.javis_ws_last_chat || "{}");
+  check("the chat each partner opened in is kept in the browser, the oldest dropped past the limit",
+    Object.keys(kept).join() === "b|agent:p2,b|agent:p3,b|agent:p4" && kept["b|agent:p4"] === "s-9", kept);
+  // Javis Core: its default chat is remembered too, and opens while the server is asked which chat that is.
+  w = fresh(() => false);
+  w._phienGanNhat["b|agent:javis-core"] = "core-1";
+  const seen = [];
+  let answerCore;
+  w.api = (url) => { seen.push("api:" + url.split("?")[0] + ":" + w.opened.length); return new Promise((res, rej) => { answerCore = { res, rej }; }); };
+  let core = w.moPhien({ slug: "javis-core", system: true }, false);
+  check("Javis Core: the request leaves first (a write drops batched answers), the remembered chat opens without waiting for it",
+    seen.join() === "api:/javis-core/session:0" && w.opened.join() === "core-1", { seen, opened: w.opened });
+  answerCore.res({ id: "core-1" });
+  check("Javis Core: still the default chat, opened once", (await core) === true && w.opened.join() === "core-1" && w.ready === true);
+  core = w.moPhien({ slug: "javis-core", system: true }, false);
+  answerCore.res({ id: "core-2" });
+  await core;
+  check("Javis Core: another default chat on the server wins and is the one remembered",
+    w.cur === "core-2" && w._phienGanNhat["b|agent:javis-core"] === "core-2", { cur: w.cur, opened: w.opened });
+  core = w.moPhien({ slug: "javis-core", system: true }, false);
+  answerCore.rej(new Error("aborted"));
+  check("Javis Core: the request fails, the remembered chat stays open with no error",
+    (await core) === true && w.cur === "core-2" && w.errors.length === 0 && w.ready === true, { cur: w.cur, errors: w.errors });
+  core = w.moPhien({ slug: "javis-core", system: true }, false, "picked-from-history");
+  await core;
+  check("Javis Core: a chat opened by id is not remembered as its default",
+    w.cur === "picked-from-history" && w._phienGanNhat["b|agent:javis-core"] === "core-2");
+  check("the Partners page reads the kept chats back when it loads",
+    /_phienGanNhat = \{\};\s*\n\s*try \{\s*\n\s*var keptLast = JSON\.parse\(localStorage\.getItem\(LAST_CHAT_KEY\) \|\| "\{\}"\);/.test(src)
+    && /Array\.isArray\(keptLast\)\) _phienGanNhat = keptLast;/.test(src));
 }
 
 // ───────── a plain switch costs no extra round trips ─────────
