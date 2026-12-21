@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.777.0] - 2026-12-21
+### Thêm mới
+- Trong cài đặt chatbot, nhập tên nhãn để bot chỉ trả lời tin riêng Pancake có ít nhất một nhãn đã chọn. Để trống để trả lời như trước. Khi bật lọc, cần gói Pancake hội thoại 1.3.2 trở lên để bot đọc được nhãn.
+- Nghe lại tin thoại và xem video Messenger mới trong Hội thoại khi Javis tải được tệp. Có thể nghe cả khi chưa bật chuyển giọng nói thành chữ.
+- Gửi 2 đến 30 ảnh cùng lúc trong tin riêng Messenger. Khi Meta từ chối cách gửi theo cụm, Javis có thể chuyển sang gửi từng ảnh.
+
 ## [0.776.5] - 2026-12-21
 ### Sửa lỗi
 - **Trang Cộng sự không còn báo "Không mở được hội thoại" chỉ vì một lượt hỏi máy chủ hỏng.** Hội thoại đã nhớ của cộng sự vẫn hiện để đọc và nhắn tiếp, thay vì bị xoá trắng kèm câu báo lỗi.
