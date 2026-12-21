@@ -87,6 +87,13 @@ async def gui(tk: dict, chat_id: str, text: str, chat_type: str = "private", rep
     return await bot.send_text(chat_id, text)
 
 
+async def send_images(tk: dict, chat_id: str, paths: list) -> dict:
+    token = str(tk.get("token") or "").strip()
+    if not token:
+        return {"ok": False, "error": localefmt.chu("thiếu thông tin đăng nhập Messenger", "missing Messenger credentials")}
+    return await _Transport()(token, "", None, giau_trang_thai=True).send_images(paths, chat_id)
+
+
 async def send_file(tk: dict, chat_id: str, path: str, caption: str = "", chat_type: str = "private"):
     """Send one image or file the owner picked in the inbox (2026-11-24). `(ok, error)`, as `gui`."""
     token = str(tk.get("token") or "").strip()

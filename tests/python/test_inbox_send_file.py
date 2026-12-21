@@ -102,6 +102,25 @@ check("a document with no caption is a file message named after it",
       and SENT[-1]["caption"] == "", (r.text, mine[-1]))
 
 # ============================================================
+# Multiple photos must be filed only on a confirmed delivery.
+from unittest.mock import patch, AsyncMock
+album_chat = chat("album123")
+batch = [("files", (name, PNG, "image/png")) for name in ("x.png", "y.png")]
+with patch.object(channels.module("messenger"), "send_images", AsyncMock(return_value={"ok": True}), create=True) as send:
+    result = cl.post(f"/conversations/{album_chat}/send-images", files=batch)
+    check("one call for both photos", result.status_code == 200 and send.await_count == 1, result.text)
+    send.return_value = {"ok": False, "fallback": True}
+    result = cl.post(f"/conversations/{album_chat}/send-images", files=batch)
+    check("explicit unsupported response allows fallback", result.json().get("fallback"))
+    send.return_value = {"ok": False, "error": "timeout"}
+    result = cl.post(f"/conversations/{album_chat}/send-images", files=batch)
+    check("uncertain delivery does not retry", result.status_code == 400 and not result.json().get("fallback"))
+    check("only confirmed photos saved", len(list(rc._sent_dir(album_chat).glob("*"))) == 2
+          and len([m for m in conversations.tin_nhan(album_chat, limit=20) if m["sender_type"] == "human"]) == 2)
+    for bad in (batch[:1], batch * 16, batch + [("files", ("x.txt", b"text", "text/plain"))]):
+        check("invalid batch refused", cl.post(f"/conversations/{album_chat}/send-images", files=bad).status_code == 400)
+    check("no sends for invalid batches", send.await_count == 3)
+
 # 2. A failed send
 # ============================================================
 MODE["ok"] = False

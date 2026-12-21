@@ -3383,12 +3383,23 @@
     _dangGui = true;
     ta.disabled = true; if (nut) nut.disabled = true;
     try {
-      // Picked files first, one by one; the typed words ride as the caption of the first, so nothing is sent twice.
+      // Keep the caption pending until delivery, even if it fails after a successful album.
+      var album = c.channel === "messenger" && !chatKind(c) && ds.length >= 2 && ds.length <= 30 &&
+        ds.every(function (entry) { return /\.(png|jpe?g|gif|webp|bmp)$/i.test(entry.file.name); });
+      if (album) {
+        var batch = fd({});
+        ds.forEach(function (entry) { batch.append("files", entry.file); });
+        var delivery = await api("/conversations/" + c.id + "/send-images", { method: "POST", body: batch });
+        album = delivery.ok === true;
+        if (!album && !delivery.fallback) throw new Error(window.t("ht.loi_gui"));
+      }
       while (ds.length) {
         var f = ds[0];
-        await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
-        clearSent(boxKey, txt);
-        txt = ""; ta.value = "";
+        if (!album) {
+          await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
+          clearSent(boxKey, txt);
+          txt = ""; ta.value = "";
+        }
         ds.shift();
         var left = _files[c.id] || [];
         if (left[0] === f) { left.shift(); if (f.url && window.URL && URL.revokeObjectURL) URL.revokeObjectURL(f.url); }
@@ -3495,7 +3506,7 @@
     // it used to read "image https://...zdn.vn/....jpg". Any non-text message goes through the same parser.
     var wantMedia = t.sender_type === "customer" || (t.message_type && t.message_type !== "text");
     var media = (wantMedia && window.JavisHtMedia) ? window.JavisHtMedia.phanTich(t, t.conversation_id) : null;
-    var hasMedia = !!(media && (media.anh || media.file || media.label));
+    var hasMedia = !!(media && (media.anh || media.file || media.label || media.items));
     if (hasMedia) {
       body = window.JavisHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
     } else if (t.sender_type === "ai" && window.mdToHtml) {
