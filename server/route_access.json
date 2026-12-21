@@ -374,6 +374,7 @@
 "POST /accounts/{user_id}/sub-brain/release": "owner",
 "POST /agents": "owner",
 "POST /agents/delete": "owner",
+"POST /agents/duplicate": "owner",
 "POST /agents/mute": "owner",
 "POST /agents/opened": "owner",
 "POST /agents/tags/delete": "owner",
