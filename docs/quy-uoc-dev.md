@@ -1008,6 +1008,8 @@ Ngày 21/12/2026 Worker sau `git.javisos.com` hết 100.000 yêu cầu một ng�
   nối, đăng nhập lại Zalo) gọi `npx_cache.start_reset`. Thêm vòng tự thử lại mới thì đi qua `mcp_client`, đừng tự gọi
   `npx` theo chu kỳ.
 
+**Bản cài bằng git: tải đủ lịch sử một lần (`server/full_clone.py`, từ 2026-12-21).** Bộ cài desktop clone bằng `--filter=blob:none`, nên lệnh xem lịch sử (`git log -p`, `git blame`...) làm git tự tải lẻ từng commit từ `git.javisos.com`. Server tự chạy một lần `git fetch --refetch --no-filter` vài phút sau khi khởi động rồi gỡ bộ lọc. Đừng thêm lệnh git nào trong thư mục cài mà cần mạng theo từng commit, và đừng bật lại bộ lọc.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

@@ -22157,6 +22157,16 @@ async def _release_feed_on_start():
     task.add_done_callback(_UPDATE_TASKS.discard)
 
 
+@app.on_event("startup")
+async def _full_clone_on_start():
+    """A blob-less install downloads the rest of its history once (full_clone.py, 2026-12-21), so git stops asking
+    the release host for old file contents one commit at a time."""
+    import full_clone
+    task = asyncio.create_task(full_clone.run_after_start())
+    _UPDATE_TASKS.add(task)
+    task.add_done_callback(_UPDATE_TASKS.discard)
+
+
 async def _latest_remote_version(cur: str = ""):
     """(newest release on the main branch, error | None): the larger of VERSION and the changelog's top entry.
 
