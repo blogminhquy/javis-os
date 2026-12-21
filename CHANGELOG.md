@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.775.0] - 2026-12-21
+### Thêm mới
+- **Nhật ký thao tác và mức dùng theo từng người** cho gói quản lý người dùng: ai gọi kết nối nào, lúc nào, được hay bị chặn, cùng số lượt, token và chi phí mỗi ngày. Không bao giờ có nội dung cuộc trò chuyện hay dữ liệu đã gửi.
+- **Chủ máy xem được cuộc trò chuyện của một người, chỉ để đọc**, ở trang `/view-as?id=<tài khoản>`. Không gửi, không sửa gì.
+- **Mỗi lần xem đều được ghi lại và người đó được báo**: một dòng trong Nhật ký bảo mật cho mỗi lần đọc, và một thông báo trong chuông của họ (tối đa một lần mỗi giờ), bằng ngôn ngữ của họ.
+
 ## [0.774.1] - 2026-12-21
 ### Sửa lỗi
 - **Mở Terminal trong Javis không còn làm treo cả máy chủ.** Trước đây việc mở shell chạy thẳng trên luồng chính của web và có thể kẹt vĩnh viễn khi một luồng khác đang giữ khoá đúng lúc đó: web không phản hồi, Docker báo unhealthy. Giờ shell được mở ở luồng riêng, theo cách không thể kẹt như vậy; Ctrl-C vẫn chạy như cũ.
