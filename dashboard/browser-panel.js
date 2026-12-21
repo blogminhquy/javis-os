@@ -130,10 +130,14 @@
   function afterSessionEnd(status) {
     return status && status.auth_required && !status.authed ? "signin" : "retry";
   }
+  // The close reaches the page a few milliseconds before the answer that carries this device's new cookie, so the
+  // question waits, and a "signed out" answer is asked for a second time before it is believed.
+  var SESSION_END_WAIT_MS = 1500, SESSION_END_ASKS = 2;
 
   var api = { SENT: SENT, diffInput: diffInput, fitRect: fitRect, clampView: clampView, toPage: toPage,
     parseFrame: parseFrame, keyFor: keyFor, modsOf: modsOf, displayUrl: displayUrl, hostOf: hostOf,
-    showsHome: showsHome, homeAnswer: homeAnswer, isNewTab: isNewTab, afterSessionEnd: afterSessionEnd };
+    showsHome: showsHome, homeAnswer: homeAnswer, isNewTab: isNewTab, afterSessionEnd: afterSessionEnd,
+    SESSION_END_WAIT_MS: SESSION_END_WAIT_MS, SESSION_END_ASKS: SESSION_END_ASKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -851,19 +855,22 @@
       retryLater();
     };
   }
-  // 1008 = the session that opened this socket ended. Asked after a moment, so the cookie of a password change made
-  // on this device has arrived; a question that cannot be asked (network) counts as "try again".
-  function sessionEnded(gen) {
-    S.state = "reconnecting"; drawAll();
-    clearTimeout(S.retryTimer);
-    S.retryTimer = setTimeout(function () {
-      var mine = function () { return S && gen === S.gen && !S.gone; };
+  // 1008 = the session that opened this socket ended. This device may hold a newer one (see afterSessionEnd). A
+  // question that cannot be asked (network) counts as "try again". `s` is this visit of the page: an answer that
+  // comes back after the page was left and opened again belongs to nobody.
+  function sessionEnded(gen, asked) {
+    var s = S;
+    s.state = "reconnecting"; drawAll();
+    clearTimeout(s.retryTimer);
+    s.retryTimer = setTimeout(function () {
+      var mine = function () { return S === s && gen === s.gen && !s.gone; };
       fetch("/auth/status").then(function (r) { return r.json(); }).catch(function () { return null; }).then(function (d) {
         if (!mine()) return;
         if (afterSessionEnd(d) === "retry") { connect(); return; }
-        S.state = "error"; S.err = { code: "auth", message: tw("brw.signin_needed") }; drawAll();
+        if ((asked || 0) + 1 < SESSION_END_ASKS) { sessionEnded(gen, (asked || 0) + 1); return; }
+        s.state = "error"; s.err = { code: "auth", message: tw("brw.signin_needed") }; drawAll();
       });
-    }, 1500);
+    }, SESSION_END_WAIT_MS);
   }
   function retryLater() {
     if (!S) return;

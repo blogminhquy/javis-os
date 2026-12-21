@@ -162,9 +162,8 @@ check("after a session end, a device still signed in connects again", B.afterSes
 check("... a device signed out is told to sign in", B.afterSessionEnd({ auth_required: true, authed: false }) === "signin");
 check("... an install with sign-in off, or an answer that never came, tries again",
   B.afterSessionEnd({ auth_required: false, authed: false }) === "retry" && B.afterSessionEnd(null) === "retry");
-check("the close handler asks before it gives up on 1008",
-  /if \(ev\.code === 1008\) \{ sessionEnded\(gen\); return; \}/.test(bp)
-  && /fetch\("\/auth\/status"\)[\s\S]{0,260}afterSessionEnd\(d\) === "retry"\) \{ connect\(\); return; \}[\s\S]{0,120}brw\.signin_needed/.test(bp));
+check("the close handler asks before it gives up on 1008 (what follows: test_browser_panel_session_end.js)",
+  /if \(ev\.code === 1008\) \{ sessionEnded\(gen\); return; \}/.test(bp));
 check("every brw key exists in English", keys.length > 80 && keys.every((x) => EN[x]));
 check("and every English one in Vietnamese", Object.keys(EN).filter((x) => x.startsWith("brw.")).every((x) => VI[x]));
 check("no long dashes", keys.every((x) => !/[–—]/.test(VI[x] + EN[x])));
