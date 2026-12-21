@@ -20,6 +20,9 @@ Rules this module holds:
   fetch the address). It is not written into the linked chat's dashboard session, the owner's bell, the customer
   inbox or any log: the security log says which channel took it, never the link or the chat id.
 - The message is in the account's own language (localefmt.job_languages).
+
+`send_text` is the same sender for an account's background reports to its own linked chat (main._account_chat_send):
+the owner's senders only reach the owner's allow-listed chats, which a linked chat never is.
 """
 import sys
 
@@ -36,6 +39,7 @@ DELIVER_LINKED_CHAT = "linked_chat"
 LABELS = {"telegram": "Telegram", "zalo": "Zalo"}
 ORDER = ("telegram", "zalo")
 SEND_TIMEOUT = 15.0
+REPORT_MAX = {"telegram": 3900, "zalo": 1900}    # characters of one message (Telegram takes 4096, Zalo about 2000)
 _SECTION = {"telegram": "telegram", "zalo": "zalo_bot"}
 
 
@@ -141,6 +145,31 @@ def _send(channel, chat_id, text) -> tuple:
     if isinstance(d, dict) and d.get("ok"):
         return True, ""
     return False, f"HTTP {getattr(r, 'status_code', '?')}"
+
+
+def send_text(channel, chat_id, text) -> tuple:
+    """A background report of an account to its own linked chat (C11 fix of C7, 2026-12-20): the text as plain text,
+    cut to what one message of that channel holds (the full text stays in the account's bell). The caller has checked
+    that the chat is the account's own; this checks the bot. (ok, short error), never raises. Blocking: call it from a
+    worker thread (main._account_chat_send)."""
+    try:
+        import channel_context
+        body = channel_context.strip_control_blocks(str(text or "")).strip()
+    except Exception:  # noqa: BLE001
+        body = str(text or "").strip()
+    if not body:
+        return False, "empty message"
+    if not _bot(channel):
+        return False, "bot off"
+    cap = REPORT_MAX.get(channel, 1900)
+    if len(body) > cap:
+        more = localefmt.chu("... (còn nữa, xem đầy đủ trong chuông của Javis)",
+                             "... (more, read the full text in the Javis bell)")
+        body = body[:cap - len(more) - 2].rstrip() + "\n\n" + more
+    try:
+        return _send(channel, chat_id, body)
+    except Exception as e:  # noqa: BLE001
+        return False, type(e).__name__
 
 
 def _log(event: str, user: str, detail: str, source: str) -> None:

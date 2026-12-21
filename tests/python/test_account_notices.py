@@ -236,7 +236,14 @@ async def fake_channel(cid, text, **k):
 
 main.webpush.gui_het = fake_push
 main.webpush.so_sub = lambda: 4
+async def fake_account_chat(user, cid, text):
+    # C11: an account's report to its own linked chat leaves through its own sender, not the owner's.
+    outside.append(cid)
+    return True, ""
+
+
 main._gui_qua_kenh = fake_channel
+main._account_chat_send = fake_account_chat
 main._owner_telegram_id = lambda: "111"
 
 
