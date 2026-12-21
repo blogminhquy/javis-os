@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS cloud_bindings (
  binding_id TEXT UNIQUE NOT NULL, owner TEXT NOT NULL, brain TEXT NOT NULL,
  revision INTEGER NOT NULL, locked_at REAL, full_name TEXT, repo_id INTEGER,
  base_ref TEXT, base_sha TEXT, provider TEXT, model_id TEXT, account_ref TEXT,
- env_ref TEXT, target_preference TEXT, effective_target TEXT, github_id INTEGER,
+ env_ref TEXT, principal TEXT, target_preference TEXT, effective_target TEXT, github_id INTEGER,
  reasoning TEXT
 );
 CREATE TABLE IF NOT EXISTS cloud_runs (
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS cloud_events (
  source TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(run_id,seq)
 );
 """
-FIELDS = "full_name repo_id base_ref base_sha provider model_id account_ref env_ref target_preference effective_target github_id reasoning".split()
+FIELDS = "full_name repo_id base_ref base_sha provider model_id account_ref env_ref principal target_preference effective_target github_id reasoning".split()
 BUSY = ("preparing", "submitted", "running", "unknown", "needs_input")
 UPDATES = {"remote_id", "url", "head_sha", "branch", "pr", "ci", "status", "error"}
 
@@ -36,6 +36,8 @@ class Conflict(Exception):
 
 
 def binding(store, sid):
+    if not sid:
+        return {}
     rows = store._read("SELECT * FROM cloud_bindings WHERE sid=?", (sid,))
     return dict(rows[0]) if rows else {}
 
@@ -71,6 +73,11 @@ class Execution:
         return b
 
     def _check(self, c, revision):
+        session = c.execute("SELECT s.brain,s.channel,u.user_id FROM sessions s LEFT JOIN session_users u "
+                            "ON s.id=u.session_id WHERE s.id=?", (self.sid,)).fetchone()
+        if (not session or session["brain"] != self.brain or session["channel"] != "web"
+                or (session["user_id"] or "owner") != self.owner):
+            raise Conflict("scope")
         row = c.execute("SELECT * FROM cloud_bindings WHERE sid=?", (self.sid,)).fetchone()
         if (row["revision"] if row else 0) != revision:
             raise Conflict("stale")
@@ -85,6 +92,8 @@ class Execution:
             row = self._check(c, revision)
             if row and row["locked_at"]:
                 raise Conflict("locked")
+            if pick and pick.get("effective_target") not in ("cloud", "local"):
+                raise Conflict("preference")
             if not row:
                 c.execute("INSERT INTO cloud_bindings(sid,binding_id,owner,brain,revision) VALUES(?,?,?,?,0)",
                           (self.sid, uuid.uuid4().hex, self.owner, self.brain))
@@ -97,7 +106,7 @@ class Execution:
 
     def accept(self, pick, revision, request_id):
         self.get()
-        if not request_id or len(request_id) > 64:
+        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 64:
             raise Conflict("request")
 
         def save(c):
@@ -111,7 +120,8 @@ class Execution:
             if dup:
                 return dict(dup, duplicate=True)
             if previous and previous["status"] in BUSY:
-                raise Conflict(previous["status"])
+                if not (previous["status"] == "unknown" and row["effective_target"] == "local"):
+                    raise Conflict(previous["status"])
             if previous and row["effective_target"] == "cloud" and not previous["remote_id"]:
                 raise Conflict("missing_session")
             current = c.execute("SELECT s.*,p.pinned_reasoning FROM sessions s LEFT JOIN session_prefs p "
@@ -134,6 +144,22 @@ class Execution:
             return dict(c.execute("SELECT * FROM cloud_runs WHERE run_id=?", (rid,)).fetchone())
         return self.store._write(save)
 
+    def reject_local(self, revision, request_id, original):
+        """Undo only the initial reservation when no folder was attached or message sent."""
+        def save(c):
+            row = self._check(c, revision)
+            if not row or row["effective_target"] != "local" or not row["locked_at"]:
+                raise Conflict("stale")
+            removed = c.execute("DELETE FROM cloud_runs WHERE binding_id=? AND request_id=? "
+                                "AND status='preparing' AND remote_id IS NULL AND last_seq=0",
+                                (row["binding_id"], request_id)).rowcount
+            if removed != 1:
+                raise Conflict("stale")
+            c.execute("UPDATE cloud_bindings SET locked_at=NULL, revision=revision+1 WHERE sid=?", (self.sid,))
+            c.execute("UPDATE sessions SET pinned_provider=?,pinned_model=? WHERE id=?",
+                      (original.get("pinned_provider"), original.get("pinned_model"), self.sid))
+        self.store._write(save)
+
     def recent(self):
         b = self.get()
         rows = self.store._read("SELECT * FROM cloud_runs WHERE binding_id=? ORDER BY created_at DESC LIMIT 1",
@@ -146,6 +172,8 @@ class Execution:
         data = json.dumps(payload, ensure_ascii=False)
         if len(data) > 65536:
             raise Conflict("size")
+
+        self.get()
 
         def save(c):
             run = c.execute("SELECT * FROM cloud_runs WHERE sid=? AND owner=? AND run_id=?",

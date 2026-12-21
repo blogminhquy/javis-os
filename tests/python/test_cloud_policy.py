@@ -1,4 +1,4 @@
-from _paths import ROOT
+from _paths import ROOT  # noqa: F401 - initialize test paths
 import unittest
 from unittest.mock import patch
 import cloud_policy as policy
@@ -21,6 +21,22 @@ class PolicyTests(unittest.TestCase):
             self.assertTrue(cap["cloud"])
             self.assertEqual(cap["reason"], "disabled")
 
+
+    def test_account_changed_in_same_slot_or_ref_moved(self):
+        import json
+        from cloud_store import Conflict
+        scope = dict(provider="openai-oauth", account="main", model="m", repo="org/app", ref="main",
+                     version="1", env="dev", sha="1"*40, principal="fixture")
+        with patch.dict("os.environ", JAVIS_CLOUD_CODEX="1", JAVIS_CLOUD_VERIFIED=json.dumps([scope])), \
+             patch("cloud_policy.probe") as probe:
+            args = ("openai-oauth", "main", "m", "org/app", "main")
+            probe.return_value = ("codex", "1", "--env", "fixture")
+            self.assertEqual(policy.verified(*args, "1"*40)[2], "dev")
+            with self.assertRaisesRegex(Conflict, "ref_changed"):
+                policy.verified(*args, "2"*40)
+            probe.return_value = ("codex", "1", "--env", "other")
+            with self.assertRaisesRegex(Conflict, "account"):
+                policy.verified(*args, "1"*40)
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,5 +55,64 @@ class ExecutionTests(unittest.TestCase):
             cs.Execution(self.store, self.sid, "other").get()
 
 
+    def test_legacy_migration_scopes_and_recovery(self):
+        other = self.store.create_session(user_id="other")
+        nonweb = self.store.create_session(channel="telegram")
+        for sid in (other, nonweb):
+            with self.assertRaisesRegex(cs.Conflict, "scope"):
+                cs.Execution(self.store, sid, "brain").select(self.pick, 0)
+        self.store.append_message(self.sid, "user", "legacy")
+        with self.store._conn:
+            self.store._conn.executescript("DROP TABLE cloud_events; DROP TABLE cloud_runs; "
+                                           "DROP TABLE cloud_bindings; DROP TABLE cloud_recipes;")
+        store = sessions.SessionStore(self.store.db_path)
+        db = cs.Execution(store, self.sid, "brain")
+        self.assertEqual(store.get_messages(self.sid)[0]["content"], "legacy")
+        self.assertEqual(db.get(), {})
+        db.select(self.pick, 0)
+        run = db.accept(self.pick, 1, "first")
+        db.record(run["run_id"], "thread", {}, remote_id="remote", status="running")
+        store = sessions.SessionStore(store.db_path)
+        cs.recover(store)
+        db = cs.Execution(store, self.sid, "brain")
+        self.assertEqual(db.recent()["status"], "unknown")
+        self.assertEqual(db.recent()["remote_id"], "remote")
+        with self.assertRaisesRegex(cs.Conflict, "unknown"):
+            db.accept(self.pick, 1, "second")
+        with self.assertRaisesRegex(cs.Conflict, "scope"):
+            cs.Execution(store, self.sid, "wrong").record(run["run_id"], "response", {})
+
+    def test_concurrent_submit_and_detach_revision(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.db.select(self.pick, 0)
+        self.db.select(None, 1)
+        self.assertFalse(cs.blocks_local(self.store, self.sid))
+        with self.assertRaises(cs.Conflict):
+            self.db.select(self.pick, 1)
+        self.db.select(self.pick, 2)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            runs = list(pool.map(lambda _: self.db.accept(self.pick, 3, "one"), range(8)))
+        self.assertEqual(len({r["run_id"] for r in runs}), 1)
+        self.assertEqual(sum(not r.get("duplicate") for r in runs), 1)
+
+    def test_inheritance_requires_a_choice(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        import cloud_runner
+        project = self.store.create_project("fixture")
+        self.store.set_project_repos(project, ["org/app"])
+        self.store.set_project(self.sid, project)
+        with patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"), \
+             patch("coding_store.thu_muc_cua_phien", return_value=[]):
+            self.assertEqual(cloud_runner.inherited_pick(self.store, self.store.get_session(self.sid)), "org/app")
+            reply = AsyncMock()
+            payload = dict(session_id=self.sid, client_msg_id="test")
+            args = (self.store, payload, "brain", (), {}, ["org/app"], "", AsyncMock(), reply, False)
+            self.assertTrue(asyncio.run(cloud_runner.intercept(*args)))
+            self.assertEqual(reply.call_args.args[0]["execution_error"], "stale")
+            payload["execution_skip"] = "org/app"
+            self.assertFalse(asyncio.run(cloud_runner.intercept(*args)))
+            self.assertFalse(self.db.get()["full_name"])
+
 if __name__ == "__main__":
     unittest.main()

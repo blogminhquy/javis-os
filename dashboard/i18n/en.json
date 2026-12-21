@@ -1,4 +1,10 @@
 {
+  "execution.multi": "Keep this repository and add more on Local",
+  "execution.provider": "Open provider settings",
+  "execution.legacy": "This chat uses Local. Select one repository in a new chat for Cloud.",
+  "execution.sensitive": "This message may contain a secret. Remove it before sending.",
+  "execution.waiting": "Message queued for the next turn in this tab.",
+  "execution.folder": "A folder is pinned. Remove the repository selection to continue with this folder.",
   "execution.logs": "Read HTTP status via Gate",
   "execution.permission": "Count HTTP statuses on the Javis host over the last 5 minutes, up to 100 lines. Only counts go into your draft. Permission expires in 60 seconds.",
   "execution.allow": "Allow once",

@@ -2360,9 +2360,10 @@ class SessionStore:
             self.create_session(brain=brain, session_id=session_id)
         if not self.get_session(session_id):
             return False
-        self._write(lambda c: c.execute(
-            "UPDATE sessions SET project_id = ? WHERE id = ?", (pid, session_id)))
-        return True
+        return self._write(lambda c: c.execute(
+            "UPDATE sessions SET project_id = ? WHERE id = ? AND NOT EXISTS "
+            "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL)",
+            (pid, session_id, session_id)).rowcount == 1)
 
     def frequent_chat_models(self, brain) -> list:
         """One vote per manually pinned web chat of the current user. Recent activity breaks ties."""
@@ -2406,6 +2407,9 @@ class SessionStore:
         if not self.get_session(session_id):
             return False
         def save(c):
+            if c.execute("SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL",
+                         (session_id,)).fetchone():
+                return False
             if by_owner is None:
                 # Repairing a broken web pin is automatic. Its replacement must not inherit a vote.
                 c.execute("UPDATE session_prefs SET pinned_by_owner=0 WHERE session_id=? AND pinned_by_owner=1 "
@@ -2418,8 +2422,8 @@ class SessionStore:
                           (session_id, int(bool(by_owner and prov))))
             c.execute("UPDATE sessions SET pinned_provider = ?, pinned_model = ? WHERE id = ?",
                       (prov, mdl, session_id))
-        self._write(save)
-        return True
+            return True
+        return self._write(save)
 
     def set_pinned_reasoning(self, session_id: str, level: Optional[str], *,
                              brain: Optional[str] = None) -> bool:
@@ -2429,11 +2433,11 @@ class SessionStore:
             self.create_session(brain=brain, session_id=session_id)
         if not self.get_session(session_id):
             return False
-        self._write(lambda c: c.execute(
-            "INSERT INTO session_prefs(session_id, pinned_reasoning) VALUES(?, ?) "
+        return self._write(lambda c: c.execute(
+            "INSERT INTO session_prefs(session_id, pinned_reasoning) SELECT ?, ? WHERE NOT EXISTS "
+            "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL) "
             "ON CONFLICT(session_id) DO UPDATE SET pinned_reasoning = excluded.pinned_reasoning",
-            (session_id, lv)))
-        return True
+            (session_id, lv, session_id)).rowcount == 1)
 
     # ── projects (nhóm hội thoại) ──
 

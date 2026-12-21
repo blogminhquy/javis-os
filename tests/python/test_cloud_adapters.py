@@ -1,6 +1,6 @@
 """Contract fixtures, no provider credentials."""
 import unittest
-from _paths import ROOT
+from _paths import ROOT  # noqa: F401 - initialize test paths
 from cloud_codex import Codex, command
 from cloud_claude import receipt, follow_up
 from cloud_store import Conflict
@@ -43,6 +43,24 @@ class AdapterTests(unittest.TestCase):
             with self.assertRaises(Conflict):
                 receipt(raw, "session_xyz")
 
+
+    def test_only_official_links_and_public_events(self):
+        c = Codex(ID)
+        events = c.feed(b'{"type":"approval.requested","url":"https://chatgpt.com.attacker.invalid/codex/tasks/x"}\n')
+        self.assertEqual(events, [])
+        events = c.feed(b'{"type":"approval.requested","url":"https://chatgpt.com/codex/tasks/task_x"}\n')
+        self.assertEqual(events[0][0], "link")
+        events = c.feed(b'{"type":"item.updated","item":{"type":"file_change","changes":[{"path":"a.py"}]}}\n')
+        self.assertEqual(events[0][1]["files"], ["a.py"])
+        c.feed(b'{"type":"turn.failed","error":"TOKEN=example"}\n')
+        self.assertNotIn("example", str(events))
+
+    def test_claude_negative_receipts(self):
+        for text in ('{"ok":true}', '{"ok":false}', '{"ok":true,"session_id":"session_other"}', 'expired'):
+            with self.assertRaises(Conflict):
+                receipt(text, "session_expected")
+        with self.assertRaises(Conflict):
+            receipt("Session ID: session_x\nhttps://claude.ai/code/session_y")
 
 if __name__ == "__main__":
     unittest.main()

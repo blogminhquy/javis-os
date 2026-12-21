@@ -3,6 +3,19 @@ import asyncio
 import cloud_store as cs
 
 
+def inherited_pick(store, row):
+    """Offer a single inherited project on a fresh web chat. Old chats keep normal seeding."""
+    import cloud_policy
+    if not (row and row.get("project_id") and row.get("channel") == "web"
+            and not row.get("msg_count") and cloud_policy.enabled("picker")):
+        return ""
+    import coding_store
+    names = store.project_repo_names(row["project_id"])
+    if len(names) != 1 or coding_store.thu_muc_cua_phien(row["id"]):
+        return ""
+    return names[0]
+
+
 def dispatch(db, pick, revision, request_id, prompt, publish):
     run = db.accept(pick, revision, request_id)
     if run.get("duplicate"):
@@ -43,7 +56,8 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload):
     if (policy.target(provider, pick["target_preference"]) != pick["effective_target"]
             or plan_accounts.current(mcfg, provider) != pick["account_ref"]):
         raise cs.Conflict("account")
-    if payload.get("voice") or payload.get("action") not in (None, "", "chat"):
+    if (payload.get("voice") or payload.get("action") not in (None, "", "chat")
+            or not isinstance(payload.get("client_msg_id"), str) or payload.get("effort")):
         raise cs.Conflict("context")
     if not pick["locked_at"] and (coding_store.thu_muc_cua_phien(db.sid)
                                   or set(inherited) - {pick["full_name"]}):
@@ -51,12 +65,18 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload):
     if pick["effective_target"] == "cloud":
         if any(payload.get(k) for k in ("attachments", "files", "origin_chat", "wf_run")):
             raise cs.Conflict("context")
-        if payload.get("message", "").strip() != payload.get("execution_text", "").strip():
+        if (not isinstance(payload.get("execution_text"), str)
+                or payload.get("message", "").strip() != payload["execution_text"].strip()):
             raise cs.Conflict("context")
+        from cloud_codex import clean
         if len(payload["message"]) > 32000:
             raise cs.Conflict("size")
-        _, _, env = policy.verified(provider, pick["account_ref"], pick["model_id"],
+        if clean(payload["message"]) != payload["message"]:
+            raise cs.Conflict("sensitive")
+        _, _, env, identity = policy.verified(provider, pick["account_ref"], pick["model_id"],
                                     pick["full_name"], pick["base_ref"], pick["base_sha"])
+        if identity != pick["principal"]:
+            raise cs.Conflict("account")
         if env != pick["env_ref"]:
             raise cs.Conflict("stale")
     if repos.user_id() != pick["github_id"]:
@@ -71,7 +91,7 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload):
 def prepare_local(db, pick, root):
     import github_repos as repos
     if not pick["locked_at"]:
-        repos._set_session_base(db.sid, pick["full_name"], pick["base_ref"])
+        repos.set_initial_base(db.sid, pick["full_name"], pick["base_ref"])
     repos.add(db.sid, db.brain, root, pick["full_name"])
     repos.revive_worktrees(db.sid, db.brain)
     attached = repos.session_repos(db.sid, db.brain)
@@ -89,27 +109,39 @@ def finish_local(store, sid, status):
             db.record(run["run_id"], "status", {"status": status}, source="local", status=status)
 
 
-async def intercept(store, payload, brain, route, mcfg, inherited, root, publish, reply, busy):
+async def intercept(store, payload, brain, route, mcfg, inherited, root, publish, reply, busy, ready=True):
     import github_repos as repos
     from github_api import GitHubError
     sid = payload.get("session_id") or ""
     snapshot = payload.get("execution")
     pick = cs.binding(store, sid)
-    if not snapshot and not pick.get("full_name"):
-        return False
     request = payload.get("client_msg_id")
     ack = dict(type="chat_ack", session_id=sid, client_msg_id=request, dup=False)
     try:
         db = cs.Execution(store, sid, brain)
         db.get()
+        if not snapshot and not pick.get("full_name"):
+            inherited_name = inherited_pick(store, store.get_session(sid)) if not pick else ""
+            if inherited_name:
+                if payload.get("execution_skip") != inherited_name:
+                    raise cs.Conflict("stale")
+                db.select(None, 0)
+            return False
         if busy:
             raise cs.Conflict("running")
+        if not ready:
+            raise cs.Conflict("unavailable")
         await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload)
+        original = store.get_session(sid)
         if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)
-            except Exception:
-                finish_local(store, sid, "failed")
+            except Exception:  # noqa: BLE001 - Git and filesystem errors must not escape over the socket
+                import coding_store
+                if not pick["locked_at"] and not coding_store.thu_muc_cua_phien(sid):
+                    db.reject_local(pick["revision"], request, original)
+                else:
+                    finish_local(store, sid, "failed")
                 raise cs.Conflict("worktree") from None
             return False
         await reply(ack)

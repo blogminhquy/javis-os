@@ -11586,7 +11586,8 @@ async def _seed_chat_repos(ws, row, brain: str, persona) -> None:
     if cloud_store.blocks_local(get_store(), sid):
         return
     await _revive_chat_worktrees(ws, sid, brain)
-    if cloud_store.locked(get_store(), sid):
+    if cloud_store.binding(get_store(), sid):
+        # A locked selection or an explicit removal takes priority over inherited repos.
         return
     try:
         import github_repos
@@ -26751,6 +26752,8 @@ async def _chat_socket(ws):
                 else:
                     _apply_grok_hub(kcli, _brain_root(brain))
                 _turn_acc["grok-cli"] = _plan_account_apply(kcli, "grok-cli", mcfg)   # 0.353.0: the Grok account to run
+                if _binding.get("full_name") and _turn_acc["grok-cli"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 if not kcli.is_available():
                     final_text = ("⚠ Chưa cài Grok Build CLI trên máy này. Cài một lần:\n\n"
                                   f"`{grok_cli.lenh_cai()}`\n\n"
@@ -26871,6 +26874,8 @@ async def _chat_socket(ws):
                 # The Google account to run (extra accounts: Linux only, plan_accounts). After the hub, so an extra
                 # account's HOME gets the hub config just written.
                 _turn_acc["antigravity-cli"] = _plan_account_apply(acli, "antigravity-cli", mcfg)
+                if _binding.get("full_name") and _turn_acc["antigravity-cli"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 if not acli.is_available():
                     final_text = ("⚠ Chưa cài Antigravity CLI trên máy này. Cài một lần:\n\n"
                                   f"`{antigravity_cli.lenh_cai()}`\n\n"
@@ -27033,6 +27038,8 @@ async def _chat_socket(ws):
                 if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
                     _codex_read_only(ccli)
                 _turn_acc["openai-oauth"] = _plan_account_apply(ccli, "openai-oauth", mcfg)   # after the hub profile
+                if _binding.get("full_name") and _turn_acc["openai-oauth"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 stored_codex_thread = (_row0.get("codex_thread_id") or "").strip()
                 # Mạch Codex đã phình quá ngưỡng thì THÔI resume: mở mạch mới rồi mồi lại
                 # bằng transcript trong SQLite. Không làm bước này thì mỗi lượt tiếp theo
@@ -27639,6 +27646,8 @@ async def _chat_socket(ws):
                              or mcfg.get("claude_model") or None)   # alias opus/sonnet/haiku/fable
                 # 0.353.0: the Claude account that should run now (only here: other engines never touch it).
                 _turn_acc["anthropic-cli"] = _plan_account_apply(cli, "anthropic-cli", mcfg)
+                if _binding.get("full_name") and _turn_acc["anthropic-cli"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 # Cùng luật với Codex: mạch phình quá ngưỡng thì thôi --resume, mở mạch mới.
                 # Claude Code cũng tự quản transcript nên Javis chỉ có đúng con số token vào
                 # của lượt trước làm dấu hiệu.
@@ -29007,13 +29016,16 @@ async def _chat_socket(ws):
                 brain = payload.get("brain", "brain")
                 _cfg_luot = cfgmod.read_settings()
                 mcfg = _cfg_luot.get("model", {})
-                if payload.get("execution") or cloud_store.binding(store, _cmid_sid).get("full_name"):
-                    _bound_row = store.get_session(_cmid_sid) or {}
+                _bound_row = store.get_session(_cmid_sid) or {}
+                if (payload.get("execution") or cloud_store.binding(store, _cmid_sid).get("full_name")
+                        or cloud_runner.inherited_pick(store, _bound_row)):
                     _route_now = _chat_provider_for_session(mcfg, _bound_row)
                     if await cloud_runner.intercept(
                             store, payload, _brain_key(brain), _route_now, mcfg,
-                            _inherited_repos(_bound_row, None, brain), str(_brain_root(brain)),
-                            send_raw, send_client, _CHAT_RUNTIME.get_job(_cmid_sid)):
+                            _inherited_repos(_bound_row, workflow_chat.persona_cua_phien(_bound_row), brain),
+                            str(_brain_root(brain)),
+                            send_raw, send_client, _CHAT_RUNTIME.get_job(_cmid_sid),
+                            ready=_route_ready(mcfg, _route_now[0])):
                         continue
                 # Tin từ MIC: sửa TÊN nghe nhầm ("David", "Jarvis", "Gia vít" -> "Javis" và từ vựng
                 # người dùng khai) TRƯỚC khi lưu, bằng so khớp âm tất định của nghe_sua - không phải

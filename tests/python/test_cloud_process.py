@@ -1,6 +1,5 @@
 """Two live subprocess fixture turns per adapter, deliberately no network or real accounts."""
-from _paths import ROOT
-import asyncio
+from _paths import ROOT  # noqa: F401 - initialize test paths
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,11 +39,11 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             for provider in ("openai-oauth", "anthropic-cli"):
                 sid = store.create_session()
                 db = cs.Execution(store, sid, "brain")
-                pick = dict(provider=provider, account_ref="main", model_id="test", env_ref="env",
+                pick = dict(provider=provider, account_ref="main", model_id="test", env_ref="env", principal="fixture",
                             effective_target="cloud", full_name="org/app", base_ref="main", base_sha="a"*40)
                 db.select(pick, 0)
                 with patch.dict("os.environ", {"PRIVATE_SENTINEL":"yes","JAVIS_CLOUD_PICKER":"1"}), \
-                     patch("cloud_policy.verified", return_value=(str(exe), "--env", "env")), \
+                     patch("cloud_policy.verified", return_value=(str(exe), "--env", "env", "fixture")), \
                      patch("cloud_claude.context") as git, patch("github_work.after_turn", side_effect=AssertionError):
                     for i in range(2):
                         run = db.accept(pick, 1, str(i))

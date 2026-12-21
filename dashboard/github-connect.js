@@ -653,7 +653,7 @@
   }
   // One repo joins the chat. An empty chat holds it until the first message mints the session id.
   function addRepo(name, row) {
-    if (execution()?.enabled() && !attached.length && !held) {
+    if (execution()?.enabled() && !attached.length && !held && !window.JavisPinnedFolder?.current()) {
       return execution().choose(name, row?.default_branch || "");
     }
     var id = sid();
@@ -983,6 +983,8 @@
     });
   }
   function branchView(box, menuApi, repo, fromRepos) {
+    const original = [sid(), chatBrain()];
+    const current = () => original[0] === sid() && original[1] === chatBrain() && names().concat(held || []).includes(repo.full_name);
     outerBack(box, false);
     var all = [], def = "", cur = repo.base_branch || "";
     box.innerHTML = backRow(fromRepos ? tw("gh.change_branch") : tw("gh.menu")) + '<div class="cp-sep"></div>' +
@@ -1006,7 +1008,7 @@
       var b = e.target.closest ? e.target.closest("[data-gh-b]") : null;
       if (!b) return;
       var name = b.getAttribute("data-gh-b");
-      if (name === (cur || def)) return;
+      if (!current() || name === (cur || def)) return;
       err.textContent = tw("gh.branch_switching");
       setBase(repo.full_name, name === def ? "" : name, name).then(function (msg) {
         if (msg) { err.textContent = msg; return; }
@@ -1204,7 +1206,7 @@
       api("/github/execution").then(function (info) {
         if (info.picker || info.history) {
           window.JavisExecutionInfo = info;
-          return import("/static/cloud-execution.js?v=1");
+          return import("/static/cloud-execution.js?v=2");
         }
       }).catch(function () { /* Older servers keep the original GitHub menu. */ });
     }
@@ -1230,7 +1232,12 @@
   // `list`: the one repo list, for the pickers of team-github.js (team chat, project, assistant).
   // `statusState` / `whyText`: the one rule for reading GET /github/status, so a failed check reads "Could not check"
   // on every screen.
-  window.JavisGithubRepos = { renderExecution: renderChip, mount: mount, connect: connect, claimPending: claimPending, refresh: refresh, decorate: decorate, openDetail: openDetail,
+  window.JavisGithubRepos = { holdLocal: function (pick) {
+    if (sid() || held || attached.length) return;
+    held = [pick.full_name]; heldBrain = chatBrain();
+    heldBase = { [pick.full_name]: pick.base_ref };
+    renderChip();
+  }, renderExecution: renderChip, mount: mount, connect: connect, claimPending: claimPending, refresh: refresh, decorate: decorate, openDetail: openDetail,
     current: function () { return attached.slice(); }, logo: LOGO, list: repoList };
   Object.assign(window.JavisGithubRepos, { statusState: statusState, whyText: whyText });
 })();

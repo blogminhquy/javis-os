@@ -40,10 +40,11 @@ class Codex:
         self.remote = remote
         self.buffer = b""
         self.final = ""
+        self.url = ""
         self.completed = self.failed = self.approval = False
 
     def diagnostic(self, text):
-        if re.search(r"approval|needs? (?:user )?input|requires? user|user input", text, re.I):
+        if re.search(r"approval|needs? (?:user )?input|requires? user|user input", text, re.IGNORECASE):
             self.approval = True
 
     def feed(self, chunk):
@@ -60,6 +61,12 @@ class Codex:
             if not isinstance(event, dict):
                 continue
             kind = event.get("type")
+            if kind in ("thread.started", "approval.requested", "user_input.requested"):
+                url = event.get("url") or event.get("thread_url")
+                if isinstance(url, str) and re.fullmatch(
+                        r"https://chatgpt\.com/codex/(?:tasks/|cloud/)?[a-zA-Z0-9_-]{1,160}", url):
+                    self.url = url
+                    events.append(("link", {"url": url}))
             if kind == "thread.started":
                 rid = thread(event.get("thread_id"))
                 if self.remote and rid != self.remote:

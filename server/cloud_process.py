@@ -77,7 +77,9 @@ async def execute(db, pick, run, prompt, publish):
 
         async def feed(chunk):
             for kind, payload in parser.feed(chunk):
-                if kind == "thread":
+                if kind == "link":
+                    await emit(kind, payload, url=parser.url)
+                elif kind == "thread":
                     await emit(kind, payload, remote_id=parser.remote, status="running")
                 else:
                     await emit(kind, payload)
@@ -105,9 +107,11 @@ async def execute(db, pick, run, prompt, publish):
     submitted = False
     try:
         async with _slots:
-            binary, flag, environment = await asyncio.to_thread(
+            binary, flag, environment, identity = await asyncio.to_thread(
                 policy.verified, provider, pick["account_ref"], pick["model_id"],
                 pick["full_name"], pick["base_ref"], pick["base_sha"])
+            if identity != pick["principal"]:
+                raise Conflict("account")
             if environment != pick["env_ref"] or not policy.enabled("picker"):
                 raise Conflict("disabled")
             with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:

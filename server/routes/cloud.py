@@ -1,7 +1,8 @@
 """Execution routes share the existing GitHub connection and dashboard owner policy."""
+import asyncio
 import re
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Depends
 from fastapi.responses import JSONResponse
 
 import cloud_policy as policy
@@ -43,14 +44,14 @@ def make_pick(db, data, mcfg, route):
     account = plan_accounts.current(mcfg, provider)
     if data.get("account_ref") != account:
         raise cs.Conflict("account")
-    env = ""
+    env = identity = ""
     if where == "cloud":
         try:
-            _, _, env = policy.verified(provider, account, model, name, branch, sha)
+            _, _, env, identity = policy.verified(provider, account, model, name, branch, sha)
         except cs.Conflict:
             pass  # A draft can outlive a login. Recheck before dispatch.
     return dict(full_name=name, base_ref=branch, base_sha=sha, repo_id=repo["id"], provider=provider,
-                model_id=model or "", account_ref=account, env_ref=env, github_id=repos.user_id(),
+                model_id=model or "", account_ref=account, env_ref=env, principal=identity, github_id=repos.user_id(),
                 target_preference=pref, effective_target=where,
                 reasoning=db.store.get_session(db.sid).get("pinned_reasoning") or "")
 
@@ -59,38 +60,67 @@ def register(app, brain_key, resolve, ready, busy):
     r = APIRouter()
 
     @r.get("/github/execution")
-    def capability(provider: str = "", model: str = "", repo: str = "", branch: str = ""):
+    def capability(provider: str = "", model: str = "", repo: str = "", branch: str = "",
+                   project: str = "", brain: str = ""):
         m = config.read_settings().get("model", {})
         cap = policy.capability(provider, model, m, repo, branch)
         if provider and not ready(m, provider):
             cap["reason"] = "unavailable"
+        if project and policy.enabled("picker"):
+            store = get_store()
+            group = store.get_project(project) or {}
+            names = store.project_repo_names(project)
+            if len(names) == 1 and brain_key(group.get("brain")) == brain_key(brain):
+                cap["inherited"] = names[0]
+                try:
+                    cap["base_ref"] = repos.norm_branch(repos.client().repo(names[0])["default_branch"])
+                except (repos.RepoError, GitHubError):
+                    cap["base_ref"] = ""
         cap["history"] = bool(get_store()._read("SELECT 1 FROM cloud_bindings WHERE full_name IS NOT NULL LIMIT 1", ()))
         return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
                     providers=[p for p in policy.PROVIDERS if policy.supports(p)])
 
     @r.get("/github/session/{sid}/execution")
-    def read(sid: str, brain: str, after: int = 0, run_id: str = ""):
+    def read(sid: str, brain: str, after: int = 0, run_id: str = "", cursor: str = ""):
         db = cs.Execution(get_store(), sid, brain_key(brain))
         try:
             b = db.get()
             run = db.recent() if b else {}
             rid = run_id or run.get("run_id")
+            if cursor and cursor != rid:
+                after = 0
+            if not run_id:
+                after = max(after, run.get("last_seq", 0) - 64)
+            if not b:
+                from cloud_runner import inherited_pick
+                name = inherited_pick(db.store, db.store.get_session(sid))
+                if name:
+                    b = dict(full_name=name, revision=0, target_preference="auto", base_ref="")
+                    try:
+                        b["base_ref"] = repos.norm_branch(repos.client().repo(name)["default_branch"])
+                    except (repos.RepoError, GitHubError):
+                        pass
             return dict(ok=True, binding=public(b), run=run, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
-    @r.put("/github/session/{sid}/execution")
+    @r.put("/github/session/{sid}/execution", dependencies=[Depends(serialized)])
     def select(sid: str, data: dict):
         store = get_store()
         brain = brain_key(data.get("brain") or "brain")
         db = cs.Execution(store, sid, brain)
         current = {}
         try:
+            if any(not isinstance(value, str) or len(value) > 512 for key, value in data.items()
+                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference")):
+                raise cs.Conflict("stale")
             if not policy.enabled("picker") and data.get("full_name"):
                 raise cs.Conflict("disabled")
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", sid):
                 raise cs.Conflict("scope")
             if not store.get_session(sid):
+                if not data.get("full_name") or data.get("revision") != 0:
+                    raise cs.Conflict("stale")
                 store.create_session(session_id=sid, brain=brain)
             current = db.get()
             if current.get("locked_at") or busy(sid):
@@ -99,6 +129,13 @@ def register(app, brain_key, resolve, ready, busy):
                 raise cs.Conflict("stale")
             m = config.read_settings().get("model", {})
             route = resolve(m, store.get_session(sid))
+            if data.get("fork_from"):
+                original = cs.Execution(store, str(data["fork_from"]), brain).get()
+                if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
+                        or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
+                    raise cs.Conflict("scope")
+                data.update(provider=route[0], model_id=route[3] or "", account_ref=plan_accounts.current(m, route[0]),
+                            target_preference="auto", effective_target=policy.target(route[0], "auto"))
             pick = make_pick(db, data, m, route) if data.get("full_name") else None
             recipe = ""
             if pick and pick["env_ref"]:
@@ -142,7 +179,20 @@ def register(app, brain_key, resolve, ready, busy):
     app.include_router(r)
 
 
-async def protect(request: Request):
+# Serialize the existing folder mutations with a draft PUT. Hold no SQLite lock over network I/O.
+_locks = [asyncio.Lock() for _ in range(64)]
+
+
+async def serialized(request: Request):
+    sid = request.path_params.get("sid")
+    if not sid or request.method == "GET":
+        yield
+        return
+    async with _locks[hash(sid) % len(_locks)]:
+        yield
+
+
+async def protect(request: Request, _serialized=Depends(serialized)):
     """Legacy mutation endpoints must not alter a selected or locked execution."""
     from fastapi import HTTPException
     sid = request.path_params.get("sid")

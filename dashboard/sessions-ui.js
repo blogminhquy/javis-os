@@ -301,6 +301,7 @@
 
   function chonProject(id) {
     setCurProject(id);
+    if (!kenhLoc) window.dispatchEvent(new Event("javis:project-picked"));
     shown = PAGE;
     cached = null;          // the list of the filter just left; the one kept for the new filter paints at once (loadList)
     renderProjBar();

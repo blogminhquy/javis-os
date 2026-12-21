@@ -733,6 +733,13 @@ def _set_session_base(sid: str, full_name: str, base: str) -> None:
         _save(d)
 
 
+def set_initial_base(sid: str, name: str, branch: str) -> None:
+    """A selected branch must apply when the worktree is created, before any edits."""
+    if coding_store.thu_muc_cua_phien(sid):
+        raise RepoError(_c("Thư mục đã thay đổi.", "The folder has changed."))
+    _set_session_base(sid, norm_full_name(name), norm_branch(branch))
+
+
 def _forget_bases(sid: str) -> None:
     with _lock:
         d = _load()

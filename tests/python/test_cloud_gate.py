@@ -1,4 +1,4 @@
-from _paths import ROOT
+from _paths import ROOT  # noqa: F401 - initialize test paths
 import os
 import time
 import unittest

@@ -72,7 +72,7 @@ def poll(store):
             db.record(row["run_id"], "github", {"ci": "stale"}, source="github", ci="stale")
         except (GitHubError, github_repos.RepoError):
             pass  # No retries of writes. The watcher may repeat a read later.
-        store._write(lambda c: c.execute("UPDATE cloud_runs SET updated_at=? WHERE run_id=?",
+        store._write(lambda c, row=row: c.execute("UPDATE cloud_runs SET updated_at=? WHERE run_id=?",
                                          (time.time(), row["run_id"])))
 
 
@@ -98,7 +98,7 @@ def remember_setup(db, pick):
     import json
     import os
     meta = environment(github_repos.client(), pick)
-    key = [pick[k] for k in ("repo_id", "provider", "account_ref", "env_ref")]
+    key = [pick[k] for k in ("repo_id", "provider", "account_ref", "principal", "env_ref")]
     key.extend([meta["runtime"], meta["fingerprint"]])
     identifier = json.dumps(key, sort_keys=True)
     rows = db.store._read("SELECT recipe FROM cloud_recipes WHERE id=?", (identifier,))
@@ -108,10 +108,11 @@ def remember_setup(db, pick):
         if (isinstance(record, dict) and record.get("env") == pick["env_ref"]
                 and record.get("provider") == pick["provider"] and record.get("account") == pick["account_ref"]
                 and record.get("repo") == pick["full_name"] and record.get("fingerprint") == meta["fingerprint"]
+                and record.get("principal") == pick["principal"]
                 and record.get("setup_passed") is True):
             name = record.get("recipe")
             if isinstance(name, str) and re.fullmatch("[a-zA-Z0-9_.-]{1,64}", name):
-                db.store._write(lambda c: c.execute("INSERT OR IGNORE INTO cloud_recipes VALUES(?,?,?)",
+                db.store._write(lambda c, name=name: c.execute("INSERT OR IGNORE INTO cloud_recipes VALUES(?,?,?)",
                                                      (identifier, name, time.time())))
                 return name
     return ""

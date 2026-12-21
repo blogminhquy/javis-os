@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch, AsyncMock
 
-from _paths import ROOT
+from _paths import ROOT  # noqa: F401 - initialize test paths
 from _fake_github import FakeGitHub, GOOD_TOKEN
 from fastapi.testclient import TestClient
 
@@ -15,7 +15,6 @@ with tempfile.TemporaryDirectory() as root:
     import main
     import github_repos
     import cloud_runner
-    import cloud_store
     import config
 
     fake.add_repo("org/app")
@@ -41,6 +40,12 @@ with tempfile.TemporaryDirectory() as root:
         assert api.post(f"/github/session/{sid}/repos", data={"add": "org/app"}).status_code == 409
     payload = dict(session_id=sid, message="fixture", execution=selected, client_msg_id="a")
     reply = AsyncMock()
+    with patch("github_repos.add", side_effect=OSError):
+        assert asyncio.run(cloud_runner.intercept(store, payload, brain, route, m, [], brain, AsyncMock(), reply, False))
+        assert reply.call_args.args[0]["execution_error"] == "worktree"
+        selected = api.get(url, params={"brain": brain}).json()["binding"]
+        assert not selected["locked_at"] and selected["revision"] == 2
+        payload.update(execution=selected, client_msg_id="retry")
     handled = asyncio.run(cloud_runner.intercept(store, payload, brain, route, m, [], brain, AsyncMock(), reply, False))
     assert not handled, reply.call_args
     assert github_repos.session_repos(sid, brain)[0]["base_branch"] == "develop"

@@ -1,5 +1,5 @@
 """GitHub response fixtures for Cloud. No working tree or CI mutations."""
-from _paths import ROOT
+from _paths import ROOT  # noqa: F401 - initialize test paths
 import unittest
 from unittest.mock import Mock
 from cloud_results import inspect
@@ -38,6 +38,17 @@ class ResultTests(unittest.TestCase):
             inspect(self.gh, self.b, "feature", "a"*40, True)
         self.gh.create_pull.assert_not_called()
 
+
+    def test_existing_pull_and_no_ci(self):
+        self.gh.find_pull.return_value = self.pr
+        result = inspect(self.gh, self.b, "feature", "a"*40, True)
+        self.assertEqual(result["pr"], 4)
+        self.assertEqual(result["ci"], "none")
+        self.gh.create_pull.assert_not_called()
+        self.gh.branch_sha.return_value = "c"*40
+        with self.assertRaises(Conflict):
+            inspect(self.gh, self.b, "feature", "a"*40, True)
+        self.gh.create_pull.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

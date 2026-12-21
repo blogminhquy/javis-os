@@ -6503,7 +6503,7 @@ select.bp-parent { cursor: pointer; }
 #executionPlace { color: var(--text); flex: none; }
 #executionNote { grid-row: 4; font-size: 14px; color: var(--text2); padding: 4px 10px; overflow-wrap: anywhere; }
 #executionNote a { color: var(--link-ink); }
-#executionDialog { width: min(380px, 92vw); max-height: 80dvh; overflow: auto; background: var(--bg2);
+#executionDialog { margin: auto; width: min(380px, 92vw); max-height: 80dvh; overflow: auto; background: var(--bg2);
   color: var(--text); padding: 20px; border: 1px solid var(--border); border-radius: 20px; }
 #executionDialog::backdrop { background: rgb(0 0 0 / .38); }
 #executionDialog h2 { margin: 0; font-size: 18px; }

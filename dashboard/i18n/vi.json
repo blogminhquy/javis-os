@@ -1,4 +1,10 @@
 {
+  "execution.multi": "Giữ repo này và thêm repo trên Local",
+  "execution.provider": "Mở cài đặt của nhà cung cấp",
+  "execution.legacy": "Chat này dùng Local. Để chạy Cloud, hãy chọn một repo trong chat mới.",
+  "execution.sensitive": "Có thể tin chứa thông tin bí mật. Hãy xóa thông tin đó trước khi gửi.",
+  "execution.waiting": "Đã xếp tin nhắn cho lượt tiếp theo trong tab này.",
+  "execution.folder": "Đang ghim thư mục. Gỡ lựa chọn repo để tiếp tục với thư mục này.",
   "execution.logs": "Đọc trạng thái HTTP qua Gate",
   "execution.permission": "Đếm mã HTTP trên máy chạy Javis trong 5 phút qua, tối đa 100 dòng. Chỉ thêm số liệu vào bản nháp. Quyền hết hạn sau 60 giây.",
   "execution.allow": "Cho phép một lần",
