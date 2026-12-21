@@ -102,6 +102,10 @@ def _connector_cua_app() -> list:
         import mcp_catalog
         # Khoá là "connectors" số NHIỀU (`core_off.LOAI`). Gõ số ít thì `da_go` trả rỗng một
         # cách hoàn toàn im lặng, và mọi connector mãi mãi hiện là "đã cài" - kể cả cái vừa gỡ.
+        import catalog_i18n
+        import lang_registry
+        fallback = lang_registry.DU_PHONG_GIAO_DIEN
+        translations = catalog_i18n.lop_phu(fallback)
         da_go = core_off.da_go("connectors")
         ra = []
         for cid, c in (mcp_catalog.tat_ca() or {}).items():
@@ -109,10 +113,15 @@ def _connector_cua_app() -> list:
             # Javis chạy `npx` với toàn bộ biến môi trường của máy chủ.
             code = str(c.get("transport") or "http").lower() == "stdio" or bool(c.get("command"))
             nhom = str(c.get("category") or "Khác")
+            labels = {"name": {"vi": c.get("name", cid)}, "description": {"vi": c.get("description", "")}}
+            translated = translations.get(cid)
+            if isinstance(translated, dict):
+                for field, values in labels.items():
+                    value = translated.get(field)
+                    if isinstance(value, str) and value.strip():
+                        values[fallback] = value
             ra.append({
-                "id": cid, "kind": "connector",
-                "name": {"vi": c.get("name", cid)},
-                "description": {"vi": c.get("description", "")},
+                "id": cid, "kind": "connector", **labels,
                 "version": "", "author": {"name": "Javis"},
                 "category": nhom, "category_label": {"vi": nhom}, "nhom": nhom,
                 "tier": "code" if code else "data",

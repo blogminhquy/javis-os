@@ -262,10 +262,7 @@ def public_catalog():
             "api_gateway": is_api_gateway(c),
         })
     import catalog_i18n   # lazy: catalog_i18n -> localefmt -> config, tránh vòng import
-    return catalog_i18n.phu(_pack_i18n(out))
-
-
-_PACK_I18N_KEYS = ("name", "description", "guide", "risk")
+    return _pack_i18n(catalog_i18n.phu(out))
 
 
 def _pack_i18n(entries: list) -> list:
@@ -282,10 +279,15 @@ def _pack_i18n(entries: list) -> list:
         source, fallback = lang_registry.MAC_DINH, lang_registry.DU_PHONG_GIAO_DIEN
     except Exception:  # noqa: BLE001
         return entries
+    import catalog_i18n
     cat = load()
     for e in entries:
         src = cat.get(e.get("id")) or {}
-        tr = src.get("i18n") if src.get("_pack") else None
+        if not src.get("_pack"):
+            continue
+        if src.get("_pack_names"):
+            e["pack_name"] = lang_registry.chon_ban_dich(lang, src["_pack_names"])
+        tr = src.get("i18n")
         if not isinstance(tr, dict):
             continue
         # Store packs write the catalog's own language first (lang_registry.MAC_DINH): that language without its own
@@ -293,9 +295,7 @@ def _pack_i18n(entries: list) -> list:
         ov = tr.get(lang) or (tr.get(fallback) if lang != source else None)
         if not isinstance(ov, dict):
             continue
-        for k in _PACK_I18N_KEYS:
-            if isinstance(ov.get(k), str) and ov[k].strip():
-                e[k] = ov[k]
+        catalog_i18n.apply_translation(e, ov)
         w = ov.get("warnings")
         if isinstance(w, list) and [x for x in w if isinstance(x, str) and x.strip()]:
             e["warnings"] = [str(x) for x in w if isinstance(x, str) and x.strip()][:12]

@@ -400,6 +400,7 @@ def _nap_mot(thu_muc, id_da_co, vao_loi=None) -> dict:
             continue
         con = dict(con)
         con["_pack"] = pid
+        con["_pack_names"] = ban["name"]
         con["_pack_name"] = _chon(ban["name"], "vi") or pid
         # Connector từ gói LUÔN bắt đầu ở mức chỉ đọc, bất kể manifest khai gì. Người dùng tự
         # nâng từng kết nối qua trang Ứng dụng, nơi cảnh báo rủi ro đã có sẵn - đó là chỗ đúng

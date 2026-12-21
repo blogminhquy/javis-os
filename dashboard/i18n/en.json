@@ -3262,6 +3262,8 @@
   "cat.quang_cao": "Advertising",
   "cat.kho_ung_dung": "App stores",
   "cat.ban_hang": "Sales",
+  "cat.social_media": "Social media",
+  "cat.creative": "Creative",
   "cat.lap_trinh": "Development",
   "cs.cn_w_notool_a": "The main model is",
   "cs.cn_w_notool_b": "and it does not support tool calls yet. Change it under",

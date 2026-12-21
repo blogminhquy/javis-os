@@ -60,9 +60,10 @@
   }
   // Tên nhóm của gói là tiếng Việt và là KHOÁ lọc (`data-kho-nhom`), nên chỉ dịch lúc vẽ; xem
   // `JavisI18n.catLabel`. Tên lạ do gói cộng đồng tự đặt thì giữ nguyên.
-  function nhanNhom(ten) {
+  function nhanNhom(ten, translations) {
     const i = (typeof window !== "undefined") && window.JavisI18n;
-    return i && typeof i.catLabel === "function" ? i.catLabel(ten) : (ten || "");
+    const label = i && typeof i.catLabel === "function" ? i.catLabel(ten) : ten;
+    return label && label !== ten ? label : nn(translations, ten);
   }
 
   // name/description là map đa ngôn ngữ. Lấy theo ngôn ngữ giao diện, rơi về en, rồi về giá
@@ -862,7 +863,7 @@
       + (g.tier === "code" ? '<span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "")
       // A pack with no group already shows its kind in the group chip below: not twice.
       + (showKind === true && g.nhom ? '<span class="kho-nhom">' + esc(tw(lo.nhan)) + '</span>' : "")
-      + '<span class="kho-nhom">' + esc(g.nhom ? nhanNhom(g.nhom) : tw(lo.nhan)) + '</span>'
+      + '<span class="kho-nhom">' + esc(g.nhom ? nhanNhom(g.nhom, g.category_label) : tw(lo.nhan)) + '</span>'
       + '</span></div>'
       + '<div class="kho-ten">' + esc(nn(g.name, g.id))
       + (dai ? infoBtn() : "")
@@ -1041,8 +1042,13 @@
     // Nhóm chỉ liệt kê nhóm THẬT SỰ có hàng trong loại đang xem. Một hàng bấm vào ra lưới rỗng
     // làm người ta tưởng kho hỏng, trong khi sự thật chỉ là loại đó chưa có mục nào thuộc nhóm.
     const dem = {};
-    cungLoai.forEach(g => { const k = g.nhom || "Khác"; dem[k] = (dem[k] || 0) + 1; });
-    const tenNhom = Object.keys(dem).sort((a, b) => a.localeCompare(b, "vi"));
+    const labels = new Map();
+    cungLoai.forEach(g => {
+      const k = g.nhom || "Khác";
+      dem[k] = (dem[k] || 0) + 1;
+      if (!labels.has(k) || labels.get(k) === k) labels.set(k, nhanNhom(k, g.category_label));
+    });
+    const tenNhom = Object.keys(dem).sort((a, b) => labels.get(a).localeCompare(labels.get(b)));
 
     // Gói do người ngoài gửi vào kho. Chủ kho đọc mã trước khi trộn nên chúng KHÔNG phải hàng
     // lạ, nhưng người cài vẫn có quyền muốn xem riêng - và khi kho lớn dần thì đây là bộ lọc
@@ -1134,7 +1140,7 @@
     const dsNhom = [["Tất cả", cungLoai.length, tw("studio.all")], ["Đã cài", daCai.length, tw("ol.installed")]]
       .concat(capNhatLoai.length ? [["Có bản mới", capNhatLoai.length, tw("cs.upd_have_new")]] : [])
       .concat(congDong.length ? [["Cộng đồng", congDong.length, tw("store.community")]] : [])
-      .concat(tenNhom.map((t, i) => [t, dem[t], nhanNhom(t), i === 0]));
+      .concat(tenNhom.map((t, i) => [t, dem[t], labels.get(t), i === 0]));
     const chonNhom = dsNhom.map(([ten, so, nhan]) => '<option value="' + esc(ten) + '"'
       + (_kho.nhom === ten ? " selected" : "") + '>' + esc(nhan) + ' (' + so + ')</option>').join("");
 

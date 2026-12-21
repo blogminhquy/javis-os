@@ -13187,6 +13187,38 @@ def _log_agent_run(brain, slug, task, out):
 # nhận vào rồi `os.path.isdir(Query)` ném TypeError. Nay handler chỉ còn là lớp vỏ HTTP
 # mỏng bọc quanh hàm thuần bên dưới, và Telegram gọi thẳng hàm thuần đó.
 
+def _display_metadata(meta: dict, language: str) -> dict:
+    """Localize Store labels without mutating the file metadata shared by editors and other users."""
+    if language == lang_registry.MAC_DINH:
+        return meta
+    display = dict(meta)
+    fallback = lang_registry.DU_PHONG_GIAO_DIEN
+    # Agency Agents ships its original English labels alongside the Vietnamese wrapper.
+    if str(meta.get("nguon", "")).startswith("msitarzewski/agency-agents/") and meta.get("ten_goc"):
+        display.setdefault("name_en", meta["ten_goc"])
+        display.setdefault("role_en", meta.get("description"))
+    for key in ("name", "role", "description"):
+        for code in (language, fallback):
+            value = display.get(f"{key}_{code}")
+            if isinstance(value, str) and value.strip():
+                display[key] = value.strip()
+                break
+    return display
+
+
+def _edited_label(meta: dict, key: str, value: str) -> str:
+    """A form may echo a localized label. Preserve its original unless the owner renamed it."""
+    if key not in meta or meta[key] == value:
+        return value
+    if _display_metadata(meta, localefmt.ngon_ngu_giao_dien()).get(key) == value:
+        return meta[key]
+    for code in lang_registry.ma_list():
+        meta.pop(f"{key}_{code}", None)
+    if str(meta.get("nguon", "")).startswith("msitarzewski/agency-agents/"):
+        meta[key + "_en"] = value
+    return value
+
+
 def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
     """Danh sách agent của một brain. Lõi thuần, dùng chung cho GET /agents và Telegram.
 
@@ -13196,11 +13228,13 @@ def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
     mở trong trình sửa mới cần, và nó đi lấy riêng qua GET /agents/get. Trên máy dev chạy
     localhost thì 366 KB không thấy gì, qua mạng nhà là cả giây trắng cột trái.
     """
+    language = localefmt.ngon_ngu_giao_dien()
     out = []
     for f in sorted(_agents_dir(brain).glob("*.md")):
         if javis_core.is_core_slug(f.stem):
             continue   # reserved for the system assistant (GET /agents adds it first)
         meta, body = _read_md(f)
+        meta = _display_metadata(meta, language)
         out.append({"slug": f.stem, "name": meta.get("name", f.stem),
                     "role": meta.get("role", ""), "skills": meta.get("skills", []) or [],
                     "model": meta.get("model", ""), **_agent_tag_fields(meta),
@@ -13220,6 +13254,7 @@ def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
             if javis_core.is_core_slug(f.stem) or f.stem in own or _agent_file(brain, f.stem):
                 continue
             meta, body = _read_md(f)
+            meta = _display_metadata(meta, language)
             out.append({"slug": f.stem, "name": meta.get("name", f.stem),
                         "role": meta.get("role", ""), "skills": meta.get("skills", []) or [],
                         "model": meta.get("model", ""), **_agent_tag_fields(meta),
@@ -13485,9 +13520,11 @@ async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = 
             except agent_tags.TagError as e:
                 return _loi_tag(str(e), 409 if str(e) == "stale_client" else 400)
             meta = dict(previous or {})
+            saved_name = _edited_label(meta, "name", name)
+            saved_role = _edited_label(meta, "role", role)
             if isinstance(reasoning, str) and reasoning in engine.REASONING_LEVELS:
                 meta["reasoning"] = reasoning
-            meta.update({"type": "agent", "name": name, "slug": slug, "role": role,
+            meta.update({"type": "agent", "name": saved_name, "slug": slug, "role": saved_role,
                          "skills": skills_list, "model": model, "avatar": avatar,
                          "model_provider": mp if mp in AGENT_PROVIDERS else "",
                          "updated": _today()})  # "" = mặc định theo CLI
@@ -15900,9 +15937,11 @@ def _fork_inherited_workflow(brain, slug):
 
 def workflows_index(brain: str) -> list:
     """Danh sách workflow của một brain. Lõi thuần, dùng chung cho GET /workflows và Telegram."""
+    language = localefmt.ngon_ngu_giao_dien()
     out = []
     for f in sorted(_workflows_dir(brain).glob("*.md")):
         meta, _ = _read_md(f)
+        meta = _display_metadata(meta, language)
         out.append({"slug": f.stem, "name": meta.get("name", f.stem),
                     "status": workflow_graph.workflow_status(meta),
                     "description": meta.get("description", ""),
@@ -15918,6 +15957,7 @@ def workflows_index(brain: str) -> list:
             if f.stem in own:
                 continue
             meta, _ = _read_md(f)
+            meta = _display_metadata(meta, language)
             out.append({"slug": f.stem, "name": meta.get("name", f.stem),
                         "status": workflow_graph.workflow_status(meta),
                         "description": meta.get("description", ""),
@@ -15995,6 +16035,8 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
     await asyncio.to_thread(_fork_inherited_workflow, brain, slug)   # F1b: edit the sub brain's own copy
     _wf_path = _workflows_dir(brain) / f"{slug}.md"
     meta = dict(_read_md(_wf_path)[0] or {}) if _wf_path.is_file() else {}
+    name = _edited_label(meta, "name", name)
+    description = _edited_label(meta, "description", description)
     meta.update({"type": "workflow", "name": name, "slug": slug, "status": status,
                  "group": (group or "").strip() or NHOM_MAC_DINH,
                  "description": description, "steps": steps_list, "updated": _today()})
@@ -17264,8 +17306,10 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             # text above and no path it could not open anyway.
             assets += (f"These paths are inside the main brain ({asset_brain}), read only: open one by its absolute "
                        "path there.\n")
-        english = localefmt.ngon_ngu_tra_loi() != lang_registry.MAC_DINH
-        name, role = ameta.get("name", aslug), ameta.get("role", "")
+        language = localefmt.ngon_ngu_tra_loi()
+        english = language != lang_registry.MAC_DINH
+        display = _display_metadata(ameta, language)
+        name, role = display.get("name", aslug), display.get("role", "")
         skills = ", ".join(ameta.get("skills", []) or [])
         intro = (f"You are assistant **{name}**. Role: {role}\n{abody}\n\n"
                  f"Available skills: {skills or '(none)'}. Use them as needed.\n"
@@ -17294,7 +17338,7 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         )
         if surface != "dm":
             sysprompt += lang_mod.khoi_ngon_ngu(_background_lang_decision())
-        return (ameta.get("name", aslug), sysprompt,
+        return (name, sysprompt,
                 (ameta.get("model") or "").strip() or None,
                 (ameta.get("model_provider") or "").strip())
 
