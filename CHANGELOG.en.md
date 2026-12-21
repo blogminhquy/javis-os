@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.775.0] - 2026-12-21
+### Added
+- **An action log and usage per person** for the user management pack: who called which connection, when, allowed or refused, plus each day's turns, tokens and cost. Never the content of chats or what was sent.
+- **The owner can read a person's chats, read only**, on the page `/view-as?id=<account>`. Nothing is sent or changed.
+- **Every look is recorded and the person is told**: one line in the security log for each read, and a notice in their bell (at most once an hour), in their own language.
+
 ## [0.774.1] - 2026-12-21
 ### Fixed
 - **Opening the Terminal in Javis no longer hangs the whole server.** Starting the shell used to run on the web server's main loop and could block forever when another thread held a lock at that moment: the site stopped answering and Docker reported unhealthy. The shell now starts on its own thread, in a way that cannot get stuck like that; Ctrl-C works as before.
