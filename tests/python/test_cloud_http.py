@@ -79,5 +79,16 @@ with tempfile.TemporaryDirectory() as root:
     assert api.post(f"/github/session/{sid}/detach", data={"full_name": "org/app"}).status_code == 409
     assert api.post(f"/coding/session/{sid}/pin", data={}).status_code == 409
     assert api.put(url, json=dict(data, revision=1)).status_code == 409
+    codex = dict(pick, provider="openai-oauth", model_id="chosen", account_ref="main")
+    catalog = {"model": {"catalog": {"openai-oauth": ["chosen", "other"]}}}
+    with patch("config.read_settings", return_value=catalog):
+        import cloud_policy
+        cloud_policy.check_codex_model(codex, main._codex_safe_model("chosen"))
+        catalog["model"]["catalog"]["openai-oauth"].remove("chosen")
+        with case.assertRaisesRegex(cs.Conflict, "model"):
+            cloud_runner.verify(db, codex, codex, ("openai-oauth", "oauth", "", "chosen"),
+                                {}, [], payload, main._codex_safe_model)
+        with case.assertRaisesRegex(cs.Conflict, "model"):
+            cloud_policy.check_codex_model(codex, main._codex_safe_model("chosen"))
     fake.close()
     print("HTTP, scope, stale tab, Local worktree and locked controls OK")

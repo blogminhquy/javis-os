@@ -47,7 +47,7 @@ def start_remote(db, pick, run, prompt, publish):
     return task
 
 
-def verify(db, pick, snapshot, route, mcfg, inherited, payload):
+def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None):
     import coding_store
     import github_repos as repos
     import cloud_policy as policy
@@ -65,8 +65,11 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload):
     if (policy.target(provider, pick["target_preference"]) != pick["effective_target"]
             or policy.account_ref(mcfg, provider) != pick["account_ref"]):
         raise cs.Conflict("account")
-    if pick["effective_target"] == "local" and policy.local_principal(mcfg, route) != pick["principal"]:
-        raise cs.Conflict("account")
+    if pick["effective_target"] == "local":
+        if provider == "openai-oauth":
+            policy.check_codex_model(pick, codex_model(route[3]) if codex_model else None)
+        if policy.local_principal(mcfg, route) != pick["principal"]:
+            raise cs.Conflict("account")
     if (payload.get("voice") or payload.get("action") not in (None, "", "chat")
             or not isinstance(payload.get("client_msg_id"), str) or payload.get("effort")):
         raise cs.Conflict("context")
@@ -142,7 +145,8 @@ def finish_local(store, sid, status):
             db.record(run["run_id"], "status", {"status": status}, source="local", status=status)
 
 
-async def intercept(store, payload, brain, route, mcfg, inherited, root, publish, reply, busy, ready=True):
+async def intercept(store, payload, brain, route, mcfg, inherited, root, publish, reply, busy, ready=True,
+                    codex_model=None):
     import github_repos as repos
     from github_api import GitHubError
     sid = payload.get("session_id") or ""
@@ -164,7 +168,7 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
             raise cs.Conflict("running")
         if not ready:
             raise cs.Conflict("unavailable")
-        await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload)
+        await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload, codex_model)
         original = store.get_session(sid)
         if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish):
             try:

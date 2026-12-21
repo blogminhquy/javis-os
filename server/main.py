@@ -27090,6 +27090,8 @@ async def _chat_socket(ws):
                     steer_inbox.INBOX.set_live(conv_sid, False)
                 # ===== ChatGPT subscription qua CODEX CLI - MCP/tool NATIVE (như Hermes, dùng codex của máy) =====
                 actual_model = _codex_safe_model(api_model)   # gpt-5-mini/gpt-4o... → coerce về model Codex hợp lệ
+                if _binding.get("full_name"):
+                    cloud_policy.check_codex_model(_binding, actual_model)
                 sysprompt, _sub_plan = await _subscription_system_prompt("codex", actual_model, kind)
                 if api_model and actual_model != api_model:
                     # Tự chữa: model đã lưu không hợp lệ cho Codex → ghi lại model đúng (converge sau 1 lượt)
@@ -27129,8 +27131,11 @@ async def _chat_socket(ws):
                 if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
                     _codex_read_only(ccli)
                 _turn_acc["openai-oauth"] = _plan_account_apply(ccli, "openai-oauth", mcfg)   # after the hub profile
-                if _binding.get("full_name") and _turn_acc["openai-oauth"] != _binding["account_ref"]:
-                    raise cloud_store.Conflict("account")
+                if _binding.get("full_name"):
+                    account = _turn_acc["openai-oauth"]
+                    if (account != _binding["account_ref"] or
+                            cloud_policy.local_codex_principal(mcfg, account, launched=True) != _binding["principal"]):
+                        raise cloud_store.Conflict("account")
                 stored_codex_thread = (_row0.get("codex_thread_id") or "").strip()
                 # Mạch Codex đã phình quá ngưỡng thì THÔI resume: mở mạch mới rồi mồi lại
                 # bằng transcript trong SQLite. Không làm bước này thì mỗi lượt tiếp theo
@@ -29117,7 +29122,7 @@ async def _chat_socket(ws):
                             _inherited_repos(_bound_row, workflow_chat.persona_cua_phien(_bound_row), brain),
                             str(_brain_root(brain)),
                             send_raw, send_client, _CHAT_RUNTIME.get_job(_cmid_sid),
-                            ready=_route_ready(mcfg, _route_now[0])):
+                            ready=_route_ready(mcfg, _route_now[0]), codex_model=_codex_safe_model):
                         continue
                 # Tin từ MIC: sửa TÊN nghe nhầm ("David", "Jarvis", "Gia vít" -> "Javis" và từ vựng
                 # người dùng khai) TRƯỚC khi lưu, bằng so khớp âm tất định của nghe_sua - không phải

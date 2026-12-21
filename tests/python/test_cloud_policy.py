@@ -44,6 +44,27 @@ class PolicyTests(unittest.TestCase):
         with patch("plan_accounts.home", return_value=None), self.assertRaisesRegex(Conflict, "account"):
             policy.profile("openai-oauth", "extra")
 
+    def test_local_codex_same_slot_relogin(self):
+        from cloud_store import Conflict
+        from cloud_runner import verify
+        m = {"openai_oauth": {"account_id": "first"}}
+        route = ("openai-oauth", "oauth", "", "chosen")
+        with patch("codex_steer._codex_account", return_value="-"):
+            original = policy.local_principal(m, route)
+            with self.assertRaisesRegex(Conflict, "account"):
+                policy.local_codex_principal(m, "main", launched=True)
+        with patch("codex_steer._codex_account", return_value="first"):
+            self.assertEqual(original, policy.local_codex_principal(m, "main", launched=True))
+        pick = dict(provider=route[0], account_ref="main", model_id=route[3], revision=1, locked_at=1,
+                    full_name="org/app", base_ref="main", effective_target="local", target_preference="local",
+                    principal=original)
+        with patch("codex_steer._codex_account", return_value="second"):
+            with self.assertRaisesRegex(Conflict, "account"):
+                policy.local_codex_principal(m, "main", launched=True)
+            m["openai_oauth"]["account_id"] = "second"
+            with self.assertRaisesRegex(Conflict, "account"):
+                verify(None, pick, pick, route, m, [], {}, lambda name: name)
+
     def test_no_fallback(self):
         with patch.dict("os.environ", {"JAVIS_CLOUD_CODEX": "0"}):
             cap = policy.capability("openai-oauth", "m", {}, "org/app", "main")

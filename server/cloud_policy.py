@@ -41,9 +41,30 @@ def account_ref(mcfg, provider):
     return plan_accounts.MAIN
 
 
+def local_codex_principal(mcfg, account, *, launched=False):
+    """Bind the account that Codex reads. The main login may be written to disk just before launch."""
+    from codex_steer import _codex_account
+    folder = profile("openai-oauth", account)["CODEX_HOME"]
+    subject = _codex_account(folder)
+    if account == plan_accounts.MAIN:
+        configured = (mcfg.get("openai_oauth") or {}).get("account_id")
+        if subject == "-" and not launched:
+            subject = configured
+        if configured and configured != subject:
+            raise Conflict("account")
+    return principal("openai-oauth", subject)
+
+
+def check_codex_model(pick, actual):
+    if pick.get("full_name") and (not actual or actual != pick["model_id"]):
+        raise Conflict("model")
+
+
 def local_principal(mcfg, route):
     """Private fingerprint of the resolved credential and endpoint, including single-key cards."""
     provider, kind, key, _ = route
+    if provider == "openai-oauth":
+        return local_codex_principal(mcfg, account_ref(mcfg, provider))
     mode = kind
     if provider == "anthropic-cli":
         import claude_auth
