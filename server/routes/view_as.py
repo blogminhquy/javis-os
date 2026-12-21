@@ -11,19 +11,26 @@ All three are class `owner` (route_access.json) and check the owner again here. 
 owner's own id and a chat that is not that account's answer 404. Every read of the two data routes writes a
 `viewed_as` line in the security log and may leave a notice in the account's bell (at most one an hour). There is no
 route to send, edit, rename, delete or mark read for someone else.
+
+A read has side effects (the log line, the notice), and the session cookie is SameSite=lax, so a link on another site
+could make the owner's browser open the page and fake a view. All three routes therefore refuse a request another page
+started (Sec-Fetch-Site "cross-site" or "same-site", web_security.started_elsewhere): the data routes with a 403 and
+nothing logged, the page with a short page whose one button opens it again from here.
 """
 from __future__ import annotations
 
 import asyncio
+import html
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 from fastapi import Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 import identity
 import localefmt
 import view_as
+import web_security
 
 
 @dataclass
@@ -35,11 +42,36 @@ class ViewAsDeps:
 
 
 def _refused(request: Request):
-    """None for the owner, else the 403 to return (the route class already refuses others; this is the second lock)."""
-    if identity.of(request).is_owner:
-        return None
-    return JSONResponse({"ok": False, "error": localefmt.chu("Chỉ chủ máy xem được.", "Only the owner can view this.")},
-                        status_code=403)
+    """None for the owner on a request this site started, else the 403 to return. The route class already refuses
+    accounts; this is the second lock, and the only one against a link on another site."""
+    if not identity.of(request).is_owner:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Chỉ chủ máy xem được.",
+                                                                 "Only the owner can view this.")}, status_code=403)
+    if web_security.started_elsewhere(request.headers.get("sec-fetch-site")):
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Mở trang xem từ chính Javis, không từ link của trang khác.",
+            "Open this view from Javis itself, not from a link on another site.")}, status_code=403)
+    return None
+
+
+def _elsewhere_page(request: Request) -> HTMLResponse:
+    """What a link on another site gets instead of the viewer: one sentence and a button that opens the viewer from
+    this page (a same-origin navigation). Nothing is read, logged or sent until the owner presses it."""
+    query = str(request.url.query or "")
+    again = html.escape("/view-as" + ("?" + query if query else ""), quote=True)
+    words = html.escape(localefmt.chu("Trang này mở từ một trang khác. Bấm để xem cuộc trò chuyện của người này.",
+                                      "This page was opened from another site. Press to view this person's chats."))
+    button = html.escape(localefmt.chu("Mở trang xem", "Open the view"))
+    body = ('<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, '
+            'initial-scale=1"><meta name="referrer" content="no-referrer"><title>Javis OS</title>'
+            '<link rel="stylesheet" href="/static/fonts/fonts.css"><link rel="stylesheet" href="/static/style.css">'
+            '</head><body style="height:auto;margin:0;padding:24px 16px;font-size:17px;background:var(--bg);'
+            'color:var(--text);font-family:var(--font)"><p>' + words + '</p><a href="' + again + '" style="display:'
+            'inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:10px;background:'
+            'var(--accent-solid);color:var(--on-accent);text-decoration:none;font-weight:600">' + button +
+            '</a></body></html>')
+    return HTMLResponse(body, status_code=403, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                                        "X-Frame-Options": "DENY"})
 
 
 def _no_account() -> JSONResponse:
@@ -140,6 +172,8 @@ def register(app, deps: ViewAsDeps) -> None:
     @app.get("/view-as")
     async def view_as_page(request: Request):
         """The read-only viewer page. The account id is in the query (`?id=`); the page asks the two routes above."""
+        if identity.of(request).is_owner and web_security.started_elsewhere(request.headers.get("sec-fetch-site")):
+            return _elsewhere_page(request)
         refusal = _refused(request)
         if refusal is not None:
             return refusal

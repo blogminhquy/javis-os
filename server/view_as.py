@@ -22,9 +22,9 @@ import time
 from typing import Optional
 
 import identity
+import member_chat
 
 NOTICE_EVERY_S = 3600
-MESSAGE_KEYS = ("id", "role", "content", "ts")
 _LOCK = threading.Lock()
 _LAST_NOTICE: dict = {}
 
@@ -43,9 +43,9 @@ def target(user_id) -> Optional[dict]:
 
 
 def messages(rows) -> list:
-    """The messages of a chat as the viewer shows them: what the person wrote and Javis's answers, nothing else (no
-    tool calls, reactions, pins, voice data), as the person's own page gets them."""
-    return [{k: m.get(k) for k in MESSAGE_KEYS if k in m} for m in rows or [] if m.get("role") in ("user", "assistant")]
+    """The messages of a chat as the viewer shows them: exactly what the person's own page shows
+    (member_chat.visible_messages: their words and Javis's answers, no tool calls, reactions, pins, voice data)."""
+    return member_chat.visible_messages(rows)
 
 
 def _language(user_id: str) -> str:
@@ -85,39 +85,45 @@ def record(user_id: str, what: str, request=None) -> None:
         ip, ua = security_log.request_meta(request) if request is not None else ("", "")
         security_log.record("viewed_as", ip=ip, ua=ua, user=user_id, detail=f"{identity.OWNER_ID} read {what}"[:300],
                             source="owner")
-    except Exception as e:  # noqa: BLE001 - a log line never blocks the read, and the read never happens unlogged
+    except Exception as e:  # noqa: BLE001 - a log that cannot be written is reported on stderr; the read still goes on
         print(f"[view as] security log: {type(e).__name__}: {e}", file=__import__("sys").stderr)
 
 
 def due(user_id: str, now: Optional[float] = None) -> bool:
-    """True when the account has had no view notice within the last hour, and marks one as sent now."""
+    """True when the account has had no view notice within the last hour. Only asks; `notify` marks the hour once the
+    notice is really in the bell."""
     now = time.time() if now is None else now
     with _LOCK:
         last = _LAST_NOTICE.get(user_id)
-        if last is not None and now - last < NOTICE_EVERY_S:
-            return False
-        _LAST_NOTICE[user_id] = now
-        if len(_LAST_NOTICE) > 2000:
-            for old in sorted(_LAST_NOTICE, key=_LAST_NOTICE.get)[:1000]:
-                _LAST_NOTICE.pop(old, None)
-        return True
+        return last is None or now - last >= NOTICE_EVERY_S
+
+
+def _mark(user_id: str, now: float) -> None:
+    _LAST_NOTICE[user_id] = now
+    if len(_LAST_NOTICE) > 2000:
+        for old in sorted(_LAST_NOTICE, key=_LAST_NOTICE.get)[:1000]:
+            _LAST_NOTICE.pop(old, None)
 
 
 def notify(user_id: str, now: Optional[float] = None) -> Optional[dict]:
     """Put the view notice in the account's own bell unless one went out within the hour. The new bell item, or None
-    when none was due (or the bell could not be written). Never raises."""
+    when none was due or the bell could not be written. The hour is marked only after the notice is stored, so a bell
+    that fails is tried again at the next read instead of staying silent for an hour. Never raises."""
     now = time.time() if now is None else now
-    if not due(user_id, now):
-        return None
-    try:
-        import inbox
-        title, text = notice_text(user_id, now)
-        item = inbox.add(text, kind="system", title=title, summary=text, user_id=user_id, group="other",
-                         level="important", source="view_as", dedup=f"viewed_as:{user_id}:{int(now // 3600)}")
+    with _LOCK:   # held across the write: two reads at once cannot both send
+        last = _LAST_NOTICE.get(user_id)
+        if last is not None and now - last < NOTICE_EVERY_S:
+            return None
+        try:
+            import inbox
+            title, text = notice_text(user_id, now)
+            item = inbox.add(text, kind="system", title=title, summary=text, user_id=user_id, group="other",
+                             level="important", source="view_as", dedup=f"viewed_as:{user_id}:{int(now // 3600)}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[view as] bell: {type(e).__name__}: {e}", file=__import__("sys").stderr)
+            return None
+        _mark(user_id, now)
         return None if item.get("duplicate") else item
-    except Exception as e:  # noqa: BLE001
-        print(f"[view as] bell: {type(e).__name__}: {e}", file=__import__("sys").stderr)
-        return None
 
 
 def forget() -> None:

@@ -13,7 +13,7 @@ Both read their file from the end and stop at the start of the window, so a long
 two files of at most 5 MB, the usage log grows without end and is never read whole here.
 
 An audit line with no `user_id` is the owner's (the hub only stamps accounts that are not the owner), and so are the
-owner's own bots and background work. A usage line names `owner`, an account id, or nothing (the server's own work,
+owner's own bots and background work. A line stamped "-" (a turn stamped with nobody) is nobody's and stays "-". A usage line names `owner`, an account id, or nothing (the server's own work,
 or a line written before E4a); lines naming nobody are not counted for anyone.
 """
 from __future__ import annotations
@@ -111,6 +111,15 @@ def _epoch(value) -> Optional[float]:
         return None
 
 
+def _audit_user(raw) -> str:
+    """Whose call an audit line records: no `user_id` is the owner's (the hub stamps only other accounts); a valid id
+    is that account; anything else, such as identity.NO_ACCOUNT ("-", a turn stamped with nobody), stays NO_ACCOUNT,
+    never the owner. Such lines show only when every account is asked for."""
+    if raw is None or raw == "":
+        return identity.OWNER_ID
+    return identity.clean_user_id(raw) or identity.NO_ACCOUNT
+
+
 def _audit_paths() -> list:
     base = _state_dir() / "mcp_audit.jsonl"
     return [base, base.with_suffix(".jsonl.1")]
@@ -120,8 +129,9 @@ def connection_audit(user_ids=None, since=None, limit: int = 200) -> list:
     """The connection calls of the given accounts, newest first: [{ts, user_id, connection, connector, label, tool,
     level, kind, ok, args_keys}].
 
-    `user_ids`: a list of account ids ("owner" for the owner); None for every account. `since`: epoch seconds, a
-    datetime or an ISO string; only calls at or after it. `limit`: at most this many (1 to 1000). `ts` is epoch
+    `user_ids`: a list of account ids ("owner" for the owner); None for every account, lines of a turn stamped with
+    no account included as user_id "-" (identity.NO_ACCOUNT). `since`: epoch seconds, a datetime or an ISO string;
+    only calls at or after it. `limit`: at most this many, clamped to 1..1000 (0 gives 1). `ts` is epoch
     seconds. `level` is the access level the call ran at (readonly, safe, full, or a team gate), `kind` what the call
     was classed as (read, write...), `ok` whether it was allowed and did not fail. No arguments, error text or result.
     Never raises: a log that cannot be read gives an empty list."""
@@ -129,7 +139,7 @@ def connection_audit(user_ids=None, since=None, limit: int = 200) -> list:
         want = _wanted(user_ids)
         if want is not None and not want:
             return []
-        limit = max(1, min(int(limit or 200), MAX_AUDIT_LIMIT))
+        limit = max(1, min(int(200 if limit is None else limit), MAX_AUDIT_LIMIT))
         start = _epoch(since)
         out = []
         for rec in _records_backwards(_audit_paths()):
@@ -143,7 +153,7 @@ def connection_audit(user_ids=None, since=None, limit: int = 200) -> list:
             conn = str(rec.get("conn_id") or "")
             if not conn or conn in _NOT_CONNECTIONS:
                 continue
-            uid = identity.created_by(rec.get("user_id"))
+            uid = _audit_user(rec.get("user_id"))
             if want is not None and uid not in want:
                 continue
             keys = rec.get("args_keys")
@@ -225,7 +235,7 @@ def _last_chat(user_id: str) -> Optional[float]:
 
 
 def usage_for(user_ids=None, days: int = 7) -> dict:
-    """Usage of the given accounts over the last `days` days (today included, 1 to 90), from usage-events.jsonl.
+    """Usage of the given accounts over the last `days` days (today included, clamped to 1..90), from usage-events.jsonl.
 
     {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD", "accounts": {user_id: {"days": {day: {...}}, "total": {...},
     "last_used": epoch seconds or None}}}. Each day and the total hold `turns` (model calls recorded; an API engine
@@ -237,7 +247,7 @@ def usage_for(user_ids=None, days: int = 7) -> dict:
     follow the configured time zone. Never raises."""
     try:
         import localefmt
-        days = max(1, min(int(days or 7), MAX_USAGE_DAYS))
+        days = max(1, min(int(7 if days is None else days), MAX_USAGE_DAYS))
         want = _wanted(user_ids)
         today = localefmt.now().date()
         first_day = (today - timedelta(days=days - 1)).strftime("%Y-%m-%d")

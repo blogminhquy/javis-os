@@ -23,7 +23,14 @@
     return CHANNELS[c] || c.charAt(0).toUpperCase() + c.slice(1);
   }
 
-  var api = { idFromSearch: idFromSearch, channelName: channelName };
+  // The latest request wins: every new chat opened (or Back) takes a new ticket, and a response whose ticket is no longer
+  // the current one is dropped, so a slow answer for the chat tapped first never replaces the one tapped last.
+  function latestGate() {
+    var n = 0;
+    return { next: function () { return ++n; }, current: function (ticket) { return ticket === n; } };
+  }
+
+  var api = { idFromSearch: idFromSearch, channelName: channelName, latestGate: latestGate };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
@@ -89,18 +96,23 @@
     }).catch(function (e) { S.listErr = e.message; })
       .then(function () { S.listBusy = false; draw(); });
   }
+  var chatGate = latestGate();
   function loadChat(sid, older) {
-    if (S.chatBusy) return;
+    // Older messages of the open chat: one page at a time. A new chat always goes, and wins over anything in flight.
+    if (older && (S.chatBusy || !S.chat)) return;
+    var ticket = older ? null : chatGate.next();
     S.chatBusy = true;
     S.chatErr = "";
     if (!older) { S.open = sid; S.chat = null; }
     var url = base() + "/" + encodeURIComponent(sid) + "/messages?limit=40";
-    var cur = older && S.chat && S.chat.before;
+    var cur = older && S.chat.before;
     if (cur) url += "&before_ts=" + encodeURIComponent(cur.ts) + "&before_id=" + encodeURIComponent(cur.id);
+    var chatAtStart = S.chat;
     draw();
+    function stale() { return older ? S.chat !== chatAtStart || S.open !== sid : !chatGate.current(ticket); }
     get(url).then(function (d) {
-      if (S.open !== sid) return;
-      if (older && S.chat) {
+      if (stale()) return;
+      if (older) {
         S.chat.messages = (d.messages || []).concat(S.chat.messages);
         S.chat.has_more = d.has_more;
         S.chat.before = d.before || null;
@@ -108,8 +120,9 @@
         S.chat = { session: d.session || {}, messages: d.messages || [], has_more: d.has_more, total: d.total || 0,
                    before: d.before || null };
       }
-    }).catch(function (e) { S.chatErr = e.message; })
+    }).catch(function (e) { if (!stale()) S.chatErr = e.message; })
       .then(function () {
+        if (stale()) return;
         S.chatBusy = false;
         draw();
         if (!older) { var box = host.querySelector(".va-msgs"); if (box) box.scrollTop = box.scrollHeight; }
@@ -192,7 +205,7 @@
     else if (act === "retry-list") loadList(false);
     else if (act === "older") loadChat(S.open, true);
     else if (act === "retry-chat") loadChat(S.open, false);
-    else if (act === "back") { S.open = null; S.chat = null; S.chatErr = ""; draw(); }
+    else if (act === "back") { chatGate.next(); S.open = null; S.chat = null; S.chatErr = ""; S.chatBusy = false; draw(); }
   });
   root.addEventListener("javis:i18n", draw);
   draw();

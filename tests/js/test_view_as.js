@@ -3,6 +3,7 @@
        node tests/js/test_view_as.js
 
    - the account id comes from ?id= in its exact shape, anything else is no account;
+   - opening another chat while one loads shows the one tapped last (latestGate);
    - channel names are shown as their proper names;
    - the page calls only the two owner read routes, never a route that writes, and draws messages as text;
    - every vas.* key it uses is in vi.json and en.json, and nothing has an em dash. */
@@ -36,7 +37,23 @@ check("channels by their names", () => {
   assert.equal(V.channelName("messenger"), "Messenger");
 });
 
+check("the latest request wins", () => {
+  const g = V.latestGate();
+  const first = g.next();
+  const second = g.next();
+  assert.equal(g.current(first), false, "the chat tapped first is stale");
+  assert.equal(g.current(second), true);
+  g.next();                                  // Back
+  assert.equal(g.current(second), false);
+});
+
 const js = read("view-as.js");
+check("a new chat is never dropped while another loads, and stale answers are ignored", () => {
+  const body = js.slice(js.indexOf("function loadChat"), js.indexOf("function topHtml"));
+  assert.ok(/if \(older && \(S\.chatBusy/.test(body), "only an older page waits for the one in flight");
+  assert.ok(/chatGate\.next\(\)/.test(body) && /if \(stale\(\)\) return;/.test(body));
+  assert.ok(/act === "back"\) \{ chatGate\.next\(\)/.test(js), "Back drops what is in flight");
+});
 check("only the two read routes, and only GET", () => {
   const urls = js.match(/"\/[a-z][^"]*"/g) || [];
   assert.deepEqual([...new Set(urls)].sort(), ['"/accounts/"', '"/messages?limit=40"', '"/sessions"'], urls.join(" "));

@@ -25744,14 +25744,8 @@ def _member_brain_view(user_id, brain_key) -> dict:
     return {"brain_ui": _brain_ui_value(key), "brain_name": name, "brain_open": True}
 
 
-_MEMBER_MSG_KEYS = ("id", "role", "content", "ts", "content_sha")
-
-
-def _member_messages(msgs) -> list:
-    """The messages of an account's chat as its page gets them: its words and Javis's answers, nothing else (no tool
-    calls, reactions, pins, voice data)."""
-    return [{k: m.get(k) for k in _MEMBER_MSG_KEYS if k in m} for m in msgs or []
-            if m.get("role") in ("user", "assistant")]
+# Its words and Javis's answers only; the same helper feeds the owner's read-only view (view_as.py).
+_member_messages = member_chat.visible_messages
 
 
 def _member_list_sync(user_id, brain, limit, before):

@@ -48,6 +48,7 @@ import inbox             # noqa: E402
 import localefmt         # noqa: E402
 import main              # noqa: E402
 import mcp_hub           # noqa: E402
+import member_chat       # noqa: E402
 import plugins_host      # noqa: E402
 import security_log      # noqa: E402
 import turn_context      # noqa: E402
@@ -134,6 +135,16 @@ check("ids that are not ids ask for nobody", account_activity.connection_audit([
 check("an empty list asks for nobody", account_activity.connection_audit([]) == [])
 check("everybody when no ids", {e["user_id"] for e in account_activity.connection_audit(None)} == {"lan", "minh", "owner"})
 
+check("limit 0 is clamped to one entry, as documented", len(account_activity.connection_audit(None, limit=0)) == 1)
+check("a huge limit is clamped to 1000", len(account_activity.connection_audit(None, limit=10**9)) <= 1000)
+# A turn stamped with nobody (identity.NO_ACCOUNT) is nobody's, never the owner's.
+mcp_hub._audit_append(guard_line(5, identity.NO_ACCOUNT, "stray_call"))
+everyone = account_activity.connection_audit(None)
+check("a line stamped with no account keeps '-'", any(e["tool"] == "stray_call" and e["user_id"] == "-"
+                                                     for e in everyone), everyone[:2])
+check("and is not counted as the owner's", "stray_call" not in
+      [e["tool"] for e in account_activity.connection_audit(["owner"])])
+
 # A long log: the scan stops at the start of the window instead of reading everything.
 reads = {"n": 0}
 real_backwards = account_activity._lines_backwards
@@ -200,6 +211,7 @@ check("an account with no use: zeros and no last use",
       u["accounts"]["nobody"]["total"]["turns"] == 0 and u["accounts"]["nobody"]["last_used"] is None)
 check("lines naming nobody are not counted for anyone",
       "" not in account_activity.usage_for(None, days=7)["accounts"])
+check("days 0 is clamped to one day", account_activity.usage_for(["lan"], days=0)["from"] == today)
 check("one day asks for today only", sorted(account_activity.usage_for(["lan"], days=1)["accounts"]["lan"]["days"])
       == [today])
 check("from and to name the window", u["to"] == today and u["from"] == (localefmt.now() - timedelta(days=6)).strftime("%Y-%m-%d"))
@@ -283,7 +295,11 @@ r = get(OWNER, f"/accounts/lan/sessions/{lan_a}/messages")
 d = r.json()
 check("the owner reads one chat", r.status_code == 200 and d.get("session", {}).get("id") == lan_a, d)
 check("its words and Javis's, no tool lines", [m["role"] for m in d.get("messages") or []] == ["user", "assistant"]
-      and all(set(m) <= {"id", "role", "content", "ts"} for m in d["messages"]), d.get("messages"))
+      and all(set(m) <= set(member_chat.MESSAGE_KEYS) for m in d["messages"]), d.get("messages"))
+check("the owner's view and the person's own page share one filter",
+      main._member_messages is member_chat.visible_messages
+      and view_as.messages(store.get_messages_page(lan_a, with_tools=False)["messages"])
+      == main._member_messages(store.get_messages_page(lan_a, with_tools=False)["messages"]))
 check("each read is logged", len(viewed()) == 2 and lan_a in viewed()[0].get("detail", ""), viewed()[:1])
 check("but the hour's notice is not repeated", len(lan_bell()) == 1, lan_bell())
 r = get(OWNER, f"/accounts/lan/sessions/{lan_a}/messages?limit=1")
@@ -312,13 +328,56 @@ page = get(OWNER, "/view-as?id=lan")
 check("the owner gets the viewer page", page.status_code == 200 and "view-as.js" in page.text
       and "no-store" in page.headers.get("cache-control", ""), page.status_code)
 
+# 1. A link on another site cannot fake a view: refused, not logged, nobody told.
+view_as.forget()
+n_views, n_bell = len(viewed()), len(lan_bell())
+cl.cookies.set("javis_session", OWNER)
+for site in ("cross-site", "same-site"):
+    for url in ("/accounts/lan/sessions", f"/accounts/lan/sessions/{lan_a}/messages"):
+        r = cl.get(url, headers={"Sec-Fetch-Site": site})
+        check(f"{site}: {url.split('/')[-1]} is refused", r.status_code == 403, r.status_code)
+    r = cl.get("/view-as?id=lan", headers={"Sec-Fetch-Site": site, "Sec-Fetch-Mode": "navigate"})
+    check(f"{site}: the viewer page is a refusal with one button to open it from here",
+          r.status_code == 403 and 'href="/view-as?id=lan"' in r.text and "view-as.js" not in r.text, r.text[:300])
+check("a refused cross-site read is not logged", len(viewed()) == n_views, viewed()[:1])
+check("and tells nobody", len(lan_bell()) == n_bell, lan_bell())
+for site in ("same-origin", "none"):
+    r = cl.get("/accounts/lan/sessions", headers={"Sec-Fetch-Site": site})
+    check(f"{site}: the owner still reads", r.status_code == 200, r.status_code)
+    check(f"{site}: the viewer page still opens", cl.get("/view-as?id=lan", headers={"Sec-Fetch-Site": site})
+          .status_code == 200)
+check("same-origin and none reads are logged", len(viewed()) == n_views + 2, len(viewed()) - n_views)
+
+# 2. A bell that fails to write does not silence the next hour: the next read tries again.
+view_as.forget()
+real_add = inbox.add
+
+
+def broken_add(*a, **k):
+    raise OSError("disk full")
+
+
+inbox.add = broken_add
+try:
+    t0 = time.time() + 10 * 3600
+    check("a failing bell gives no notice", view_as.notify("lan", now=t0) is None)
+finally:
+    inbox.add = real_add
+retry = view_as.notify("lan", now=t0 + 30)
+check("the next read within that hour tells the person after all", retry is not None and retry.get("source") == "view_as",
+      retry)
+check("and then the hour holds", view_as.notify("lan", now=t0 + 60) is None)
+view_as.forget()
+
 # 5. a later hour sends another notice, in the account's language.
 user_prefs.update("lan", {"ui_lang": "vi"})
 later = time.time() + 3 * 3600
+view_as.notify("lan", now=later - 2 * 3600)    # the notice of an earlier hour
+n_bell = len(lan_bell())
 item = view_as.notify("lan", now=later)
-check("an hour later another notice goes out", item is not None and len(lan_bell()) == 2, lan_bell())
+check("an hour later another notice goes out", item is not None and len(lan_bell()) == n_bell + 1, lan_bell())
 check("in Vietnamese now", item and item["body"].startswith("Chủ máy đã xem cuộc trò chuyện của bạn lúc "), item)
-check("but not twice in that hour", view_as.notify("lan", now=later + 60) is None and len(lan_bell()) == 2)
+check("but not twice in that hour", view_as.notify("lan", now=later + 60) is None and len(lan_bell()) == n_bell + 1)
 title, text = view_as.notice_text("lan", datetime(2026, 12, 20, 14, 5, tzinfo=localefmt.tz()).timestamp())
 check("the text names the time and day", text == "Chủ máy đã xem cuộc trò chuyện của bạn lúc 14:05 ngày 20/12.", text)
 
