@@ -155,6 +155,8 @@ import webpush       # thông báo đẩy trình duyệt (Web Push, tự mã ho�
 import stt            # nghe tin thoại (Whisper qua Groq) -> chữ, cho kênh Telegram/Zalo
 import luot_dang_chay # sổ lượt chat đang chạy theo brain: tool giao việc tự biết khung chat nào hỏi
 import tool_label     # một dòng mô tả lệnh gọi công cụ (lệnh nào, file nào) cho khối tiến trình
+import cloud_store
+import cloud_runner
 import turn_plan     # the engine's task plan (TodoWrite, update_plan) for the plan card in the chat
 import nghe_sua       # sửa chữ nghe nhầm theo ngữ cảnh (David -> Javis) + hotwords cho Whisper
 import transcript_fix  # rewrites what the mic heard at the end of a dictation: the main brain, with the chat as context
@@ -11544,6 +11546,12 @@ def _cwd_luot_chat(row, brain: str) -> str:
     Coding", còn repo đã bị gỡ khỏi sổ hay worktree đã bị xoá tay thì `cwd_cua_phien` trả ""
     và lượt này về lại brain thay vì chết ở một đường dẫn không còn tồn tại.
     """
+    # A bound turn carries only its validated worktree. Never fall back to the clone or brain.
+    verified = (row or {}).get("_verified_worktree")
+    if verified:
+        if not (Path(verified) / ".git").is_file():
+            raise cloud_store.Conflict("worktree")
+        return verified
     try:
         sid = (row or {}).get("id") or ""
         if sid:
@@ -11579,6 +11587,8 @@ async def _revive_chat_worktrees(ws, sid: str, brain: str) -> None:
     goes on."""
     try:
         import github_repos
+        if await asyncio.to_thread(lambda: cloud_store.blocks_local(get_store(), sid)):
+            return
         if await asyncio.to_thread(github_repos.missing_worktrees, sid):
             if ws is not None:
                 await ws.send_text(json.dumps({"type": "status", "content": localefmt.chu(
@@ -11607,6 +11617,8 @@ def _work_dir_revived(sid: str, brain: str = "") -> str:
         return ""
     try:
         import github_repos
+        if cloud_store.blocks_local(get_store(), sid):
+            return ""
         if github_repos.missing_worktrees(sid):
             github_repos.revive_worktrees(sid, brain)
     except Exception as e:  # noqa: BLE001
@@ -11623,6 +11635,9 @@ async def _seed_chat_repos(ws, row, brain: str, persona) -> None:
     if not sid:
         return
     await _revive_chat_worktrees(ws, sid, brain)
+    if await asyncio.to_thread(lambda: cloud_store.binding(get_store(), sid)):
+        # A locked selection or an explicit removal takes priority over inherited repos.
+        return
     try:
         import github_repos
         names = await asyncio.to_thread(_inherited_repos, row, persona, brain)
@@ -25140,9 +25155,10 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     # the background, so the reply is never held up by a test suite or a push.
     try:
         import github_work
-        _gt = asyncio.create_task(github_work.after_turn(str(conv_sid), brain, user_message))
-        _PUSH_TASKS.add(_gt)
-        _gt.add_done_callback(_PUSH_TASKS.discard)
+        if not await asyncio.to_thread(cloud_store.blocks_local, store, str(conv_sid)):
+            _gt = asyncio.create_task(github_work.after_turn(str(conv_sid), brain, user_message))
+            _PUSH_TASKS.add(_gt)
+            _gt.add_done_callback(_PUSH_TASKS.discard)
     except Exception as _e:  # noqa: BLE001
         print(f"[github after turn] {type(_e).__name__}: {_e}", file=sys.stderr)
     try:  # 0.341.0: automatic learning records the turn; judging happens later, off the reply path
@@ -26344,7 +26360,7 @@ async def _chat_socket(ws):
         "type": "hello",
         "stop_tag": conn_tag,
         "capabilities": ["adaptive_voice_v1"],
-        "running": _CHAT_RUNTIME.snapshot(),
+        "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),
         # Lượt đang chờ gói thuê bao mở lại hạn mức, để F5 xong thẻ "tự chạy lại" còn dựng được.
         "resumes": limit_resume.REGISTRY.snapshot(),
     })
@@ -26431,6 +26447,11 @@ async def _chat_socket(ws):
             # `_route`, `_tried`, `_hops_left` (0.354.0): run_turn reruns the turn on the next route after a quota error
             # that came before any output (_chat_next_route); `_hops_left` 0 means this run may not hand over.
             ws = _SendProxy(conv_sid, runtime_trace)  # các nhánh engine bên dưới dùng ws proxy này
+            _binding = await asyncio.to_thread(cloud_store.binding, store, conv_sid)
+            if _binding.get("full_name"):
+                if not _binding["locked_at"] or _binding["effective_target"] == "cloud":
+                    raise cloud_store.Conflict("execution")
+                _hops_left = 0
             _t_turn0 = time.monotonic()
             _first_out = {}
 
@@ -26560,6 +26581,14 @@ async def _chat_socket(ws):
             if not _route:
                 await _seed_chat_repos(ws, _row0, brain, _persona)
             prov, kind, api_key, api_model = _route or _chat_provider_for_session(mcfg, _row0)
+            if _binding.get("full_name"):
+                _row0["_verified_worktree"] = await asyncio.to_thread(
+                    cloud_runner.checked_local_cwd, conv_sid, brain, _binding)
+                import cloud_policy
+                if ((prov, api_model or "", cloud_policy.account_ref(mcfg, prov)) !=
+                        (_binding["provider"], _binding["model_id"], _binding["account_ref"])
+                        or cloud_policy.local_principal(mcfg, (prov, kind, api_key, api_model)) != _binding["principal"]):
+                    raise cloud_store.Conflict("account")
             # Owner, 05/11/2026: tell the composer which model really answers, so its chip stops showing the chosen
             # model with a green dot while a fallback card does the work. `rerouted`: run_turn already wrote the line.
             try:
@@ -26716,7 +26745,8 @@ async def _chat_socket(ws):
             # Phiên cộng sự: Fast Path bỏ memory và lịch sử, dùng prompt riêng - không hợp
             # với trợ lý (trợ lý cần ĐÚNG sysprompt của mình, không phải capsule rút gọn).
             # Neither for a conversation in a project with rules: the capsule has no project block.
-            if (kind in ("oauth", "cli") and not _schedule_action and not _persona
+            # The direct subscription call uses the main login, bypassing the profile locked for this repo.
+            if (kind in ("oauth", "cli") and not _schedule_action and not _persona and not _binding.get("full_name")
                     and not _project_has_rules(_row0.get("project_id") or "")):
                 try:
                     _plan = await asyncio.to_thread(
@@ -26818,6 +26848,8 @@ async def _chat_socket(ws):
                 else:
                     _apply_grok_hub(kcli, _brain_root(brain))
                 _turn_acc["grok-cli"] = _plan_account_apply(kcli, "grok-cli", mcfg)   # 0.353.0: the Grok account to run
+                if _binding.get("full_name") and _turn_acc["grok-cli"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 if not kcli.is_available():
                     final_text = ("⚠ Chưa cài Grok Build CLI trên máy này. Cài một lần:\n\n"
                                   f"`{grok_cli.lenh_cai()}`\n\n"
@@ -26938,6 +26970,8 @@ async def _chat_socket(ws):
                 # The Google account to run (extra accounts: Linux only, plan_accounts). After the hub, so an extra
                 # account's HOME gets the hub config just written.
                 _turn_acc["antigravity-cli"] = _plan_account_apply(acli, "antigravity-cli", mcfg)
+                if _binding.get("full_name") and _turn_acc["antigravity-cli"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 if not acli.is_available():
                     final_text = ("⚠ Chưa cài Antigravity CLI trên máy này. Cài một lần:\n\n"
                                   f"`{antigravity_cli.lenh_cai()}`\n\n"
@@ -27061,6 +27095,8 @@ async def _chat_socket(ws):
                     steer_inbox.INBOX.set_live(conv_sid, False)
                 # ===== ChatGPT subscription qua CODEX CLI - MCP/tool NATIVE (như Hermes, dùng codex của máy) =====
                 actual_model = _codex_safe_model(api_model)   # gpt-5-mini/gpt-4o... → coerce về model Codex hợp lệ
+                if _binding.get("full_name"):
+                    cloud_policy.check_codex_model(_binding, actual_model)
                 sysprompt, _sub_plan = await _subscription_system_prompt("codex", actual_model, kind)
                 if api_model and actual_model != api_model:
                     # Tự chữa: model đã lưu không hợp lệ cho Codex → ghi lại model đúng (converge sau 1 lượt)
@@ -27100,6 +27136,11 @@ async def _chat_socket(ws):
                 if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
                     _codex_read_only(ccli)
                 _turn_acc["openai-oauth"] = _plan_account_apply(ccli, "openai-oauth", mcfg)   # after the hub profile
+                if _binding.get("full_name"):
+                    account = _turn_acc["openai-oauth"]
+                    if (account != _binding["account_ref"] or
+                            cloud_policy.local_codex_principal(mcfg, account, launched=True) != _binding["principal"]):
+                        raise cloud_store.Conflict("account")
                 stored_codex_thread = (_row0.get("codex_thread_id") or "").strip()
                 # Mạch Codex đã phình quá ngưỡng thì THÔI resume: mở mạch mới rồi mồi lại
                 # bằng transcript trong SQLite. Không làm bước này thì mỗi lượt tiếp theo
@@ -27706,6 +27747,8 @@ async def _chat_socket(ws):
                              or mcfg.get("claude_model") or None)   # alias opus/sonnet/haiku/fable
                 # 0.353.0: the Claude account that should run now (only here: other engines never touch it).
                 _turn_acc["anthropic-cli"] = _plan_account_apply(cli, "anthropic-cli", mcfg)
+                if _binding.get("full_name") and _turn_acc["anthropic-cli"] != _binding["account_ref"]:
+                    raise cloud_store.Conflict("account")
                 # Cùng luật với Codex: mạch phình quá ngưỡng thì thôi --resume, mở mạch mới.
                 # Claude Code cũng tự quản transcript nên Javis chỉ có đúng con số token vào
                 # của lượt trước làm dấu hiệu.
@@ -28212,6 +28255,7 @@ async def _chat_socket(ws):
             # Local import: tests exec run_turn from its source in a namespace without this module's globals.
             from improvement_task_skill_turn import TaskSkillTurn as _TaskSkillTurn
             _task_skills = _TaskSkillTurn()
+            _local_outcome = "failed"
             try:
                 final_text = await _do_turn(
                     conv_sid, user_message, brain, turn_tag, runtime_trace, has_attachments,
@@ -28259,7 +28303,9 @@ async def _chat_socket(ws):
                     runtime_trace,
                     "COMPLETED_WITH_ERROR" if runtime_trace and runtime_trace.had_error else "COMPLETED",
                 )
+                _local_outcome = "failed" if runtime_trace and runtime_trace.had_error else "completed"
             except asyncio.CancelledError:
+                _local_outcome = "canceled"
                 _engine_outcome_turn(conv_sid, "cancelled")
                 _CONTEXT_RUNTIME.finish(runtime_trace, "CANCELLED", "cancelled")
                 await send_raw({"type": "system", "content": localefmt.chu("Đã dừng lượt này.", "Stopped this turn."),
@@ -28288,6 +28334,9 @@ async def _chat_socket(ws):
                 await send_raw({"type": "turn_done", "session_id": conv_sid,
                                 **context_runtime.event_fields(runtime_trace), **_engine_outcome_pop(conv_sid)})
                 _CHAT_RUNTIME.finish_job(conv_sid, asyncio.current_task())
+                if hasattr(store, "_read"):
+                    import cloud_runner
+                    await asyncio.to_thread(cloud_runner.finish_local, store, conv_sid, _local_outcome)
                 # Javis Gate: ChatGPT or Claude sent work into this chat and may have stopped waiting for it. The bridge
                 # rings the owner's phone once the outside AI has not picked the answer up (it cannot wake by itself).
                 try:
@@ -28928,6 +28977,11 @@ async def _chat_socket(ws):
                 action = payload.get("action")
                 if action == "reset":
                     continue                        # client tự quản phiên; reset KHÔNG còn giết lượt nào
+                _bound_sid = str(payload.get("session_id") or "")
+                if (action in ("typing", "resume_now", "steer", "voice_answer", "stop")
+                        and await asyncio.to_thread(cloud_store.blocks_local, store, _bound_sid)):
+                    await send_client({"type": "execution_blocked", "session_id": _bound_sid, "code": "locked"})
+                    continue
                 if action == "typing":
                     # 0.382.0: the owner started typing. Reopen this conversation's engine process if it was closed for
                     # being idle, so the message lands on a warm one (warm_pool.prewarm; bounded by the same budget).
@@ -29057,12 +29111,23 @@ async def _chat_socket(ws):
                 _cmid_sid = str(payload.get("session_id") or "")
                 if _cmid and _cmid_sid and store.message_by_client_id(_cmid_sid, _cmid):
                     await send_client({"type": "chat_ack", "session_id": _cmid_sid, "client_msg_id": _cmid,
-                                       "dup": True, "running": bool(_CHAT_RUNTIME.get_job(_cmid_sid))})
+                                       "dup": True, "running": bool(_CHAT_RUNTIME.get_job(_cmid_sid))
+                                       or cloud_runner.running(_cmid_sid)})
                     continue
                 _voice_raw = str(payload.get("voice_text") or user_message).strip()
                 brain = payload.get("brain", "brain")
                 _cfg_luot = cfgmod.read_settings()
                 mcfg = _cfg_luot.get("model", {})
+                _bound_row = await asyncio.to_thread(cloud_runner.execution_row, store, _cmid_sid, bool(payload.get("execution")))
+                if _bound_row is not None:
+                    _route_now = _chat_provider_for_session(mcfg, _bound_row)
+                    if await cloud_runner.intercept(
+                            store, payload, _brain_key(brain), _route_now, mcfg,
+                            _inherited_repos(_bound_row, workflow_chat.persona_cua_phien(_bound_row), brain),
+                            str(_brain_root(brain)),
+                            send_raw, send_client, _CHAT_RUNTIME.get_job(_cmid_sid),
+                            ready=_route_ready(mcfg, _route_now[0]), codex_model=_codex_safe_model):
+                        continue
                 # Tin từ MIC: sửa TÊN nghe nhầm ("David", "Jarvis", "Gia vít" -> "Javis" và từ vựng
                 # người dùng khai) TRƯỚC khi lưu, bằng so khớp âm tất định của nghe_sua - không phải
                 # AI hay STT phụ. 0.64.32 gỡ lớp này cùng lúc với việc chặn AI viết lại câu, làm
@@ -30234,7 +30299,8 @@ async def _delete_chat(session_id: str, *, unless_running: bool = False):
     own_files = await asyncio.to_thread(_chat_files_before_delete, store, session_id)
     if unless_running and session_id in _MEMBER_RUNNING:
         return None
-    store.delete(session_id)
+    if store.delete(session_id) is False:
+        return JSONResponse({"ok": False, "code": "running", "error": "running"}, status_code=409)
     warm_pool.POOL.forget(session_id)   # 0.382.0: its warm engine process and prewarm recipe go with it
     # 0.256.0: terminal của engine API giữ tiến trình nền, thư mục và biến môi trường theo phiên,
     # kho mốc khôi phục giữ ref theo phiên. Phiên mất thì dọn theo, kẻo dev server chạy mãi.
@@ -30478,6 +30544,8 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
     26/11/2026: `agent_pin` (the owner's own pick on the chip) in a partner's chat also sets that partner's chat pin, so
     its next chats open on it; an empty provider clears both, back to the model in the partner's settings. Background
     work keeps the partner's own model either way."""
+    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
+        return {"ok": False, "status": 409, "error": "locked"}
     prov = (provider or "").strip()
     if prov and not _provider_def(prov):
         return {"ok": False, "status": 400, "error": localefmt.chu(f"provider không tồn tại: {prov}",
@@ -30520,6 +30588,8 @@ async def sessions_set_model(session_id: str, provider: str = Form(""),
     user có thể đổi model trước cả tin nhắn đầu tiên (cùng khuôn /sessions/{id}/project).
     CHỦ Ý không đi qua _set_main_model: hàm đó ghi mốc nhật ký usage cho việc đổi bộ não
     TOÀN CỤC, ghim theo phiên mà đi qua đó là rác hoá biểu đồ token."""
+    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
+        return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     if automatic is True:
         # A suggested initial model is a stamp, never a click: do not lift quota/lock
         # marks, change a partner's pin, or count the suggestion as a new vote.
@@ -30541,6 +30611,8 @@ async def sessions_set_reasoning(session_id: str, level: str = Form(""), brain: 
     """Ghim mức suy nghĩ cho MỘT cửa sổ chat (rỗng = gỡ, theo lại cài đặt). Owner, 25/11/2026: "khi chat riêng với agent
     thì phải sử dụng model và mức suy nghĩ theo cửa sổ chat của chat đó", và các cửa sổ không nhảy chéo sang nhau. Không
     đụng cài đặt chung, thẻ model hay file của trợ lý."""
+    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
+        return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     lv = (level or "").strip()
     if lv and lv not in engine.REASONING_LEVELS:
         return JSONResponse({"error": localefmt.chu("mức suy nghĩ không hợp lệ", "invalid reasoning level")},
@@ -30569,6 +30641,8 @@ def sessions_set_project(session_id: str, project_id: str = Form(""),
     ngay lúc bấm gửi, nên đây là cách duy nhất để chat mới tạo trong lúc đang mở một project
     rơi đúng vào project đó ngay từ tin nhắn đầu. Xem sessions.set_project.
     """
+    if cloud_store.locked(get_store(), session_id):
+        return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     pid = (project_id or "").strip()
     store = get_store()
     if pid and not store.get_project(pid):
@@ -38000,6 +38074,8 @@ coding_routes.register(app, coding_routes.CodingDeps(
 # clones per brain (outside the brain tree) and the repos attached to a conversation.
 import routes.github as github_routes   # noqa: E402
 github_routes.register(app, github_routes.GitHubDeps(brain_root=lambda b: str(_brain_root(b))))
+import routes.cloud as cloud_routes   # noqa: E402
+cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job)
 import github_work   # noqa: E402
 # 0.363.0: the gate result (and from G3 the PR and CI news) lands in the chat that owns the repo, plus the inbox.
 def _github_team(sid: str):
@@ -38190,6 +38266,7 @@ github_routes._DEPS.busy_jobs = github_work.busy_jobs
 @app.on_event("startup")
 async def _github_watcher():
     """0.364.0: watch every pushed commit's CI and PR until it settles (github_work.run_watcher)."""
+    await asyncio.to_thread(lambda: cloud_store.recover(get_store()))
     t = asyncio.create_task(github_work.run_watcher())
     _PUSH_TASKS.add(t)
 

@@ -215,14 +215,15 @@ def build(vault_root: Any) -> Tuple[List[dict], Dict[str, dict]]:
         files = turn_files()
         ok = set(allowed_docs(r, chat, files))
         hits = [h for h in chatbot_grounding.tim(r, q, k=SEARCH_K * 3, chat_id=chat, files=files)
-                if str(h.get("path") or "").replace("\\", "/") in ok][:SEARCH_K]
+                if str(h.get("path") or "").replace("\\", "/") in ok]
+        # An explicit search can still explore weaker matches if the automatic lookup missed.
+        hits = (chatbot_grounding.relevant_hits(hits) or hits)[:SEARCH_K]
         if not hits:
             return (f"Không có đoạn nào chứa các chữ của '{q}'. Thử lại bằng từ khác (từ đồng nghĩa, "
                     f"cách gọi khác, có dấu hoặc không dấu), hoặc xem javis_docs_list để chọn tài liệu.")
         parts = []
         for h in hits:
-            t = str(h.get("text") or "")
-            t = t[:SEARCH_CHUNK] + ("…" if len(t) > SEARCH_CHUNK else "")
+            t = chatbot_grounding.excerpt(h["text"], q, SEARCH_CHUNK)
             parts.append(f"### {h.get('ten')}\n(nguồn: {str(h.get('path')).replace(chr(92), '/')})\n\n{t}")
         return "\n\n".join(parts)
 

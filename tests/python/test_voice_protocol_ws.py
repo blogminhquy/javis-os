@@ -37,7 +37,9 @@ class VoiceProtocolWS(unittest.IsolatedAsyncioTestCase):
             runtime=types.SimpleNamespace(get_job=lambda sid:jobs.get(sid),register_job=lambda sid,task,*a,**k:jobs.update({sid:task}))
             cfg=types.SimpleNamespace(read_settings=lambda:{'model':{}})
             reg=types.SimpleNamespace(cancel=lambda sid:False)
+            import cloud_runner, cloud_store
             namespace=dict(_real_ws=Socket(),json=json,store=store,voice_turn_protocol=vp,
+                cloud_runner=cloud_runner,cloud_store=cloud_store,
                 _CHAT_RUNTIME=runtime,cfgmod=cfg,_chat_provider_for_session=lambda *a:('test','api','key','test'),
                 _brain_key=lambda x:x,_cung_brain=lambda a,b:a==b,_brain_ui_value=lambda x:x,
                 _brain_root=lambda x:x,Path=Path,send_raw=send,send_client=send,sys=__import__('sys'),uuid=uuid,

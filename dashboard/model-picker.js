@@ -268,6 +268,7 @@
   // FALLBACK_END
 
   function renderBar() {
+    window.JavisExecution?.check();
     const eff = effective();
     const p = state.providers.find((x) => x.id === eff.provider);
     const mt = $("mbModelTxt");
@@ -656,6 +657,7 @@
 
   // Shared by a picker click and /model. Discard the previous route before drawing.
   async function chonModel(prov, model) {
+    if (window.JavisExecution?.guard()) return;
     const sid = curSid();
     ++pinRevision;
     setRoute(null);
@@ -779,6 +781,7 @@
   };
 
   window.JavisModelBar = {
+    selection: () => ({...effective()}),
     claimPending: function (sid) {
       const preview = routePreview && routePreview.brain === curBrain() && routePreview.read;
       if (!sid || pendingBrain !== curBrain() || !(pendingPin || pendingEff || preview)) return;

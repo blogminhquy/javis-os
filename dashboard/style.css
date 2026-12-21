@@ -6490,3 +6490,38 @@ select.bp-parent { cursor: pointer; }
 .vc-scroll :is(td,th) { text-align: left; border-bottom: 1px solid var(--hairline); padding: 6px; min-width: 90px; }
 .vc-scroll th button { text-align: inherit; padding: 0; }
 .vc-scroll .ic { margin-left: 6px; color: var(--text2); }
+
+/* Single-repository execution shares the chat's tray and controls. */
+#executionProject, #executionPlace, #executionDialog button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--text2);
+  font: inherit; font-size: 14px; padding: 0 8px; min-height: 34px; cursor: pointer; white-space: nowrap;
+}
+#executionProject[hidden], #executionNote[hidden], #ghChip .cp-pin-x[hidden] { display: none; }
+#executionProject:hover, #executionPlace:hover, #executionDialog button:hover { background: var(--bg3); color: var(--text); }
+#executionProject svg, #executionPlace svg, .execution-badge { flex: none; width: 16px; height: 16px; }
+#executionPlace { color: var(--text); flex: none; }
+#executionNote { grid-row: 4; font-size: 14px; color: var(--text2); padding: 4px 10px; overflow-wrap: anywhere; }
+#executionNote a { color: var(--link-ink); }
+#executionDialog { margin: auto; width: min(380px, 92vw); max-height: 80dvh; overflow: auto; background: var(--bg2);
+  color: var(--text); padding: 20px; border: 1px solid var(--border); border-radius: 20px; }
+#executionDialog::backdrop { background: rgb(0 0 0 / .38); }
+#executionDialog h2 { margin: 0; font-size: 18px; }
+#executionDialog p { margin: 12px 0; line-height: 1.45; overflow-wrap: anywhere; color: var(--text2); }
+#executionDialog button { width: 100%; justify-content: start; min-height: 44px; font-size: 16px; color: var(--text); white-space: normal; }
+.cp-under:has(#executionProject:not([hidden])) .cp-chips { flex: 0 1 auto; overflow: hidden; }
+.cp-under:has(#executionProject:not([hidden])) .mb-chip { min-width: 0; flex-shrink: 1; }
+@media (max-width: 480px) {
+  #ghChip:has(#executionPlace) .gh-chip-br { display: none; }
+  #executionProject { padding: 0 3px; font-size: 13px; }
+  #executionProject svg { display: none; }
+  .cp-under:has(#executionProject:not([hidden])) { gap: 2px; }
+  .cp-under:has(#executionProject:not([hidden])) .mb-chip { padding: 0 3px; }
+}
+@media (pointer: coarse) {
+  #executionPlace, #executionProject { min-height: 44px; }
+  .hud-voice:has(#executionProject) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
+}
+#executionDialog input { width: 100%; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);
+  font-size: 16px; color: var(--text); padding: 10px; margin-top: 6px; }
+#executionDialog a { color: var(--link-ink); }

@@ -236,6 +236,8 @@ check("suggest + docs-only + no match: still says 'no info'", "CHỈ TRẢ LỜI
       and "javis_docs_search" not in p_suggest)
 check("read_docs + no match: told to search with the tools first", "javis_docs_search" in p_docs
       and "PHẢI tự tìm" in p_docs)
+check("read_docs prioritises snippets over opening an entire file",
+      "Ưu tiên javis_docs_search" in p_docs and "Chỉ dùng javis_docs_read" in p_docs)
 check("read_docs + no match: the 'say you have no info' rule waits until after searching",
       "CHỈ TRẢ LỜI THEO" not in p_docs and "Đã tìm kỹ mà vẫn không có" in p_docs)
 p_agent = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs", nguon_tra_loi="agent"))
