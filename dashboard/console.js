@@ -398,7 +398,10 @@
   async function renderLockPage(el, id) {
     const gen = _renderGen;
     el.innerHTML = `<div class="pg-loading pg-page">${esc(window.t("common.loading"))}</div>`;
+    // Read the menu again (the server answers from caches, no network): the Store check may have found the pack
+    // after the first load, and the bell notice it rang opens this page expecting the Upgrade state (review 2026-12-21).
     if (_pluginMenuP) { try { await _pluginMenuP; } catch (e) {} }
+    try { await _loadPluginMenu(); } catch (e) {}
     if (!window.JavisLockedPage && window.JavisNapCham) { try { await window.JavisNapCham.cho(["locked"]); } catch (e) {} }
     if (gen !== _renderGen) return;
     const slot = String(id).slice(5);
@@ -411,6 +414,7 @@
     }
     window.JavisLockedPage.render(el, item, {
       back: () => Alpine.store("nav").go(_pagePrev && _pagePrev !== id && _pagePrev !== OWNER_ONLY_PAGE ? _pagePrev : "chat"),
+      packs: () => Alpine.store("nav").go("packs"),
     });
   }
   let _pagePrev = "";

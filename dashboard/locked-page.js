@@ -6,6 +6,8 @@
 //   flag is saved on the server (POST /ui/locked-slots/notify); the Store update check rings the bell once.
 // - state "upgrade" (the Store lists it): pill "Javis Business", "Upgrade" opens the pack's page in a new tab and
 //   "Later" goes back to the page before.
+// - state "installed" (the pack is installed but its plugin does not unlock the slot: turned off or failed to load):
+//   one line saying so and a button to the Packs page, never "Upgrade" again.
 // One centred column, card and buttons at most 460px wide, on phone and computer alike.
 // ============================================
 (function () {
@@ -26,7 +28,8 @@
     const upgrade = item.state === "upgrade" && HTTPS.test(item.upgradeUrl || "");
     const feats = (FEATURES[slot] || []).map((f) =>
       '<li class="lockpg-row">' + ic("check") + "<span>" + esc(t(k(f))) + "</span></li>").join("");
-    const pill = upgrade
+    const installed = item.state === "installed";
+    const pill = upgrade || installed
       ? '<span class="lockpg-pill biz">' + esc(t("lock.pill_business")) + "</span>"
       : '<span class="lockpg-pill soon">' + esc(t("lock.pill_soon")) + "</span>";
     el.innerHTML = '<div class="lockpg">' +
@@ -37,6 +40,13 @@
       '<div class="lockpg-actions"></div><p class="lockpg-err" role="alert" hidden></p></div>';
     const actions = el.querySelector(".lockpg-actions");
     const err = el.querySelector(".lockpg-err");
+    if (installed) {
+      err.hidden = true;
+      actions.innerHTML = '<p class="lockpg-lead">' + esc(t("lock.installed")) + "</p>" +
+        '<button type="button" class="s-btn lockpg-btn lockpg-packs">' + esc(t("lock.open_packs")) + "</button>";
+      actions.querySelector(".lockpg-packs").onclick = () => { if (opts.packs) opts.packs(); };
+      return;
+    }
     if (upgrade) {
       actions.innerHTML = '<a class="s-btn lockpg-btn" href="' + esc(item.upgradeUrl) + '" target="_blank" rel="noopener noreferrer">' +
         esc(t("lock.upgrade")) + "</a>" +

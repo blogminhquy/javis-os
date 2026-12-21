@@ -804,6 +804,8 @@
   "lock.notify_err": "Could not save that. Press to try again.",
   "lock.upgrade": "Upgrade",
   "lock.later": "Later",
+  "lock.installed": "Javis Business is installed but turned off. Turn it on in Packs.",
+  "lock.open_packs": "Open Packs",
   "lock.gone": "This page cannot open right now. Reload the page and try again.",
   "rail.plugin_no_frame": "This plugin page cannot open inside the Javis frame.",
   "rail.plugin_open_tab": "Open in a new tab",

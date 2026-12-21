@@ -57,7 +57,7 @@ check("1. ...and without the unlock it keeps its own group",
 for bad, label in [("payroll", "an unknown slot"), ("Staff", "a slot in the wrong case"), (["staff"], "a list"),
                    ({"id": "staff"}, "a mapping"), (1, "a number")]:
     got, why = pm.menu_of({"menu": {"label": "x", "icon": "users", "unlocks": bad}})
-    check(f"1. refused: {label}", got is None and "unlocks" in why, (got, why))
+    check(f"1. ignored, item kept: {label}", got and "unlocks" not in got and not why, (got, why))
 m, why = pm.menu_of({"menu": {"label": "x", "icon": "users", "unlocks": ""}})
 check("1. an empty unlocks is no unlock", m and "unlocks" not in m and not why, (m, why))
 check("1. a menu with no unlocks is exactly as before",
@@ -71,15 +71,16 @@ check("1. an ordinary item carries no unlock", "unlocks" not in pm.item(
     "biz", pm.menu_of({"menu": {"label": "x", "icon": "users"}})[0], {}, routes))
 
 # ---- 2. state and link ----
-biz = {"id": "javis.business", "homepage": "https://example.com/biz",
-       "listing": {"purchase_url": "https://shop.example.com/buy"}}
+biz = {"id": "javis.business", "homepage": "https://javisos.com/biz",
+       "listing": {"purchase_url": "https://my.javisos.com/buy"}}
 check("2. not listed: soon", ls.locked([], packs=[{"id": "javis.zalo"}])[0]["state"] == "soon")
 got = ls.locked([], packs=[biz])[0]
 check("2. listed: upgrade, with the purchase link", got["state"] == "upgrade"
-      and got["upgrade_url"] == "https://shop.example.com/buy" and got["id"] == "lock:staff", got)
+      and got["upgrade_url"] == "https://my.javisos.com/buy" and got["id"] == "lock:staff", got)
 check("2. no purchase link: the homepage",
-      ls.upgrade_url({"homepage": "https://example.com/biz", "listing": {"purchase_url": ""}}) == "https://example.com/biz")
-for bad in ("http://example.com/x", "javascript:alert(1)", "https://", "https://exa mple.com", "https://a\"b.com",
+      ls.upgrade_url({"homepage": "https://javisos.com/biz", "listing": {"purchase_url": ""}}) == "https://javisos.com/biz")
+for bad in ("http://example.com/x", "https://example.com/buy", "https://javisos.com.evil.example/x",
+            "https://notjavisos.com/x", "javascript:alert(1)", "https://", "https://exa mple.com", "https://a\"b.com",
             "https://example.com/" + "x" * 400, "//example.com", None, 5):
     check(f"2. unsafe link {str(bad)[:30]!r} falls back to the default",
           ls.upgrade_url({"homepage": bad, "listing": {"purchase_url": bad}}) == ls.DEFAULT_UPGRADE_URL)
@@ -130,7 +131,7 @@ def cache(packs):
 cache([{**biz, "download": {"url": "https://example.com/b.zip"}}])
 d = menu(owner)
 check("3. the catalog lists Business: upgrade, with its link", d["locked"][0]["state"] == "upgrade"
-      and d["locked"][0]["upgrade_url"] == "https://shop.example.com/buy", d)
+      and d["locked"][0]["upgrade_url"] == "https://my.javisos.com/buy", d)
 check("3. ...and still nothing for the account", menu(lan).get("locked") == [])
 cache([])
 
@@ -193,9 +194,25 @@ _doc_so = pack_install.doc_so
 pack_install.doc_so = lambda: {"javis.business": {"version": "1.0.0"}}
 try:
     check("5. installed already: no notice", ls.on_catalog([biz]) == [] and len(notices()) == 1)
+    st = ls.locked([], packs=[biz])[0]["state"]
+    check("5. installed but not unlocking (turned off): the page says installed, never upgrade", st == "installed", st)
 finally:
     pack_install.doc_so = _doc_so
 check("5. ...the flag is cleared", ls.notify_wanted("staff") is False)
+import notify_policy  # noqa: E402
+_decide = notify_policy.decide
+notify_policy.decide = lambda *a, **k: {"verdict": "drop", "group": "update", "level": "important", "sig": "x",
+                                        "why": "muted"}
+try:
+    # The earlier notice holds the dedup key; clear it so this one is a fresh notice.
+    for x in notices():
+        inbox.xoa(x["id"])
+    ls.set_notify("staff", True)
+    got = ls._notice("staff")
+    check("5. a muted Store group still lands the notice the owner asked for, quietly",
+          bool(got) and got.get("filtered") is True, got)
+finally:
+    notify_policy.decide = _decide
 ls.set_notify("staff", True)
 _lay, _notice, rung = packs_store.lay, ls._notice, []
 

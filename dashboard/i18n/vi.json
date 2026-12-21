@@ -804,6 +804,8 @@
   "lock.notify_err": "Chưa lưu được. Bấm thử lại nhé.",
   "lock.upgrade": "Nâng cấp",
   "lock.later": "Để sau",
+  "lock.installed": "Javis Business đã được cài nhưng đang tắt. Bật lại trong trang Gói nhé.",
+  "lock.open_packs": "Mở trang Gói",
   "lock.gone": "Trang này chưa mở được. Tải lại trang rồi thử lại nhé.",
   "rail.plugin_no_frame": "Trang của plugin này không mở được trong khung Javis.",
   "rail.plugin_open_tab": "Mở ở tab mới",

@@ -39,6 +39,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Iterable, Optional, Tuple
 
@@ -121,9 +122,12 @@ def menu_of(manifest) -> Tuple[Optional[dict], str]:
     out = {"label": label, "icon": icon, "group": group, "page": page}
     unlocks = raw.get("unlocks")
     if unlocks not in (None, ""):
-        if not isinstance(unlocks, str) or unlocks.strip() not in LOCKED_SLOTS:
-            return None, "menu.unlocks: one of " + ", ".join(LOCKED_SLOTS)
-        out["unlocks"] = unlocks.strip()
+        if isinstance(unlocks, str) and unlocks.strip() in LOCKED_SLOTS:
+            out["unlocks"] = unlocks.strip()
+        else:
+            # A slot this core does not know (a newer plugin): keep the item as an ordinary one, as a core without
+            # slots would, so a paid plugin never loses its menu entry on an older core.
+            print(f"[plugins] menu.unlocks {unlocks!r} ignored: not one of " + ", ".join(LOCKED_SLOTS), file=sys.stderr)
     return out, ""
 
 

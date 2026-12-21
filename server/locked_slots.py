@@ -10,7 +10,10 @@ few, never spread over the app.
   plugins_host checks the source). Its item then stands where the locked item stood and the locked item is gone.
 - The intro page has two states. `upgrade` when the Store catalog lists the slot's pack (read from the catalog cache
   the Store already keeps, packs_store._doc_cache: no network here), `soon` otherwise. The upgrade link is the
-  entry's own `listing.purchase_url` or `homepage` when it is an https address, else `DEFAULT_UPGRADE_URL`.
+  entry's own `listing.purchase_url` or `homepage` when it is an https address on javisos.com, else
+  `DEFAULT_UPGRADE_URL` (the Store address is the owner's setting, so another store may list the pack). A pack that
+  is installed but whose plugin does not unlock the slot (turned off, failed to load) reads `installed`: the page
+  points to the Packs page, never to buying it again.
 - "Tell me when it is out": a flag in the owner's settings (`locked_slots.notify.<slot>`). The Store update check
   that already runs (pack_updates.check, at most once in six hours, catalog from the same cache) calls `on_catalog`;
   once the pack is listed, the owner gets ONE bell notice and the flag is cleared. No call to any other server.
@@ -32,6 +35,7 @@ SLOTS = {
 ID_PREFIX = "lock:"                # the menu id of a locked item in the dashboard: "lock:<slot>"
 CHANNEL_PREFIX = "locked:"         # bell channel; a tap opens the slot's page (notifications.js)
 DEFAULT_UPGRADE_URL = "https://javisos.com/business"
+UPGRADE_HOST = "javisos.com"       # the upgrade link must stay on this site or a subdomain of it
 URL_MAX = 300
 _URL_BAD = re.compile(r"[\s\"'<>\\`\x00-\x1f\x7f]")
 
@@ -41,7 +45,7 @@ def known(slot) -> bool:
 
 
 def _https(value) -> str:
-    """An https address safe to open in a new tab, or "" (catalog text is written by strangers)."""
+    """An https address on javisos.com safe to open in a new tab, or "" (catalog text is written by strangers)."""
     if not isinstance(value, str):
         return ""
     url = value.strip()
@@ -51,7 +55,8 @@ def _https(value) -> str:
         host = urlparse(url).hostname or ""
     except ValueError:
         return ""
-    return url if host and "." in host else ""
+    host = host.lower()
+    return url if host == UPGRADE_HOST or host.endswith("." + UPGRADE_HOST) else ""
 
 
 def catalog_entry(packs, slot: str) -> Optional[dict]:
@@ -118,9 +123,10 @@ def locked(items: Iterable[dict], packs=None) -> List[dict]:
     for slot in todo:
         meta = SLOTS[slot]
         entry = catalog_entry(packs, slot)
+        state = "installed" if _installed(meta["pack"]) else ("upgrade" if entry else "soon")
         out.append({
             "id": ID_PREFIX + slot, "slot": slot, "group": meta["group"], "after": meta["after"],
-            "icon": meta["icon"], "state": "upgrade" if entry else "soon",
+            "icon": meta["icon"], "state": state,
             "upgrade_url": upgrade_url(entry) if entry else "",
             "notify": flags.get(slot) is True,
         })
@@ -164,8 +170,8 @@ def _notice(slot: str) -> Optional[dict]:
     body = localefmt.chu("Nhân viên và phân quyền đã có trong Javis Business. Bấm để xem.",
                          "Staff and permissions are now in Javis Business. Press to see it.")
     dec = notify_policy.decide("update", "important", title)
-    if dec["verdict"] == "drop":
-        return None
+    # The owner asked for this one by name, so a muted Store group never drops it: at worst it lands quietly.
+    quiet = dec["verdict"] != "loud"
     return inbox.add(body, kind="system", title=title, label="Javis Business", source="store",
                      channel=CHANNEL_PREFIX + slot, dedup="locked-slot:" + slot, group=dec["group"],
-                     level=dec["level"], sig=dec["sig"], filtered=dec["verdict"] != "loud", why=dec["why"])
+                     level=dec["level"], sig=dec["sig"], filtered=quiet, why=dec["why"])
