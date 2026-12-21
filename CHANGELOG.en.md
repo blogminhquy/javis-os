@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.781.0] - 2026-12-21
+### Added
+- **Choose where to run code in GitHub chat.** With the experimental picker enabled, choose Local or a verified Cloud connection. The chat keeps its repository, branch and model after the first accepted message.
+
 ## [0.780.1] - 2026-12-21
 ### Fixed
 - Chatbots now excerpt long passages around matching terms. Price lists that repeat common words are less likely to crowd out a matching product code.
