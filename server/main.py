@@ -15539,13 +15539,24 @@ def share_others():
         plugins_host.ensure_shared_loaded()
     except Exception as e:  # noqa: BLE001 - the sources already registered are still listed
         print(f"[share] loading plugins failed: {type(e).__name__}: {e}", file=sys.stderr)
-    return {"ok": True, **share_sources.collect()}
+    got = share_sources.collect()
+    try:
+        words = plugins_host.share_strings(x["slug"] for x in got["sources"])
+    except Exception as e:  # noqa: BLE001 - without them the labels show as the plugin wrote them
+        print(f"[share] plugin strings: {type(e).__name__}: {e}", file=sys.stderr)
+        words = {}
+    return {"ok": True, **got, "strings": words}
 
 
 @app.post("/share/others/revoke")
 def share_others_revoke(body: dict = Body(...)):
     """Stop sharing one item of a plugin's source. Plain `def` for the same reason as /share/others."""
+    import plugins_host
     import share_sources
+    try:
+        plugins_host.ensure_shared_loaded()   # right after a restart no source is registered yet
+    except Exception as e:  # noqa: BLE001
+        print(f"[share] loading plugins failed: {type(e).__name__}: {e}", file=sys.stderr)
     ok = share_sources.revoke(str(body.get("source") or ""), str(body.get("id") or ""))
     return {"ok": ok} if ok else JSONResponse({"ok": False, "error": localefmt.chu(
         "Không thu hồi được, thử lại sau.", "Could not revoke it, try again later.")}, status_code=409)

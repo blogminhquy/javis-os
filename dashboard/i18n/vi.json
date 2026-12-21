@@ -4418,6 +4418,7 @@
   "share.a_edit": "Sửa tên và đường dẫn",
   "share.to": "Chia cho {ai}",
   "share.to_anyone": "Ai có link",
+  "share.others_failed": "Chưa tải được một phần mục đã chia cho người khác. Mở lại trang sau ít phút.",
   "share.to_people": "mục chia cho người khác",
   "share.a_unshare": "Thu hồi",
   "share.unshare_ask": "Thu hồi \"{ten}\", không chia cho {ai} nữa?",

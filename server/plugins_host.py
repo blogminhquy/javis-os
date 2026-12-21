@@ -1095,6 +1095,19 @@ def _plugin_http() -> List["LoadedPlugin"]:
     return [lp for lp in ent["plugins"] if lp.source in _HTTP_NGUON]
 
 
+def share_strings(slugs) -> dict:
+    """{language: {"plugin.<slug>.<key>": text}} of the loaded plugins named in `slugs`, for the labels of their share
+    kinds (share_sources.py). A plugin with no menu page has no other way to put its words in the dashboard."""
+    want = {str(x) for x in (slugs or ())}
+    out: dict = {}
+    for lp in _load_all(None, scope_vault=False)["plugins"]:
+        if lp.slug not in want:
+            continue
+        for lang, table in (getattr(lp, "strings", None) or {}).items():
+            out.setdefault(lang, {}).update({plugin_menu.STRING_PREFIX + lp.slug + "." + k: v for k, v in table.items()})
+    return out
+
+
 def ui_menu() -> List[dict]:
     """The dashboard menu items of the loaded plugins that may serve pages (plugin_menu.item), one per plugin at most,
     ordered by slug. Who may see each one is the caller's question (main.py, GET /ui/plugin-menu)."""

@@ -4418,6 +4418,7 @@
   "share.a_edit": "Edit name and address",
   "share.to": "Shared with {ai}",
   "share.to_anyone": "Anyone with the link",
+  "share.others_failed": "Some items shared with people could not be loaded. Open this page again in a few minutes.",
   "share.to_people": "shared with people",
   "share.a_unshare": "Revoke",
   "share.unshare_ask": "Stop sharing \"{ten}\" with {ai}?",

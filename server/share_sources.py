@@ -16,25 +16,31 @@ A source:
 - `revoke(id)` -> True when the item is no longer shared.
 
 Only a plugin that ships with Javis or came in an installed pack may register one (plugins_host checks), one source
-per plugin, removed when the plugin is turned off or removed. A source that raises is reported as failed for that
-call and the rest of the page still loads.
+per plugin, removed when the plugin is turned off or removed. A source that raises, or does not answer within
+LIST_DEADLINE seconds, is reported as failed for that call and the rest of the page still loads. A source still busy
+with an earlier call is not asked again until it answers, so a hung plugin holds one worker thread, never one per
+visit of the page.
 """
 from __future__ import annotations
 
 import re
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Callable, Dict, Iterable, List, Optional
 
 MAX_KINDS = 12
 MAX_ITEMS = 500           # per source and call: the page is a list for people, not an export
 TEXT_MAX = 120
+LIST_DEADLINE = 4.0      # seconds one GET /share/others waits for all sources together
 _KIND_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 _LABEL_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 
 _lock = threading.Lock()
 _sources: Dict[str, dict] = {}
+_busy: set = set()       # sources whose list_items has not answered yet
+_pool: Optional[ThreadPoolExecutor] = None
 
 
 def _text(v, limit: int = TEXT_MAX) -> str:
@@ -117,28 +123,69 @@ def _clean_item(slug: str, kinds: Dict[str, str], raw) -> Optional[dict]:
     return {"source": slug, "id": iid, "kind": kind, "name": name, "to": to, "created": max(0, created)}
 
 
-def collect() -> dict:
-    """Every source's items, for GET /share/others: {"sources": [...], "items": [...], "failed": [slugs]}."""
-    sources, items, failed = [], [], []
-    for slug, src in sorted(_snapshot().items()):
-        kinds = src["kinds"]
-        sources.append({"slug": slug, "kinds": {k: _label(slug, v) for k, v in kinds.items()}})
+def _pool_get() -> ThreadPoolExecutor:
+    global _pool
+    with _lock:
+        if _pool is None:
+            _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="share-src")
+        return _pool
+
+
+def _list_one(slug: str, fn: Callable) -> list:
+    try:
+        return list(fn() or [])
+    finally:
+        with _lock:
+            _busy.discard(slug)
+
+
+def collect(deadline: float = LIST_DEADLINE) -> dict:
+    """Every source's items, for GET /share/others: {"sources": [...], "items": [...], "failed": [slugs]}.
+    The sources are asked side by side; one that raises, is still busy from an earlier call, or misses `deadline`
+    goes into `failed` and the others are listed all the same."""
+    sources, items, failed, jobs = [], [], [], {}
+    snap = sorted(_snapshot().items())
+    for slug, src in snap:
+        sources.append({"slug": slug, "kinds": {k: _label(slug, v) for k, v in src["kinds"].items()}})
+        with _lock:
+            if slug in _busy:
+                failed.append(slug)
+                continue
+            _busy.add(slug)
         try:
-            got = src["list"]() or []
-            n = 0
-            for raw in got:
-                it = _clean_item(slug, kinds, raw)
-                if it is None:
-                    continue
-                items.append(it)
-                n += 1
-                if n >= MAX_ITEMS:
-                    break
+            jobs[slug] = _pool_get().submit(_list_one, slug, src["list"])
+        except Exception as e:  # noqa: BLE001 - the pool is shut down at exit
+            with _lock:
+                _busy.discard(slug)
+            failed.append(slug)
+            print(f"[share_sources] '{slug}' not asked: {type(e).__name__}: {e}", file=sys.stderr)
+    if jobs:
+        wait(list(jobs.values()), timeout=max(0.0, float(deadline)))
+    for slug, src in snap:
+        job = jobs.get(slug)
+        if job is None:
+            continue
+        if not job.done():
+            failed.append(slug)
+            print(f"[share_sources] '{slug}' list took longer than {deadline}s", file=sys.stderr)
+            continue
+        try:
+            got = job.result()
         except Exception as e:  # noqa: BLE001 - one broken source never empties the page
             failed.append(slug)
             print(f"[share_sources] '{slug}' list failed: {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        n = 0
+        for raw in got:
+            it = _clean_item(slug, src["kinds"], raw)
+            if it is None:
+                continue
+            items.append(it)
+            n += 1
+            if n >= MAX_ITEMS:
+                break
     items.sort(key=lambda x: -x["created"])
-    return {"sources": sources, "items": items, "failed": failed}
+    return {"sources": sources, "items": items, "failed": sorted(failed)}
 
 
 def revoke(slug: str, item_id: str) -> bool:

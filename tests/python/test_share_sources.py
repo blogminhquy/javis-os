@@ -93,7 +93,19 @@ for bad in ({}, {"Bad Kind": "x"}, {"agent": ""}, "agent", {f"k{i}": "x" for i i
 # ---- 2. what the page reads ----
 cl = TestClient(main.app, base_url="http://localhost")
 _real_load = plugins_host.ensure_shared_loaded
-plugins_host.ensure_shared_loaded = lambda: None   # no plugin folders here; the ctx above stands in for a loaded pack
+_loads = []
+plugins_host.ensure_shared_loaded = lambda: _loads.append(1)   # no plugin folders here; the ctx above stands in for a loaded pack
+_real_load_all = plugins_host._load_all
+
+
+class _FakeLoaded:
+    def __init__(self, slug, strings):
+        self.slug, self.strings = slug, strings
+
+
+plugins_host._load_all = lambda *a, **k: {"plugins": [
+    _FakeLoaded("javis-business", {"vi": {"k_agent": "Cộng sự"}, "en": {"k_agent": "Assistant"}}),
+    _FakeLoaded("other", {"vi": {"x": "Không liên quan"}})]}
 r = cl.get("/share/others")
 d = r.json()
 check("GET /share/others answers", r.status_code == 200 and d.get("ok") is True, r.status_code)
@@ -108,6 +120,42 @@ kinds = d["sources"][0]["kinds"]
 check("a label that looks like a key points at the plugin's strings",
       kinds["agent"] == {"key": "plugin.javis-business.k_agent", "text": "k_agent"}, kinds["agent"])
 check("a label with spaces or marks is plain text", kinds["app"] == {"key": "", "text": "Ứng dụng"}, kinds["app"])
+check("the plugin's own words come with the list, so a plugin with no menu page is translated too",
+      d.get("strings", {}).get("vi", {}).get("plugin.javis-business.k_agent") == "Cộng sự"
+      and d["strings"]["en"]["plugin.javis-business.k_agent"] == "Assistant", d.get("strings"))
+check("words of a plugin with no share source are left out",
+      "plugin.other.x" not in d["strings"].get("vi", {}), d.get("strings"))
+
+# A source that hangs (review of 2026-12-21): the call answers within the deadline and the source is not asked again
+# while it is still busy, so a hung plugin holds one worker thread, never one per visit.
+import threading  # noqa: E402
+import time  # noqa: E402
+_gate, _asked = threading.Event(), []
+
+
+def _slow():
+    _asked.append(1)
+    _gate.wait(10)
+    return [{"id": "s1", "kind": "agent", "name": "Late", "to": "Team"}]
+
+
+share_sources.register("slow", {"agent": "Agent"}, _slow, lambda i: False)
+t0 = time.monotonic()
+got = share_sources.collect(deadline=0.3)
+check("a hung source does not hold the list past the deadline", time.monotonic() - t0 < 2, time.monotonic() - t0)
+check("a hung source is reported failed and the others still list",
+      "slow" in got["failed"] and "a1" in [x["id"] for x in got["items"]], got["failed"])
+got = share_sources.collect(deadline=0.3)
+check("a source still busy is not asked again", len(_asked) == 1 and "slow" in got["failed"], len(_asked))
+_gate.set()
+for _ in range(50):
+    if "slow" not in share_sources._busy:
+        break
+    time.sleep(0.05)
+got = share_sources.collect(deadline=2)
+check("once it answers it is listed again", "slow" not in got["failed"] and "s1" in [x["id"] for x in got["items"]],
+      got["failed"])
+share_sources.unregister("slow")
 
 share_sources.register("broken", {"agent": "Agent"}, lambda: 1 / 0, lambda i: 1 / 0)
 d = cl.get("/share/others").json()
@@ -115,7 +163,9 @@ check("a source that raises is reported and the others still list",
       d["failed"] == ["broken"] and [x["id"] for x in d["items"]][:2] == ["a1", "p1"], d["failed"])
 
 # ---- 3. revoke ----
+_loads.clear()
 r = cl.post("/share/others/revoke", json={"source": "javis-business", "id": "a1"})
+check("revoke loads the plugins first, so it works right after a restart", len(_loads) == 1, len(_loads))
 check("revoking an item asks its source and answers ok", r.status_code == 200 and r.json() == {"ok": True}, r.text)
 check("the item is gone from the list", "a1" not in [x["id"] for x in cl.get("/share/others").json()["items"]])
 r = cl.post("/share/others/revoke", json={"source": "javis-business", "id": "a1"})
@@ -129,6 +179,7 @@ check("only an answer of exactly True counts as revoked", share_sources.revoke("
 
 # ---- 4. turned off ----
 plugins_host.ensure_shared_loaded = _real_load
+plugins_host._load_all = _real_load_all
 for f in reversed(c._on_unload):
     f()
 check("the plugin's unload removes its source", "javis-business" not in share_sources.slugs())

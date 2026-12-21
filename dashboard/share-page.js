@@ -34,22 +34,27 @@
     } catch (e) {}
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
     let links = [];
-    // What plugins shared with a team or a person (GET /share/others, server/share_sources.py). A failure here
-    // leaves the public links on the page: the core's own list never waits on a plugin.
-    let others = { sources: [], items: [] };
+    // What plugins shared with a team or a person (GET /share/others, server/share_sources.py). Asked at the same
+    // time but never awaited here: the public links are drawn first and the plugin items join the list when they come.
+    // A slow, hung or failing plugin leaves the links on the page (review of 2026-12-21).
+    let others = { sources: [], items: [], failed: [] };
+    const othersP = fetchOthers();
     try {
-      const [r, o] = await Promise.all([
-        fetch("/share/list"),
-        fetch("/share/others").then((x) => (x.ok ? x.json() : null)).catch(() => null),
-      ]);
+      const r = await fetch("/share/list");
       const d = await r.json();
       links = (d && d.items) || [];
-      if (o && Array.isArray(o.items)) others = { sources: o.sources || [], items: o.items };
     } catch (e) {
       el.innerHTML = `<div class="settings-page"><div class="settings-card compact"><p>${esc(t("app.err_net"))}</p></div></div>`;
       return;
     }
     if (gen !== renderGen()) return;
+    othersP.then((o) => {
+      if (!o || gen !== renderGen()) return;
+      try { if (o.strings && window.JavisI18n && window.JavisI18n.addStrings) window.JavisI18n.addStrings(o.strings); } catch (e) {}
+      others = { sources: o.sources || [], items: Array.isArray(o.items) ? o.items : [], failed: o.failed || [] };
+      if (state.filter === "all" && extKinds().indexOf(savedFilter) >= 0) state.filter = savedFilter;
+      if (others.items.length || others.failed.length) draw();
+    });
     // A plugin kind's filter is "ext:<plugin>:<kind>", offered only while that kind has items.
     const extKinds = () => {
       const seen = [];
@@ -64,6 +69,14 @@
       if (!lab) return kind;
       if (lab.key) { const v = t(lab.key); if (v && v !== lab.key) return v; }
       return lab.text || kind;
+    }
+    // Gives up after 15 s, so a hung plugin never keeps a browser connection open for good.
+    function fetchOthers() {
+      const ctl = typeof AbortController === "function" ? new AbortController() : null;
+      const stop = ctl ? setTimeout(() => ctl.abort(), 15000) : 0;
+      return fetch("/share/others", ctl ? { signal: ctl.signal } : undefined)
+        .then((x) => (x.ok ? x.json() : null)).catch(() => null)
+        .then((o) => { if (stop) clearTimeout(stop); return o; });
     }
     const stats = (m) => (m && m.stats) || { views: 0, visitors: 0, last: 0, week: 0, days: [] };
     const num = (n) => Number(n || 0).toLocaleString();
@@ -104,7 +117,7 @@
     }
 
     function draw() {
-      if (!links.length && !others.items.length) {
+      if (!links.length && !others.items.length && !others.failed.length) {
         el.innerHTML = `<div class="settings-page"><div class="settings-card compact">
           <p>${esc(t("share.empty"))}</p></div></div>`;
         return;
@@ -131,6 +144,7 @@
           ${infoBtn()}
         </div>
         ${infoBody(esc(t("share.warn")) + "<br><br>" + esc(t("share.stats_info")))}
+        ${others.failed.length ? `<p class="share-warn" role="status">${ic("triangle-alert")}${esc(t("share.others_failed"))}</p>` : ""}
         ${showSearch ? `<input id="shareSearch" class="share-search" type="search" spellcheck="false"
           autocomplete="off" placeholder="${esc(t("share.search_ph"))}" value="${esc(state.query)}">` : ""}
         <div class="share-tools">

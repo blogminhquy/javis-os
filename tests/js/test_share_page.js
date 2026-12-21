@@ -133,8 +133,10 @@ async function run(items, opts) {
       return { json: async () => ({ ok: true, items }) };
     }
     if (url === "/share/others") {
+      if (opts.othersHang) return new Promise(() => {});
       if (opts.othersDown) return { ok: false, json: async () => ({}) };
-      return { ok: true, json: async () => ({ ok: true, sources: opts.sources || [], items: opts.others || [] }) };
+      return { ok: true, json: async () => ({ ok: true, sources: opts.sources || [], items: opts.others || [],
+        failed: opts.failed || [], strings: opts.strings || {} }) };
     }
     if (url === "/share/others/revoke") {
       if (opts.unshareError) return { ok: false, json: async () => ({ ok: false, error: opts.unshareError }) };
@@ -155,6 +157,7 @@ async function run(items, opts) {
     isSecureContext: false,
     JavisPager: (box, arr, per, draw, empty, o) => realPager(box, arr, per, draw, empty, o, win),
     t: t,
+    JavisI18n: { addStrings: (w) => { (opts.added || []).push(w); } },
   };
   const doc = {
     createElement: () => { const d = stub("dlg"); dialogs.push(d); return d; },
@@ -166,6 +169,8 @@ async function run(items, opts) {
     "localStorage", "SHARE_PER_PAGE", "SHARE_SEARCH_MIN", "return (async () => {" + body + "})();")(
     el, () => 1, ic, t, esc, fakeFetch, { origin: "https://nas.example" }, { clipboard: null }, win, doc, ls,
     PER_PAGE, SEARCH_MIN);
+  // The plugin items come after the links are drawn (never awaited by the page): let that answer land.
+  for (let i = 0; i < 5; i++) await new Promise((res) => setTimeout(res, 0));
   return { el, list, search, sort, calls, dialogs, store };
 }
 
@@ -414,6 +419,16 @@ const tokensOf = (h) => (h.match(/data-token="([^"]*)"/g) || []).map((x) => x.sl
 
     const down = await run(SAMPLE.map((x) => Object.assign({}, x)), { othersDown: true });
     check("a failing plugin list leaves the public links on the page", rowsOf(down.el.innerHTML) === SAMPLE.length);
+    const hang = await run(SAMPLE.map((x) => Object.assign({}, x)), { othersHang: true });
+    check("a plugin that never answers leaves the public links drawn", rowsOf(hang.el.innerHTML) === SAMPLE.length);
+    const fail = await run(SAMPLE.map((x) => Object.assign({}, x)), { failed: ["javis-business"] });
+    check("a plugin whose list failed is named on the page, not silently missing",
+      fail.el.innerHTML.includes(esc(vi["share.others_failed"])));
+    check("no failure, no warning", !r.el.innerHTML.includes(esc(vi["share.others_failed"])));
+    const added = [];
+    const words = { vi: { "plugin.javis-business.k_agent": "Cộng sự" } };
+    await run([], { sources: SOURCES, others: OTHERS.map((x) => Object.assign({}, x)), strings: words, added });
+    check("the plugin's own words are added to the dictionary", added.length === 1 && added[0] === words);
     const none = await run([], { othersDown: true });
     check("nothing shared at all still explains how to share", none.el.innerHTML.includes(vi["share.empty"]));
     delete vi["plugin.javis-business.k_agent"];
