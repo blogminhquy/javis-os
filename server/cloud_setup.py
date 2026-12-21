@@ -28,7 +28,7 @@ def _check(provider, model, account):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,159}", model):
         raise Conflict("chooseModel")
     m = config.read_settings().get("model", {})
-    if plan_accounts.has_extra(m, provider) and not plan_accounts.pick(m, provider):
+    if not plan_accounts.pick(m, provider):
         raise Conflict("unavailable")
     if policy.account_ref(m, provider) != account:
         raise Conflict("account")

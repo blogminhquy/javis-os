@@ -24,7 +24,8 @@ class AdapterTests(unittest.TestCase):
         self.assertNotIn("secret", str(events))
         self.assertIn("checking", str(events))
         self.assertIn("input_tokens", str(events))
-        self.assertIn(ID, command("codex", "--env", "e", "m", ID))
+        self.assertEqual(command("codex", "--env", "e", "m", ID),
+                         ["codex", "exec", "resume", "--cloud", "--json", ID, "-"])
 
     def test_approval_and_mismatch(self):
         c = Codex(ID)

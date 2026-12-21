@@ -45,7 +45,9 @@ def command(binary, flag, env, model, remote):
     if remote:
         args.append("resume")
     args += ["--cloud", "--json"]
-    if model:
+    # Cloud resumes use the saved model and environment. Even re-stating the
+    # original model makes Codex 0.179 reject the request before reading stdin.
+    if model and not remote:
         args += ["--model", model]
     if remote:
         args.append(thread(remote))

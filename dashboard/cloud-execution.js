@@ -128,7 +128,7 @@
         const state = await json(endpoint(sid()) + params({brain: brain(), cursor, after: last}));
         if (n !== epoch || k !== key()) return;
         if (cursor !== observed && state.run.run_id !== cursor) return;
-        if (state.binding.full_name || state.binding.revision) keepRejected(null);
+        if (state.binding.revision > 0) keepRejected(null);
         binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {

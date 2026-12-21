@@ -80,13 +80,16 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   sandbox.document.createElement = () => ({});
   const info = {picker:true, account_ref:"main", providers:["openai-oauth"], local:true};
   const request = {...chosen, setup_id:"f".repeat(32), effective_target:"cloud"};
+  let inherited = {};
   sandbox.fetch = async (url, opts) => {
     if (opts.method === "PUT") return {ok:false,json:async () => ({code:"ref_changed"})};
     return {ok:true, json:async () => url.startsWith("/github/session/")
-      ? {binding:{},run:{},events:[]} : {...info}};
+      ? {binding:inherited,run:{},events:[]} : {...info}};
   };
   await assert.rejects(ui.claim("new", request), /ref_changed/);
   await ui.release("new", "ref_changed");
+  assert.ok(ui.remote());
+  inherited = {...fresh, revision:0};
   await ui.reconnect();
   assert.ok(ui.remote());
   assert.equal(ui.pick().full_name, "org/app");

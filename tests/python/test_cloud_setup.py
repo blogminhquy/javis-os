@@ -66,7 +66,10 @@ class Setup(unittest.TestCase):
             return 0, json.dumps(dict(ok=True, session_id=remote, url="https://claude.ai/code/"+remote)), ""
         if "resume" in argv:
             self.assertIn(self.thread, argv)
+            self.assertNotIn("--model", argv)
+            self.assertNotIn("--env", argv)
         else:
+            self.assertEqual(argv[argv.index("--model")+1], self.data["model"])
             self.assertNotIn("--env", argv)
             self.assertIn("https://github.com/sample/demo.git", (Path(cwd)/".git/config").read_text())
             self.assertEqual(os.listdir(cwd), [".git"])
@@ -150,7 +153,7 @@ class Setup(unittest.TestCase):
 
     def test_disabled_main_and_expired_ticket(self):
         self.prepare()
-        with patch("plan_accounts.has_extra", return_value=True), patch("plan_accounts.pick", return_value=None):
+        with patch("plan_accounts.has_extra", return_value=False), patch("plan_accounts.pick", return_value=None):
             self.assertEqual(self.setup_call("start")["code"], "unavailable")
         self.assertFalse(self.calls)
         self.assertEqual(self.setup_call("start")["state"], "ready")
