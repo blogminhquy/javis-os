@@ -144,13 +144,8 @@ def _drop_expired(rows: list, now: float) -> list:
     return keep
 
 
-def create(user_id, reset=False, ttl=None, source="") -> dict:
-    """A one-time link for an account to set its own password: {"url_path": "/invite#<token>", "expires": epoch
-    seconds, "reset": bool}. The token is in `url_path` only (in its fragment); it is never stored or logged.
-
-    Without `reset`, the account must have no password yet. With `reset=True`, its password is taken away and its
-    sessions end now (accounts.clear_password). Any earlier link of the account stops working. Raises InviteError:
-    unknown, locked, has_password, owner_has_no_password, or accounts.AccountError from the store."""
+def check(user_id, reset) -> str:
+    """The account id a link may be made for, or InviteError: unknown, locked, has_password, owner_has_no_password."""
     uid = identity.clean_user_id(user_id)
     if not cfgmod.auth_enabled():
         raise InviteError("owner_has_no_password", user=uid)
@@ -161,15 +156,27 @@ def create(user_id, reset=False, ttl=None, source="") -> dict:
         raise InviteError("locked", user=uid)
     if rec["has_password"] and not reset:
         raise InviteError("has_password", user=uid)
+    return uid
+
+
+def _life(ttl) -> int:
     try:
         life = int(DEFAULT_TTL if ttl is None else ttl)
     except (TypeError, ValueError):
         life = DEFAULT_TTL
-    life = max(MIN_TTL, min(MAX_TTL, life))
+    return max(MIN_TTL, min(MAX_TTL, life))
+
+
+def _store(user_id, token: str, reset: bool, life: int, source: str, since=None) -> dict:
+    """Check the account again, end its password and sessions when `reset`, and keep the hash of `token` as its one
+    live link. Returns what `create` returns. `since`: the account record the link was made for (`accounts.since`);
+    a record made again under the same id meanwhile is refused (InviteError "unknown") with nothing stored."""
     with _lock:
-        if reset and rec["has_password"]:
+        uid = check(user_id, reset)
+        if since is not None and abs(accounts.since(uid) - since) > 1e-6:
+            raise InviteError("unknown", reason="account made again while the link was sent", user=uid)
+        if reset and accounts.get(uid)["has_password"]:
             accounts.clear_password(uid)
-        token = secrets.token_urlsafe(32)
         now = time.time()
         row = {"id": secrets.token_hex(6), "user_id": uid, "hash": _hash(token), "since": accounts.since(uid),
                "reset": bool(reset), "created": now, "expires": now + life}
@@ -179,6 +186,40 @@ def create(user_id, reset=False, ttl=None, source="") -> dict:
     _log("invite_created", user=uid, detail=f"id={row['id']} reset={bool(reset)} days={round(life / 86400, 2)}",
          source=source)
     return {"url_path": URL_PATH + "#" + token, "expires": row["expires"], "reset": bool(reset)}
+
+
+def create(user_id, reset=False, ttl=None, source="") -> dict:
+    """A one-time link for an account to set its own password: {"url_path": "/invite#<token>", "expires": epoch
+    seconds, "reset": bool}. The token is in `url_path` only (in its fragment); it is never stored or logged.
+
+    Without `reset`, the account must have no password yet. With `reset=True`, its password is taken away and its
+    sessions end now (accounts.clear_password). Any earlier link of the account stops working. Raises InviteError:
+    unknown, locked, has_password, owner_has_no_password, or accounts.AccountError from the store."""
+    return _store(user_id, secrets.token_urlsafe(32), bool(reset), _life(ttl), source)
+
+
+def create_sent(user_id, send, reset=False, ttl=None, source=""):
+    """`create` for a link that is handed to `send(url_path, life_seconds) -> bool` instead of returned (C11,
+    2026-12-20: delivered to the account's own linked chat). The link is kept, and with `reset` the password and
+    sessions end, only once `send` said True: a link that was not sent leaves nothing behind, neither a token nor a
+    changed account, and the account's earlier link (if any) still works. Returns {"expires", "reset"} (never the
+    link) or None when it was not sent. The account is checked before sending and again after (InviteError as for
+    `create`); an account changed meanwhile gets no link, and the one sent does not work. The check after is pinned
+    to the account record seen before (`accounts.since`): an account removed and made again under the same id while
+    the link was on its way is refused, so the old person's chat never holds a link to the new account."""
+    uid = check(user_id, reset)
+    since0 = accounts.since(uid)
+    life = _life(ttl)
+    token = secrets.token_urlsafe(32)
+    try:
+        sent = bool(send(URL_PATH + "#" + token, life))
+    except Exception as e:  # noqa: BLE001 - a sender that breaks did not send
+        print(f"[invites] sending a link failed: {type(e).__name__}", file=sys.stderr)
+        sent = False
+    if not sent:
+        return None
+    made = _store(uid, token, bool(reset), life, source, since=since0)
+    return {"expires": made["expires"], "reset": made["reset"]}
 
 
 def revoke(user_id, why: str = "", source: str = "") -> int:

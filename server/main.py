@@ -19182,6 +19182,32 @@ def _account_report_route(owner_chat, brain, user) -> dict:
     return {"chat": "", "external": "", "brain": bk, "note": elsewhere}
 
 
+async def _account_chat_send(user, owner_chat, text) -> tuple:
+    """Send a report of an account that is not the owner to its OWN linked Telegram or Zalo chat (C11, 2026-12-20).
+
+    `_gui_qua_kenh` and `_zalo_send_to` only reach the owner's allow-listed chats, and a linked chat is never on that
+    list (the list wins over a link), so C7's reports to linked chats were refused there and stayed in the bell. Asked
+    again at send time: the chat still linked to this account and not on the owner's list (`_channel_member`), the
+    channel still allowed for it, its bot switched on with a token (invite_delivery.send_text). Plain text, no
+    buttons or cards. Never falls back to another chat; the error names neither the chat nor the text."""
+    cid = str(owner_chat or "").strip()
+    uid = identity.clean_user_id(user)
+    if not cid or not uid or uid == identity.OWNER_ID:
+        return False, "not an account's chat"
+    channel = "zalo" if cid.startswith(ZALO_CHAT_PREFIX) else "telegram"
+
+    def own() -> bool:
+        try:
+            return _channel_member(channel, cid) == uid and access.channel_allowed(uid, channel)
+        except Exception:  # noqa: BLE001 - in doubt, not sent
+            return False
+
+    if not await asyncio.to_thread(own):
+        return False, "no longer the account's own linked chat"
+    import invite_delivery
+    return await asyncio.to_thread(invite_delivery.send_text, channel, _raw_chat(channel, cid), text, uid)
+
+
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                         quiet=False, ngan="", viec=None, web="", card="", brain="", dedup="",
                         level="", group="", title="", summary="", in_chat=True, buttons=None,
@@ -19299,7 +19325,11 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     ext = route.get("external") or ""
     if ext:
         # Each channel on its own: one that fails does not stop the other or lose the report.
-        ok2, err2 = await _gui_qua_kenh(ext, text, ngan=ngan, viec=viec, web=web, card=card, buttons=buttons)
+        if to == identity.OWNER_ID:
+            ok2, err2 = await _gui_qua_kenh(ext, text, ngan=ngan, viec=viec, web=web, card=card, buttons=buttons)
+        else:
+            # C11: an account's own linked chat is not on the owner's list, so the owner's senders would refuse it.
+            ok2, err2 = await _account_chat_send(to, ext, ngan or text)
         ok, err = (ok or ok2), (err if ok2 else (err2 or err))
     if ok or not vao_hom:
         return ok, ("" if ok else err)

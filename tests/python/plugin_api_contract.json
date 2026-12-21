@@ -18,10 +18,20 @@
   ],
   "create_invite": [
    "account_id",
-   "reset="
+   "reset=",
+   "deliver="
   ],
   "invite_status": [
    "account_id"
+  ],
+  "linked_chats": [
+   "account_id"
+  ],
+  "notify_account": [
+   "account_id",
+   "title",
+   "text",
+   "level="
   ],
   "on_unload": [
    "fn"
