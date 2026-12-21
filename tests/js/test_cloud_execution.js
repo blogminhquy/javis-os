@@ -11,6 +11,11 @@ for (const provider of ["openai-oauth", "anthropic-cli", "gemini", "grok-cli", "
   assert.equal(select(b, "org/b").target_preference, "auto");
   assert.equal(target(select(b, ""), cloud), "");
 }
+const fresh = select(null, "org/app", "main", "local");
+assert.equal(target(fresh, true), "local");
+const chosen = {...fresh, target_preference:"cloud"};
+assert.equal(target(select(chosen, "org/app", "main", "local"), true), "cloud");
+assert.equal(target(select(chosen, "org/other", "main", "local"), true), "local");
 console.log("8 connection variants, no repo, replacement and preference OK");
 
 // A late history response from turn A must not replace the live status or revive A's CI during B.

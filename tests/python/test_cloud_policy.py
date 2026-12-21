@@ -5,6 +5,21 @@ import cloud_policy as policy
 
 
 class PolicyTests(unittest.TestCase):
+    def test_picker_defaults_on_independently_of_cloud_access(self):
+        with patch.dict("os.environ", {}, clear=True), patch("cloud_policy.supports", return_value=True):
+            self.assertTrue(policy.enabled("picker"))
+            for provider, adapter in policy.PROVIDERS.items():
+                self.assertFalse(policy.enabled(adapter))
+                self.assertEqual(policy.default_preference(provider), "local")
+                self.assertEqual(policy.target(provider, "cloud"), "cloud")
+                with patch.dict("os.environ", {"JAVIS_CLOUD_" + adapter.upper(): "1"}):
+                    self.assertEqual(policy.default_preference(provider), "auto")
+            for flag in ("0", "invalid"):
+                with patch.dict("os.environ", JAVIS_CLOUD_PICKER=flag):
+                    self.assertFalse(policy.enabled("picker"))
+            self.assertFalse(policy.enabled("gate_read"))
+            self.assertFalse(policy.enabled("claude_login"))
+
     def test_matrix(self):
         with patch("plan_accounts.in_use", return_value=True):
             for provider in ("openai-oauth", "anthropic-cli", "gemini", "grok-cli", "openai",

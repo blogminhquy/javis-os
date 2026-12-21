@@ -1014,8 +1014,7 @@ def add(sid: str, brain: str, brain_root: str, full_name: str, *, expected_sha: 
 # Each repo is offered ONCE per chat (`seeded` in the registry): a repo the person detached from one chat stays
 # detached, while a repo added to the project later still reaches its older chats.
 def prepare(brain: str, brain_root: str, full_names: List[str]) -> List[str]:
-    """Check and clone the repos a project or an assistant is about to list, so a chat that inherits one later only
-    adds a worktree. Returns the names as GitHub spells them; raises RepoError (localized) on the first failure."""
+    """Validate inherited repo names. With the picker, defer cloning until Local is chosen."""
     out: List[str] = []
     for fn in full_names or []:
         n = norm_full_name(fn)

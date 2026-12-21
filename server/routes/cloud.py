@@ -78,8 +78,9 @@ def register(app, brain_key, resolve, ready, busy):
                 except (repos.RepoError, GitHubError):
                     cap["base_ref"] = ""
         cap["history"] = bool(get_store()._read("SELECT 1 FROM cloud_bindings WHERE full_name IS NOT NULL LIMIT 1", ()))
+        providers = [p for p in policy.PROVIDERS if policy.supports(p)]
         return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
-                    providers=[p for p in policy.PROVIDERS if policy.supports(p)])
+                    providers=providers, cloud_defaults=[p for p in providers if policy.default_preference(p) == "auto"])
 
     @r.get("/github/session/{sid}/execution")
     def read(sid: str, brain: str, after: int = 0, run_id: str = "", cursor: str = ""):
@@ -135,8 +136,9 @@ def register(app, brain_key, resolve, ready, busy):
                 if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
                         or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
                     raise cs.Conflict("scope")
+                pref = policy.default_preference(route[0])
                 data.update(provider=route[0], model_id=route[3] or "", account_ref=policy.account_ref(m, route[0]),
-                            target_preference="auto", effective_target=policy.target(route[0], "auto"))
+                            target_preference=pref, effective_target=policy.target(route[0], pref))
             pick = make_pick(db, data, m, route) if data.get("full_name") else None
             recipe = ""
             if pick and pick["env_ref"]:

@@ -4,7 +4,7 @@ Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu
 
 ## Kiểm tra sau khi phát hành 0.781.0
 
-[PR #2649](https://github.com/blogminhquy/javis-os/pull/2649) đã vào main tại `ec29199a`, bản phát hành `e0c6fabd`. Các thay đổi sau đây thuộc nhánh riêng `fix/cloud-live-preflight`. Không đổi mặc định của máy đang chạy.
+[PR #2649](https://github.com/blogminhquy/javis-os/pull/2649) đã vào main tại `ec29199a`, bản phát hành `e0c6fabd`. Các thay đổi sau đây thuộc nhánh riêng `fix/cloud-live-preflight`. Bộ chọn hiển thị mặc định trên bản mới. Không cần chỉnh Docker. Đặt `JAVIS_CLOUD_PICKER=0` để tắt. Cloud chỉ nhận yêu cầu khi bật riêng adapter và đã xác minh môi trường.
 
 - Trên mã dashboard và server từ image 0.781.0, Chromium với GitHub giả lập trả về `picker=false` khi tắt cờ. Bật riêng `JAVIS_CLOUD_PICKER=1` hiện Cloud cạnh repo và đổi sang Local được. Gửi Cloud vẫn cần cờ riêng, quyền và cấu hình đã xác minh. Tệp Compose bổ sung và cách khôi phục nằm trong [hướng dẫn](docs/dev/cloud-local-execution.md).
 - Từ Javis Gate, Codex 0.179.0 trả đúng mã thử hai lượt cùng một phiên trong môi trường trống. CLI yêu cầu thư mục Git ngay cả với Cloud. Bản sửa khởi tạo Git trống tạm thời cho mỗi lượt và hỗ trợ ID môi trường có phạm vi tài khoản. Chưa xác minh checkout của repo GitHub hai nhánh hay thu hồi quyền thật.
@@ -17,7 +17,7 @@ Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu
 - `server/routes/cloud.py`, `cloud_store.py`, `cloud_runner.py`, `sessions.py` và `main.py` kiểm tra chủ, brain, repo, tài khoản và revision trước khi vào luồng Local. Schema bổ sung tự tạo khi mở SQLite. Lượt chưa rõ kết quả không tự gửi lại lên Cloud. Có kiểm tra khóa qua HTTP và WebSocket.
 - `cloud_process.py`, `cloud_codex.py` và `cloud_claude.py` điều phối CLI theo hồ sơ với stdin, giới hạn bộ nhớ đầu ra, timeout và hai tiến trình đồng thời. Codex đọc JSONL và tiếp tục theo UUID. Claude gửi tiếp theo ID, chỉ báo nhận tin và liên kết. Không có hủy từ xa hoặc tự chuyển hãng.
 - `cloud_results.py` kiểm tra nhánh và SHA do chủ cung cấp, đối chiếu PR và theo dõi CI. `cloud_gate.py` cho phép đọc tổng mã HTTP một lần. Chủ xem lại trong ô nhập trước khi gửi.
-- [Hướng dẫn bật, kiểm tra và rollback](docs/dev/cloud-local-execution.md) và [smoke test có kiểm soát](tools/cloud_smoke.py). Tất cả cờ tắt mặc định. Dùng `JAVIS_CLOUD_PICKER=1` trong dev để thử Local. Chỉ bật adapter khi đã xác minh bộ cấu hình tương ứng trong `JAVIS_CLOUD_VERIFIED`. Rollback bằng cách tắt cờ và khởi động lại sau khi kiểm tra lượt đang chạy. Giữ SQLite và mã hiểu khóa cũ.
+- [Hướng dẫn bật, kiểm tra và rollback](docs/dev/cloud-local-execution.md) và [smoke test có kiểm soát](tools/cloud_smoke.py). Trong bản 0.781.0 tất cả cờ đều tắt mặc định. Chỉ bật adapter khi đã xác minh bộ cấu hình tương ứng trong `JAVIS_CLOUD_VERIFIED`. Rollback bằng cách tắt cờ và khởi động lại sau khi kiểm tra lượt đang chạy. Giữ SQLite và mã hiểu khóa cũ.
 
 ## Bằng chứng và giới hạn
 

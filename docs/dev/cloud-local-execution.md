@@ -2,7 +2,7 @@
 
 ## Dùng trong dashboard
 
-Bấm **Chọn dự án** hoặc mở dấu cộng và chọn **Repository GitHub**. Tìm repo, chọn model và kiểm tra nhãn ở mép trên ô nhập. Nút đổi nhánh nằm trong cùng menu GitHub. Không có repo thì ô chat vẫn hoạt động như cũ.
+Sau khi cập nhật, mở hội thoại web mới. Bấm **Chọn dự án** hoặc mở dấu cộng và chọn **Repository GitHub**. Tìm repo, chọn model và kiểm tra nhãn ở mép trên ô nhập. Nút đổi nhánh nằm trong cùng menu GitHub. Không có repo thì ô chat vẫn hoạt động như cũ.
 
 | Kết nối | Nơi chạy và dữ liệu có thể hiển thị |
 | --- | --- |
@@ -10,7 +10,7 @@ Bấm **Chọn dự án** hoặc mở dấu cộng và chọn **Repository GitHu
 | Claude Code dùng gói đăng nhập trực tiếp, không dùng setup-token, `anthropic-cli` | Cloud mặc định nếu đủ điều kiện. Gửi vào một phiên, mở liên kết Claude và gửi tiếp. Xác nhận nhận tin không có nghĩa đã làm xong. |
 | Claude qua API key, OpenAI API, Gemini, Grok, OpenRouter, Ollama và kết nối khác | Công cụ chạy ở Local, trên máy hoặc container đang chạy Javis. Model vẫn có thể dùng API từ xa. |
 
-Bấm nhãn Cloud để chọn Local. Quyết định Local áp dụng cho repo hiện tại cho tới khi chọn Cloud, gỡ hoặc đổi repo. Nếu Cloud bị chặn, bản nháp vẫn ở ô nhập. Bấm nhãn để kiểm tra lại hoặc chọn Local. Kiểm tra nội dung trước khi gửi. Chỉ gửi văn bản đã được phép ra ngoài. Bộ lọc có thể bỏ sót bí mật chưa biết. Cloud không nhận tệp đính kèm, thư mục máy, brain hoặc lệnh thoại.
+Bộ chọn hiện mặc định. Khi kết nối Cloud tương ứng chưa bật, repo mới chọn sẵn Local. Bấm nhãn cạnh tên repo để xem các lựa chọn. Chọn Cloud khi đã xác minh môi trường. Quyết định Local áp dụng cho repo hiện tại cho tới khi chọn Cloud, gỡ hoặc đổi repo. Nếu Cloud bị chặn, bản nháp vẫn ở ô nhập. Bấm nhãn để kiểm tra lại hoặc chọn Local. Kiểm tra nội dung trước khi gửi. Chỉ gửi văn bản đã được phép ra ngoài. Bộ lọc có thể bỏ sót bí mật chưa biết. Cloud không nhận tệp đính kèm, thư mục máy, brain hoặc lệnh thoại.
 
 Với nhiều repo, từ nhãn nơi chạy trong chat mới chưa gửi chọn **Giữ repo này và thêm repo trên Local**. Chat đã có thư mục, nhiều repo, chat riêng của trợ lý và các kênh khác giữ luồng cũ. Khi nhóm hội thoại cấp một repo cho chat web mới, Javis yêu cầu lựa chọn trước thao tác gắn thư mục. Hãy mở chat trống nếu cần repo khác với nhóm.
 
@@ -18,26 +18,18 @@ Sau khi máy chủ nhận lượt đầu, bấm ổ khóa để ở lại hoặc
 
 ## Bật thử ở môi trường phát triển
 
-Các cờ là biến môi trường của tiến trình Javis. Chỉ giá trị `1` mới bật. Mặc định tắt hết. Khởi động lại tiến trình phát triển sau khi thay đổi. Chỉ dùng một tiến trình Javis trên cùng cơ sở dữ liệu. Không chạy script thử trên máy production.
+Các cờ là biến môi trường của tiến trình Javis. Bộ chọn bật mặc định. Các cờ còn lại mặc định tắt và chỉ bật với giá trị `1`. Khởi động lại tiến trình phát triển sau khi thay đổi. Chỉ dùng một tiến trình Javis trên cùng cơ sở dữ liệu. Không chạy script thử trên máy production.
 
 | Biến | Tác dụng |
 | --- | --- |
-| `JAVIS_CLOUD_PICKER` | Bật chọn metadata và khóa cấu hình khi nhận lượt code đầu. Dùng riêng cờ này để thử Local. |
+| `JAVIS_CLOUD_PICKER` | Bỏ trống cấu hình để dùng bộ chọn mặc định. Đặt `0` để ẩn bộ chọn với chat mới. |
 | `JAVIS_CLOUD_CODEX` | Cho phép kiểm tra và gửi bằng Codex chính thức. Có thể chọn binary bằng `JAVIS_CODEX_BIN`. |
 | `JAVIS_CLOUD_CLAUDE` | Cho phép Claude Code chính thức. Có thể chọn binary bằng `JAVIS_CLAUDE_CLI`. |
 | `JAVIS_CLOUD_CLAUDE_LOGIN` | Khi Local dùng setup-token, cho phép riêng Cloud dùng hồ sơ chính đăng nhập claude.ai. Cần xác minh đúng tài khoản. Không chuyển setup-token hoặc API key sang Cloud. |
 | `JAVIS_CLOUD_VERIFIED` | Danh sách JSON do quản trị viên cấu hình sau khi xác minh quyền và môi trường. Không phải nơi lưu khóa. |
 | `JAVIS_CLOUD_GATE_READ` | Bật đọc số lượng mã HTTP nếu đã cấu hình dịch vụ và nguồn log bên dưới. |
 
-Với Docker Compose, thêm `JAVIS_CLOUD_PICKER: "1"` vào `services.javis.environment` hiện tại để hiện bộ chọn. Có thể dùng tệp bổ sung `docker-compose.cloud.yml` của nhánh này để truyền các cờ từ shell hoặc `.env`. Giữ các tệp cấu hình sẵn có và kiểm tra cấu hình trước khi tạo lại riêng dịch vụ khi rảnh. Ví dụ cho bản cài chuẩn đã có image tại máy
-
-```sh
-export JAVIS_CLOUD_PICKER=1
-docker compose -f docker-compose.yml -f docker-compose.cloud.yml config -q
-docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d --no-deps --pull never --force-recreate javis
-```
-
-Tải lại trang, mở hội thoại mới, chọn một repo. Kiểm tra nhãn cạnh tên repo. Nếu Cloud chưa được xác minh, bấm nhãn rồi chọn Local để gửi. Giữ tệp bổ sung trong các lần cập nhật tiếp theo nếu dùng cách này.
+Không cần sửa Docker Compose để hiện bộ chọn. Khi cấu hình kết nối Cloud cho môi trường thử, có thể dùng thêm `docker-compose.cloud.yml` để truyền các cờ từ shell hoặc `.env`. Giữ các tệp cấu hình sẵn có và kiểm tra bằng `docker compose -f docker-compose.yml -f docker-compose.cloud.yml config -q`. Tạo lại dịch vụ khi rảnh sau khi xác minh cấu hình. Nếu đã cấu hình `JAVIS_CLOUD_PICKER=0` từ trước, Javis tiếp tục tôn trọng lựa chọn đó.
 
 Cần quyền GitHub của Javis và quyền riêng của nhà cung cấp trên cùng repo. Dùng đăng nhập sẵn có của CLI, kiểm tra hồ sơ đang chọn trong Javis. Không dán token vào chat hoặc tệp cấu hình này. Javis kiểm tra lại kết nối, phiên bản CLI, dấu vân tay tài khoản, model, repo, ref và SHA. Thay đổi một trong các giá trị này cần kiểm tra lại. Không dùng tài khoản cá nhân không được phép, API tính tiền hoặc CLI khác làm dự phòng.
 

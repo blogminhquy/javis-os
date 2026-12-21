@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 
 with tempfile.TemporaryDirectory() as root:
     fake = FakeGitHub()
-    os.environ.update(JAVIS_CLOUD_PICKER="1", JAVIS_STATE_DIR=root, JAVIS_GITHUB_API=fake.url)
+    for flag in ("PICKER", "CODEX", "CLAUDE"):
+        os.environ.pop("JAVIS_CLOUD_" + flag, None)
+    os.environ.update(JAVIS_STATE_DIR=root, JAVIS_GITHUB_API=fake.url)
     import main
     import github_repos
     import cloud_runner
@@ -26,6 +28,12 @@ with tempfile.TemporaryDirectory() as root:
     Path(brain).mkdir(exist_ok=True)
     sid = store.create_session(brain=brain)
     api = TestClient(main.app, base_url="http://127.0.0.1")
+    info = api.get("/github/execution").json()
+    assert info["picker"] and "openai-oauth" in info["providers"] and not info["cloud_defaults"], info
+    with patch.dict(os.environ, JAVIS_CLOUD_CODEX="1"):
+        assert api.get("/github/execution").json()["cloud_defaults"] == ["openai-oauth"]
+    with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
+        assert not api.get("/github/execution").json()["picker"]
     url = f"/github/session/{sid}/execution"
     m = config.read_settings().get("model", {})
     route = main._chat_provider_for_session(m, store.get_session(sid))

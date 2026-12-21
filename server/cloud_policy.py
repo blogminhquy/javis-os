@@ -14,11 +14,18 @@ PROVIDERS = {"openai-oauth": "codex", "anthropic-cli": "claude"}
 
 
 def enabled(name):
-    return os.getenv("JAVIS_CLOUD_" + name.upper()) == "1"
+    return os.getenv("JAVIS_CLOUD_" + name.upper(), "1" if name == "picker" else "0") == "1"
 
 
 def supports(provider):
     return provider in PROVIDERS and plan_accounts.in_use(provider)
+
+
+def default_preference(provider):
+    """Only a new selection gets a Local default when its Cloud adapter is off."""
+    if supports(provider) and not enabled(PROVIDERS[provider]):
+        return "local"
+    return "auto"
 
 
 def target(provider, preference):

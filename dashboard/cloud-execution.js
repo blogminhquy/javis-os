@@ -5,9 +5,9 @@
     if (!pick || !pick.full_name) return "";
     return cloud && pick.target_preference !== "local" ? "cloud" : "local";
   }
-  function select(old, name, ref) {
+  function select(old, name, ref, preference = "auto") {
     if (old && old.full_name === name) return old;
-    return { revision: old?.revision || 0, full_name: name, base_ref: ref || "", target_preference: "auto" };
+    return { revision: old?.revision || 0, full_name: name, base_ref: ref || "", target_preference: preference };
   }
   if (typeof module !== "undefined" && module.exports) { module.exports = { target, select }; return; }
 
@@ -24,10 +24,12 @@
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
   let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
+  let defaults = [];
   let editing = false, pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
   const active = () => context === key() && !!binding.full_name;
   const locked = () => active() && !!(binding.locked_at || pending);
   const cloud = () => providers.includes(model().provider);
+  const preference = () => !defaults.length || (cloud() && !defaults.includes(model().provider)) ? "local" : "auto";
   const where = () => binding.locked_at ? binding.effective_target : target(binding, cloud());
   const label = v => t(v === "cloud" ? "cloudLabel" : "localLabel");
   const show = code => { status = code; render(); };
@@ -60,7 +62,7 @@
       const info = await json("/github/execution" + params({provider: m.provider || "", model: m.model || "",
         repo: binding.full_name, branch: binding.base_ref || ""}));
       if (n !== epoch || k !== key()) return;
-      cap = info; providers = info.providers; enabled = info.picker;
+      cap = info; providers = info.providers; defaults = info.cloud_defaults || []; enabled = info.picker;
       render();
     } catch (_) { if (n === epoch) show("network"); }
   }
@@ -125,7 +127,7 @@
         if (!cached && project() && !window.JavisPinnedFolder?.current()) {
           const info = await json("/github/execution" + params({project: project(), brain: brain()}));
           if (n !== epoch || k !== key()) return;
-          if (info.inherited) binding = {...select(null, info.inherited, info.base_ref), inherited: info.inherited};
+          if (info.inherited) binding = {...select(null, info.inherited, info.base_ref, preference()), inherited: info.inherited};
         }
       }
     } catch (_) {
@@ -159,7 +161,7 @@
     return saving.then(ok => ({ok, error: ok ? "" : t("stale")}));
   }
   function choose(name, ref) {
-    const next = select(binding, name, ref);
+    const next = select(binding, name, ref, preference());
     if (!name && project()) next.skipped = binding.inherited || binding.full_name;
     if (name && binding.inherited) next.inherited = binding.inherited;
     return change(next);
@@ -407,7 +409,7 @@
     $("hudVoice").prepend(note);
     try {
       const info = window.JavisExecutionInfo || await json("/github/execution");
-      providers = info.providers || []; enabled = !!info.picker;
+      providers = info.providers || []; defaults = info.cloud_defaults || []; enabled = !!info.picker;
       await refresh(true);
     } catch (_) { render(); }
   }
