@@ -2804,8 +2804,7 @@ function _vanTayPhien(sess) {
     `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}` +
     `:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
 }
-// `ahead`: nobody is waiting for this chat (it is warmed, or refreshed behind another one). Such a read stays out of
-// the batch the next chat switch sends (fetch-gop.js aside): it belongs to no moment of the app.
+// `ahead`: nobody waits for this chat (warmed, or refreshed off screen): kept out of the next switch's batch (aside).
 function _taiPhien(id, ahead) {
   // #1213: a load still in flight after STALE_MS is not handed out again. Retry on the Partners page used to join the
   // very read that was hanging, so it hung too; now it asks the server afresh (the old read, if it ever answers, still
