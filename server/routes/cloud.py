@@ -73,7 +73,13 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
     async def setup(data: dict):
         import cloud_setup
         try:
-            return await cloud_setup.handle(await asyncio.to_thread(get_store), data)
+            def available():
+                provider = data.get("provider")
+                if isinstance(provider, str) and provider in policy.PROVIDERS and data.get("action") != "forget":
+                    if not ready(config.read_settings().get("model", {}), provider):
+                        raise cs.Conflict("unavailable")
+                return get_store()
+            return await cloud_setup.handle(await asyncio.to_thread(available), data)
         except cs.Conflict as exc:
             return error(exc)
         except (repos.RepoError, GitHubError) as exc:

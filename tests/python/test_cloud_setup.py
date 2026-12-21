@@ -148,6 +148,15 @@ class Setup(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.setup_call("forget")["state"], "off")
 
+    def test_disabled_main_and_expired_ticket(self):
+        self.prepare()
+        with patch("plan_accounts.has_extra", return_value=True), patch("plan_accounts.pick", return_value=None):
+            self.assertEqual(self.setup_call("start")["code"], "unavailable")
+        self.assertFalse(self.calls)
+        self.assertEqual(self.setup_call("start")["state"], "ready")
+        self.store._write(lambda c: c.execute("UPDATE cloud_setup SET created=0 WHERE id=?", (self.data["ticket"],)))
+        self.assertEqual(self.setup_call("check")["code"], "setupExpired")
+
     def test_forgery(self):
         self.assertEqual(self.setup_call("check", provider="openai")["code"], "disabled")
         self.assertEqual(self.setup_call("check", model="-x")["code"], "chooseModel")

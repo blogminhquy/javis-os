@@ -14,6 +14,7 @@ import cloud_codex as codex
 import cloud_policy as policy
 import config
 import github_repos as repos
+import plan_accounts
 from cloud_store import Conflict, SETUP_TTL
 
 _slots = asyncio.Semaphore(2)
@@ -27,6 +28,8 @@ def _check(provider, model, account):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,159}", model):
         raise Conflict("chooseModel")
     m = config.read_settings().get("model", {})
+    if plan_accounts.has_extra(m, provider) and not plan_accounts.pick(m, provider):
+        raise Conflict("unavailable")
     if policy.account_ref(m, provider) != account:
         raise Conflict("account")
     try:
@@ -103,6 +106,8 @@ def _reserve(store, token, scope, remote, nonce):
 
 def _claim(c, remote):
     digest = hashlib.sha256(remote.encode()).hexdigest()
+    if c.execute("SELECT 1 FROM cloud_runs WHERE remote_id=? LIMIT 1", (remote,)).fetchone():
+        raise Conflict("sessionUsed")
     if not c.execute("INSERT OR IGNORE INTO cloud_claims VALUES(?)", (digest,)).rowcount:
         raise Conflict("sessionUsed")
 
@@ -126,11 +131,14 @@ def _matches(answer, scope, nonce):
 async def _test(binary, flag, scope, remote, nonce):
     from cloud_process import process
     # Do not include the expected git values, chat text, tokens or files in this check.
-    prompt = ("Read-only connection check. Use git rev-parse HEAD and determine the owner/repository "
-              "from the Git origin of the current project. Never print the full URL or credentials. "
-              "Do not read project files, change anything, or use MCP. Reply with exactly one plain line: "
-              f"JAVIS_{nonce} owner/repository full-40-character-HEAD-hash "
-              "(substitute the actual values, omit .git). If unavailable reply UNAVAILABLE.")
+    prompt = ("Use your shell tool now for a read-only Git check in the project checkout. "
+              "Run git rev-parse HEAD and git rev-parse --show-toplevel. Determine the GitHub "
+              "owner/repository from the checkout path /workspace/owner/repository or from "
+              "the Git origin (extract just owner/repository locally, omit .git). "
+              "Do not print credentials or URLs, read source files, change files or contact the network. "
+              "Reply with one plain line containing the actual values in this format: "
+              f"JAVIS_{nonce} owner/repository full-40-character-HEAD-hash. "
+              "If no shell is available reply NO_SHELL. If there is no checkout reply NO_PROJECT.")
     env = policy.profile(scope["provider"], scope["account"], dashboard=True)
     with tempfile.TemporaryDirectory(prefix="javis-check-") as cwd:
         env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
@@ -153,6 +161,8 @@ async def _test(binary, flag, scope, remote, nonce):
         parser.diagnostic(err)
         status, answer = parser.result(code)
         if status != "completed" or not parser.remote:
+            raise Conflict("providerCheck")
+        if answer.strip().upper() in ("NO_PROJECT", "NO_SHELL", "UNAVAILABLE"):
             raise Conflict("providerCheck")
         if not _matches(answer, scope, nonce):
             raise Conflict("wrongCheckout")

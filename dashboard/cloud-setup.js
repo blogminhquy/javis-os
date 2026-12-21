@@ -28,16 +28,17 @@
     d.onclose = () => d.remove();
     d.showModal();
     const key = storageKey + JSON.stringify(scope);
-    try { ticket ||= sessionStorage.getItem(key); } catch (_) {}
-    let revision = "", busy = false;
+    try { ticket = sessionStorage.getItem(key) || ticket; } catch (_) {}
+    let revision = "", sessionLink = "", busy = false;
     function renew() {
       ticket = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join("");
       try { sessionStorage.setItem(key, ticket); } catch (_) {}
     }
     if (!ticket) renew();
-    function link() {
+    function link(session = false) {
       const a = element("a", claude ? t("openClaude") : t("openCodex"));
       a.href = claude ? "https://claude.ai/code" : "https://chatgpt.com/codex/cloud/settings/general";
+      if (session && sessionLink) { a.href = sessionLink; a.textContent = t("open"); }
       a.target = "_blank"; a.rel = "noopener noreferrer";
       return a;
     }
@@ -71,7 +72,7 @@
         }
         area.append(start);
       } else if (state === "waiting") {
-        area.append(element("p", t("readReply")), link());
+        area.append(element("p", t("readReply")), link(true));
         const field = input("pasteReply");
         const confirm = button(t("confirmCloud"), () => request("confirm", {reply:field.value.trim()}), true);
         confirm.disabled = true;
@@ -86,7 +87,7 @@
         if (["login","account","unavailable","cli","chooseModel","model"].includes(error)) {
           area.append(button(t("openModels"), () => {
             d.close();
-            if (error === "chooseModel" || error === "model") window.JavisModelBar?.open();
+            if (error === "chooseModel" || error === "model") setTimeout(() => window.JavisModelBar?.open(), 0);
             else if (window.JavisNav?.go) window.JavisNav.go("models");
             else window.Alpine?.store("nav").go("models");
           }, true));
@@ -108,6 +109,9 @@
         const data = await response.json();
         if (!current() || !d.open) return d.close();
         if (!response.ok || !data.ok) throw Error(data.code || "network");
+        if (data.state === "waiting" && /^https:\/\/claude\.ai\/code\/(?:session|cse)_[a-zA-Z0-9_-]+\/?$/.test(extra.link)) {
+          sessionLink = extra.link;
+        }
         if (data.revision) revision = data.revision;
         if (data.state === "off") return finish("");
         if (data.state === "ready" && action !== "check") return finish(ticket);

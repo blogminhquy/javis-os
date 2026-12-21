@@ -88,6 +88,29 @@ class PolicyTests(unittest.TestCase):
             self.assertFalse(policy.valid_environment("openai-oauth", env))
         self.assertFalse(policy.valid_environment("anthropic-cli", scoped))
 
+    def test_claude_default_metadata_uses_native_home_only_for_status(self):
+        import os
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        def run(args, env, **kwargs):
+            if args[1] == "auth":
+                self.assertNotIn("CLAUDE_CONFIG_DIR", env)
+                self.assertEqual(env["HOME"], str(Path.home()))
+                self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+                out = '{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.com","orgId":"org"}'
+            else:
+                self.assertIn("CLAUDE_CONFIG_DIR", env)
+                out = "2.1" if "--version" in args else "--cloud --environment"
+            return SimpleNamespace(returncode=0, stdout=out)
+
+        with patch.dict(os.environ, JAVIS_CLAUDE_CLI="fixture", CLAUDE_CODE_OAUTH_TOKEN="fixture"), \
+             patch("claude_auth.che_do", return_value="token"), patch("subprocess.run", side_effect=run):
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            os.environ.pop("JAVIS_CLOUD_CLAUDE_LOGIN", None)
+            *_, owner = policy.probe("anthropic-cli", "main", dashboard=True)
+            self.assertEqual(owner, policy.principal("anthropic-cli", "org/owner@example.com"))
+
     def test_explicit_claude_cloud_login_keeps_local_auth_separate(self):
         from cloud_store import Conflict
         with patch.dict("os.environ", JAVIS_CLOUD_CLAUDE_LOGIN="1", CLAUDE_CODE_OAUTH_TOKEN="fixture",

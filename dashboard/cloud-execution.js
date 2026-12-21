@@ -34,6 +34,21 @@
   const label = v => t(v === "cloud" ? "cloudLabel" : "localLabel");
   const show = code => { status = code; render(); };
   const draftKey = () => "javis.execution.owner." + key();
+  // The first PUT can fail after the shell has already allocated a chat ID.
+  // Preserve the rejected draft across refreshes until a selection is explicitly saved.
+  const rejected = new Map();
+  function rejectedDraft() {
+    try { return rejected.get(key()) || JSON.parse(sessionStorage.getItem(draftKey() + ".rejected")); }
+    catch (_) { return rejected.get(key()); }
+  }
+  function keepRejected(value) {
+    if (value) rejected.set(key(), value);
+    else rejected.delete(key());
+    try {
+      if (value) sessionStorage.setItem(draftKey() + ".rejected", JSON.stringify(value));
+      else sessionStorage.removeItem(draftKey() + ".rejected");
+    } catch (_) {}
+  }
   function remember() {
     if (sid()) return;
     try {
@@ -62,6 +77,8 @@
       const info = await json("/github/execution" + params({provider: m.provider || "", model: m.model || "",
         repo: binding.full_name, branch: binding.base_ref || "", setup: binding.setup_id || ""}));
       if (n !== epoch || k !== key()) return;
+      const failed = sid() && rejectedDraft();
+      if (failed && binding.setup_id === failed.request.setup_id) info.reason ||= failed.code;
       cap = info; providers = info.providers; defaults = info.cloud_defaults || []; enabled = info.picker;
       render();
     } catch (_) { if (n === epoch) show("network"); }
@@ -111,7 +128,8 @@
         const state = await json(endpoint(sid()) + params({brain: brain(), cursor, after: last}));
         if (n !== epoch || k !== key()) return;
         if (cursor !== observed && state.run.run_id !== cursor) return;
-        binding = state.binding; gate = !!state.gate;
+        if (state.binding.full_name || state.binding.revision) keepRejected(null);
+        binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           run = {...state.run};
@@ -154,7 +172,7 @@
       if (id) {
         const result = await save(id, snapshot());
         if (k !== key()) return false;
-        binding = result;
+        keepRejected(null); binding = result;
       }
       render(); repaint(); return true;
     }).catch(async e => { if (k === key()) { await refresh(true); show(e.message); } return false; })
@@ -393,9 +411,19 @@
     if (sid() !== id) throw Error("stale");
     context = k; pending = true; ++epoch; loading = false;
     const {draftKey: oldKey, ...request} = data;
-    const selected = data.locked_at ? request : await save(id, request);
+    let selected;
+    try {
+      selected = data.locked_at ? request : await save(id, request);
+    } catch (e) {
+      if (k === key() && !request.revision && request.setup_id && request.effective_target === "cloud") {
+        keepRejected({request, code: e.message === "ref_changed" ? "stale" : "setupExpired"});
+        binding = request;
+        try { sessionStorage.removeItem(oldKey); } catch (_) {}
+      }
+      throw e;
+    }
     if (k !== key()) throw Error("stale");
-    binding = selected;
+    keepRejected(null); binding = selected;
     try { sessionStorage.removeItem(oldKey); } catch (_) {}
     render(); repaint(); return selected;
   }

@@ -43,6 +43,15 @@ class Conflict(Exception):
     """Only stable codes, never provider diagnostics."""
 
 
+def remember_pool_sessions(c):
+    # Older versions only recorded pool IDs in runs, which cascade on chat deletion.
+    rows = c.execute("SELECT DISTINCT r.remote_id FROM cloud_runs r JOIN cloud_bindings b "
+                     "ON r.binding_id=b.binding_id WHERE r.remote_id IS NOT NULL "
+                     "AND b.provider='anthropic-cli' AND b.env_ref GLOB 'ccpool_*'")
+    c.executemany("INSERT OR IGNORE INTO cloud_claims VALUES(?)",
+                  ((hashlib.sha256(remote.encode()).hexdigest(),) for remote, in rows))
+
+
 def claimed(store, remote):
     # Advisory only. accept() atomically claims the ID together with the first turn.
     digest = hashlib.sha256(remote.encode()).hexdigest()
@@ -212,6 +221,14 @@ class Execution:
                             (self.sid, self.owner, rid)).fetchone()
             if not run or (run["remote_id"] and fields.get("remote_id", run["remote_id"]) != run["remote_id"]):
                 raise Conflict("scope")
+            if not run["remote_id"] and fields.get("remote_id"):
+                pool = c.execute("SELECT 1 FROM cloud_bindings WHERE binding_id=? "
+                                 "AND provider='anthropic-cli' AND env_ref GLOB 'ccpool_*'",
+                                 (run["binding_id"],)).fetchone()
+                if pool:
+                    digest = hashlib.sha256(fields["remote_id"].encode()).hexdigest()
+                    if not c.execute("INSERT OR IGNORE INTO cloud_claims VALUES(?)", (digest,)).rowcount:
+                        raise Conflict("sessionUsed")
             seq = run["last_seq"]+1
             values = dict(fields, updated_at=time.time(), last_seq=seq)
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",

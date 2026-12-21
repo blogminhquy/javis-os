@@ -175,6 +175,13 @@ def probe(provider, account, *, dashboard=False):
     help_text = read("--help")
     if "--cloud" not in help_text.split() or "--environment" not in help_text.split():
         raise Conflict("cli")
+    # On a default install setting CLAUDE_CONFIG_DIR relocates .claude.json and hides
+    # the account metadata. Use the native layout for this status call only. The
+    # worker still uses the exact same credentials directory and an isolated HOME.
+    if (dashboard and account == plan_accounts.MAIN and not os.getenv("CLAUDE_CONFIG_DIR")
+            and Path(env["CLAUDE_CONFIG_DIR"]) == (Path.home() / ".claude").resolve()):
+        env = dict(env, HOME=str(Path.home()), USERPROFILE=str(Path.home()))
+        del env["CLAUDE_CONFIG_DIR"]
     auth = json.loads(read("auth", "status") or "{}")
     if not isinstance(auth, dict) or not auth.get("loggedIn") or auth.get("authMethod") != "claude.ai":
         raise Conflict("login")
