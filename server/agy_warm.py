@@ -218,11 +218,13 @@ def _write(proc, line: str) -> None:
 
 
 def _spawn(argv: list, cwd: str, env):
-    from claude_cli import _no_window
-    return subprocess.Popen(
+    from claude_cli import _no_window, _yield_cpu
+    proc = subprocess.Popen(
         argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, text=True,
         encoding="utf-8", errors="replace", bufsize=1, creationflags=_no_window(),
         start_new_session=(os.name != "nt"), env=env)
+    _yield_cpu(proc)
+    return proc
 
 
 async def open_process(argv: list, cwd: str, env, timeout: float = START_TIMEOUT_S):

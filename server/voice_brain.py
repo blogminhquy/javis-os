@@ -926,6 +926,7 @@ class GrokVoiceBrain(VoiceBrain):
             self.cli.mode = "suggest"
             self.cli.max_turns = 1
             self.cli.timeout = TURN_TIMEOUT_S
+            self.cli.yield_cpu = False   # spoken in real time: keeps the server's CPU priority
 
     async def stream(self, text: str, history: List[dict]) -> AsyncIterator[str]:
         self.last_used = time.time()
