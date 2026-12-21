@@ -2240,6 +2240,7 @@
       // model. Being the system assistant only drops Export and Delete; its Auto stays on (veAuto).
       host.innerHTML = '<div class="ws-form" id="wsAgentForm"></div><div class="ws-auto-block" id="wsAuto"></div>' +
         (item.system ? "" : '<div class="ws-acts"><button type="button" class="ws-btn" id="wsExport">' + esc(t("studio.export")) + '</button>' +
+        '<button type="button" class="ws-btn" id="wsDup">' + esc(t("ws.duplicate")) + '</button>' +
         '<button type="button" class="ws-btn danger" id="wsDel">' + esc(t("common.delete")) + '</button></div>');
       // MƯỢN chính trình sửa agent của Studio (studio.js), không dựng bản thứ hai: chọn model,
       // chọn skill, nhóm... đã nằm ở đó, chép lại là hai bản trôi lệch nhau ngay lần sửa đầu.
@@ -2250,6 +2251,16 @@
       veAuto(item);
       if (!item.system) {
         host.querySelector("#wsExport").onclick = function () { window.JavisStudio && window.JavisStudio.exportItem("agent", item.slug); };
+        // 2026-12-21: one press makes a copy (same role, skills, documents, model, settings; no chats) and opens it.
+        host.querySelector("#wsDup").onclick = async function () {
+          var nut = this; nut.disabled = true;
+          try {
+            var r = await api("/agents/duplicate", { method: "POST", body: fd({ slug: item.slug, brain: brain() }) });
+            if (r && r.ok && r.slug) { S.chon.agent = r.slug; await taiDanhSach(); chonSan(); veTrai(); chonMacDinh(); }
+            else alert((r && r.error) || t("ws.duplicate_fail"));
+          } catch (e) { alert(t("ws.duplicate_fail")); }
+          finally { nut.disabled = false; }
+        };
         host.querySelector("#wsDel").onclick = async function () {
           if (!confirm(t("studio.del_ag", { ten: item.name }))) return;
           await api("/agents/delete", { method: "POST", body: fd({ slug: item.slug, brain: brain() }) });

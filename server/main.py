@@ -13636,6 +13636,54 @@ async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = 
 
     return await asyncio.to_thread(_luu)
 
+AGENT_COPY_DROP = ("system", "pinned")    # never carried to a copy: the system mark and the pin on the Partners page
+
+
+def _agent_copy_meta(meta: dict, src_slug: str, new_slug: str, new_name: str) -> dict:
+    """Frontmatter of a duplicated assistant (2026-12-21): everything the owner set on the original (role, skills,
+    documents, links, model, thinking level, tags, voice), under a new name and slug. The picture is written out so the
+    copy looks the same (a default picture is drawn from the slug, which differs)."""
+    out = {k: v for k, v in dict(meta or {}).items() if k not in AGENT_COPY_DROP}
+    if str(out.get("name_en") or "").strip():
+        out["name_en"] = f"{str(out['name_en']).strip()} (copy)"
+    out.update({"type": "agent", "name": new_name, "slug": new_slug, "updated": _today(),
+                "avatar": agent_avatar.for_agent(meta, src_slug)})
+    return out
+
+
+@app.post("/agents/duplicate")
+async def duplicate_agent(slug: str = Form(...), brain: str = Form("brain")):
+    """Make a copy of an assistant: same role, instructions, skills, documents, links, model and settings, a new name
+    ending in "(bản sao)" / "(copy)". Chats, memory, jobs and team memberships are NOT copied: the copy is a new
+    assistant with its own history. Javis Core cannot be duplicated."""
+    if not skill_router.valid_file_slug(slug):
+        return JSONResponse({"ok": False, "error": "slug không hợp lệ"}, status_code=400)
+    if javis_core.is_core_slug(slug):
+        return _core_refusal()
+
+    def _copy():
+        with _AGENT_META_LOCK:
+            src = _agent_read_file(brain, slug)     # F1b: an inherited assistant can be copied into the sub brain
+            if not src:
+                return JSONResponse({"ok": False, "error": "not found"}, status_code=404)
+            meta, body = _read_md(src)
+            base_name = str((meta or {}).get("name") or slug).strip() or slug
+            new_name = f"{base_name} {localefmt.chu('(bản sao)', '(copy)')}"
+            base_slug = _ascii_slug(new_name) or f"{slug}-copy"
+            new_slug, n = base_slug, 2
+            while (javis_core.is_core_slug(new_slug) or (_agents_dir(brain) / f"{new_slug}.md").is_file()
+                   or _inherited_agent_file(brain, new_slug) is not None):
+                new_slug, n = f"{base_slug}-{n}", n + 1
+            if n > 2:
+                new_name = f"{new_name} {n - 1}"
+            path = _agents_dir(brain) / f"{new_slug}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_md(path, _agent_copy_meta(meta, slug, new_slug, new_name), body)
+            return {"ok": True, "slug": new_slug, "name": new_name}
+
+    return await asyncio.to_thread(_copy)
+
+
 @app.post("/agents/delete")
 async def delete_agent(slug: str = Form(...), brain: str = Form("brain")):
     # slug ghép thẳng vào tên file: phải hợp lệ, không thì `../x` xoá được file ngoài thư mục agents.

@@ -4293,6 +4293,8 @@
   "ws.err_session_slow": "Hội thoại mở lâu quá, bấm Thử lại",
   "ws.agent_settings": "Cài đặt cộng sự",
   "ws.wf_progress": "Tiến độ",
+  "ws.duplicate": "Nhân bản",
+  "ws.duplicate_fail": "Chưa nhân bản được cộng sự này. Thử lại sau.",
   "ws.edit_steps": "Sửa các bước",
   "ws.running_step": "Đang chạy · Bước {a}/{b}",
   "ws.done": "Đã hoàn tất",
