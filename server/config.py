@@ -1750,6 +1750,17 @@ def _load_sessions():
 SESSIONS = _load_sessions()
 
 
+# Called after every change of the session store (a session started, renewed or ended). Whoever follows sessions
+# past the request that carried the token registers here: session_sockets closes the open WebSockets of a session
+# that ended. A listener runs in the thread that changed the store and must be quick and never raise.
+_SESSION_LISTENERS = []
+
+
+def on_sessions_changed(listener):
+    if listener not in _SESSION_LISTENERS:
+        _SESSION_LISTENERS.append(listener)
+
+
 def _save_sessions():
     for k in list(SESSION_USERS):
         if k not in SESSIONS:
@@ -1759,6 +1770,11 @@ def _save_sessions():
             {k: ([v, SESSION_USERS[k]] if k in SESSION_USERS else v) for k, v in SESSIONS.items()}))
     except Exception:
         pass
+    for listener in list(_SESSION_LISTENERS):
+        try:
+            listener()
+        except Exception:  # noqa: BLE001 - a listener never stops a sign-in or a sign-out
+            pass
 
 
 def _other_user(user) -> str:
@@ -1893,6 +1909,19 @@ def valid_session(token):
     # A session of an account that was locked or removed is not a session. It is not deleted here: locking already
     # ends the sessions (accounts.set_status), and this line is what holds if the store was changed some other way.
     return account_usable(_key_user(key))
+
+
+def live_session_key(token) -> str:
+    """The store key of `token` when it is a valid session right now, else "". For code that follows a session
+    after the request that carried the token is over, without keeping the token (see session_key_alive)."""
+    return _session_key(token) if valid_session(token) else ""
+
+
+def session_key_alive(key) -> bool:
+    """Is the session stored under `key` (from live_session_key) still one. The same answer valid_session gives
+    for its token, but it reads only: nothing is removed or written, so it can be asked often."""
+    return (bool(key) and key in SESSIONS and not _key_expired(key, _time.time())
+            and account_usable(_key_user(key)))
 
 
 # Sliding expiry (2026-11-10). A session used to die exactly 30 days after login however often it was used, and the

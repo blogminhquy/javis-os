@@ -529,6 +529,9 @@ class BrowserPanel:
             if not path:
                 raise PanelError("missing", missing_reason())
             self._run = await self._launch(path, kind)
+            # The idle stop starts with the browser, not after this function returns: a later step that failed
+            # (tabs that could not be restored) left a running browser that nothing ever stopped (2026-12-21).
+            self._ensure_idle_task()
             print(f"{_LOG} started ({kind}, pid {self._run.proc.pid})", file=sys.stderr)
             asyncio.create_task(self._watch(self._run))
             try:

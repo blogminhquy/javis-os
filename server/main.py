@@ -145,6 +145,7 @@ import ops_index_watch   # keeps every brain's Javis/index.md current, cheaply
 import plugins_host   # hệ PLUGIN: thư mục Python thả vào, tự thêm tool/hook cho mọi engine qua hub
 import web_security   # chống CSRF-to-localhost + DNS-rebinding cho web API cục bộ
 import security_log   # account security log: sign-ins, account changes, outside edits (2026-11-09)
+import session_sockets  # an open WebSocket ends with the sign-in session that opened it (2026-12-21)
 import image_gen      # tạo ảnh bằng gói ChatGPT (OAuth) - Codex Responses + tool image_generation
 import media_gc       # dọn vùng cache media (attachments/ + inbox/) theo hạn tuổi + trần dung lượng
 import browser_downloads  # the Browser page's downloads in attachments/browser/ (kept out of media_gc)
@@ -738,6 +739,14 @@ app.add_middleware(_NenTinh, minimum_size=1024)
 # Every WebSocket handshake passes the same Origin/Host rules as HTTP writes (web_security.ws_decision).
 # The http middlewares below never see websocket scopes, and the WS routes only check a session when a
 # password is set, so without this a web page could open /ws/terminal on a default local install.
+# A socket is checked at the handshake only, so one opened by a session that has since ended (sign-out, device
+# removed, password changed, account locked, expiry) is closed from here: see session_sockets. Added before the
+# guard, so it sits inside it and only follows handshakes the guard let through. With sign-in off nothing is
+# followed, and a watched socket is left alone if sign-in is turned off later.
+app.add_middleware(session_sockets.SessionSockets,
+                   session_key=lambda connection: _socket_session_key(connection),
+                   alive=lambda key: not cfgmod.gate_active() or cfgmod.session_key_alive(key))
+cfgmod.on_sessions_changed(session_sockets.poke)
 app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active(),
                    network_request=lambda connection: _network_request(connection),
                    permit=lambda connection: _socket_permitted(connection))
@@ -25251,6 +25260,14 @@ def _socket_principal(ws) -> "identity.Principal":
     return identity.NOBODY if cfgmod.gate_active() else identity.owner("local")
 
 
+def _socket_session_key(connection) -> str:
+    """The session a socket handshake carries, as the store key session_sockets follows it by. "" when sign-in is
+    off or the cookie is not a live session: such a connection is not followed."""
+    if not cfgmod.gate_active():
+        return ""
+    return cfgmod.live_session_key(connection.cookies.get("javis_session", ""))
+
+
 def _socket_permitted(connection) -> bool:
     """May this WebSocket handshake go on to its route. Every socket route checks only that a session is valid, so
     an account that is not the owner is stopped here, by the class of the socket's route (access.py). The owner goes
@@ -29509,11 +29526,6 @@ async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Quer
         return
 
     q = phien.gan()
-    await ws.send_text(json.dumps({
-        "type": "hello", "session": phien.id, "che_do": phien.che_do,
-        "shell": Path(phien.argv[0]).name if phien.argv else "", "cwd": phien.cwd,
-        "song": phien.song(),
-    }))
 
     async def bom_ra():
         """Một chiều: hàng đợi của phiên -> trình duyệt.
@@ -29548,8 +29560,17 @@ async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Quer
         except Exception:
             pass
 
-    bom = asyncio.create_task(bom_ra_an_toan())
+    bom = None
     try:
+        # Inside the try since 2026-12-21: a page that left before this first send made it raise past the `finally`
+        # below, the viewer stayed attached for good, and the reaper never closed that shell (it only closes one
+        # nobody watches). Four of those filled every terminal slot until the server restarted.
+        await ws.send_text(json.dumps({
+            "type": "hello", "session": phien.id, "che_do": phien.che_do,
+            "shell": Path(phien.argv[0]).name if phien.argv else "", "cwd": phien.cwd,
+            "song": phien.song(),
+        }))
+        bom = asyncio.create_task(bom_ra_an_toan())
         while True:
             raw = await ws.receive_text()
             try:
@@ -29568,7 +29589,8 @@ async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Quer
     except Exception:
         pass
     finally:
-        bom.cancel()
+        if bom is not None:
+            bom.cancel()
         # CHỈ gỡ người xem: shell chạy tiếp để đổi trang/F5 không giết mất việc đang chạy.
         # Không ai quay lại trong terminal.REAP_GIAY thì vòng dọn sẽ đóng nó.
         phien.go_ra(q)
