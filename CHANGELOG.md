@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.782.3] - 2026-12-21
+### Cải thiện
+- **Thẻ cộng sự gọn hơn, không còn hàng chip tag dưới tên.** Muốn xem theo tag thì chọn tag ở ô lọc "Tất cả cộng sự" phía trên. Đủ tên tag vẫn đọc được khi rê chuột vào thẻ và trong nút (i).
+
 ## [0.782.2] - 2026-12-21
 ### Sửa lỗi
 - **Bản cài trên máy tính không còn tải lẻ từng phần lịch sử từ máy chủ phát hành.** Bộ cài Windows và macOS tải Javis ở dạng gọn, nên mỗi lần xem lại lịch sử thay đổi là hàng nghìn lượt tải nhỏ. Giờ Javis tự tải nốt phần còn thiếu một lần duy nhất (khoảng 100 MB, chạy ngầm vài phút sau khi khởi động), sau đó không cần hỏi máy chủ nữa. Bản Docker không bị ảnh hưởng.
