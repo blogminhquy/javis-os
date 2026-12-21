@@ -370,7 +370,10 @@ menu:
 
 - Chỉ plugin đi kèm app hoặc plugin của gói đã cài mới mở khoá được. Plugin toàn cục vẫn có mục của nó, nhưng ổ khoá ở yên.
 - Mục mở khoá đứng đúng chỗ mục có ổ khoá (cùng nhóm, cùng vị trí), nhóm khai trong `group` bị bỏ qua. Tên khác danh
-  sách `menu_unlocks` của `plugin_api.contract()` thì mất mục menu, plugin vẫn chạy.
+  sách `menu_unlocks` của `plugin_api.contract()` thì khoá này bị bỏ qua (có dòng báo lý do), mục vẫn hiện như mục
+  thường.
+- Nút nâng cấp chỉ trỏ tới javisos.com hoặc tên miền con của nó. Gói đã cài nhưng đang tắt thì trang hiện "đã cài",
+  kèm nút mở trang Gói.
 - Cần bản Javis có `unlocks` (bản phát hành sau 0.785.0); bản cũ hơn bỏ qua khoá này và vẫn hiện mục như mục thường.
 
 ## Javis Gate: AI bên ngoài nhắn vào khung chat (từ 0.440.0)
