@@ -261,7 +261,10 @@ OWNER_ONLY_TOOLS = frozenset({"javis_reply_policy", "javis_reply_policy_tune", "
                               "inbox_find", "inbox_reply",
                               # 2026-11-05 audit: adds an MCP server to the store EVERY brain shares and dials it
                               # at once. A customer must never plant a server in the owner's tool list.
-                              "javis_add_mcp"})
+                              "javis_add_mcp",
+                              # 2026-12-21: lists and reads workflow runs (their steps and outputs). A stranger
+                              # chatting with a bot must never read the owner's runs. Accounts were already refused.
+                              "javis_workflow"})
 
 # C6 (2026-12-20): of OWNER_ONLY_TOOLS, the ones an account that is not the owner may still get in its own turn: the
 # customer inbox tools, scoped per call to the channel accounts its permission provider granted (account_inbox.py).
