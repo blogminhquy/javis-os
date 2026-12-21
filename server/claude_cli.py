@@ -2014,6 +2014,15 @@ def codex_mcp_open_login_terminal(name):
 # việc nền chạy bằng ChatGPT trong Docker đều câm theo đúng kiểu này.
 _SANDBOX_HONG = re.compile(r"bwrap:|Failed to make / slave", re.I)
 
+
+def _codex_sandbox_failed(event: dict) -> bool:
+    item = event.get("item") or {}
+    if (event.get("type") != "item.completed" or item.get("type") != "command_execution"
+            or item.get("exit_code") == 0):
+        return False
+    return bool(_SANDBOX_HONG.search(str(item.get("aggregated_output") or item.get("error") or "")))
+
+
 _NOTE_SANDBOX_HONG = (
     "⚠ Javis tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trên máy này (hệ "
     "điều hành chặn user namespace, hay gặp trong container và trên Ubuntu 24.04), nên mọi lệnh đọc/ghi "
@@ -2635,18 +2644,16 @@ class CodexCLI:
                 yield {"type": "error", "content": item["__error__"],
                        "resume_failed": resume_requested and _looks_like_codex_resume_error(item["__error__"])}
                 continue
-            # Soi trên DÒNG THÔ: output của lệnh nằm rải trong nhiều khuôn item khác nhau tuỳ
-            # bản CLI, còn dấu vết của bwrap thì luôn đi qua đây nguyên văn.
-            if not sandbox_hong and isinstance(item, str) and _SANDBOX_HONG.search(item):
-                sandbox_hong = True
-                print(f"[codex sandbox] rào riêng của Codex không khởi động được "
-                      f"(sandbox={self.sandbox or 'bypass'}) - xem _NOTE_SANDBOX_HONG",
-                      file=sys.stderr)
             try:
                 ev = json.loads(item)
             except json.JSONDecodeError:
                 continue
             t = ev.get("type")
+            # A model quoting a bwrap error (or a successful command reading one
+            # from a log) is not evidence that this turn failed to start a sandbox.
+            if self.sandbox and not sandbox_hong and _codex_sandbox_failed(ev):
+                sandbox_hong = True
+                print(f"[codex sandbox] sandbox={self.sandbox} failed to start", file=sys.stderr)
             if t == "thread.started":
                 thread_id = ev.get("thread_id") or ""
                 if thread_id and "--ephemeral" not in args:
@@ -2719,8 +2726,14 @@ class CodexCLI:
                 # một bài dài model tự kể lại nỗi bối rối của nó, và không ai đọc ra được là
                 # phải đi sửa ở tầng container.
                 if sandbox_hong:
-                    final_text = ((final_text + "\n\n" if final_text else "")
-                                  + localefmt.chu(_NOTE_SANDBOX_HONG, _NOTE_SANDBOX_HONG_EN))
+                    note = localefmt.chu(_NOTE_SANDBOX_HONG, _NOTE_SANDBOX_HONG_EN)
+                    if self.sandbox == "read-only":
+                        note = localefmt.chu(
+                            "⚠ Codex không chạy được lệnh cục bộ trong sandbox chỉ đọc. Câu trả lời vẫn có thể "
+                            "dựa trên nội dung đã cung cấp. Những tệp cần đọc bằng lệnh đó chưa được kiểm tra.",
+                            "⚠ Codex could not run a local command in the read-only sandbox. The answer can "
+                            "still use the supplied context. Files that required that command remain unchecked.")
+                    final_text = (final_text + "\n\n" if final_text else "") + note
                 if "--ephemeral" in args:
                     try:
                         import usage_index

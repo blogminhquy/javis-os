@@ -1420,12 +1420,14 @@ class MessengerBot(HangLuot):
         if instagram and not instagram_of(self.account_id).get("on"):
             return
         chat = (IG_PREFIX + sender) if instagram else sender
-        if await asyncio.to_thread(self._stored, chat, mid):
-            return
+        # A slow inbox lookup may finish after the next message's lookup.
+        received_at = time.time()
         # Issue #2101: until the message is dispatched, a turn gathering this chat waits for it (its photo may still be
         # downloading, its voice being heard), so a burst of messages gets one reply.
         with self.arriving(chat):
-            await self._receive(ev, msg, mid, sender, chat, instagram, standby, filed_only)
+            if await asyncio.to_thread(self._stored, chat, mid):
+                return
+            await self._receive(ev, msg, mid, sender, chat, instagram, received_at, standby, filed_only)
 
     async def _is_late(self, client, ev, received_at: float) -> bool:
         """The webhook came LATE_REPLY_S after the customer wrote: Meta retrying after Javis was down. Only a dedicated
@@ -1445,10 +1447,10 @@ class MessengerBot(HangLuot):
             await self._graph_read(client, self.page_id, {"fields": "id"})
         return late()
 
-    async def _receive(self, ev, msg, mid, sender, chat, instagram, standby=False, filed_only=False):
+    async def _receive(self, ev, msg, mid, sender, chat, instagram, received_at, standby=False, filed_only=False):
         """One accepted customer message: who sent it, its text (attachments downloaded or heard), then the turn.
         `filed_only`: the bot is not running yet (`_WAITING`), so the message goes to the inbox with no turn."""
-        received_at = self.last_inbound = time.time()
+        self.last_inbound = max(received_at, self.last_inbound or 0)
         client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
         self._client = client
         late = await self._is_late(client, ev, received_at)
@@ -1791,6 +1793,7 @@ class MessengerBot(HangLuot):
                 from telegram_bot import CAU_LOI_NGUOI_THAT
                 reply = (CAU_LOI_NGUOI_THAT if self.giau_trang_thai else f"⚠ {type(e).__name__}: {e}")
             silent = False
+            segments = reply.get("_photo_segments") if isinstance(reply, dict) else None
             private_text = ""
             if isinstance(reply, dict):
                 files = reply.get("files") or []
@@ -1807,6 +1810,15 @@ class MessengerBot(HangLuot):
                 return
             if not self.giau_trang_thai:
                 reply = with_trace(reply, tools, time.monotonic() - t0)
+            if (files and self.giau_trang_thai and not is_comment_chat(chat) and
+                    isinstance(segments, list) and len(segments) == len(files) + 1):
+                for index, segment in enumerate(segments):
+                    if bot_split.joined(segment).strip():
+                        await self._send(client, chat, segment.strip())
+                    if index < len(files):
+                        photo = files[index]
+                        await self.send_file(photo["path"], photo.get("caption", ""), chat=chat)
+                return
             if str(reply or "").strip() or not files:
                 await self._send(client, chat, reply, mention=self._commenter(chat, meta))
             for f in files:

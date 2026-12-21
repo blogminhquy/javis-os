@@ -493,14 +493,16 @@ class HangLuot:
         """Issue #1873: a customer often sends a thought as several messages (an ad's prefilled question, then two
         quick-reply taps 12 seconds later). Answering the first at once sent two separate replies. Wait until the chat
         has been quiet for `wait` seconds, then answer everything in ONE turn, as personal Zalo has done since 0.128.0."""
-        task = asyncio.create_task(self._gather_then_answer(client, chat, text, meta, wait))
-        self._current[chat] = task
-        task.add_done_callback(lambda t, c=chat: self._xong_luot(client, c, t))
-
-    async def _gather_then_answer(self, client, chat, text, meta, wait):
+        # Publish the buffer before scheduling. Two lookups can finish in the same
+        # event-loop tick, before the gathering task has run its first instruction.
         now = time.monotonic()
         g = {"texts": [(arrival_key(meta), str(text or ""))], "meta": meta, "last": now, "start": now}
         self._gathering[chat] = g
+        task = asyncio.create_task(self._gather_then_answer(client, chat, g, wait))
+        self._current[chat] = task
+        task.add_done_callback(lambda t, c=chat: self._xong_luot(client, c, t))
+
+    async def _gather_then_answer(self, client, chat, g, wait):
         try:
             while True:
                 now = time.monotonic()
@@ -523,6 +525,7 @@ class HangLuot:
         """Dọn task đã xong (tránh phình theo thời gian) rồi chạy nốt phần đang xếp hàng."""
         if self._current.get(chat) is task:
             self._current.pop(chat, None)
+            self._gathering.pop(chat, None)  # also when cancelled before the coroutine started
         cho = self._cho.pop(chat, None)
         # Bị /stop cắt ngang thì bỏ luôn hàng chờ: người ta bảo dừng chứ không bảo trả lời tiếp.
         if task.cancelled() or self._stop:

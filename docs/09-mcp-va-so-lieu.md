@@ -266,3 +266,14 @@ Không đổi so với trước: hỏi trực tiếp trong chat ("hôm nay bán 
 - [Zalo Agent MCP](12-zalo.md) - đăng nhập QR, mười một tool và cách phân quyền.
 - [Trò chuyện & giọng nói](02-tro-chuyen-va-giong-noi.md) - hỏi số liệu bằng lời.
 - [Mức dùng: token & chi phí](23-muc-dung-token.md) - xem việc gọi công cụ đang đốt bao nhiêu.
+
+### Máy chủ MCP chỉ nhận đường dẫn quay về ngắn
+
+Nếu Javis chạy ngay trên máy mở trình duyệt và nhà cung cấp yêu cầu `/callback`, có thể đặt
+`JAVIS_MCP_SHORT_CALLBACK_HOSTS=mcp.spacemail.com` trong môi trường khởi động Javis.
+Dùng dấu phẩy để ngăn cách các tên máy chủ MCP chính xác. Khởi động lại Javis, mở trang
+trên `127.0.0.1` bằng đúng cổng của Javis rồi kết nối lại. Với cổng mặc định, Javis đăng ký
+`http://127.0.0.1:7777/callback` và dùng cùng địa chỉ khi xin quyền và đổi mã.
+
+Tùy chọn chỉ áp dụng cho kết nối OAuth tự khám phá. Đường dẫn ngắn chỉ nhận phiên đang chờ
+từ trình duyệt cục bộ. Để trống biến này để dùng đường dẫn mặc định `/connect/oauth/callback`.

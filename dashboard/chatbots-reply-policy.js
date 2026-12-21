@@ -96,9 +96,11 @@
     var soloSilent = false, d = null;
 
     async function tai() {
-      try { d = await api(base + "?limit=100" + (soloSilent ? "&only_silent=true" : "")); }
+      try { d = await api(base + "?limit=100" + (soloSilent ? "&only_silent=true" : "") +
+        (opts.convId ? "&conv_id=" + encodeURIComponent(opts.convId) : "")); }
       catch (e) { than.textContent = tt("rp.load_err") + " " + e.message; return; }
       ve();
+      return true;
     }
 
     // The judge only runs in groups for a bot in Auto-judge mode. Say so up front instead of an empty list nobody
@@ -112,27 +114,47 @@
 
     function chip(cls, text) { return '<span class="cb-rp-chip ' + cls + '">' + esc(text) + '</span>'; }
 
-    // Danh sách chủ bot (`trainer_ids`) chỉ lưu id người gửi. Tên đọc từ các quyết định đang tải; id chưa có tên
-    // (người không còn trong 100 tin gần nhất) vẫn hiện được để bỏ.
     function chuBot() { return (d.config && d.config.trainer_ids) || []; }
     function tenNguoi(sid) {
+      var person = (d.people || {})[sid] || {};
+      if (person.name && person.name !== sid) return person.name;
       var ds = d.decisions || [];
-      for (var i = 0; i < ds.length; i++) if (ds[i].sender_id === sid && ds[i].sender) return ds[i].sender;
+      for (var i = 0; i < ds.length; i++) {
+        var name = String(ds[i].sender || "").trim();
+        if (ds[i].sender_id === sid && name && name !== sid) return name;
+      }
       return tt("rp.owner_unknown");
+    }
+    function identity(sid) {
+      var p = (d.people || {})[sid] || {};
+      return (/^https:\/\//.test(p.avatar) ? '<img width="24" height="24" alt="" referrerpolicy="no-referrer" src="' +
+        esc(p.avatar) + '">' : "") + chip("", tenNguoi(sid)) + (p.account ? " · " + esc(p.account) : "") +
+        (p.level ? chip("", p.level === "full" ? tt("rp.full_private") : tt("rp.other_private", { level: p.level_label || p.level })) : "");
     }
     async function luuChu(ids) {
       await api("/chatbots/" + encodeURIComponent(bot.id) + "/update",
                 { method: "POST", body: fd({ reply_policy: JSON.stringify({ trainer_ids: ids }) }) });
-      await tai();
+      if (!await tai() || ids.length !== chuBot().length || ids.some(function (id) { return chuBot().indexOf(id) < 0; })) {
+        throw new Error(tt("rp.owner_failed"));
+      }
+      window.alert(tt("rp.owner_changed"));
     }
     function khoiChu() {
       var ids = chuBot();
       var h = '<div class="cb-rp-owners"><div class="cb-sub">' + esc(tt("rp.owner_lb")) + (ids.length ? infoBtn() : "") + '</div>';
+      h += '<div class="cb-hint">' + esc(tt("rp.role_hint")) + '</div>';
+      if (d.person) {
+        var sid = d.person;
+        h += '<div class="cb-rp-ownlist">' + identity(sid) +
+          (ids.indexOf(sid) >= 0 ? chip("ok", tt("rp.owner_badge")) :
+            chip("off", tt("rp.not_owner")) + '<button type="button" class="cb-rp-lnk rp-owner" data-sid="' +
+            esc(sid) + '">' + esc(tt("rp.is_owner")) + '</button>') + '</div>';
+      }
       // Chưa có chủ: MỘT đoạn nói rõ hệ quả và cách đặt. Có chủ: danh sách kèm một dòng ngắn (điện thoại không nên nhồi chữ).
       // 0.214.0: with owners, the note opens from (i); with none, the state and what to press stay open.
       h += ids.length
         ? '<div class="cb-rp-ownlist">' + ids.map(function (sid) {
-            return '<span class="cb-rp-own">' + chip("ok", tenNguoi(sid)) +
+            return '<span class="cb-rp-own">' + identity(sid) +
               ' <button type="button" class="cb-rp-lnk rp-unowner" data-sid="' + esc(sid) + '" title="' + esc(tt("rp.owner_remove_tip")) + '">' +
               esc(tt("rp.owner_remove")) + '</button></span>';
           }).join("") + '</div>' + infoBody(esc(tt("rp.owner_h")))
@@ -201,6 +223,9 @@
       });
       than.querySelectorAll(".rp-owner").forEach(function (b) {
         b.onclick = async function () {
+          var person = (d.people || {})[b.dataset.sid] || {};
+          if (!window.confirm(tt("rp.owner_confirm", { name: tenNguoi(b.dataset.sid) +
+              (person.account ? " · " + person.account : ""), id: b.dataset.sid, bot: bot.name }))) return;
           try { await luuChu(chuBot().concat([b.dataset.sid])); } catch (e) { window.alert(e.message); }
         };
       });

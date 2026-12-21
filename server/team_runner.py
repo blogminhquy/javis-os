@@ -2755,10 +2755,32 @@ class TeamRunner:
         after = self.sessions.last_message_id_by(sid, agent_key)
         # G1: without people's messages. An agent turn runs with the owner's rights; a person's words must not steer it.
         recent = self.sessions.team_messages_after(sid, 0, NEW_MSG_LIMIT, people=False)
-        # 0.436.0: a message that is also an input of this step is written once, in the Inputs part below (it used to be
-        # in the prompt twice, in full here). Only when the Inputs copy loses nothing: it fits the input cap, or the
-        # step's report stands in for it.
-        input_ids = {int(x) for x in ((step or {}).get("input_refs") or []) if str(x).isdigit()}
+        # #2592. Give explicit inputs priority over recent history. A result without a report
+        # can borrow up to the whole history budget so the next step reads its ending too.
+        inputs, input_ids = [], set()
+        history_space = NEW_MSG_CHARS
+        for ref in ((step or {}).get("input_refs") or []):
+            if not str(ref).isdigit() or int(ref) in input_ids:
+                continue
+            m = self.sessions.team_message(sid, int(ref))
+            if not m or m["author_kind"] not in AGENT_VISIBLE_AUTHORS:
+                continue
+            input_ids.add(int(ref))
+            who = "Chủ nhóm" if m["author_kind"] == "owner" else self._name(team, m["author_ref"])
+            content = str(m["content"] or "")
+            report = (m.get("meta") or {}).get("report")
+            if report and (report.get("summary") or report.get("files")):
+                body = team_step_report.input_text(content, report, INPUT_CHARS, m["id"])
+            else:
+                cap = INPUT_CHARS + history_space
+                body = content
+                if len(content) > cap:
+                    marker = f"\n[... tin #{m['id']}, lược phần giữa ...]\n"
+                    head = cap // 2
+                    tail = cap - head - len(marker)
+                    body = content[:head] + marker + content[-tail:]
+                history_space -= max(0, len(body) - INPUT_CHARS)
+            inputs.append(f"[#{m['id']} {who}] {body}")
         rendered, size = [], 0
         for m in reversed(recent):
             if m["author_kind"] not in AGENT_VISIBLE_AUTHORS:
@@ -2770,12 +2792,12 @@ class TeamRunner:
             mark = " mới" if int(m["id"]) > int(after) else ""
             content = str(m["content"] or "")
             report = (m.get("meta") or {}).get("report")
-            if int(m["id"]) in input_ids and (len(content) <= INPUT_CHARS or report):
+            if int(m["id"]) in input_ids:
                 content = "(nội dung ở phần Đầu vào bên dưới)"
             elif report:
                 content = team_step_report.input_text(content, report, INPUT_CHARS, m["id"])
             row = f"[#{m['id']}{mark} {who}] {content}"
-            if size + len(row) > NEW_MSG_CHARS:
+            if size + len(row) > history_space:
                 break
             rendered.append(row)
             size += len(row)
@@ -2810,15 +2832,6 @@ class TeamRunner:
                 lines.append(f"Bước của bạn: {ROLE_LABEL.get(step['kind'], step['kind'])}")
                 if step.get("brief"):
                     lines.append(f"Nội dung bước: {step['brief']}")
-                inputs = []
-                for ref in step.get("input_refs") or []:
-                    m = self.sessions.team_message(sid, int(ref)) if str(ref).isdigit() else None
-                    if m and m["author_kind"] in AGENT_VISIBLE_AUTHORS:
-                        who = "Chủ nhóm" if m["author_kind"] == "owner" else self._name(team, m["author_ref"])
-                        # 0.436.0: a long result with an end-of-step report is read as its summary and files.
-                        body = team_step_report.input_text(m["content"], (m.get("meta") or {}).get("report"),
-                                                           INPUT_CHARS, m["id"])
-                        inputs.append(f"[#{m['id']} {who}] {body}")
                 if inputs:
                     lines.append("Đầu vào:")
                     lines.extend(inputs)
@@ -3179,7 +3192,8 @@ class TeamRunner:
                 calls = getattr(ex, "team_tool_calls", None)
                 return {"status": "error", "error": msg[:500], "detail": detail[:500], "turn_id": turn_id,
                         "reason": kind, "tool_calls": calls if isinstance(calls, int) else None,
-                        "engine": prep["engine"]}
+                        "engine": getattr(ex, "team_quota", {}).get("provider") or prep["engine"],
+                        "team_quota": getattr(ex, "team_quota", {})}
             finally:
                 if ctx_tok is not None:
                     turn_context.reset(ctx_tok)

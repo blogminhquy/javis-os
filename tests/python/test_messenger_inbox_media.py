@@ -17,6 +17,33 @@ with tempfile.TemporaryDirectory() as state:
     import messenger_bot
     import zalo_attachments
 
+    async def ordered_reply():
+        import bot_images
+        root = Path(state)
+        for name in ("one.png", "two.png"):
+            (root / name).write_bytes(b"photo")
+        segments = []
+        text, files = bot_images.pick("A 10 ![a](one.png)\n[TACH_TIN]\nB 20 ![b](two.png)\n[TACH_TIN]\nSize?",
+                                      state, segments=segments)
+        answer = AsyncMock(return_value={"text": text, "files": files, "_photo_segments": segments})
+        bot = messenger_bot.MessengerBot({"page_id": "123", "access_token": "token"}, "", answer,
+                                         download_dir=root, giau_trang_thai=True)
+        sent = []
+
+        async def photo(path, caption, chat):
+            sent.append((Path(path).name, caption))
+            return True, ""
+
+        async def words(client, chat, value, **kw):
+            sent.append(value)
+            return {"ok": True}
+
+        bot._action, bot._send_one, bot.send_file = AsyncMock(), words, photo
+        await bot._handle_turn(None, "123", "products", {"chat_type": "private"})
+        assert sent == ["A 10", ("one.png", "a"), "B 20", ("two.png", "b"), "Size?"], sent
+
+    asyncio.run(ordered_reply())
+
     async def recordings():
         folder = Path(state) / "inbox" / "khach"
         folder.mkdir(parents=True, exist_ok=True)

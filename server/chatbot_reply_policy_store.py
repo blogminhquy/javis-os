@@ -205,6 +205,19 @@ def get_decision(decision_id: int) -> Optional[dict]:
         return _row(con.execute("SELECT * FROM decisions WHERE id=?", (int(decision_id),)).fetchone())
 
 
+def trainer_names(bot_id: str, sender_ids: list) -> dict:
+    """Most recent non-ID name per owner, independent of the panel's page and filters."""
+    if not sender_ids or not db_path().exists():
+        return {}
+    with _lock, _conn() as con:
+        rows = con.execute(
+            f"SELECT sender_id, trim(sender) AS name, max(id) FROM decisions WHERE bot_id=? "
+            f"AND sender_id IN ({','.join('?' * len(sender_ids))}) "
+            "AND trim(sender)<>'' AND trim(sender)<>sender_id GROUP BY sender_id",
+            (str(bot_id), *sender_ids))
+        return {r["sender_id"]: r["name"] for r in rows}
+
+
 def recent_decisions(bot_id: str, limit: int = 100, chat_id: str = "", only_silent: bool = False) -> List[dict]:
     q = "SELECT * FROM decisions WHERE bot_id=?"
     args: list = [str(bot_id)]

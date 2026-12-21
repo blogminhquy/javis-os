@@ -13,6 +13,7 @@ from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
 import os
 import sys
+import time
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -35,6 +36,7 @@ import config as cfgmod  # noqa: E402
 import model_routing as R  # noqa: E402
 import plan_accounts as P  # noqa: E402
 import team_engine  # noqa: E402
+import team_retry  # noqa: E402
 import team_runner as TR  # noqa: E402
 
 fails = []
@@ -189,6 +191,37 @@ res, err, ran = turn({"main": [{"type": "final", "content": "model not found", "
 check("an error that is not about quota does not move or rest anything",
       ran == ["main"] and isinstance(err, TR.EngineOutcomeError) and rested() == {"main": False, "acc_b": False},
       (ran, err, rested()))
+
+# #2548. A failed job step can retry on another compatible card right away.
+
+settings(extra_account=False)
+wake()
+codex, agy = "openai-oauth", "antigravity-cli"
+order = [CLAUDE, agy, codex]
+with patch.object(main, "_routing_connected_ids", return_value=order), \
+        patch.object(main, "_routing_order", return_value=order), \
+        patch.object(main, "_team_gate_support", side_effect=lambda p: {"ok": p != agy}), \
+        patch.object(main, "_route_ready", side_effect=lambda m, p: not main._pin_limited_until(p)):
+    res, err, ran = turn({"main": LIMIT_FINAL}, tool_turn=True)
+    check("the failed step knows a different card is ready",
+          getattr(err, "team_quota", {}).get("next") == main._route_name(agy), err)
+    check("gated step skips a ready provider without a gate",
+          main._team_main(cfgmod.read_settings(), tools=True, gated=True)["provider"] == codex)
+    now = time.time()
+    failed = {"status": "error", "detail": WEEKLY, "tool_calls": 0,
+              "team_quota": getattr(err, "team_quota", {})}
+    def retry(out):
+        return team_retry.plan(out, role="work", tool_roles=("work",), failures=1, provider=CLAUDE, now=now)
+    check("immediate retry on the next provider", 0 < retry(failed)["at"] - now < 10)
+    check("an action disallows provider changes", retry(dict(failed, tool_calls=1)) is None)
+    check("retry line names both cards", all(name in team_retry.reason_text(retry(failed), "A", WEEKLY)
+                                             for name in (main._route_name(CLAUDE), main._route_name(agy))))
+    main._PIN_LIMITED[codex] = now + 120
+    main._PIN_LIMITED[agy] = now + 300
+    res, err, ran = turn({"main": LIMIT_FINAL}, tool_turn=True)
+    failed["team_quota"] = getattr(err, "team_quota", {})
+    check("all providers out: earliest reset", retry(failed)["at"] == now + 120 + team_retry.LIMIT_GRACE_S)
+    wake()
 
 # ---- 8. Claude Code on an API key has no plan account to rotate ----------------------------------------------------
 wake()

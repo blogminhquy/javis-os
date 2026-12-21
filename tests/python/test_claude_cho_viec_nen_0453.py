@@ -112,6 +112,19 @@ def streamed(evs):
 
 
 async def main():
+    async def timed_out(q):
+        await q.put(task("slow"))
+        await q.put(sdk.UserMessage(content=[sdk.ToolResultBlock(tool_use_id="bash",
+            content="Command did not complete within its 120s timeout and was moved to the background")],
+            tool_use_result={"backgroundTaskId": "slow"}))
+        await q.put(answer("Ready"))
+        done = result("Ready")
+        done.stop_reason = "end_turn"
+        await q.put(done)
+    evs = await run_case(Client(timed_out))
+    check("a completed answer does not wait for an automatically backgrounded shell",
+          finals(evs)[-1]["content"] == "Ready")
+
     # 1. Claude Code carries on by itself once its background task is done.
     async def auto(q):
         await q.put(task("bg1"))

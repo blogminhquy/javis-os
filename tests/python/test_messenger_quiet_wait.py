@@ -105,6 +105,29 @@ async def burst(events, slow, gap=0.05, settle=0.7):
     return seen, left
 
 
+# The second message can finish the inbox deduplication check first.
+async def reordered_lookup():
+    import threading
+    seen, release = [], threading.Event()
+    bot = make_bot(seen)
+
+    def lookup(chat, mid):
+        if mid == "first":
+            release.wait(2)
+        else:
+            release.set()
+        return False
+
+    bot._stored = lookup
+    await asyncio.gather(bot._safe_event(ev("first", text="first")), bot._safe_event(ev("last", text="last")))
+    for task in list(bot._current.values()):
+        await task
+    check("lookup completion cannot reorder the answer", len(seen) == 1 and seen[0][0] == "first\nlast"
+          and seen[0][1]["message_id"] == "last", seen)
+
+
+asyncio.run(reordered_lookup())
+
 # ---- 1. a slow photo, then words ----------------------------------------------------------------------
 PHOTO = {"type": "image", "payload": {"url": "https://scontent.example/p1.jpg"}}
 seen, left = asyncio.run(burst([ev("m1", att=PHOTO), ev("m2", text="xem giúp em cái này")], slow=0.8))

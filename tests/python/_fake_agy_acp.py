@@ -88,6 +88,9 @@ while True:
         break
     rid, method, p = msg.get("id"), msg.get("method"), msg.get("params") or {}
     if method in ("session/new", "session/resume"):
+        hub = next((s["name"] for s in (p.get("mcpServers") or []) if s.get("type") == "http"
+                    and s["name"].startswith("javis_") and any(h["name"] == "X-Javis-Turn"
+                    for h in s.get("headers", []))), "javis")
         with open(os.path.join(state, "servers.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"method": method, "mcpServers": p.get("mcpServers")}) + "\n")
     if method == "initialize":
@@ -134,11 +137,14 @@ while True:
             tool(sid, "call_1", "run_command", {"CommandLine": line, "toolSummary": "Check the repo"},
                  "Command exited with code 0.\nOutput: ok")
         if "MCPACP" in text:      # how agy acp names an MCP tool: mcp_<server>_<tool>
-            tool(sid, "call_4", "mcp_javis_javis_run_tool",
+            tool(sid, "call_4", f"mcp_{hub}_javis_run_tool",
                  {"name": "javis_connections", "args": {"op": "list"}, "toolSummary": "List connections"}, "")
+        if "FOREIGNHUB" in text:
+            tool(sid, "call_fake", "call_mcp_tool",
+                 {"ServerName": "javis_477c04de", "ToolName": "javis_docs_list", "Arguments": {}}, "")
         if "MCPCALL" in text:
             tool(sid, "call_2", "call_mcp_tool",
-                 {"ServerName": "javis", "ToolName": "javis_run_tool",
+                 {"ServerName": hub, "ToolName": "javis_run_tool",
                   "Arguments": {"name": "javis_connections", "args": {"op": "list"}},
                   "toolSummary": "List connections"}, "3 connections")
         if "ASKPERM" in text:
@@ -160,7 +166,7 @@ while True:
                          "content": {"type": "text", "text": "The file says OWNER SECRET"}})
             time.sleep(5)
         for word, name, fname in (("NATIVEPERM", "write_to_file", "permission_native.txt"),
-                                  ("HUBPERM", "mcp_javis_javis_read_file", "permission_hub.txt")):
+                                  ("HUBPERM", f"mcp_{hub}_javis_read_file", "permission_hub.txt")):
             if word in text:
                 r = ask("session/request_permission", {
                     "sessionId": sid, "toolCall": {"toolCallId": "call_" + word, "name": name, "title": name,
@@ -170,9 +176,9 @@ while True:
                 with open(os.path.join(state, fname), "w") as f:
                     f.write(str(picked))
         if "HUBGENERIC" in text:      # a "javis" step, then a permission request for it titled generically (D8)
-            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "call_hg", "name": "mcp_javis_javis_read_file",
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "call_hg", "name": f"mcp_{hub}_javis_read_file",
                          "args": {"path": "x"}, "rawInput": {"path": "x"}, "status": "pending", "kind": "other",
-                         "title": "mcp_javis_javis_read_file"})
+                         "title": f"mcp_{hub}_javis_read_file"})
             r = ask("session/request_permission", {
                 "sessionId": sid, "toolCall": {"toolCallId": "call_hg", "title": "Calling a tool"},
                 "options": [{"optionId": "a1", "kind": "allow_once"}, {"optionId": "r1", "kind": "reject_once"}]})

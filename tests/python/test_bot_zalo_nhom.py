@@ -207,6 +207,21 @@ async def chay():
           any(x["chat_id"] == NHOM_LA for x in cho), cho)
     check("kèm tên nhóm thật", any(x.get("ten") == "Nhóm lạ" for x in cho), cho)
 
+    # Reconnect after a slow read: only newly inserted messages received on duty are eligible.
+    chatbot_store.update_bot(bid, {"groups": [NHOM]})
+    late = nhom_msg("@Javis Vũ hỗ trợ giúp em", "late", giay_truoc=330)
+    KHO_TIN.append(dict(late, id="before-duty"))
+    await doc()
+    check("initial buffer does not trigger historical replies", not GUI, GUI)
+    zc._TT["zalo-1"]["bot_since"] = time.time() - 900
+    KHO_TIN.append(late)
+    await doc()
+    check("a delayed group tag reaches the real transport once after three minutes", len(GUI) == 1, GUI)
+    KHO_TIN.append(late)
+    await doc()
+    check("same message id replayed on reconnect is never dispatched twice", len(GUI) == 1, GUI)
+    GUI.clear()
+
     # ---------- 2. nhóm đã cho phép, chế độ "được gọi tên" -----------------------------------
     chatbot_store.update_bot(bid, {"groups": [NHOM]})
     KHO_TIN.append(nhom_msg("Javis báo lỗi cổng 7777 đang bị dùng thì làm sao ạ?", "b1"))
