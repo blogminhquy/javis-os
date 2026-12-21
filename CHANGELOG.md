@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.774.1] - 2026-12-21
+### Sửa lỗi
+- **Mở Terminal trong Javis không còn làm treo cả máy chủ.** Trước đây việc mở shell chạy thẳng trên luồng chính của web và có thể kẹt vĩnh viễn khi một luồng khác đang giữ khoá đúng lúc đó: web không phản hồi, Docker báo unhealthy. Giờ shell được mở ở luồng riêng, theo cách không thể kẹt như vậy; Ctrl-C vẫn chạy như cũ.
+- **`javis-guard` tự khởi động lại Javis khi bị treo.** Container còn chạy nhưng unhealthy liên tục 2 phút là guard khởi động lại (tối đa một lần mỗi 15 phút). Máy cài từ trước cần Redeploy với file compose mới một lần để có guard mới.
+
 ## [0.774.0] - 2026-12-21
 ### Thêm mới
 - **Thành viên tự đặt việc nền.** Khi gói quản lý người dùng cho phép, người không phải chủ nhờ Javis trong chat đặt nhắc hẹn và việc một lần; ở mức cao hơn thì đặt cả việc lặp trong bộ não riêng của mình.
