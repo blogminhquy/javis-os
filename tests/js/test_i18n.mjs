@@ -222,7 +222,9 @@ const NGOAI_LE_DU_LIEU = {
   // 2026-12-13: five of console.js's seven lines (the changelog classifier) moved with the Updates page to
   // console-settings.js.
   "console-settings.js": { tran: 5, vi_sao: "từ khoá xếp loại nhật ký thay đổi (đọc tiêu đề mục trong CHANGELOG tiếng Việt)" },
-  "console.js": { tran: 2, vi_sao: "đơn vị thời gian người dùng gõ, tên danh mục làm khoá lọc, gập dấu" },
+  // 2026-12-21: one more (the folding of the share search) moved with the Sharing page to share-page.js, which
+  // writes the letters as \u escapes.
+  "console.js": { tran: 1, vi_sao: "đơn vị thời gian người dùng gõ, tên danh mục làm khoá lọc, gập dấu" },
   "packs.js": { tran: 11, vi_sao: "tên nhóm của kho gói là khoá lọc data-kho-nhom, nhãn hiện ra đã dịch qua tw()" },
   "ui-context.js": { tran: 4, vi_sao: "khối [NGỮ CẢNH GIAO DIỆN: ...] gửi cho AI, server đọc đúng các nhãn này" },
   "voice-adaptive-ui.js": { tran: 1, vi_sao: "regex bóc lời gọi \"javis ơi\" người dùng nói" },

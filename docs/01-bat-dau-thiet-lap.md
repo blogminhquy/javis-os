@@ -27,7 +27,7 @@ Sau khi thiết lập xong, các mục liên quan nằm trên rail điều hư�
 |---|---|---|
 | Kết nối | **Models** | Đổi model chính, đăng nhập/ngắt các nhà cung cấp (xem [Models & engine](10-models-va-engine.md)) |
 | Hệ thống | **Cài đặt** | Năm tab: Chung, Giọng nói, Linh vật, Mức dùng, Cập nhật |
-| Hệ thống | **Link chia sẻ** | Xem, sao chép và thu hồi liên kết công khai |
+| Làm việc | **Chia sẻ** | Mọi thứ đã chia cho người khác: link công khai, và thứ plugin chia cho team hay một người. Thu hồi ngay trên từng dòng |
 | Hệ thống | **Tài khoản** | Đổi mật khẩu, đăng xuất, tắt đăng nhập (xem [Bảo mật & tài khoản](14-bao-mat-tai-khoan.md)) |
 
 ## Cách dùng (từng bước)
@@ -86,7 +86,7 @@ Chi tiết đầy đủ về từng nhà cung cấp và model xem [Models & engi
 
 ## Trang Cài đặt: năm tab
 
-Mở **Cài đặt** (nhóm **Hệ thống** trên rail). Trang có năm tab: **Chung**, **Giọng nói**, **Linh vật**, **Mức dùng**, **Cập nhật**. Link chia sẻ và Tài khoản là hai mục riêng trên menu Hệ thống. Trên điện thoại, vuốt ngang hàng tab để xem các tab phía sau.
+Mở **Cài đặt** (nhóm **Hệ thống** trên rail). Trang có năm tab: **Chung**, **Giọng nói**, **Linh vật**, **Mức dùng**, **Cập nhật**. Tài khoản là mục riêng trên menu Hệ thống, Chia sẻ nằm trong nhóm Làm việc. Trên điện thoại, vuốt ngang hàng tab để xem các tab phía sau.
 
 ### Tab Chung: Hệ thống
 

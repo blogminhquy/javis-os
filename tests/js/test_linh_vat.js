@@ -158,9 +158,9 @@ check("ui_targets.py: bí danh 'tro ly' của NHÓM nay trỏ sang bo_nao", /"tr
 // ---- 7. Thanh bên gọn một tầng ----
 check("console.js: không còn nhóm tro_ly", !/id: "tro_ly"/.test(console_js));
 // 2026-11-05 (owner): Chat stands alone as the first rail row; the Brain group keeps home, files, learn.
-// 2026-12-13 (owner, rail regrouped after the redesign sample): the share links joined the Brain group.
-check("console.js: Chat đứng riêng ở đầu thanh bên, Bộ não còn home/files/learn và thêm share",
-  /const RAIL_TOP = \["chat"\];/.test(console_js) && /ids: \["home", "files", "learn", "share"\]/.test(console_js));
+// 2026-12-13: the share links joined the Brain group; 2026-12-21: Sharing moved on to the Work group.
+check("console.js: Chat đứng riêng ở đầu thanh bên, Bộ não còn home/files/learn",
+  /const RAIL_TOP = \["chat"\];/.test(console_js) && /ids: \["home", "files", "learn"\]/.test(console_js));
 check("i18n: không còn khoá nhóm tro_ly", vi["nav.group.tro_ly"] === undefined && en["nav.group.tro_ly"] === undefined);
 // 2026-11-05 (owner): "thay chữ đồ thị và biểu tượng đồ thị thành neural network (Mạng nơ-ron)".
 // 2026-12-13 (owner): the Vietnamese name is shortened to "Nơ-ron". Later the same day the English one became

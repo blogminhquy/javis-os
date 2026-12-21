@@ -952,6 +952,8 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .share-info { min-width: 0; flex: 1 1 260px; }
 .share-name { font-weight: 600; color: var(--text-hi); overflow-wrap: anywhere; }
 .share-path { font-size: 12px; color: var(--text2); margin-top: 2px; overflow-wrap: anywhere; }
+.share-to { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+.share-to .ic { width: 15px; height: 15px; flex: none; color: var(--text3); }
 .share-url { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--accent);
   overflow-wrap: anywhere; }
 .share-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--text2); }

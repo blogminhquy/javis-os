@@ -15529,6 +15529,28 @@ async def share_list(brain: str = Query("")):
                                   for b, t in zip(ds, ten)]}
 
 
+@app.get("/share/others")
+def share_others():
+    """What plugins shared with other people (share_sources.py), for the Sharing page next to the public links.
+    Plain `def`: loading the plugins and asking each source may block."""
+    import plugins_host
+    import share_sources
+    try:
+        plugins_host.ensure_shared_loaded()
+    except Exception as e:  # noqa: BLE001 - the sources already registered are still listed
+        print(f"[share] loading plugins failed: {type(e).__name__}: {e}", file=sys.stderr)
+    return {"ok": True, **share_sources.collect()}
+
+
+@app.post("/share/others/revoke")
+def share_others_revoke(body: dict = Body(...)):
+    """Stop sharing one item of a plugin's source. Plain `def` for the same reason as /share/others."""
+    import share_sources
+    ok = share_sources.revoke(str(body.get("source") or ""), str(body.get("id") or ""))
+    return {"ok": ok} if ok else JSONResponse({"ok": False, "error": localefmt.chu(
+        "Không thu hồi được, thử lại sau.", "Could not revoke it, try again later.")}, status_code=409)
+
+
 # 2026-11-13: the four public routes below are plain `def`, so FastAPI runs them on a worker thread. Each one looks
 # the link up, checks the file and reads or serves it; as `async def` all of that ran on the event loop, and readers
 # of a shared page froze the whole server whenever the disk stalled (GET /health/loop on the owner's VPS).

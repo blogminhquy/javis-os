@@ -647,6 +647,23 @@ class PluginContext:
         _PROVIDER_PLUGINS.add(self.slug)
         self.on_unload(lambda: access.clear_provider(self.slug))
 
+    def register_share_source(self, kinds, list_items: Callable, revoke: Callable) -> None:
+        """Show what this plugin shared with other people on the Sharing page (share_sources.py).
+
+        `kinds`: {kind id: label}, the label a key of this plugin's `strings` or plain text. `list_items()` returns
+        dicts with `id`, `kind`, `name`, `to` (whom it is shared with, in words) and optional `created` (epoch
+        seconds). `revoke(id)` returns True once the item is no longer shared. Both may block (they run on a worker
+        thread). One source per plugin; a second call replaces the first. Removed when the plugin is turned off or
+        uninstalled.
+
+        Only for a plugin that ships with Javis or came in an installed pack: a folder inside a brain can be written by
+        a model, and this list is where the owner checks what left the install."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may list shared items")
+        import share_sources
+        share_sources.register(self.slug, kinds, list_items, revoke)
+        self.on_unload(lambda: share_sources.unregister(self.slug))
+
     def accounts(self):
         """The account store (accounts.py), for the plugin that manages who else may use this Javis: `listed`, `get`,
         `create`, `rename`, `set_password`, `set_status`, `remove`, `set_temporary_password`, `must_change_password`,
@@ -1009,6 +1026,7 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
         _cache[k] = ent
         if dirs_vault_root is None:
             _settle_provider(plugins, shadowed)
+            _settle_share_sources(plugins, shadowed)
         return ent
 
 
@@ -1030,6 +1048,17 @@ def _settle_provider(plugins: List["LoadedPlugin"], shadowed: set) -> None:
             print(f"[plugins] '{holder}' is no longer loaded; its permission provider was removed", file=sys.stderr)
     except Exception as e:  # noqa: BLE001
         print(f"[plugins] cannot settle the permission provider: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _settle_share_sources(plugins: List["LoadedPlugin"], shadowed: set) -> None:
+    """Drop the share source of a plugin that was not loaded this time, for the reasons `_settle_provider` gives."""
+    try:
+        import share_sources
+        gone = share_sources.keep_only([lp.slug for lp in plugins], keep=shadowed)
+        for slug in gone:
+            print(f"[plugins] '{slug}' is no longer loaded; its shared items left the Sharing page", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001
+        print(f"[plugins] cannot settle share sources: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def ensure_shared_loaded() -> None:

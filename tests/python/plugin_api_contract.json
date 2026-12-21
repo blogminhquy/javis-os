@@ -61,6 +61,11 @@
    "provider",
    "kinds="
   ],
+  "register_share_source": [
+   "kinds",
+   "list_items",
+   "revoke"
+  ],
   "register_tool": [
    "name",
    "description",
