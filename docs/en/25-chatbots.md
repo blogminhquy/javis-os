@@ -208,29 +208,15 @@ The card also warns when **the bot's Agent is gone** (you deleted it or changed 
 
 ## How many tokens a bot costs
 
-A bot **does not go through** the Optimised and Ultra-saving levels on the Usage page. That is deliberate, not an omission: those levels exist to trim CLAUDE.md, MEMORY.md and the tool specification table, **three things a bot never had**.
+A dedicated bot turn can include Agent instructions, chat history, customer information, applicable rules, document excerpts and tool results. Check **Usage** for token counts by provider and model.
 
-Measured on a sample brain, the fixed part of each turn:
-
-| Route | Fixed tokens |
-|---|---|
-| Dashboard chat, Full level | ~8,900 |
-| Dashboard chat, Ultra-saving | ~460 |
-| **A dedicated bot** | **~20** |
-
-The rest of a bot turn is the documents it looked up, which is the answer itself, not overhead. In other words a bot is already lighter than the deepest saving level, so pushing it through those two layers would only make it **heavier**.
-
-On the line under an answer and in the measurement table, a bot turn shows as **"Dedicated bot"**. Before 0.23.1 it was lumped into "Full", the exact opposite of the truth, since this is the cheapest route in the system.
-
-A bot still counts towards **Usage** like any other turn, under the provider and model actually running.
-
-Do not confuse a bot with **your own Telegram channel**: that channel *does* go through the two saving levels (since 0.24.0), because your Javis really does have a CLAUDE.md and a MEMORY.md to trim. A bot has nothing to trim.
+**To reduce the text sent each turn**, keep the role and mandatory rules in the Agent instructions. Javis sends those instructions in full each turn. Attach price lists, catalogs and FAQs as separate files under **Assistant documents**. Use a heading for each product and put its code alongside its price, unit and conditions.
 
 ## What the bot answers from
 
-Every time someone asks, Javis **looks up documents in the bot's brain first**, takes the few best-matching passages, then puts them straight into that turn's prompt.
+Before the bot replies, Javis runs a keyword search across documents the bot can access. It selects up to four relevant passages with a combined limit of 5,000 characters of content, excluding headings and source paths. For long passages, Javis favors an excerpt around the matching terms.
 
-That differs from "the bot has permission to read the brain". Permission to read does not mean it will read: the model can answer straight from its general knowledge, the sentence flows just as confidently, and **you cannot tell from the outside**. So Javis looks up first rather than leaving that decision to the model.
+For example, when a customer asks for the price of SP9482, Javis prioritizes a passage matching that product code. If the terms of sale are missing, a bot with **Reads documents** access can look them up. This limits how much reference material enters the chat. Reuse of earlier instructions depends on the provider's prompt cache.
 
 ### Google Docs and Google Sheets linked from the Agent (from 0.84.10)
 
@@ -283,13 +269,11 @@ Chosen in the **What the bot may do** field when creating or editing a bot. The 
 
 At Read only, Javis searches the documents **by keyword** before each turn and hands the bot the few best chunks. That keeps the bot from making things up, but it misses when a customer uses other words than the document: the document says "refund" and the customer types "money back", nothing matches, and the bot stays silent or says it has no information.
 
-The **Reads documents** level keeps that pre-search and gives the bot three tools to read its brain **itself**, the way the main Javis reads its notebook:
+The **Reads documents** level adds three read-only tools. Javis instructs the bot to stop once it has enough evidence.
 
-- **Search** the documents, retrying with other words when the first try finds nothing.
-- **List** the documents with their section titles, to pick the right one.
-- **Open** a whole document.
-
-The bot is told: when a question needs specific information the pre-search did not find, search first, and only say there is no information after searching properly.
+- `javis_docs_search` finds passages by product code or keyword. The bot can try alternative wording.
+- `javis_docs_list` lists documents and section titles to help pick a file.
+- `javis_docs_read` opens a selected file to check additional conditions, up to 20,000 characters of content.
 
 **The reply judge sees the table of contents too.** At the other levels, a message nobody addressed to the bot that misses the keyword search is silenced straight away. At this level the judge reads the bot's table of contents and decides whether the message fits a topic, so different wording no longer silences the bot for nothing.
 

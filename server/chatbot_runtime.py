@@ -229,10 +229,10 @@ TÀI LIỆU, nên lượt này hãy nói bạn chưa có thông tin thay vì tr�
 _TU_MO_TAI_LIEU = """
 ## Tự tra tài liệu
 
-Bạn có công cụ javis_docs_search, javis_docs_list và javis_docs_read để tự tìm và mở tài liệu trong
-brain của bạn. Phần tra sẵn chỉ khớp theo chữ nên hay sót khi khách dùng chữ khác tài liệu. Câu hỏi
-cần thông tin cụ thể mà phần tra sẵn không có thì PHẢI tự tìm trước (thử vài cách gọi khác, xem danh
-sách tài liệu), rồi mới trả lời theo tài liệu đã mở.{chat}
+Nếu phần tra sẵn chưa đủ để trả lời thông tin cụ thể, bạn PHẢI tự tìm trước khi trả lời.
+Ưu tiên javis_docs_search với mã sản phẩm hoặc từ khóa cụ thể. Thử cách gọi khác nếu cần.
+Dùng javis_docs_list để xem mục lục. Chỉ dùng javis_docs_read khi cần đọc thêm điều kiện
+trong một tài liệu đã chọn. Khi đã đủ căn cứ thì dừng tra cứu và trả lời theo tài liệu.{chat}
 """
 _TU_MO_CHAT = " Đã tìm kỹ mà vẫn không có thì nói bạn chưa có thông tin, không trả lời bằng kiến thức chung."
 
