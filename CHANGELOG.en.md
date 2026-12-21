@@ -8,6 +8,18 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.779.0] - 2026-12-21
+### Added
+- Set separate bot hours for each weekday. In private Messenger and Zalo OA chats in AI mode, opt into an off-hours reply after a customer has waited for staff.
+- See dates while scrolling. Agent discussions default to chat-specific rules and distinguish private chat access from permission to teach the bot in groups.
+- Local MCP sign-in can use a short callback path for selected hosts.
+### Fixed
+- Messenger bots preserve the order of text and photos. Bots can combine new messages before sending when no tool ran during composition.
+- Reports with a deduplication key track each delivery channel separately. Javis retries eligible Telegram reports after connection failures.
+- Personal Zalo can handle delayed messages after reconnecting. Update Pancake Chat to 1.4.0 to distinguish groups, staff and automated messages.
+- Antigravity isolates permissions between turns and checks account availability. Teams retain more context and select a compatible model on quota exhaustion.
+- Claude Code can finish a reply when a timed-out command automatically moves to the background. Ollama Local retries an empty streamed reply after a tool call.
+
 ## [0.778.0] - 2026-12-21
 ### Improved
 - **The interface no longer slows down with background work.** On a machine with few cores (a 2-core VPS, say), many engines and background jobs running together made every click wait in line for the CPU, and a chat could fail to open. The engines (Claude Code, Codex, Grok, Antigravity), the shell commands they run and scheduled scripts now step back from the CPU in favour of the web server. Background work hardly slows down, since it only yields at the moment the interface needs the CPU. Works on Linux and macOS, for processes started after the update. The engine that answers in a voice call keeps its priority.
