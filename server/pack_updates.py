@@ -166,6 +166,13 @@ async def check() -> Optional[dict]:
     d = await packs_store.lay()
     if not d.get("ok") or d.get("stale"):
         return None
+    # 2026-12-21: a locked menu item whose owner pressed "Tell me when it is out" rings once its pack is listed
+    # (locked_slots.py). Same catalog, no extra fetch.
+    try:
+        import locked_slots
+        locked_slots.on_catalog(d.get("packs") or [])
+    except Exception as e:  # noqa: BLE001 - never stops the update notice
+        print(f"[pack updates] locked slots: {type(e).__name__}: {e}", file=sys.stderr)
     return notify(find_updates(d.get("packs") or [], pack_install.doc_so()))
 
 

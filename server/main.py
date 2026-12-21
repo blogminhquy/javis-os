@@ -143,6 +143,7 @@ import pack_vault     # 27/11/2026: an assistant a pack installs gets a model (A
 import cred_exchange   # đổi credential hộ user (vd App Password -> Google master token) khi đấu
 import ops_index_watch   # keeps every brain's Javis/index.md current, cheaply
 import plugins_host   # hệ PLUGIN: thư mục Python thả vào, tự thêm tool/hook cho mọi engine qua hub
+import locked_slots   # 2026-12-21: locked menu items for paid features, and their intro page state
 import web_security   # chống CSRF-to-localhost + DNS-rebinding cho web API cục bộ
 import security_log   # account security log: sign-ins, account changes, outside edits (2026-11-09)
 import session_sockets  # an open WebSocket ends with the sign-in session that opened it (2026-12-21)
@@ -25900,7 +25901,27 @@ async def ui_plugin_menu(request: Request):
         items = [it for it in items
                  if plugins_host.http_cong_khai(it["path"], "GET")
                  or (who.known and access.allowed(who, access.PLUGIN, kind="route", method="GET", path=it["path"]))]
-    return {"items": items}
+        # Locked items (locked_slots.py) are the owner's only: an account never sees one.
+        return {"items": items, "locked": []}
+    # 2026-12-21: the slots no loaded plugin unlocks, with the state of their intro page (Store cache, no network).
+    locked = await asyncio.to_thread(locked_slots.locked, items)
+    return {"items": items, "locked": locked}
+
+
+@app.post("/ui/locked-slots/notify")
+async def ui_locked_slot_notify(request: Request):
+    """"Tell me when it is out" on a locked item's page (locked_slots.py): remembered in the owner's settings; the Store
+    update check rings the bell once the pack is listed. Owner only (route_access.json)."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    slot = str((body or {}).get("slot") or "") if isinstance(body, dict) else ""
+    if not locked_slots.known(slot):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Không có mục này.", "No such item.")},
+                            status_code=400)
+    await asyncio.to_thread(locked_slots.set_notify, slot, True)
+    return {"ok": True, "slot": slot, "notify": True}
 
 
 def _member_brains_sync(user_id) -> dict:

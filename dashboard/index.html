@@ -93,7 +93,7 @@
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
   <link rel="stylesheet" href="/static/style.css?v=192">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=151">
+  <link rel="stylesheet" href="/static/console.css?v=152">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -794,11 +794,13 @@
                  được dựng lại vì khoá :key="g.label" đổi khi từ điển về; khối "solo:chat" (Trò chuyện trên đầu,
                  0.480.0) có khoá cố định nên giữ nguyên chữ vẽ lúc từ điển chưa về: rail hiện `page.chat.label`
                  sau khi cập nhật (khách báo 05/11/2026). Đọc i18nTick ở đây để mọi mục tự vẽ lại khi đổi chữ. -->
+            <!-- 2026-12-21: a locked item (server/locked_slots.py) is dimmer and carries a lock at its right edge. -->
             <template x-for="it in g.items" :key="it.id">
-              <button class="rail-item" :class="{ active: $store.nav.active === it.id }"
+              <button class="rail-item" :class="{ active: $store.nav.active === it.id, locked: !!it.locked }"
                       @click="$store.nav.go(it.id)" :title="($store.nav.i18nTick, it.label)" :data-page="it.id">
                 <span class="rail-ico" x-html="($store.nav.i18nTick, it.icon)"></span>
                 <span class="rail-lbl" x-text="($store.nav.i18nTick, it.label)"></span>
+                <span class="rail-lock" x-show="it.locked" aria-hidden="true" x-html="it.locked ? $store.nav.lockIcon : ''"></span>
                 <span class="rail-dot" x-show="$store.nav.unread[it.id]" role="img"
                       :aria-label="($store.nav.i18nTick, t('nav.unread'))" :title="($store.nav.i18nTick, t('nav.unread'))"></span>
               </button>
@@ -1149,6 +1151,10 @@
  "share": [
   "/static/share-page.js?v=1"
  ],
+ "locked": [
+  "/static/locked-page.css?v=1",
+  "/static/locked-page.js?v=1"
+ ],
  "visuals": [
   "/static/chat-card.js?v=3",
   "/static/chat-controls.js?v=1"
@@ -1158,7 +1164,7 @@
   "/static/setup.js?v=4"
  ],
  "bellpanel": [
-  "/static/bell-panel.js?v=3"
+  "/static/bell-panel.js?v=4"
  ],
  "chatjump": [
   "/static/chat-search-jump.js?v=1"
@@ -1303,7 +1309,7 @@
   <script src="/static/auto-domain.js?v=1"></script>
   <script src="/static/i18n/index.js?v=3"></script>
   <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
-  <script src="/static/rail-layout.js?v=3"></script>
+  <script src="/static/rail-layout.js?v=4"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>
   <script src="/static/vendor/lucide-icons.js?v=21"></script>
@@ -1472,7 +1478,7 @@
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=226"></script>
+  <script src="/static/console.js?v=227"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=5"></script>
@@ -1480,7 +1486,7 @@
   <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
   <link rel="stylesheet" href="/static/star-nudge.css?v=3">
   <script src="/static/star-nudge.js?v=2"></script>
-  <script src="/static/notifications.js?v=21"></script>
+  <script src="/static/notifications.js?v=22"></script>
   <script src="/static/rail-unread.js?v=1"></script>
   <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
        (setOrbState -> JavisPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->

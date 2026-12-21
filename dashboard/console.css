@@ -120,6 +120,13 @@ body.in-console .hud-actions { display: none; }
    the row, the same red as the unread dot on a chat in the history; on a folded group's header too. */
 .rail-dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--red); }
 .rail-grp-lbl .rail-dot { margin-right: 4px; }
+/* 2026-12-21: a locked item for a paid feature (server/locked_slots.py): dimmer than its neighbours, a small lock at the
+   right edge. A tap opens its intro page; it is never a dead row. */
+.rail-item.locked .rail-ico, .rail-item.locked .rail-lbl { opacity: 0.7; }
+.rail-item.locked:hover .rail-ico, .rail-item.locked:hover .rail-lbl,
+.rail-item.locked.active .rail-ico, .rail-item.locked.active .rail-lbl { opacity: 1; }
+.rail-lock { flex: none; margin-left: auto; line-height: 0; color: var(--text3); opacity: 0.8; }
+.rail-lock svg { width: 15px; height: 15px; }
 .rail-item:hover { color: var(--text); background: var(--surface-2); }
 .rail-item.active { color: var(--accent); background: var(--accent-wash-2); }
 .rail-item.active::before {
@@ -646,6 +653,7 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
   }
   .rail.collapsed .rail-item { justify-content: center; padding: 9px 0; gap: 0; }
   .rail.collapsed .rail-item .rail-lbl { display: none; }       /* giấu chữ, chỉ còn icon */
+  .rail.collapsed .rail-item .rail-lock { display: none; }
   .rail.collapsed .rail-item .rail-dot { position: absolute; top: 6px; right: 12px; margin: 0; } /* chấm nằm ở góc icon */
   .rail.collapsed .rail-brand-text { display: none; }           /* thu gọn: chỉ còn dấu ấn, chữ không vừa */
   .rail.collapsed .rf-meta { display: none; }                   /* giấu version/tác giả cho vừa bề ngang hẹp, chỉ còn nút */

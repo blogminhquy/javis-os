@@ -166,8 +166,19 @@
   // it always was.
   let _railPlugins = [];
   const _pluginRailItems = {};
+  // 2026-12-21: the owner's locked items for paid features (server/locked_slots.py, rail-layout.js lockedItems). A tap
+  // opens the slot's intro page (locked-page.js); a plugin item that unlocks the slot takes its place.
+  let _railLocked = [];
+  const _lockRailItems = {};
   function railItem(id) {
     if (RAIL_BY_ID[id]) return RAIL_BY_ID[id];
+    const l = _railLocked.find(x => x.id === id);
+    if (l) {
+      if (!_lockRailItems[id] || _lockRailItems[id].src !== l) {
+        _lockRailItems[id] = { id, src: l, locked: true, icon: ic(l.icon), get label() { return t(`lock.${this.src.slot}.label`); } };
+      }
+      return _lockRailItems[id];
+    }
     const p = _railPlugins.find(x => x.id === id);
     if (!p) return null;
     if (!_pluginRailItems[id] || _pluginRailItems[id].src !== p) {
@@ -197,7 +208,7 @@
   function railGroupIds(useOrder = true) {
     const L = typeof window !== "undefined" ? window.JavisRailLayout : null;
     if (!L) return RAIL_GROUPS.map(g => ({ id: g.id, ids: (g.ids || []).filter(pageOpen) }));
-    const base = L.groupIds(RAIL_GROUPS, _railPlugins);
+    const base = L.groupIds(RAIL_GROUPS, _railPlugins, isMember() ? [] : _railLocked);
     const out = useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;
     return isMember() ? L.memberGroups(out) : out;
   }
@@ -280,15 +291,20 @@
     } catch (e) { return; }
     _railTick();
   }
-  async function loadPluginMenu() {
+  let _pluginMenuP = null;
+  function loadPluginMenu() { return (_pluginMenuP = _loadPluginMenu()); }
+  async function _loadPluginMenu() {
     const L = window.JavisRailLayout;
     if (!L) return;
-    let raw = [];
+    let raw = [], locked = [];
     try {
       const r = await fetch("/ui/plugin-menu", { credentials: "same-origin" });
-      raw = r.ok ? ((await r.json()) || {}).items : [];
+      const d = r.ok ? ((await r.json()) || {}) : {};
+      raw = d.items || [];
+      locked = d.locked || [];
     } catch (e) { return; }
     _railPlugins = L.pluginItems(raw);
+    _railLocked = isMember() ? [] : L.lockedItems(locked, _railPlugins);
     _railPlugins.forEach(p => { try { if (window.JavisI18n && JavisI18n.addStrings) JavisI18n.addStrings(p.strings); } catch (e) {} });
     try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {}
   }
@@ -321,7 +337,7 @@
   function groupLabelOf(id) {
     if (RAIL_TOP.includes(id)) return "";   // a top row belongs to no group: leave the open group as it is
     if (["pet", "usage", "logs", "runtime"].includes(id)) id = "settings";
-    const p = _railPlugins.find(x => x.id === id);
+    const p = _railPlugins.find(x => x.id === id) || _railLocked.find(x => x.id === id);
     const g = RAIL_GROUPS.find(gr => (p ? gr.id === p.group : (gr.ids || []).includes(id)));
     return g ? g.label : (RAIL_GROUPS.find(gr => gr.id === "bo_nao") || RAIL_GROUPS[0] || {}).label || "";
   }
@@ -375,6 +391,27 @@
     window.addEventListener("javis-theme-change", passTheme);
     _pageLeave = () => { window.removeEventListener("javis-theme-change", passTheme); el.classList.remove("cview-flush"); };
   }
+
+  // 2026-12-21: a locked item's intro page (locked-page.js, lazy group "locked"): what the paid feature does and either
+  // "Tell me when it is out" or "Upgrade". Pure intro, no permission screen. Once a plugin unlocks the slot, its own
+  // page opens instead (an old link, a bell notice).
+  async function renderLockPage(el, id) {
+    const gen = _renderGen;
+    if (_pluginMenuP) { try { await _pluginMenuP; } catch (e) {} }
+    if (gen !== _renderGen) return;
+    const slot = String(id).slice(5);
+    const opener = _railPlugins.find(p => p.unlocks === slot);
+    if (opener) { Alpine.store("nav").go(opener.id); return; }
+    const item = _railLocked.find(x => x.id === id);
+    if (!item || !window.JavisLockedPage) {
+      el.innerHTML = '<div class="plugin-gone">' + esc(window.t("lock.gone")) + "</div>";
+      return;
+    }
+    window.JavisLockedPage.render(el, item, {
+      back: () => Alpine.store("nav").go(_pagePrev && _pagePrev !== id && _pagePrev !== OWNER_ONLY_PAGE ? _pagePrev : "chat"),
+    });
+  }
+  let _pagePrev = "";
 
   // Trang tách từ Studio cũ - render container rồi gọi loader trong studio.js (window.JavisStudio).
   const STUDIO_PAGES = ["skills"];
@@ -657,6 +694,7 @@
       const leave = _pageLeave; _pageLeave = null;
       if (start != null) saveViewport(store.active, body());
       if (leave) { try { leave(); } catch (e) {} }   // dọn trang cũ trước khi thay nội dung
+      if (store.active !== id) _pagePrev = store.active;
       // (Trước 0.12.4 ở đây còn một nhát thu lớp chat phóng to. Lớp nổi đó đã bỏ - phóng to
       // giờ là chuyển hẳn sang trang Trò chuyện, và _pageLeave ở trên đã trả node về HUD.)
       store.active = id;
@@ -869,11 +907,13 @@
   };
   // C6: a member's Chatbot page is member-inbox.js.
   Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
+  // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
+  const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
   document.addEventListener("pointerover", (e) => {
     const b = e.target && e.target.closest ? e.target.closest(".rail-item[data-page]") : null;
-    const nhom = b && NHOM_TRANG[b.dataset.page];
+    const nhom = b && pageGroupsOf(b.dataset.page);
     if (nhom && window.JavisNapCham && !window.JavisNapCham.daXong(nhom)) window.JavisNapCham.cho(nhom);
   }, { passive: true });
   // Tab Hội thoại cần chọn khi conversations.js còn chưa nạp (navigateTo("chatbots") lúc đầu): renderPage chọn hộ sau khi nạp.
@@ -975,7 +1015,8 @@
     _renderGen++;   // đổi trang → vô hiệu mọi render async đang dở (guard bổ sung cho renderer đã có)
     // 0.417.0: code của trang này có thể chưa nạp (nap-cham.js). Chờ ĐỦ nhóm rồi mới vẽ; trong lúc chờ mà người dùng đã
     // sang trang khác thì dừng hẳn, đừng vẽ (renderWorkspace mượn khung chat: vẽ vào trang đã tháo là mất khung chat).
-    const nhomCan = NHOM_TRANG[id];
+    // A locked item's page ("lock:<slot>") is drawn by locked-page.js (pageGroupsOf; inline here for the node tests).
+    const nhomCan = NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
     if (nhomCan && window.JavisNapCham) {
       const gen = _renderGen;
       // 2026-11-09: the page's code is still on its way: the shared "Loading..." look, not the placeholder that read
@@ -994,6 +1035,7 @@
     if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
+    if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
     if (id === "resources") {
       if (!window.JavisResources) {
         el.innerHTML = placeholder(id, window.t("res.error"));
@@ -4844,6 +4886,7 @@
       set openGroup(label) { const g = railGroupByLabel(label); if (g && this.opened !== g.id) this.setOpen(g.id); },
       collapsed: (() => { try { return localStorage.getItem("javis_rail_collapsed") === "1"; } catch (e) { return false; } })(),
       collapseIcon: COLLAPSE_ICON,
+      lockIcon: ic("lock"),   // the lock at the right edge of a locked item (2026-12-21)
       // Alpine không biết từ điển i18n đổi (nó là object thuần), nên phải có một biến
       // ĐẾM phản ứng để đá vào getter. Thiếu nó thì đổi ngôn ngữ xong rail vẫn chữ cũ
       // cho tới khi F5 - một kiểu hỏng nhìn như "lưu không ăn".
