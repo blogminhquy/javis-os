@@ -23,11 +23,23 @@ How
   between groups: there the nice value of a process says nothing against a process of ANOTHER group, only the
   group's own value does. Written only when the engine's group is not the server's own group.
 
+Two things the first call cannot settle where the kernel groups sessions, so a small watcher thread repeats the walk
+every few seconds for as long as an engine it lowered is alive (`sweep()`):
+
+- a command the engine starts later in a session of its OWN (a shell tool usually does) gets a new group at the normal
+  value, whatever its threads inherited;
+- an unprivileged process may write one group value per 100 ms on the whole machine; a second write inside that
+  window is refused, so two engines started together would leave the second group as it was.
+
+The watcher only ever looks at processes that are still the very ones it was given (same pid AND same start time).
+Without session groups (macOS, a kernel built without them) inheritance covers everything and no thread is started.
+
 No `preexec_fn` (unsafe in a server with threads) and no wrapper command: the call is made after the process exists.
 POSIX only; on Windows every function is a safe no-op. Never raises: failing to lower a priority must not fail a turn.
 
 NOT lowered, on purpose: the server, the tunnel that carries its traffic, MCP servers it runs itself, and the engine
-of a voice call (its answer is spoken in real time).
+of a voice call (its answer is spoken in real time; Grok Build runs a call through the ordinary `GrokCLI`, which
+therefore carries a `yield_cpu` switch the call turns off).
 
 Claude runs through the Agent SDK, which starts the CLI itself, and `claude_sdk_engine.py` is a pinned source (its hash
 is part of a qualification record), so nothing can be added inside it. `install()` wraps `ClaudeSDK.query` from the
@@ -39,13 +51,21 @@ setting: there is nothing here an owner needs to choose.
 from __future__ import annotations
 
 import os
-from typing import List
+import threading
+import time
+from typing import Dict, List, Optional, Tuple
 
 DEFAULT_NICE = 10
 MAX_PASSES = 4          # thread sweeps per process before giving up on a process that keeps starting threads
 MAX_PROCESSES = 200     # processes handled in one call (the engine plus what it already started)
 SCAN_EVENTS = 50        # events of a Claude turn during which its client is still looked for
 _MARK = "_cpu_yield"
+SWEEP_S = 5.0           # how often the watcher repeats the walk while a lowered engine is alive
+MAX_WATCHED = 500       # engines watched at once; beyond that the oldest are let go
+
+_WATCH_LOCK = threading.Lock()
+_watched: Dict[int, str] = {}    # engine pid -> its start time, so a reused pid is never mistaken for it
+_watcher: Optional[threading.Thread] = None
 
 
 def nice_value() -> int:
@@ -98,35 +118,126 @@ def _lower_threads(pid: int, nice: int) -> bool:
     return reached
 
 
+def _identity(pid: int) -> Optional[Tuple[int, str]]:
+    """(parent pid, start time) of `pid` from /proc, or None when it cannot be read."""
+    with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as f:
+        rest = f.read().rsplit(")", 1)[1].split()
+    return int(rest[1]), rest[19]
+
+
 def _is_our_child(pid: int) -> bool:
     """`pid` was started by this process. Without /proc (macOS) there is no cheap way to ask, so it is taken on trust."""
     try:
-        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as f:
-            return int(f.read().rsplit(")", 1)[1].split()[1]) == os.getpid()
+        return _identity(pid)[0] == os.getpid()
     except FileNotFoundError:
         return not os.path.isdir("/proc/self")
-    except (OSError, ValueError, IndexError):
+    except (OSError, ValueError, IndexError, TypeError):
         return False
 
 
-def _autogroup(pid: int) -> str:
+def _autogroup(pid: int) -> Tuple[str, int]:
+    """(group name, group nice) of `pid`, or ("", 0) where the kernel has no session groups."""
     try:
         with open(f"/proc/{pid}/autogroup", encoding="ascii") as f:
-            return f.read().split()[0]
-    except (OSError, IndexError):
-        return ""
+            parts = f.read().split()          # "/autogroup-123 nice 0"
+        return parts[0], int(parts[-1])
+    except (OSError, IndexError, ValueError):
+        return "", 0
 
 
-def _lower_autogroup(pid: int, nice: int) -> None:
-    """The session group of `pid` at `nice`, unless it is the server's own group (that would lower the server)."""
-    group = _autogroup(pid)
-    if not group or group == _autogroup(os.getpid()):
+def _groups_on() -> bool:
+    """The kernel shares the CPU between session groups here, so a group value has to be kept up (see the watcher)."""
+    try:
+        with open("/proc/sys/kernel/sched_autogroup_enabled", encoding="ascii") as f:
+            return f.read().strip() == "1" and bool(_autogroup(os.getpid())[0])
+    except OSError:
+        return False
+
+
+def _lower_autogroup(pid: int, nice: int, own: str) -> None:
+    """The session group of `pid` at `nice`, unless it is the server's own group `own` (that would lower the server)."""
+    group, now = _autogroup(pid)
+    if not group or group == own or now >= nice:
         return
     try:
         with open(f"/proc/{pid}/autogroup", "w", encoding="ascii") as f:
             f.write(str(nice))
     except OSError:
-        pass
+        pass   # refused (one write per 100 ms for an unprivileged process) or gone: the watcher comes back to it
+
+
+def _lower_tree(pid: int, nice: int) -> bool:
+    """`pid` and everything it has started so far. True when the process itself was reached."""
+    own = _autogroup(os.getpid())[0]
+    todo, seen, ok = [pid], set(), False
+    while todo and len(seen) < MAX_PROCESSES:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        reached = _lower_threads(cur, nice)
+        if cur == pid:
+            ok = reached
+        _lower_autogroup(cur, nice, own)
+        todo += _children(cur)
+    return ok
+
+
+def sweep() -> int:
+    """One pass of the watcher: the walk again for every engine still alive. Returns how many are still watched."""
+    nice = nice_value()
+    with _WATCH_LOCK:
+        items = list(_watched.items())
+    for pid, started in items:
+        try:
+            who = _identity(pid)
+            alive = who is not None and who[0] == os.getpid() and who[1] == started
+        except (OSError, ValueError, IndexError):
+            alive = False
+        if alive and nice:
+            try:
+                _lower_tree(pid, nice)
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            with _WATCH_LOCK:
+                if _watched.get(pid) == started:
+                    del _watched[pid]
+    with _WATCH_LOCK:
+        return len(_watched)
+
+
+def _watch_loop() -> None:
+    global _watcher
+    while True:
+        time.sleep(SWEEP_S)
+        try:
+            left = sweep()
+        except Exception:  # noqa: BLE001
+            left = 0
+        with _WATCH_LOCK:
+            if not left and not _watched:
+                _watcher = None
+                return
+
+
+def _watch(pid: int) -> None:
+    """Keep an engine's later sessions and refused group writes in step, where the kernel groups sessions."""
+    global _watcher
+    if not _groups_on():
+        return
+    try:
+        started = _identity(pid)[1]
+    except (OSError, ValueError, IndexError, TypeError):
+        return
+    with _WATCH_LOCK:
+        _watched.pop(pid, None)
+        _watched[pid] = started
+        for old in list(_watched)[:max(0, len(_watched) - MAX_WATCHED)]:
+            del _watched[old]
+        if _watcher is None:
+            _watcher = threading.Thread(target=_watch_loop, name="cpu-yield", daemon=True)
+            _watcher.start()
 
 
 def lower(pid) -> bool:
@@ -141,17 +252,9 @@ def lower(pid) -> bool:
     try:
         if not _is_our_child(pid):
             return False   # a pid that is not ours (it ended and the number was reused) is never touched
-        todo, seen, ok = [pid], set(), False
-        while todo and len(seen) < MAX_PROCESSES:
-            cur = todo.pop()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            reached = _lower_threads(cur, nice)
-            if cur == pid:
-                ok = reached
-            _lower_autogroup(cur, nice)
-            todo += _children(cur)
+        ok = _lower_tree(pid, nice)
+        if ok:
+            _watch(pid)
         return ok
     except Exception:  # noqa: BLE001 - a priority is never worth a failed turn
         return False

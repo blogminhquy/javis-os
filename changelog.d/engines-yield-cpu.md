@@ -1,5 +1,5 @@
 ---
-bump: patch
+bump: minor
 title: The dashboard stays responsive while engines and background work are busy
 ---
 ## vi

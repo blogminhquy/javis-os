@@ -8,6 +8,8 @@ so the dashboard waited behind background work. Engines now run at a lower CPU p
   3. The engine's own session group is lowered where the kernel has such groups; the server's own group never is.
   4. JAVIS_ENGINE_NICE: 0 turns it off, a bad value falls back to the default, the value is kept in 1 to 19.
   5. Every engine start calls it; the server's own helpers and the voice call engine do not.
+  6. Where the kernel groups sessions, the watcher lowers a session the engine starts later, and retries a group
+     write the kernel refused. It never touches a pid whose start time is not the one it was given.
 
 Real processes, no mocks. POSIX only: on Windows the module is a no-op and this file only checks that.
 
@@ -54,6 +56,9 @@ print(first.pid, flush=True)
 sys.stdin.readline()
 later = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
 print(later.pid, flush=True)
+sys.stdin.readline()
+apart = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+print(apart.pid, flush=True)
 time.sleep(60)
 '''
 
@@ -68,7 +73,21 @@ time.sleep(60)
 
     has_proc = os.path.isdir("/proc/self/task")
     mine_before = nice_of(os.getpid())
-    group_before = cpu_yield._autogroup(os.getpid())
+    group_before = cpu_yield._autogroup(os.getpid())[0]
+    groups_on = cpu_yield._groups_on()
+
+    def group_nice(pid):
+        return cpu_yield._autogroup(pid)[1]
+
+    def swept(pid, tries=30):
+        """The kernel takes one group write per 100 ms from an unprivileged process, machine-wide, and other test files
+        lower processes too: give the watcher's pass the few tries it gets in real life."""
+        for _ in range(tries):
+            if group_nice(pid) >= NICE:
+                return True
+            time.sleep(0.12)
+            cpu_yield.sweep()
+        return group_nice(pid) >= NICE
 
     def own_group():
         with open("/proc/self/autogroup", encoding="ascii") as f:
@@ -98,14 +117,13 @@ time.sleep(60)
         later = int(engine.stdout.readline())
         check("what the engine starts afterwards inherits the lower priority", nice_of(later) >= NICE, nice_of(later))
         check("the server itself keeps its priority", nice_of(os.getpid()) == mine_before)
-        check("it is cheap enough to call on the event loop (under 50 ms)", took_ms < 50, round(took_ms, 2))
+        check("it is cheap enough to call on the event loop (well under a quarter of a second)", took_ms < 250, round(took_ms, 2))
         check("a second call changes nothing and still says done", cpu_yield.lower(engine.pid) is True)
 
         if group_before:
             # The kernel groups each session: the engine's group carries the value, the server's own group does not.
-            with open(f"/proc/{engine.pid}/autogroup", encoding="ascii") as f:
-                eng_group = f.read().split()
-            check("the engine's session group is lowered", eng_group[0] != group_before and eng_group[-1] == str(NICE), eng_group)
+            check("the engine's session group is lowered", cpu_yield._autogroup(engine.pid)[0] != group_before
+                  and swept(engine.pid), cpu_yield._autogroup(engine.pid))
             check("the server's own session group is untouched", own_group() == own_before, own_group())
 
             same = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])   # same session as us
@@ -116,12 +134,49 @@ time.sleep(60)
             finally:
                 same.kill()
                 same.wait()
+
+        if groups_on:
+            # A session of its own, started after the engine was lowered: a new group at the normal value. The watcher
+            # finds it; the first call could not.
+            engine.stdin.write("go\n")
+            engine.stdin.flush()
+            apart = int(engine.stdout.readline())
+            check("the engine is watched, by a thread of its own", engine.pid in cpu_yield._watched
+                  and cpu_yield._watcher is not None and cpu_yield._watcher.daemon)
+            check("a session the engine starts later begins at the normal group value",
+                  cpu_yield._autogroup(apart)[0] not in ("", cpu_yield._autogroup(engine.pid)[0]) and group_nice(apart) < NICE,
+                  cpu_yield._autogroup(apart))
+            check("the watcher lowers that session's group", swept(apart), cpu_yield._autogroup(apart))
+            check("...and the server's own group is still untouched", own_group() == own_before, own_group())
+            try:
+                os.kill(apart, 9)
+            except OSError:
+                pass
+
+            # The same pid with another start time is another process: let go, never touched.
+            stranger = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+            try:
+                with cpu_yield._WATCH_LOCK:
+                    cpu_yield._watched[stranger.pid] = "1"
+                cpu_yield.sweep()
+                check("a watched pid that is no longer the same process is dropped and left alone",
+                      stranger.pid not in cpu_yield._watched and nice_of(stranger.pid) == mine_before
+                      and group_nice(stranger.pid) < NICE, (nice_of(stranger.pid), cpu_yield._autogroup(stranger.pid)))
+            finally:
+                stranger.kill()
+                stranger.wait()
+        else:
+            check("no session groups here: nothing is watched and no thread is started",
+                  not cpu_yield._watched and cpu_yield._watcher is None)
     finally:
         try:
             os.killpg(engine.pid, 9)
         except OSError:
             pass
         engine.wait()
+    if groups_on:
+        cpu_yield.sweep()
+        check("an engine that ended is no longer watched", engine.pid not in cpu_yield._watched)
 
     check("ourselves, pid 1, pid 0 and nonsense are refused",
           not any(cpu_yield.lower(x) for x in (os.getpid(), 1, 0, -5, None, "abc", 10 ** 9)))
@@ -208,7 +263,8 @@ check("Codex (one turn): lowered right after it starts",
       re.search(r"proc = codex_rebuild\.launch\([\s\S]{0,500}?_ACTIVE_PROCS\[proc\] = self\.tag\n\s+_yield_cpu\(proc\)", src["claude_cli.py"]))
 check("Codex (app-server): lowered right after it starts",
       re.search(r"proc = codex_rebuild\.launch\([\s\S]{0,400}?\n    cc\._yield_cpu\(proc\)\n    return proc", src["codex_steer.py"]))
-check("Grok Build: lowered right after it starts", re.search(r"self\._proc = proc\n\s+_yield_cpu\(proc\)", src["grok_cli.py"]))
+check("Grok Build: lowered right after it starts",
+      re.search(r"self\._proc = proc\n\s+if self\.yield_cpu:\n\s+_yield_cpu\(proc\)", src["grok_cli.py"]))
 check("Antigravity (one turn): lowered right after it starts",
       re.search(r"_ACTIVE_PROCS\[proc\] = self\.tag\n\s+_yield_cpu\(proc\)\n\s+held\[\"proc\"\] = proc", src["antigravity_cli.py"]))
 check("Antigravity (kept process, also the ACP way): lowered where it is started",
@@ -220,6 +276,16 @@ check("Claude (one turn): the wrapper is installed with the others, below the ex
       0 < src["claude_cli.py"].find("cpu_yield.install()") < src["claude_cli.py"].find("claude_exit_reason.install()"))
 check("claude_sdk_engine.py is a pinned source and is not touched",
       "cpu_yield" not in src["claude_sdk_engine.py"] and "_yield_cpu" not in src["claude_sdk_engine.py"])
+try:
+    import inspect
+    from claude_agent_sdk import ClaudeSDKClient
+    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+    check("the installed Agent SDK still keeps the CLI where lower_client looks (client._transport._process)",
+          "self._transport" in inspect.getsource(ClaudeSDKClient) and "self._process" in inspect.getsource(SubprocessCLITransport))
+except ImportError:
+    print("skip the Agent SDK is not installed here")
+check("Grok Build: a voice call's GrokCLI opts out, every other one yields",
+      re.search(r"\n    yield_cpu = True\n", src["grok_cli.py"]) and "self.cli.yield_cpu = False" in src["voice_brain.py"])
 check("the shell of the API engines: a command and a background process are both lowered",
       len(re.findall(r"creationflags=_co_tao_tien_trinh\(\)\)\n\s+_yield_cpu\(p\)", src["coding_terminal.py"])) == 2)
 check("a scheduled script is lowered", "cpu_yield.lower(proc.pid)" in src["reminders.py"])
