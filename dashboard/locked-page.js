@@ -11,7 +11,8 @@
 (function () {
   "use strict";
   const K = () => window.JavisConsoleKit || {};
-  const esc = (s) => (K().esc ? K().esc(s) : String(s == null ? "" : s));
+  const esc = (s) => (K().esc ? K().esc(s) : String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
   const ic = (n, o) => (typeof window.ic === "function" ? window.ic(n, o) : "");
   const t = (k, p) => window.t(k, p);
   // What each slot's page says. Keys under lock.<slot>. in dashboard/i18n.

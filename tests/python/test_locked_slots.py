@@ -49,7 +49,11 @@ def check(name, cond, detail=""):
 m, why = pm.menu_of({"menu": {"label": "Staff", "icon": "users", "unlocks": "staff"}})
 check("1. a known slot is taken", m and m.get("unlocks") == "staff" and not why, (m, why))
 m, why = pm.menu_of({"menu": {"label": "Staff", "icon": "users", "group": "viec", "unlocks": "staff"}})
-check("1. the item sits in the slot's group whatever group says", m and m["group"] == "he_thong", m)
+_routes = [{"path": "", "methods": ("GET",), "public": False}]
+check("1. the item sits in the slot's group whatever group says",
+      pm.item("biz", m, {}, _routes)["group"] == "he_thong", m)
+check("1. ...and without the unlock it keeps its own group",
+      pm.item("biz", {k: v for k, v in m.items() if k != "unlocks"}, {}, _routes)["group"] == "viec")
 for bad, label in [("payroll", "an unknown slot"), ("Staff", "a slot in the wrong case"), (["staff"], "a list"),
                    ({"id": "staff"}, "a mapping"), (1, "a number")]:
     got, why = pm.menu_of({"menu": {"label": "x", "icon": "users", "unlocks": bad}})

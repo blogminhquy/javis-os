@@ -124,7 +124,6 @@ def menu_of(manifest) -> Tuple[Optional[dict], str]:
         if not isinstance(unlocks, str) or unlocks.strip() not in LOCKED_SLOTS:
             return None, "menu.unlocks: one of " + ", ".join(LOCKED_SLOTS)
         out["unlocks"] = unlocks.strip()
-        out["group"] = LOCKED_SLOTS[out["unlocks"]]["group"]
     return out, ""
 
 
@@ -162,12 +161,13 @@ def item(slug: str, menu: Optional[dict], strings: dict, routes) -> Optional[dic
              for lang, table in (strings or {}).items()}
     label = menu["label"]
     has_key = any(label in table for table in (strings or {}).values())
+    # An item that unlocks a slot stands in the slot's group and spot, whatever `group` says.
     slot = LOCKED_SLOTS.get(menu.get("unlocks") or "")
     unlock = {"unlocks": menu["unlocks"], "after": slot["after"]} if slot else {}
     return {
         "id": ID_PREFIX + slug,
         "slug": slug,
-        "group": menu["group"],
+        "group": slot["group"] if slot else menu["group"],
         "icon": menu["icon"],
         "path": f"/ext/{slug}/" + page,
         "label": label,
