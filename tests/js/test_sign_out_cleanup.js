@@ -12,7 +12,10 @@
      behind, and other keys stay;
    - a message that lands after the sign-out, in the same tab before its document is replaced, stores nothing;
    - a second tab stores nothing either and reloads; what it stored in the instant before it heard is removed;
-   - with localStorage full the tab that signed out still stores nothing afterwards;
+   - with localStorage full the tab that signed out still stores nothing afterwards, and with it nearly full the
+     other tabs still hear (the keys go before the mark is written);
+   - the set-password page of its own fetches the step when its sign-out is pressed;
+   - a second tab whose IndexedDB never answers still reloads;
    - a tab that hears late (frozen by the phone) reloads without removing what a newer sign-in has kept since;
    - a page loaded after the sign-out keeps chats as before (an install with sign-in turned off goes on working).
 
@@ -32,7 +35,7 @@ const check = (name, cond, extra) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const APP = read("dashboard/app.js"), WS = read("dashboard/workspace.js"), CONSOLE = read("dashboard/console.js");
-const SETPW = read("dashboard/set-password.js");
+const SETPW = read("dashboard/set-password.js"), TEAMS = read("dashboard/teams.js");
 
 // A whole function, by its name, out of a source file (its closing brace sits at the indent of its first line).
 function fnSrc(src, name) {
@@ -56,22 +59,25 @@ function between(src, from, a, b) {
 const HANDLERS = {
   "Settings window": "(async () => {" + between(APP, 'getElementById("logoutBtn")', 'await fetch("/auth/logout"', "location.reload();") + "})()",
   "Account page": "(async () => {" + between(CONSOLE, "lo.onclick = async", 'await fetch("/auth/logout"', "location.reload();") + "})()",
-  "set-password screen": "(function (root) { return " +
+  "set-password screen": "(function (root) {\n" + fnSrc(SETPW, "leaveChats") + "\nreturn " +
     between(SETPW, 'querySelector(".sp-out")', 'fetch("/auth/logout"', 'root.location.replace("/"); })') + "; })(window)",
 };
 
 const CHAT_TEXT = "the customer's phone number is 0900";
-const CHAT_ID = "aaaaaa111111", OTHER_ID = "zzzzzz999999";
+const CHAT_ID = "aaaaaa111111", OTHER_ID = "zzzzzz999999", TEAM_ID = "team-" + CHAT_ID;
 const MARK = "javis.signout";
 
 // One browser: every tab shares `local` (localStorage) and `kept` (the IndexedDB store). `clock.skew` moves every
 // tab's Date.now(), to let ten seconds pass without waiting for them.
 function browser() {
-  const local = new Map(), kept = new Map(), tabs = [], clock = { skew: 0 };
+  const local = new Map(), kept = new Map(), tabs = [], clock = { skew: 0 }, room = { quota: Infinity };
+  const used = () => { let n = 0; local.forEach((v, k) => { n += k.length + v.length; }); return n; };
+  let seenNo = 0;
 
-  function tab() {
+  // bare: the set-password page of its own, which loads none of the dashboard's scripts.
+  function tab(bare) {
     const events = new EventTarget();
-    const t = { reloads: 0, held: null, staleMark: undefined, full: false, net: [] };
+    const t = { reloads: 0, held: null, staleMark: undefined, full: false, deadDb: false, net: [] };
     const announce = (key, oldValue, newValue) => tabs.forEach((o) => {
       if (o === t) return;
       const fire = () => o.events.dispatchEvent(Object.assign(new Event("storage"), { key, oldValue, newValue }));
@@ -82,7 +88,11 @@ function browser() {
       key: (i) => { const k = Array.from(local.keys())[i]; return k === undefined ? null : k; },
       // staleMark: this tab's process has not seen the other tab's write yet (real browsers copy storage per process).
       getItem: (k) => (k === MARK && t.staleMark !== undefined ? t.staleMark : (local.has(k) ? local.get(k) : null)),
-      setItem: (k, v) => { if (t.full) throw new Error("QuotaExceededError"); const old = local.has(k) ? local.get(k) : null; local.set(k, String(v)); announce(k, old, String(v)); },
+      setItem: (k, v) => {
+        const old = local.has(k) ? local.get(k) : null;
+        if (t.full || used() - (old === null ? 0 : k.length + old.length) + k.length + String(v).length > room.quota) throw new Error("QuotaExceededError");
+        local.set(k, String(v)); announce(k, old, String(v));
+      },
       removeItem: (k) => { if (!local.has(k)) return; const old = local.get(k); local.delete(k); announce(k, old, null); },
     };
     const db = {
@@ -94,14 +104,18 @@ function browser() {
           getAll: () => { const q = { result: Array.from(kept.values()) }; setImmediate(() => q.onsuccess && q.onsuccess()); return q; },
         };
         tr.objectStore = () => st;
-        setImmediate(() => setImmediate(() => tr.oncomplete && tr.oncomplete()));
+        if (!t.deadDb) setImmediate(() => setImmediate(() => tr.oncomplete && tr.oncomplete()));
         return tr;
       },
     };
     class TabDate extends Date { static now() { return Date.now() + clock.skew; } }
     const ctx = {
       localStorage: storage, Date: TabDate, Map, JSON, Promise, Math, Response, CustomEvent, Event, URL, TextDecoder,
-      encodeURIComponent, parseInt, clearTimeout, document: {}, navigator: {},
+      encodeURIComponent, parseInt, clearTimeout, navigator: {}, Object, Number,
+      // A script added to the page loads the real file (set-password.js fetches chat-cache.js this way).
+      document: { createElement: () => ({}), head: { appendChild(el) {
+        setImmediate(() => { vm.runInContext(read("dashboard" + el.src.replace(/^\/static/, "")), ctx); el.onload(); });
+      } } },
       setTimeout: (f, ms) => setTimeout(f, (ms || 0) / 50),      // the 2.5 s recording window passes in 50 ms
       indexedDB: { open() { const r = { result: db }; setImmediate(() => r.onsuccess && r.onsuccess()); return r; } },
       location: { origin: "https://j.example", reload() { t.reloads++; }, replace() { t.reloads++; } },
@@ -115,13 +129,18 @@ function browser() {
     };
     ctx.window = ctx;
     vm.createContext(ctx);
+    t.ctx = ctx; t.events = events;
+    t.run = (code) => vm.runInContext(code, ctx);
+    tabs.push(t);
+    if (bare) return t;
+    const page = ctx.document;
     // The page's own scripts, in the order index.html loads them.
     vm.runInContext(read("dashboard/fetch-gop.js"), ctx);
     vm.runInContext(read("dashboard/chat-cache.js"), ctx);
     ctx.module = { exports: {} }; ctx.document = undefined;     // the store only: the goal bar needs a real page
     vm.runInContext(read("dashboard/chat-goal.js"), ctx);
     ctx.goals = ctx.module.exports;
-    delete ctx.module; ctx.document = {};
+    delete ctx.module; ctx.document = page;
     // app.js: the main chat's snapshot, the unconfirmed messages, the kept chats.
     vm.runInContext([line(APP, /^const SESSION_KEY = [^\n]*$/m), line(APP, /^const UNACKED_KEY = [^\n]*$/m),
       line(APP, /^const _PHIEN_CACHE_MAX = [^\n]*$/m), "var _phienCache = new Map(), convo = [], savedSessionId = null, _tinCu = null, _unacked = [];",
@@ -130,8 +149,9 @@ function browser() {
     vm.runInContext([line(WS, /^ {2}var LAST_CHAT_KEY = [^\n]*$/m), line(WS, /^ {2}var VI_TRI_KEY = [^\n]*$/m),
       'var _phienGanNhat = {}, _phienTruoc = null, S = { loai: "agent" }; function brain() { return "b"; } function dangChon() { return { slug: "vu" }; }',
       fnSrc(WS, "luuViTri"), fnSrc(WS, "rememberChat")].join("\n"), ctx);
-    t.ctx = ctx; t.events = events;
-    t.run = (code) => vm.runInContext(code, ctx);
+    // teams.js: which messages calling the owner were read, per team chat.
+    vm.runInContext([line(TEAMS, /^ {2}var AT_SEEN_KEY = [^\n]*$/m), "S.team = { team_id: " + JSON.stringify(TEAM_ID) + " }; S.atSeen = null;",
+      fnSrc(TEAMS, "readAtSeen"), fnSrc(TEAMS, "atSeenMap"), fnSrc(TEAMS, "markAtSeen")].join("\n"), ctx);
     // Everything a page stores about a chat, through the functions the page itself calls.
     t.chat = async (text) => {
       t.run("savedSessionId = " + JSON.stringify(CHAT_ID) + ";");
@@ -141,6 +161,7 @@ function browser() {
       ctx.luuViTri(CHAT_ID);
       ctx.rememberChat("b|agent:vu", CHAT_ID);
       ctx.goals.them({ sid: CHAT_ID, brain: "b", dk: text, toiDa: 3 }, Date.now());
+      ctx.markAtSeen(++seenNo);
       ctx.JavisFetchGop.visit("chat", { sid: CHAT_ID });
       await ctx.fetch("/sessions/" + CHAT_ID + "/meta");
       await ctx.fetch("/sessions/" + OTHER_ID + "/meta");        // another chat read in the same moment: stored by id
@@ -148,7 +169,6 @@ function browser() {
     };
     t.hold = () => { t.held = []; };
     t.release = () => { const q = t.held || []; t.held = null; q.forEach((f) => f()); };
-    tabs.push(t);
     return t;
   }
   // What is left that names or quotes a chat: keys and stored chats holding the text or either chat id.
@@ -159,12 +179,12 @@ function browser() {
     kept.forEach((v, k) => { if (tells(JSON.stringify(v))) out.push("indexedDB:" + k); });
     return out.sort();
   }
-  return { tab, local, kept, clock, leftovers };
+  return { tab, local, kept, clock, room, used, leftovers };
 }
 
 // (the page's first moment, "boot", was still recording when the chat was read, so its list names the chats too)
-const WRITTEN = ["indexedDB:" + CHAT_ID, "javis.batch.boot", "javis.batch.chat", "javis.goals.v1", "javis.session.v1", "javis.unacked.v1",
-  "javis_workspace_view", "javis_ws_last_chat"];
+const WRITTEN = ["indexedDB:" + CHAT_ID, "javis.batch.boot", "javis.batch.chat", "javis.goals.v1", "javis.session.v1", "javis.teams.atSeen",
+  "javis.unacked.v1", "javis_workspace_view", "javis_ws_last_chat"];
 
 async function everyButton() {
   for (const name of Object.keys(HANDLERS)) {
@@ -172,7 +192,7 @@ async function everyButton() {
     b.local.set("javis.voice", "on");
     await a.chat(CHAT_TEXT);
     if (name === "Settings window") {
-      check("before the sign-out the page keeps the chat in eight places", JSON.stringify(b.leftovers()) === JSON.stringify(WRITTEN), b.leftovers());
+      check("before the sign-out the page keeps the chat in nine places", JSON.stringify(b.leftovers()) === JSON.stringify(WRITTEN), b.leftovers());
     }
     await a.run(HANDLERS[name]);
     check("sign-out (" + name + "): no chat text and no chat id is left in this browser",
@@ -195,6 +215,38 @@ async function storageFull() {
   await a.chat(CHAT_TEXT + " (late answer)");
   check("with localStorage full, signing out still empties IndexedDB and a late message stores nothing",
     b.leftovers().length === 0 && a.reloads === 1, b.leftovers());
+
+  // Nearly full: the chat keys fit, the sign-out mark would not. Removing the keys first makes room for it, so the
+  // other tab still hears.
+  const b2 = browser(), a2 = b2.tab(), other = b2.tab();
+  await a2.chat(CHAT_TEXT);
+  b2.room.quota = b2.used() + 5;
+  await a2.run(HANDLERS["Account page"]);
+  await wait(20);
+  await other.chat(CHAT_TEXT + " (to the other tab)");
+  check("with localStorage nearly full the other tab still hears the sign-out, reloads and stores nothing",
+    other.reloads === 1 && b2.leftovers().length === 0 && !!b2.local.get(MARK), { reloads: other.reloads, left: b2.leftovers() });
+}
+
+// The set-password page of its own (a temporary password, before the dashboard opens) has none of the dashboard's
+// scripts, yet copies from an earlier sign-in on this browser can still be there.
+async function pageOfItsOwn() {
+  const b = browser(), a = b.tab(), alone = b.tab(true);
+  await a.chat(CHAT_TEXT);
+  await alone.run(HANDLERS["set-password screen"]);
+  await wait(20);
+  check("sign-out on the set-password page of its own: the chat copies go and an open dashboard tab reloads",
+    b.leftovers().length === 0 && alone.reloads === 1 && a.reloads === 1, { left: b.leftovers(), alone: alone.reloads, dashboard: a.reloads });
+}
+
+// A page opened before an update can hold the earlier chat-cache.js (clear() only) and lazy-load today's console.js.
+async function earlierCache() {
+  const seen = { cleared: 0, reloads: 0 };
+  const ctx = vm.createContext({ fetch: async () => ({}), location: { reload() { seen.reloads++; } } });
+  ctx.window = ctx; ctx.JavisChatCache = { clear: async () => { seen.cleared++; } };
+  await vm.runInContext(HANDLERS["Account page"], ctx);
+  check("the Account page's sign-out still clears the kept chats on a page that holds the earlier chat-cache.js",
+    seen.cleared === 1 && seen.reloads === 1, seen);
 }
 
 async function secondTab() {
@@ -203,6 +255,14 @@ async function secondTab() {
   await a.run(HANDLERS["Account page"]);
   await wait(20);
   check("a second tab hears the sign-out and reloads", other.reloads === 1 && other.ctx.JavisChatCache.left(), other.reloads);
+  // IndexedDB that never answers (a transaction that never completes) must not keep the old chat on screen.
+  const b3 = browser(), a3 = b3.tab(), stuck = b3.tab();
+  stuck.deadDb = true;
+  await a3.run(HANDLERS["Account page"]);
+  await wait(10);
+  const early = stuck.reloads;
+  await wait(60);                                  // RELOAD_WAIT_MS in this model's time
+  check("a second tab whose IndexedDB never answers still reloads, after a short wait", early === 0 && stuck.reloads === 1, { early, later: stuck.reloads });
   await other.chat(CHAT_TEXT + " (to the other tab)");
   check("a message that reaches the second tab afterwards stores nothing", b.leftovers().length === 0, b.leftovers());
 
@@ -242,8 +302,11 @@ async function lateTab() {
 function wiring() {
   const cc = read("dashboard/chat-cache.js");
   const outs = (APP + CONSOLE + SETPW).match(/fetch\("\/auth\/logout"/g) || [];
-  const leaves = (APP + CONSOLE + SETPW).match(/JavisChatCache\.leave\(\)/g) || [];
-  check("every sign-out in the dashboard goes through the one step", outs.length === 3 && leaves.length === 3, { outs: outs.length, leaves: leaves.length });
+  check("every sign-out in the dashboard goes through the one step", outs.length === 3
+    && HANDLERS["Settings window"].includes("JavisChatCache.leave()") && HANDLERS["Account page"].includes("kept.leave()")
+    && HANDLERS["set-password screen"].includes(".then(leaveChats)"), outs.length);
+  check("the set-password page of its own does not load chat-cache.js up front (its listener would reload an invite page)",
+    read("dashboard/set-password.html").indexOf("chat-cache.js") < 0);
   check("no sign-out button removes keys by a list of its own", !/removeItem\(k\)/.test(between(APP, 'getElementById("logoutBtn")', "await fetch", "location.reload();"))
     && !/removeItem/.test(between(CONSOLE, "lo.onclick = async", "await fetch", "location.reload();")));
   const html = read("dashboard/index.html");
@@ -255,7 +318,7 @@ function wiring() {
   }
 }
 
-everyButton().then(storageFull).then(secondTab).then(lateTab).then(wiring).then(() => {
+everyButton().then(storageFull).then(pageOfItsOwn).then(earlierCache).then(secondTab).then(lateTab).then(wiring).then(() => {
   if (fails.length) { console.log("\nFAIL - test_sign_out_cleanup: " + fails.length); process.exit(1); }
   console.log("\nOK - test_sign_out_cleanup: all pass");
   process.exit(0);

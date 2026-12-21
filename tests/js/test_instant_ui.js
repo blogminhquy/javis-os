@@ -218,7 +218,7 @@ function wiring() {
   check("a page the owner already clicked or typed on is left as it is",
     /if \(Alpine\.store\("nav"\)\.active !== id \|\| _pageTouched\) return;/.test(con)
     && /\["click", "keydown", "input", "change"\]/.test(con));
-  check("signing out clears the kept chats", /await fetch\("\/auth\/logout"[\s\S]{0,200}window\.JavisChatCache\.leave\(\)/.test(con));
+  check("signing out clears the kept chats", /await fetch\("\/auth\/logout"[\s\S]{0,400}kept\.leave \? kept\.leave\(\) : kept\.clear\(\)/.test(con));
   const html = read("dashboard/index.html");
   const at = html.indexOf("/static/chat-cache.js?v=");
   check("chat-cache.js loads before app.js", at > 0 && at < html.indexOf("/static/app.js?v="));

@@ -115,9 +115,9 @@
   // ── Leaving: signing out takes every chat copy out of this browser, in every open tab (2026-12-21) ──
   // What the dashboard keeps about chats outside IndexedDB. Text: the main chat's last messages and the typed
   // messages not yet confirmed (app.js), goals (chat-goal.js). Chat ids: the partner view and each partner's last
-  // chat (workspace.js), the lists of batched reads (fetch-gop.js).
+  // chat (workspace.js), the lists of batched reads (fetch-gop.js), the read marks of each team chat (teams.js).
   var LOCAL_KEYS = ["javis.session.v1", "javis.unacked.v1", "javis.goals.v1", "javis_workspace_view",
-    "javis_ws_last_chat"];
+    "javis_ws_last_chat", "javis.teams.atSeen"];
   var LOCAL_PREFIXES = ["javis.batch."];
   // Removing them once is not enough: a page still holds the chat in memory and writes it back at its next message
   // (the tab that signed out, until its document is replaced, and every other tab, whose socket stays open). So a
@@ -156,6 +156,7 @@
   // The one sign-out step, for every sign-out button, once the server ended the session. The caller then reloads.
   function leave() {
     gone = true;
+    wipeLocal();   // before the mark: with storage full, this is what makes room for it, and other tabs must hear
     try { localStorage.setItem(MARK_KEY, Date.now() + "." + Math.random().toString(36).slice(2)); } catch (e) {}
     return wipe();
   }

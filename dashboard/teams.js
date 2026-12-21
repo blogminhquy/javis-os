@@ -2766,6 +2766,8 @@
     seen[mid] = true;
     try {
       var all = JSON.parse(localStorage.getItem(AT_SEEN_KEY) || "{}") || {};
+      // Signed out since this page loaded (chat-cache.js, "Leaving"): the marks name team chats, so none is stored.
+      if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left()) return true;
       all[S.atSeen.team] = Object.keys(seen).map(Number).sort(function (a, b) { return a - b; }).slice(-200);
       localStorage.setItem(AT_SEEN_KEY, JSON.stringify(all));
     } catch (e) {}

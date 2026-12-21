@@ -3798,7 +3798,8 @@
     if (lo) lo.onclick = async () => {
       await fetch("/auth/logout", { method: "POST" });
       // Every chat copy kept in this browser leaves with the session, in every open tab (chat-cache.js, "Leaving").
-      try { if (window.JavisChatCache) await window.JavisChatCache.leave(); } catch (e) {}
+      // (clear: a page opened before an update still holds the earlier chat-cache.js, which only had that.)
+      try { const kept = window.JavisChatCache; if (kept) await (kept.leave ? kept.leave() : kept.clear()); } catch (e) {}
       location.reload();
     };
     const dis = document.getElementById("acDisable");
