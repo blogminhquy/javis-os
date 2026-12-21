@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.781.2] - 2026-12-21
+### Cải thiện
+- **Chọn Cloud hoặc Local ngay trong chat GitHub.** Sau khi cập nhật, chọn một repo để thấy nơi chạy cạnh tên repo. Nếu chưa bật Cloud, Javis chọn sẵn Local. Không cần chỉnh Docker để hiện bộ chọn.
+### Sửa lỗi
+- **Chat GitHub trên Cloud.** Codex có thư mục Git trống để gửi và tiếp tục phiên. Claude Code kiểm tra đúng môi trường và dùng phiên riêng đã xác minh khi chạy trên hạ tầng của Anthropic.
+
 ## [0.781.1] - 2026-12-21
 ### Bảo mật
 - **Đăng xuất xong, trình duyệt không còn giữ lại nội dung chat.** Trước đây sau khi đăng xuất, trình duyệt vẫn có thể còn bản lưu của cuộc chat chính, mục tiêu đang đặt cho chat, tin vừa gõ chưa gửi xong và danh sách mã cuộc chat. Giờ tất cả được xoá cùng lúc, ở cả ba nút đăng xuất (cửa sổ Cài đặt, trang Tài khoản, màn hình đặt mật khẩu).
