@@ -1,7 +1,44 @@
-# Cloud and Local execution
+# Nghiệm thu Cloud và Local
 
-Base c92bcc2e on feature/cloud-local-execution. No publication or deployment.
-Evidence uses isolated development data. No provider sandbox or production secrets.
+Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Chỉ có commit trong workspace. Không push, mở PR triển khai, merge, phát hành hoặc deploy. Không thay đổi dependency sản phẩm hay VERSION.
+
+## Phạm vi
+
+- `dashboard/cloud-execution.js`, `github-connect.js`, `app.js` và bộ chọn model dùng chung chat hiện có. Bản nháp chưa có sid chỉ giữ lựa chọn trong tab. Người dùng có thể chọn Local, đổi nhánh, mở lại phiên hoặc mở chat mới từ một phiên đã khóa.
+- `server/routes/cloud.py`, `cloud_store.py`, `cloud_runner.py`, `sessions.py` và `main.py` kiểm tra chủ, brain, repo, tài khoản và revision trước khi vào luồng Local. Schema bổ sung tự tạo khi mở SQLite. Lượt chưa rõ kết quả không tự gửi lại lên Cloud. Có kiểm tra khóa qua HTTP và WebSocket.
+- `cloud_process.py`, `cloud_codex.py` và `cloud_claude.py` điều phối CLI theo hồ sơ với stdin, giới hạn bộ nhớ đầu ra, timeout và hai tiến trình đồng thời. Codex đọc JSONL và tiếp tục theo UUID. Claude gửi tiếp theo ID, chỉ báo nhận tin và liên kết. Không có hủy từ xa hoặc tự chuyển hãng.
+- `cloud_results.py` kiểm tra nhánh và SHA do chủ cung cấp, đối chiếu PR và theo dõi CI. `cloud_gate.py` cho phép đọc tổng mã HTTP một lần. Chủ xem lại trong ô nhập trước khi gửi.
+- [Hướng dẫn bật, kiểm tra và rollback](docs/dev/cloud-local-execution.md) và [smoke test có kiểm soát](tools/cloud_smoke.py). Tất cả cờ tắt mặc định. Dùng `JAVIS_CLOUD_PICKER=1` trong dev để thử Local. Chỉ bật adapter khi đã xác minh bộ cấu hình tương ứng trong `JAVIS_CLOUD_VERIFIED`. Rollback bằng cách tắt cờ và khởi động lại sau khi kiểm tra lượt đang chạy. Giữ SQLite và mã hiểu khóa cũ.
+
+## Bằng chứng và giới hạn
+
+- Kiểm tra CLI thật không gửi tác vụ. Codex 0.172.0-alpha.2 thiếu cờ Cloud. Codex 0.179.0 có ChatGPT, hỗ trợ exec Cloud và resume với JSONL, chọn môi trường bằng `--env`. Claude Code 2.1.353 có cờ Cloud nhưng chưa đăng nhập. Không có sandbox từ xa được phép để dùng quota hoặc thử thu hồi quyền.
+- FastAPI, WebSocket, SQLite, Git, subprocess và dashboard Chromium chạy thật. Dịch vụ GitHub và phản hồi hai CLI dùng fixture. Mỗi adapter có hai lượt cùng phiên, kiểm tra gửi lặp, cô lập Local và lưu câu trả lời. Local tạo worktree Git thật tại nhánh develop. Chưa chạy một lượt model trả phí. Không có PR hoặc CI thật được kích hoạt.
+- Kiểm tra Git Claude với hai nhánh qua upload-pack cô lập, lấy một đối tượng commit, 2.164 byte tệp trong .git, không checkout. Sai SHA bị chặn. Đây là đo trong sandbox tổng hợp.
+- Đo bằng wait4 trên Linux, gồm khởi động Python và dependency. Test hai adapter dùng CPU 0,637 giây và RSS đỉnh 31.524 KiB. Test socket Claude dùng 3,46 giây CPU và 120.792 KiB. Test Local gồm worktree và retry dùng 3,43 giây CPU và 132.888 KiB. Không ngoại suy mức tiết kiệm hoặc chi phí dịch vụ thật.
+- 50 ảnh dashboard trong Javis-UI.zip và kịch bản chạy lại. Đối chiếu riêng với HTML duyệt ở 320×670, 390×844, 1024×768, 1440×900. Sáng, tối, sidebar, hai lối chọn, nhãn dài, Escape, model, Cloud, Local, khóa, cấp quyền, khôi phục lịch sử, gửi tiếp. Không lỗi console hoặc tràn ngang trong các ca đã chạy. Bàn phím mô phỏng bằng giảm chiều cao. Bản đóng gói đã chạy lại ở 390 px.
+- Cần xác minh thủ công kết quả Cloud, quyền của nhà cung cấp và setup. Cache chỉ lưu nhãn thiết lập đã xác minh. Không tự cài môi trường, suy ra branch, tải transcript Claude, gọi callback MCP, review chéo hoặc tự tiếp tục sau unknown. Gate chỉ hỗ trợ thống kê từ nguồn log đã cấu hình. Không thử trên thiết bị vật lý.
+
+## Kết quả kiểm thử
+
+Đếm theo tệp của tests/run.py. Các nhóm có phần trùng nhau. Không cộng dồn, không quy đổi thành số test case. Các lần chạy riêng của pytest có thể có skip theo hệ điều hành.
+
+| Lệnh hoặc phạm vi | Kết quả |
+| --- | --- |
+| `python tests/run.py test_cloud_ -v` | 10/10, gồm 9 Python và 1 JS |
+| `python tests/run.py github --jobs 3 -v` | 23/23 |
+| `python tests/run.py project_repos --jobs 2 -v` | 2/2 |
+| `python tests/run.py test_route_access -v` | 1/1 |
+| `python tests/run.py --js --jobs 3 -v` | 501/501 |
+| Lọc Python theo các hàm session, socket, routing, lưu lượt đã sửa, cộng Cloud, route access và ignore_files | 48/48 sau khi đưa tệp Git mới vào commit |
+| `python -m compileall -q server system/plugins tools/cloud_smoke.py`, `node --check` từng JS đã sửa, `python tools/release.py check`, `git diff --check` | Đạt |
+| Ruff `--select E9,F,B023` trên module Cloud, smoke và test Python mới. mypy `--follow-imports=skip --ignore-missing-imports --check-untyped-defs` trên 10 tệp triển khai | Đạt, chỉ kiểm tra phạm vi đã nêu |
+| `python tests/run.py --py --jobs 4 --timeout 1200 -v` | 1.516/1.520 tệp qua, 4 lỗi, 2.062 giây. Bản sao khi đang triển khai, trước các sửa cuối và một số test mới. |
+| Chạy lại riêng bốn tệp lỗi trên nhánh đã commit | 4/4 qua. Không sửa test gốc. |
+
+Ba lỗi môi trường cũng tái hiện tại c92bcc2e. `test_antigravity_stop.py` cần tiến trình cha thu hồi tiến trình cháu đã dừng. Chạy qua Linux child subreaper, riêng pytest báo 11 pass và 1 skip theo nền tảng. `test_ba_loi_mac_va_telegram.py` cần HOME không có Codex. `test_terminal_cmd_goc.py` giả định PATH không có hai bản sao ~/.local/bin. Lần chạy lại dùng HOME tạm, PATH chỉ có venv/bin, /usr/bin và /bin. `test_ignore_files.py` bắt đúng tệp mới chưa track ở bản chụp giữa chặng. Đã đưa toàn bộ mã mới vào commit và chạy lại. Các nhóm đều được đếm theo tệp, runner không thống kê tổng số case skip bên trong từng tệp.
+
+## Nhật ký checkpoint
 
 - 0. Checked CLI help and official docs. Installed Codex alpha lacks exec Cloud. Stable 0.179.0 uses --env and supports exec resume --cloud. Claude 2.1.353 supports --cloud but is signed out. No verified sandbox, keep remote submission disabled unless explicitly configured.
 - 1. Red test with python tests/python/test_cloud_execution.py, missing cloud_store. Next add transactional selection and dispatch.
