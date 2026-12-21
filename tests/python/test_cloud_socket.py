@@ -53,6 +53,12 @@ else:
                 self.assertEqual(ws.receive_json()["execution_error"],"stale")
                 ws.send_json(dict(msg,execution=dict(b,effective_target="local")))
                 self.assertEqual(ws.receive_json()["execution_error"],"stale")
+                with patch("main._route_ready", return_value=False):
+                    ws.send_json(dict(msg, execution=b))
+                    self.assertEqual(ws.receive_json()["execution_error"], "unavailable")
+                ws.send_json(dict(msg, execution=b, message="password=fixture", execution_text="password=fixture"))
+                self.assertEqual(ws.receive_json()["execution_error"], "sensitive")
+                self.assertEqual(store.get_messages(sid), [])
                 for i in range(2):
                     packet = dict(msg, client_msg_id="id"+str(i), execution=b)
                     ws.send_json(packet)
@@ -68,6 +74,17 @@ else:
                     self.assertTrue(ws.receive_json()["dup"])
                 saved = api.get(url,params={"brain":"brain"}).json()
                 self.assertEqual(saved["run"]["status"],"queued")
+                rid = saved["run"]["run_id"]
+                seq = saved["run"]["last_seq"]
+                replay = api.get(url, params={"brain":"brain","cursor":rid,"after":seq-1}).json()
+                self.assertEqual([e["seq"] for e in replay["events"]], [seq])
+                self.assertEqual(replay["events"][0]["run_id"], rid)
+                self.assertNotIn("principal", saved["binding"])
+                for endpoint in ("merge", "push", "review", "next", "detach", "base"):
+                    self.assertEqual(api.post(f"/github/session/{sid}/{endpoint}").status_code, 409)
+                with patch("cloud_policy.verified", return_value=(str(cli),"--environment","sandbox","other")):
+                    ws.send_json(dict(packet,client_msg_id="changed"))
+                    self.assertEqual(ws.receive_json()["execution_error"], "account")
                 self.assertEqual(saved["run"]["remote_id"],"session_demo")
                 self.assertEqual(len(store.get_messages(sid)),2)
                 self.assertFalse(store.set_pinned_model(sid,"gemini","x"))

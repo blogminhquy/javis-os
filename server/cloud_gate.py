@@ -13,7 +13,7 @@ from pathlib import Path
 from cloud_policy import enabled
 from cloud_store import Conflict
 
-_pending = {}
+_pending: dict[str, tuple[float, tuple, str, str, Path]] = {}
 _guard = threading.Lock()
 
 
@@ -49,7 +49,7 @@ def consume(scope, nonce, allow):
         raise Conflict("scope")
     if not allow:
         return {}
-    counts = Counter()
+    counts: Counter[str] = Counter()
     now = time.time()
     fd = os.open(entry[-1], os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(fd, "rb") as f:

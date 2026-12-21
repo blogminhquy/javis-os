@@ -34,6 +34,7 @@ async def process(argv, env, cwd, text="", consume=None):
         return kept.decode("utf-8", "replace")
 
     async def write():
+        assert proc.stdin is not None  # PIPE above
         try:
             proc.stdin.write(text.encode())
             await proc.stdin.drain()

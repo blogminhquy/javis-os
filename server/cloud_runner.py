@@ -27,7 +27,7 @@ def dispatch(db, pick, revision, request_id, prompt, publish):
     return True
 
 
-_tasks = {}
+_tasks: dict[asyncio.Task, str] = {}
 
 
 def running(sid):
