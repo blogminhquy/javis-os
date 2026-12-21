@@ -116,7 +116,7 @@ def recheck_submission(pick, first):
         raise Conflict("repo") from None
 
 
-def profile(provider, account):
+def profile(provider, account, *, dashboard=False):
     folder = plan_accounts.home(provider, account, create=False)
     if account != plan_accounts.MAIN and not folder:
         raise Conflict("account")
@@ -125,7 +125,8 @@ def profile(provider, account):
         # The Cloud adapter authenticates with the profile login only. A token may bill another account.
         if not folder:
             mode = claude_auth.che_do()
-            if mode != claude_auth.SUBSCRIPTION and not (mode == claude_auth.TOKEN and enabled("claude_login")):
+            use_login = enabled("claude_login") or (dashboard and not os.getenv("JAVIS_CLOUD_CLAUDE_LOGIN"))
+            if mode != claude_auth.SUBSCRIPTION and not (mode == claude_auth.TOKEN and use_login):
                 raise Conflict("account")
         if plan_accounts.claude_token(folder):
             raise Conflict("account")
@@ -141,14 +142,14 @@ def principal(provider, subject):
     return hashlib.sha256((provider + "/" + subject).encode()).hexdigest()
 
 
-def probe(provider, account):
+def probe(provider, account, *, dashboard=False):
     name = PROVIDERS[provider]
     from claude_cli import tim_binary
     override = "JAVIS_CODEX_BIN" if name == "codex" else "JAVIS_CLAUDE_CLI"
     binary = os.getenv(override) or tim_binary(name)
     if not binary:
         raise Conflict("cli")
-    env = profile(provider, account)
+    env = profile(provider, account, dashboard=dashboard)
 
     def read(*args):
         p = subprocess.run([binary, *args], env=env, cwd=Path.home(), stdin=subprocess.DEVNULL,
@@ -174,6 +175,13 @@ def probe(provider, account):
     help_text = read("--help")
     if "--cloud" not in help_text.split() or "--environment" not in help_text.split():
         raise Conflict("cli")
+    # On a default install setting CLAUDE_CONFIG_DIR relocates .claude.json and hides
+    # the account metadata. Use the native layout for this status call only. The
+    # worker still uses the exact same credentials directory and an isolated HOME.
+    if (dashboard and account == plan_accounts.MAIN and not os.getenv("CLAUDE_CONFIG_DIR")
+            and Path(env["CLAUDE_CONFIG_DIR"]) == (Path.home() / ".claude").resolve()):
+        env = dict(env, HOME=str(Path.home()), USERPROFILE=str(Path.home()))
+        del env["CLAUDE_CONFIG_DIR"]
     auth = json.loads(read("auth", "status") or "{}")
     if not isinstance(auth, dict) or not auth.get("loggedIn") or auth.get("authMethod") != "claude.ai":
         raise Conflict("login")
@@ -211,7 +219,10 @@ def check_environment(provider, account, value):
         raise Conflict("unverified") from None
 
 
-def verified(provider, account, model, repo, ref, sha="", *, store=None, bound=""):
+def verified(provider, account, model, repo, ref, sha="", *, store=None, bound="", sid="", repo_id=None):
+    if bound and bound.startswith("ui:"):
+        import cloud_setup
+        return cloud_setup.resolve(store, bound, provider, account, model, repo, ref, sha, sid, repo_id)
     name = PROVIDERS[provider]
     if not enabled(name):
         raise Conflict("disabled")
@@ -266,15 +277,16 @@ def verified(provider, account, model, repo, ref, sha="", *, store=None, bound="
     raise Conflict(reason)
 
 
-def capability(provider, model, mcfg, repo, ref, *, store=None):
+def capability(provider, model, mcfg, repo, ref, *, store=None, setup=""):
     cloud = supports(provider)
     account = account_ref(mcfg, provider)
     info = dict(cloud=cloud, account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
     if cloud and repo:
         try:
-            _, _, info["env_ref"], _ = verified(provider, account, model, repo, ref, store=store)
-            info["env_ref"] = info["env_ref"].split(":", 1)[0]
+            _, _, env, _ = verified(provider, account, model, repo, ref, store=store,
+                                    bound="ui:" + setup if setup else "")
+            info["env_ref"] = "" if setup else env.split(":", 1)[0]
             info.update(stream=provider == "openai-oauth", follow_up=True)
         except Conflict as e:
             info["reason"] = str(e)

@@ -5,6 +5,10 @@ import time
 import uuid
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS cloud_setup (
+ id TEXT PRIMARY KEY, scope TEXT NOT NULL, state TEXT NOT NULL,
+ created REAL NOT NULL, remote TEXT, nonce TEXT, sid TEXT REFERENCES sessions(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
@@ -29,6 +33,7 @@ CREATE TABLE IF NOT EXISTS cloud_events (
 );
 """
 FIELDS = "full_name repo_id base_ref base_sha provider model_id account_ref env_ref principal target_preference effective_target github_id reasoning".split()
+SETUP_TTL = 1800
 ACTIVE = ("preparing", "submitted", "running")
 BUSY = ACTIVE + ("unknown", "needs_input")
 UPDATES = {"remote_id", "url", "head_sha", "branch", "pr", "ci", "status", "error"}
@@ -36,6 +41,15 @@ UPDATES = {"remote_id", "url", "head_sha", "branch", "pr", "ci", "status", "erro
 
 class Conflict(Exception):
     """Only stable codes, never provider diagnostics."""
+
+
+def remember_pool_sessions(c):
+    # Older versions only recorded pool IDs in runs, which cascade on chat deletion.
+    rows = c.execute("SELECT DISTINCT r.remote_id FROM cloud_runs r JOIN cloud_bindings b "
+                     "ON r.binding_id=b.binding_id WHERE r.remote_id IS NOT NULL "
+                     "AND b.provider='anthropic-cli' AND b.env_ref GLOB 'ccpool_*'")
+    c.executemany("INSERT OR IGNORE INTO cloud_claims VALUES(?)",
+                  ((hashlib.sha256(remote.encode()).hexdigest(),) for remote, in rows))
 
 
 def claimed(store, remote):
@@ -147,6 +161,11 @@ class Execution:
             now = time.time()
             if not row["locked_at"]:
                 env = row["env_ref"] or ""
+                if row["effective_target"] == "cloud" and env.startswith("ui:"):
+                    claimed_setup = c.execute("UPDATE cloud_setup SET sid=? WHERE id=? AND state='ready' "
+                                              "AND sid IS NULL AND created>?", (self.sid, env[3:], now - SETUP_TTL))
+                    if not claimed_setup.rowcount:
+                        raise Conflict("unverified")
                 if row["provider"] == "anthropic-cli" and row["effective_target"] == "cloud" and env.startswith("env_"):
                     # Keep only a digest after deletion so the same hosted session cannot leak into a new chat.
                     remote = env.partition(":")[2]
@@ -202,6 +221,14 @@ class Execution:
                             (self.sid, self.owner, rid)).fetchone()
             if not run or (run["remote_id"] and fields.get("remote_id", run["remote_id"]) != run["remote_id"]):
                 raise Conflict("scope")
+            if not run["remote_id"] and fields.get("remote_id"):
+                pool = c.execute("SELECT 1 FROM cloud_bindings WHERE binding_id=? "
+                                 "AND provider='anthropic-cli' AND env_ref GLOB 'ccpool_*'",
+                                 (run["binding_id"],)).fetchone()
+                if pool:
+                    digest = hashlib.sha256(fields["remote_id"].encode()).hexdigest()
+                    if not c.execute("INSERT OR IGNORE INTO cloud_claims VALUES(?)", (digest,)).rowcount:
+                        raise Conflict("sessionUsed")
             seq = run["last_seq"]+1
             values = dict(fields, updated_at=time.time(), last_seq=seq)
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",

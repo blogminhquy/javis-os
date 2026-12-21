@@ -15,8 +15,10 @@ from sessions import get_store
 
 
 def public(b):
+    if not b.get("locked_at") and (b.get("env_ref") or "").startswith("ui:"):
+        b = dict(b, setup_id=b["env_ref"][3:])
     return {k: b[k] for k in ("full_name", "base_ref", "provider", "model_id", "revision", "locked_at",
-                              "target_preference", "effective_target", "account_ref") if k in b}
+                              "target_preference", "effective_target", "account_ref", "setup_id") if k in b}
 
 
 def error(e, current=None):
@@ -46,9 +48,13 @@ def make_pick(db, data, mcfg, route, codex_model):
     env = identity = ""
     if where == "cloud":
         try:
-            _, _, env, identity = policy.verified(provider, account, model, name, branch, sha, store=db.store)
+            setup = data.get("setup_id") or ""
+            _, _, env, identity = policy.verified(provider, account, model, name, branch, sha, store=db.store,
+                                                  bound="ui:" + setup if setup else "", repo_id=repo["id"])
         except cs.Conflict:
-            pass  # A draft can outlive a login. Recheck before dispatch.
+            if setup:
+                raise
+            # A draft can outlive a login. Recheck before dispatch.
     else:
         identity = policy.local_principal(mcfg, route)
         if provider == "openai-oauth" and not model:
@@ -63,11 +69,27 @@ def make_pick(db, data, mcfg, route, codex_model):
 def register(app, brain_key, resolve, ready, busy, codex_model):
     r = APIRouter()
 
+    @r.post("/github/execution/setup")
+    async def setup(data: dict):
+        import cloud_setup
+        try:
+            def available():
+                provider = data.get("provider")
+                if isinstance(provider, str) and provider in policy.PROVIDERS and data.get("action") != "forget":
+                    if not ready(config.read_settings().get("model", {}), provider):
+                        raise cs.Conflict("unavailable")
+                return get_store()
+            return await cloud_setup.handle(await asyncio.to_thread(available), data)
+        except cs.Conflict as exc:
+            return error(exc)
+        except (repos.RepoError, GitHubError) as exc:
+            return error(exc)
+
     @r.get("/github/execution")
     def capability(provider: str = "", model: str = "", repo: str = "", branch: str = "",
-                   project: str = "", brain: str = ""):
+                   project: str = "", brain: str = "", setup: str = ""):
         m = config.read_settings().get("model", {})
-        cap = policy.capability(provider, model, m, repo, branch, store=get_store())
+        cap = policy.capability(provider, model, m, repo, branch, store=get_store(), setup=setup)
         if provider and not ready(m, provider):
             cap["reason"] = "unavailable"
         if project and policy.enabled("picker"):
@@ -119,7 +141,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         current = {}
         try:
             if any(not isinstance(value, str) or len(value) > 512 for key, value in data.items()
-                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference")):
+                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference", "setup_id")):
                 raise cs.Conflict("stale")
             if not policy.enabled("picker") and data.get("full_name"):
                 raise cs.Conflict("disabled")
@@ -146,7 +168,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                             target_preference=pref, effective_target=policy.target(route[0], pref))
             pick = make_pick(db, data, m, route, codex_model) if data.get("full_name") else None
             recipe = ""
-            if pick and pick["effective_target"] == "cloud" and pick["env_ref"]:
+            if pick and pick["effective_target"] == "cloud" and pick["env_ref"] and not pick["env_ref"].startswith("ui:"):
                 from cloud_results import remember_setup
                 recipe = remember_setup(db, pick)
             return dict(ok=True, recipe=recipe, binding=public(db.select(pick, data["revision"])))

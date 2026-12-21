@@ -566,6 +566,7 @@
 "POST /files/write": "owner",
 "POST /github/connect": "owner",
 "POST /github/disconnect": "owner",
+"POST /github/execution/setup": "owner",
 "POST /github/git/install": "owner",
 "POST /github/local/automerge": "owner",
 "POST /github/local/checks": "owner",

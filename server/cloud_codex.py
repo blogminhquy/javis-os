@@ -24,7 +24,7 @@ def thread(value):
         raise Conflict("missing_session") from None
 
 
-def context(cwd):
+def context(cwd, origin=""):
     """Codex checks for a Git root even with --cloud. Use an empty, disposable repo."""
     env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "LANG") if key in os.environ}
     env.update(HOME=cwd, USERPROFILE=cwd, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
@@ -32,6 +32,10 @@ def context(cwd):
         subprocess.run(["git", "init", "-q", "--template=", "-b", "main"], cwd=cwd, env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=10, check=True, **winproc.kwargs_no_window())
+        if origin:
+            subprocess.run(["git", "remote", "add", "origin", origin], cwd=cwd, env=env, timeout=10, check=True,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           **winproc.kwargs_no_window())
     except (OSError, subprocess.SubprocessError):
         raise Conflict("repo") from None
 
@@ -41,11 +45,13 @@ def command(binary, flag, env, model, remote):
     if remote:
         args.append("resume")
     args += ["--cloud", "--json"]
-    if model:
+    # Cloud resumes use the saved model and environment. Even re-stating the
+    # original model makes Codex 0.179 reject the request before reading stdin.
+    if model and not remote:
         args += ["--model", model]
     if remote:
         args.append(thread(remote))
-    else:
+    elif env:
         args += [flag, env]
     return args + ["-"]
 

@@ -1206,7 +1206,7 @@
       api("/github/execution").then(function (info) {
         if (info.picker || info.history) {
           window.JavisExecutionInfo = info;
-          return import("/static/cloud-execution.js?v=6");
+          return import("/static/cloud-execution.js?v=7");
         }
       }).catch(function () { /* Older servers keep the original GitHub menu. */ });
     }

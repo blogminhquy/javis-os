@@ -71,6 +71,18 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(cs.binding(self.store, self.sid))
         self.assertFalse(self.store._read("SELECT sid FROM cloud_runs WHERE sid=?", (self.sid,)))
 
+    def test_pool_claim_survives_upgrade_and_deletion(self):
+        self.pick.update(provider="anthropic-cli", env_ref="ccpool_test")
+        self.db.select(self.pick, 0)
+        run = self.db.accept(self.pick, 1, "r")
+        self.db.record(run["run_id"], "thread", {}, remote_id="session_pool")
+        self.assertTrue(cs.claimed(self.store, "session_pool"))
+        self.db.record(run["run_id"], "status", {}, status="queued")
+        self.store._write(lambda c: c.execute("DELETE FROM cloud_claims"))
+        reopened = sessions.SessionStore(self.store.db_path)
+        self.assertTrue(reopened.delete(self.sid))
+        self.assertTrue(cs.claimed(reopened, "session_pool"))
+
     def test_duplicate_and_conflict(self):
         self.db.select(self.pick, 0)
         with self.assertRaises(cs.Conflict):

@@ -1,5 +1,16 @@
 # Chạy mã từ chat GitHub
 
+## Kết nối ngay trong chat
+
+Mở chat mới, chọn dự án GitHub và model. Bấm **Local → Cloud** cạnh tên dự án. Javis tự kiểm tra tài khoản và quyền GitHub. Nếu được nhắc, dùng nút đăng nhập rồi mở lại Cloud.
+
+- **Codex**. Chọn **Kết nối và kiểm tra**. Khi hiện “Đã xác minh dự án trên Cloud”, xem lại bản nháp rồi bấm gửi. Nếu Codex chưa có quyền, mở Codex và cho phép truy cập dự án. Codex tự chọn phiên bản mã theo dự án, thường là nhánh mặc định. Nếu nhánh đã chọn có mã khác, dùng Local.
+- **Claude Code**. Bấm **Mở Claude Code** và mở phiên mới đúng dự án, nhánh và model. Gửi một lời chào, dán địa chỉ trang phiên đó vào Javis rồi bấm **Kết nối và kiểm tra**. Sao chép dòng trả lời bắt đầu bằng `JAVIS_` vào Javis và xác nhận. Sau đó xem tiến độ trên Claude Code. Hãng chỉ báo nhận tin cho Javis.
+
+Kiểm tra có dùng hạn mức của gói. Chỉ thực hiện với dự án được phép đưa lên Cloud. Javis gửi yêu cầu kiểm tra cố định, không gửi bản nháp. Trước lượt chat đầu, có thể bấm **Cloud → Quản lý kết nối Cloud → Ngắt kết nối và chọn Local**. Ngắt kết nối trong Javis không hủy phiên bên nhà cung cấp. Mỗi cuộc trò chuyện dùng phiên riêng. Nếu chưa gửi trong 30 phút, kiểm tra lại.
+
+Javis so sánh tên dự án và mã commit do phiên trả lời với GitHub. Đây là kiểm tra dựa trên câu trả lời của model. Claude Code cần người dùng chọn đúng model và sao chép đúng phản hồi. Hai nhánh cùng mã commit không thể phân biệt bằng kiểm tra này. Chỉ dùng phiên riêng mới tạo, không chia sẻ quyền sửa phiên từ bên ngoài.
+
 ## Dùng trong dashboard
 
 Sau khi cập nhật, mở hội thoại web mới. Bấm **Chọn dự án** hoặc mở dấu cộng và chọn **Repository GitHub**. Tìm repo, chọn model và kiểm tra nhãn ở mép trên ô nhập. Nút đổi nhánh nằm trong cùng menu GitHub. Không có repo thì ô chat vẫn hoạt động như cũ.
@@ -7,7 +18,7 @@ Sau khi cập nhật, mở hội thoại web mới. Bấm **Chọn dự án** ho
 | Kết nối | Nơi chạy và dữ liệu có thể hiển thị |
 | --- | --- |
 | Codex qua ChatGPT, `openai-oauth` | Cloud mặc định nếu đủ điều kiện. Đọc sự kiện JSONL công khai, hoạt động công cụ, tệp, usage, câu trả lời và ID để tiếp tục. Chỉ mở URL chính chủ nếu CLI cung cấp. |
-| Claude Code dùng gói đăng nhập trực tiếp, không dùng setup-token, `anthropic-cli` | Cloud mặc định nếu đủ điều kiện. Gửi vào một phiên, mở liên kết Claude và gửi tiếp. Xác nhận nhận tin không có nghĩa đã làm xong. |
+| Claude Code dùng phiên đăng nhập Claude.ai, `anthropic-cli` | Cloud mặc định nếu đủ điều kiện. Gửi vào một phiên, mở liên kết Claude và gửi tiếp. Xác nhận nhận tin không có nghĩa đã làm xong. |
 | Claude qua API key, OpenAI API, Gemini, Grok, OpenRouter, Ollama và kết nối khác | Công cụ chạy ở Local, trên máy hoặc container đang chạy Javis. Model vẫn có thể dùng API từ xa. |
 
 Bộ chọn hiện mặc định. Khi kết nối Cloud tương ứng chưa bật, repo mới chọn sẵn Local. Bấm nhãn cạnh tên repo để xem các lựa chọn. Chọn Cloud khi đã xác minh môi trường. Quyết định Local áp dụng cho repo hiện tại cho tới khi chọn Cloud, gỡ hoặc đổi repo. Nếu Cloud bị chặn, bản nháp vẫn ở ô nhập. Bấm nhãn để kiểm tra lại hoặc chọn Local. Kiểm tra nội dung trước khi gửi. Chỉ gửi văn bản đã được phép ra ngoài. Bộ lọc có thể bỏ sót bí mật chưa biết. Cloud không nhận tệp đính kèm, thư mục máy, brain hoặc lệnh thoại.
@@ -16,9 +27,13 @@ Với nhiều repo, từ nhãn nơi chạy trong chat mới chưa gửi chọn *
 
 Sau khi máy chủ nhận lượt đầu, bấm ổ khóa để ở lại hoặc mở chat mới với cùng repo và nhánh gốc. Kiểm tra thay đổi đã đẩy trước khi đổi phiên. Nội dung nội bộ, dữ liệu chưa lưu và lịch sử suy luận không chuyển sang hãng khác. Một tin đang chờ trong tab chỉ được gửi sau khi kết thúc lượt phù hợp. Đóng tab có thể mất tin chưa gửi. Không có nút hủy từ xa.
 
-## Bật thử ở môi trường phát triển
+## Cấu hình tùy chọn cho quản trị viên
 
-Các cờ là biến môi trường của tiến trình Javis. Bộ chọn bật mặc định. Các cờ còn lại mặc định tắt và chỉ bật với giá trị `1`. Khởi động lại tiến trình phát triển sau khi thay đổi. Chỉ dùng một tiến trình Javis trên cùng cơ sở dữ liệu. Không chạy script thử trên máy production.
+Thiết lập trong chat không yêu cầu thay đổi cấu hình máy chủ. Khi không đặt cờ của hãng, chủ dashboard có thể tự kết nối cho từng chat. Đặt cờ của hãng bằng `0` để chặn cả thiết lập này. Cờ `JAVIS_CLOUD_CLAUDE_LOGIN=0` chặn dùng đăng nhập Claude.ai riêng khi Local dùng setup-token. Thiết lập trong chat không thay đổi cấu hình Local hoặc bật Cloud cho chat khác.
+
+### Bật thử ở môi trường phát triển
+
+Các cờ là biến môi trường của tiến trình Javis. Bộ chọn bật mặc định. Các cờ bật sẵn kết nối quản trị mặc định tắt và chỉ bật với giá trị `1`. Khởi động lại tiến trình phát triển sau khi thay đổi. Chỉ dùng một tiến trình Javis trên cùng cơ sở dữ liệu. Không chạy script thử trên máy production.
 
 | Biến | Tác dụng |
 | --- | --- |

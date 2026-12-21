@@ -34,6 +34,21 @@
   const label = v => t(v === "cloud" ? "cloudLabel" : "localLabel");
   const show = code => { status = code; render(); };
   const draftKey = () => "javis.execution.owner." + key();
+  // The first PUT can fail after the shell has already allocated a chat ID.
+  // Preserve the rejected draft across refreshes until a selection is explicitly saved.
+  const rejected = new Map();
+  function rejectedDraft() {
+    try { return rejected.get(key()) || JSON.parse(sessionStorage.getItem(draftKey() + ".rejected")); }
+    catch (_) { return rejected.get(key()); }
+  }
+  function keepRejected(value) {
+    if (value) rejected.set(key(), value);
+    else rejected.delete(key());
+    try {
+      if (value) sessionStorage.setItem(draftKey() + ".rejected", JSON.stringify(value));
+      else sessionStorage.removeItem(draftKey() + ".rejected");
+    } catch (_) {}
+  }
   function remember() {
     if (sid()) return;
     try {
@@ -60,8 +75,10 @@
     cap = {}; status = ""; render();
     try {
       const info = await json("/github/execution" + params({provider: m.provider || "", model: m.model || "",
-        repo: binding.full_name, branch: binding.base_ref || ""}));
+        repo: binding.full_name, branch: binding.base_ref || "", setup: binding.setup_id || ""}));
       if (n !== epoch || k !== key()) return;
+      const failed = sid() && rejectedDraft();
+      if (failed && binding.setup_id === failed.request.setup_id) info.reason ||= failed.code;
       cap = info; providers = info.providers; defaults = info.cloud_defaults || []; enabled = info.picker;
       render();
     } catch (_) { if (n === epoch) show("network"); }
@@ -98,6 +115,7 @@
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
       editing = false;
       $("executionDialog")?.close();
+      $("cloudSetup")?.close();
       $("executionNote")?.replaceChildren();
       window.JavisComposerMenu?.close();
       repaint();
@@ -110,7 +128,8 @@
         const state = await json(endpoint(sid()) + params({brain: brain(), cursor, after: last}));
         if (n !== epoch || k !== key()) return;
         if (cursor !== observed && state.run.run_id !== cursor) return;
-        binding = state.binding; gate = !!state.gate;
+        if (state.binding.revision > 0) keepRejected(null);
+        binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           run = {...state.run};
@@ -153,11 +172,11 @@
       if (id) {
         const result = await save(id, snapshot());
         if (k !== key()) return false;
-        binding = result;
+        keepRejected(null); binding = result;
       }
       render(); repaint(); return true;
     }).catch(async e => { if (k === key()) { await refresh(true); show(e.message); } return false; })
-      .finally(() => { if (k === key()) editing = false; });
+      .finally(() => { if (k === key()) { editing = false; render(); } });
     return saving.then(ok => ({ok, error: ok ? "" : t("stale")}));
   }
   function choose(name, ref) {
@@ -172,7 +191,7 @@
     if (!enabled && !binding.locked_at) return "disabled";
     if (binding.locked_at) return run.error || run.status || "";
     if (!cap.account_ref) return "checking";
-    if (where() === "cloud") return cap.reason || (model().provider === "anthropic-cli" ? "ack" : "");
+    if (where() === "cloud") return cap.reason || (model().provider === "anthropic-cli" ? "ack" : binding.setup_id ? "connected" : "");
     return cap.local ? "local" : "unavailable";
   }
   function render() {
@@ -196,6 +215,11 @@
     const code = active() ? reason() : enabled && chip ? "legacy" : "";
     note.textContent = code ? t(code) : "";
     note.hidden = !code;
+    if (active() && !locked() && cloud() && where() === "cloud" && cap.reason && !editing) {
+      const setup = document.createElement("button");
+      setup.type = "button"; setup.textContent = t("setup"); setup.onclick = openSetup;
+      note.append(" ", setup); note.hidden = false;
+    }
     if (active() && activity && run.status === "running") note.append(" ", activity);
     if (active() && run.url) {
       const a = document.createElement("a");
@@ -257,6 +281,29 @@
     d.append(a);
     if (!run.pr && enabled) action(t("draftPR"), () => submit(true));
   }
+  async function openSetup() {
+    if (!active() || locked() || !cloud()) return;
+    const identity = () => JSON.stringify([key(), binding.full_name, binding.base_ref, model().provider,
+      model().model, cap.account_ref]);
+    const original = identity();
+    const current = () => active() && !locked() && original === identity();
+    try {
+      await import("/static/cloud-setup.js?v=1");
+      if (!current()) return;
+      window.JavisCloudSetup.open({
+        scope: {provider: model().provider, model: model().model || "", account: cap.account_ref || "",
+          repo: binding.full_name, branch: binding.base_ref || ""},
+        storageKey: draftKey() + ".setup", ticket: binding.setup_id, current,
+        apply: async id => {
+          if (!current()) return;
+          const next = {...binding, target_preference: id ? "cloud" : "local"};
+          if (id) next.setup_id = id;
+          else delete next.setup_id;
+          await change(next);
+        }
+      });
+    } catch (_) { if (current()) show("network"); }
+  }
   function dialog() {
     if (!active() || pending) return;
     let d = $("executionDialog");
@@ -291,10 +338,14 @@
     } else {
       if (cloud()) {
         for (const value of ["cloud", "local"]) {
-          const choice = action(label(value), () => change({...binding, target_preference: value}));
+          const choice = action(label(value), () => {
+            if (value === "cloud" && cap.reason) return openSetup();
+            return change({...binding, target_preference: value});
+          });
           choice.setAttribute("aria-pressed", String(where() === value));
           if (where() === value) choice.insertAdjacentHTML("beforeend", window.ic?.("check") || "");
         }
+        if (binding.setup_id || cap.reason) action(t(binding.setup_id ? "manage" : "setup"), openSetup);
       } else action(t("models"), () => $("mbOpen").click());
       action(t("branch"), () => setTimeout(menu, 0));
       if (!sid()) action(t("multi"), async () => {
@@ -360,9 +411,19 @@
     if (sid() !== id) throw Error("stale");
     context = k; pending = true; ++epoch; loading = false;
     const {draftKey: oldKey, ...request} = data;
-    const selected = data.locked_at ? request : await save(id, request);
+    let selected;
+    try {
+      selected = data.locked_at ? request : await save(id, request);
+    } catch (e) {
+      if (k === key() && !request.revision && request.setup_id && request.effective_target === "cloud") {
+        keepRejected({request, code: e.message === "ref_changed" ? "stale" : "setupExpired"});
+        binding = request;
+        try { sessionStorage.removeItem(oldKey); } catch (_) {}
+      }
+      throw e;
+    }
     if (k !== key()) throw Error("stale");
-    binding = selected;
+    keepRejected(null); binding = selected;
     try { sessionStorage.removeItem(oldKey); } catch (_) {}
     render(); repaint(); return selected;
   }
@@ -376,7 +437,11 @@
     dialog(); return true;
   }
   window.JavisExecution = { skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud", locked, guard, dialog, check, release, beforeSend, claim, render, choose,
-    branch: ref => change({...binding, base_ref: ref}), pick: () => active() ? binding : null,
+    branch: ref => {
+      const next = {...binding, base_ref: ref};
+      if (ref !== binding.base_ref) delete next.setup_id;
+      return change(next);
+    }, pick: () => active() ? binding : null,
     enabled: () => enabled, provider: p => enabled && providers.includes(p),
     connect: () => { returning = key(); window.JavisGithubRepos.connect(); },
     event: frame => {

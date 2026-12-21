@@ -126,14 +126,25 @@ async def execute(db, pick, run, prompt, publish):
         async with _slots:
             binary, flag, environment, identity = await asyncio.to_thread(
                 policy.verified, provider, pick["account_ref"], pick["model_id"],
-                pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"])
+                pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],
+                store=db.store, sid=db.sid, repo_id=pick.get("repo_id"))
             if identity != pick["principal"]:
                 raise Conflict("account")
             if environment != pick["env_ref"] or not policy.enabled("picker"):
                 raise Conflict("disabled")
             await asyncio.to_thread(policy.recheck_submission, pick, not run["remote_id"])
             with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
-                env = policy.profile(provider, pick["account_ref"])
+                dashboard = environment.startswith("ui:")
+                env = policy.profile(provider, pick["account_ref"], dashboard=dashboard)
+                if dashboard:
+                    import cloud_setup
+                    remote = await asyncio.to_thread(cloud_setup.session, db.store, environment, db.sid)
+                    if run["remote_id"] and run["remote_id"] != remote:
+                        raise Conflict("stale")
+                    if not run["remote_id"]:
+                        url = "https://claude.ai/code/" + remote if provider == "anthropic-cli" else ""
+                        run = dict(run, remote_id=remote)
+                        await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
                 env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
                 if provider == "openai-oauth":
                     await asyncio.to_thread(codex.context, cwd)
