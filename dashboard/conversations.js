@@ -1779,6 +1779,45 @@
       (c.metadata && c.metadata.post) || null]);
   }
 
+  // Use the same local calendar as gio(). Each top-level message, including reactions
+  // and notices, has exactly one row. Only decorate the newly inserted page.
+  function dayOfMessage(t) {
+    if (!t || !t.created_at) return "";
+    var d = new Date(t.created_at * 1000);
+    if (isNaN(d.getTime())) return "";
+    return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+  }
+
+  function markDays(m, start, count) {
+    var rows = m.querySelectorAll(":scope > .ht-msg");
+    var prev = dayOfMessage(_msgs[start - 1]);
+    for (var i = start; i < start + count && i < rows.length; i++) {
+      var day = dayOfMessage(_msgs[i]);
+      rows[i].dataset.day = day;
+      if (day && day !== prev) rows[i].insertAdjacentHTML("beforebegin", '<div class="ht-day">' + day + '</div>');
+      prev = day;
+    }
+    // An older page may end on the same day as the first row we already had.
+    var next = rows[start + count];
+    if (next && prev && prev === next.dataset.day && next.previousElementSibling.classList.contains("ht-day")) {
+      next.previousElementSibling.remove();
+    }
+    m._dayRows = rows;
+  }
+
+  function showVisibleDay(m) {
+    var rows = m._dayRows, label = m.parentNode && m.parentNode.querySelector(".ht-visible-day");
+    if (!rows || !rows.length || !label) return;
+    var top = m.getBoundingClientRect().top, lo = 0, hi = rows.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    var day = rows[lo].dataset.day;
+    if (label.textContent !== day) label.textContent = day;
+  }
+
   // Chèn tin mới vào cuối khung, trước dòng "Bot im" nếu có. Đang ở đáy thì trượt theo tin mới; đang đọc tin cũ thì đứng yên.
   function chenTin(moi) {
     var m = _host && _host.querySelector(".ht-thread .ht-msgs");
@@ -1787,7 +1826,9 @@
     var html = moi.map(renderMessage).join("");
     var sil = m.querySelector(".ht-silent");
     if (sil) sil.insertAdjacentHTML("beforebegin", html); else m.insertAdjacentHTML("beforeend", html);
+    markDays(m, _msgs.length - moi.length, moi.length);
     if (oDay) m.scrollTop = m.scrollHeight;
+    showVisibleDay(m);
   }
 
   function nutTinCu() {
@@ -1818,7 +1859,9 @@
         var cuNut = m2.querySelector(".ht-older");
         if (cuNut) cuNut.parentNode.removeChild(cuNut);
         m2.insertAdjacentHTML("afterbegin", nutTinCu() + cu.map(renderMessage).join(""));
+        markDays(m2, 0, cu.length);
         m2.scrollTop = m2.scrollHeight - tuDay;
+        showVisibleDay(m2);
         noiTinCu(m2);
         tiep = _conCu && m2.clientHeight > 0 && m2.scrollHeight <= m2.clientHeight + 40;      // tin ngắn chưa đủ cao để cuộn: tải tiếp cho tới khi cuộn được
       } else if (nut) {
@@ -1886,7 +1929,7 @@
         '<div class="ht-head-text"><span class="ib-hname"><strong>' + esc(ten) + '</strong>' +
           '<span class="ib-htags">' + tags + '<button type="button" class="ib-htag-add" aria-label="' + esc(window.t("ht.tag_title")) + '">' +
             ic("plus") + '<span>' + esc(window.t("ht.tag_btn")) + '</span></button></span></span>' +
-          '<small>' + chipOf(c) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") +
+          '<small><span class="ht-visible-day"></span>' + chipOf(c) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") +
           (c.chat_type === "group" ? ' · ' + esc(window.t("ht.nhom")) : "") +
           (soTin ? ' · ' + esc(window.t("sess.msgs", { count: soTin })) : "") + '</small></div>' +
         (threeModes ? '<span class="ib-hmode" title="' + esc(say) + '">' + bar + '</span>' + (V ? V.modeChipHtml(c, ic) : "") : "") +
@@ -1956,9 +1999,13 @@
       // The private chat view shows no comment of the thread: nothing older to load while it is open.
       m.onscroll = null;
     } else {
+      markDays(m, 0, _msgs.length);
       if (oDay) m.scrollTop = m.scrollHeight;
       else if (cuon) m.scrollTop = m.scrollHeight - tuDay;
       noiTinCu(m);
+      showVisibleDay(m);
+      m.addEventListener("scroll", function () { showVisibleDay(m); }, { passive: true });
+      m.addEventListener("load", function () { showVisibleDay(m); }, true);
       m.onscroll = function () { if (_conCu && m.scrollTop < 120) taiCu(); };
       if (_conCu && m.clientHeight > 0 && m.scrollHeight <= m.clientHeight + 40) taiCu();      // 40 tin ngắn chưa đủ cao để cuộn thì kéo thêm tin cũ cho tới khi cuộn được
     }
@@ -4292,7 +4339,7 @@
     };
   }
 
-  // Numeric account settings (`account_settings_spec`), shown on the edit form of any channel that declares them.
+  // Account settings (`account_settings_spec`), shown on the edit form of any channel that declares them.
   // A setting with `options` ([{value, nhan}], 2026-12-15: Pancake's comment mode) is a choice, drawn as a select.
   function accountSettingsHtml(k, md) {
     return (k.cai_dat_tk || []).map(function (f) {
@@ -4304,6 +4351,10 @@
             return '<option value="' + esc(ov) + '"' + (ov === String(v) ? " selected" : "") + '>' +
               esc((o && o.nhan) || ov) + '</option>';
           }).join("") + '</select>';
+      }
+      if (f.type === "text") {
+        return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="text" data-k="' +
+          esc(f.key) + '" value="' + esc(v) + '">';
       }
       return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="number" inputmode="numeric" data-k="' +
         esc(f.key) + '" min="' + esc(f.min) + '" max="' + esc(f.max) + '" value="' + esc(v) + '">';

@@ -327,6 +327,25 @@ check("a group chat is never held back by a staff mark",
       rt.staff_yielding(CFG, dict(meta_of(E), chat_type="group"), T0 + 20) is False
       and rt.staff_yielding(CFG, meta_of(E, received_at=T0 + 20), T0 + 20) is True)
 
+# Confirmed staff has a reliable author. Automated events stay in history without setting any mark.
+event = rt._make_event_fn(bot_id)
+page = {"chat_id": "pzl_g_123", "chat_type": "group", "platform": "pancake", "ts": T0,
+        "customer_name": "Shop", "network": "zalo"}
+run(event("automatic_sent", dict(page, message_id="ad", text="Welcome")))
+key = rt._staff_key(CFG, page)
+rows = conversations.tin_gan_day(*key)
+check("automatic context reaches history without a handoff",
+      len(rows) == 1 and rows[0]["sender_type"] == "ai" and "automatic" in rows[0]["metadata_json"]
+      and key not in rt._STAFF_HELD and not rt.staff_yielding(CFG, page, T0 + 1), rows)
+rt.record_bot_message(CFG, page, "Good morning")
+run(event("staff_sent", dict(page, message_id="echo", text="Good morning", confirmed_staff=False, ts=time.time())))
+check("a repeated bot text is not another staff row", len(conversations.tin_gan_day(*key)) == 2
+      and not rt.staff_yielding(CFG, page, T0 + 1))
+run(event("staff_sent", dict(page, message_id="real", text="I can help", confirmed_staff=True, sender_name="Lan")))
+check("an identified group member triggers handoff even without prior customer history",
+      rt.staff_yielding(CFG, page, T0 + 1) and not rt.staff_yielding(CFG, page, T0 + 601))
+check("the inbox keeps the staff member's name", conversations.tin_gan_day(*key)[-1]["sender_name"] == "Lan")
+
 # The store of marks cannot grow without end.
 for i in range(rt._STAFF_AT_MAX + 50):
     rt.note_staff_message(CFG, meta_of(f"many-{i}"), T0 + i, T0 - 100)

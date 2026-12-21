@@ -24,6 +24,7 @@ from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -301,6 +302,46 @@ _a2 = grok_cli.auth_status()
 check("có auth.json thì đọc ra cả tài khoản và gói",
       _a2["connected"] and _a2["account"] == "ai@x.ai" and _a2["plan"] == "SuperGrok", _a2)
 
+
+
+# 2026-12-21: a turn runs below the web server's CPU priority (cpu_yield.py); a voice call turns that off.
+if os.name == "posix":
+    def _nice_of_turn(yield_cpu):
+        d = Path(tempfile.mkdtemp(prefix="javis-fakegrok-"))
+        out, p = d / "nice.txt", d / "grok"
+        p.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, time\n"
+            # A lowered turn: wait until it shows (up to 5 s, the test machine is busy). A voice turn: half a second.
+            f"end = time.time() + {5 if yield_cpu else 0.5}\n"
+            "while time.time() < end and os.getpriority(os.PRIO_PROCESS, 0) < 10:\n"
+            "    time.sleep(0.02)\n"
+            f"open({str(out)!r}, 'w').write(str(os.getpriority(os.PRIO_PROCESS, 0)))\n"
+            "print(json.dumps({'type': 'text', 'text': 'ok'}), flush=True)\n",
+            encoding="utf-8")
+        p.chmod(p.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+        g = grok_cli.GrokCLI(cwd="/tmp", tag="voice" if not yield_cpu else "chat")
+        g.cli_path = str(p)
+        if not yield_cpu:
+            g.yield_cpu = False
+
+        async def _go():
+            return [ev async for ev in g.query("hi")]
+        try:
+            chay(_go())
+            return int(out.read_text()) if out.exists() else None
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    _mine = os.getpriority(os.PRIO_PROCESS, 0)
+    os.environ.pop("JAVIS_ENGINE_NICE", None)
+    _n = _nice_of_turn(True)
+    check("an ordinary turn runs below the server's CPU priority", _n is not None and _n >= 10, _n)
+    _n = _nice_of_turn(False)
+    check("a voice call's turn keeps the server's CPU priority", _n == _mine, (_n, _mine))
+    check("the voice call turns the switch off on its own GrokCLI",
+          "self.cli.yield_cpu = False" in (SERVER / "voice_brain.py").read_text(encoding="utf-8")
+          and grok_cli.GrokCLI.yield_cpu is True)
 
 # ============================================================
 # 5. MCP: cô lập theo brain, và KHÔNG phá cấu hình sẵn có

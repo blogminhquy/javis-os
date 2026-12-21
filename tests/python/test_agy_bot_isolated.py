@@ -223,8 +223,10 @@ def test_bot_turn_runs_isolated_on_a_new_session(tmp_path, env):
     sent = servers_sent(tmp_path)
     assert [s["method"] for s in sent] == ["session/new"], "never resumes a thread"
     names = {s["name"]: s for s in sent[0]["mcpServers"]}
-    assert names["javis"]["url"] == BOT_HUB["serverUrl"], "the bot's hub, not the owner's from HOME"
-    assert any(h["name"] == "X-Javis-Turn" for h in names["javis"]["headers"]), "the hub knows the turn"
+    assert names["javis"]["command"] == sys.executable, "HOME javis must be masked"
+    alias, = [n for n in names if n.startswith("javis_")]
+    assert names[alias]["url"] == BOT_HUB["serverUrl"], "the bot's hub, not the owner's from HOME"
+    assert any(h["name"] == "X-Javis-Turn" for h in names[alias]["headers"]), "the hub knows the turn"
     assert names["gmail"]["command"] == sys.executable
     assert pool.peek("owner-chat") is None, "no warm process kept for a customer"
     assert not cli.resumable and cli.bot_tripped == ""
@@ -232,6 +234,19 @@ def test_bot_turn_runs_isolated_on_a_new_session(tmp_path, env):
     tmp = str(Path(cli.cwd) / agy.BOT_TEMP_DIR)
     assert received(tmp_path)[0]["temp"] == {"TMPDIR": tmp, "TMP": tmp, "TEMP": tmp}, \
         "agy's free temp folder is inside the turn's own empty folder (D9)"
+
+
+def test_alias_is_session_bound(tmp_path):
+    cli = bot_cli(tmp_path)
+    no_tools = bot_cli(tmp_path, hub=None)
+    turn(no_tools, "MCPCALL")
+    assert no_tools.bot_tripped == "call_mcp_tool"
+    turn(cli, "FOREIGNHUB")
+    assert cli.bot_tripped == "call_mcp_tool"
+    turn(cli, "MCPACP MCPCALL")
+    assert not cli.bot_tripped
+    aliases = [s["name"] for req in servers_sent(tmp_path) for s in req["mcpServers"] if s.get("type") == "http"]
+    assert len(set(aliases)) == 2
 
 
 def test_native_step_ends_the_turn_before_its_output_reaches_the_answer(tmp_path):
@@ -342,9 +357,10 @@ def test_main_tells_the_owner_after_two_trips(tmp_path, main_mod):
     assert len(received(tmp_path)) == 2
 
 
-def test_no_retry_once_a_hub_tool_ran(tmp_path, main_mod):
+def test_no_retry_once_a_hub_tool_ran(tmp_path, main_mod, monkeypatch):
     """Asking again after a hub tool ran would run it twice (review of #2431)."""
-    ev = _stream(main_mod, "MCPCALL NATIVEONCE note the order", muc_quyen=None)
+    monkeypatch.setattr(main_mod, "_agy_bot_hub_entry", lambda *args, **kwargs: BOT_HUB)
+    ev = _stream(main_mod, "MCPCALL NATIVEONCE note the order", muc_quyen="read_docs")
     assert len(received(tmp_path)) == 1, "no second try"
     assert len([e for e in ev if e["type"] == "tool_call"]) == 1
     assert not [e for e in ev if e["type"] == "text"]

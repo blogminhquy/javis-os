@@ -1914,9 +1914,12 @@
         coreDefault = !!(c && c.id);
       }
       if (!id && !moiHan) {
+        // Sent before the early open, like the Core request above: sent after it, this read joined the chat's recorded
+        // reads under THIS partner's channel, and quick clicks left one such read per partner in the next batch.
+        var newest = api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1");
         openEarly();
         var r = null;
-        try { r = await api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1"); }
+        try { r = await newest; }
         catch (e) { if (!moSom) throw e; }
         if (!still()) return false;
         if (r && r.sessions && r.sessions[0]) id = r.sessions[0].id;

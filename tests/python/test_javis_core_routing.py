@@ -175,6 +175,49 @@ try:
 finally:
     main._gui_qua_kenh = real_channel
 
+async def temporary_failure(owner_chat, text, **kw):
+    sent.append(owner_chat)
+    return (False, "ConnectError: unavailable") if owner_chat == "111" else (True, "")
+
+
+main._gui_qua_kenh = temporary_failure
+try:
+    sent.clear()
+    kw = dict(kind="report", brain=str(B), dedup="rem:daily:1", source="reminder")
+    ok, err = run(main._notify_owner("", "Report", **kw))
+    row = inbox.danh_sach(1, include_hidden=True)[0]
+    check("the stored web copy does not mask failed external delivery", not ok and err
+          and row["delivery"]["web"] == "sent" and row["delivery"]["external"] == "pending", row)
+    check("retry content is not part of the public notice", "retries" not in row)
+    main._gui_qua_kenh = fake_channel
+    sent.clear()
+    run(main._notify_owner("", "Report", **kw))
+    run(main._notify_owner("", "Report", **kw))
+    check("a duplicate retries the failed channel exactly once", sent == ["111"]
+          and inbox.danh_sach(1, include_hidden=True)[0]["delivery"]["external"] == "sent", sent)
+
+    from unittest.mock import patch
+    main._gui_qua_kenh = temporary_failure
+    kw["dedup"] = "rem:daily:2"
+    run(main._notify_owner("", "Report 2", **kw))
+    main._gui_qua_kenh = fake_channel
+    sent.clear()
+    run(main._retry_report())
+    check("a scheduled retry waits for its deadline", not sent, sent)
+    with patch.object(inbox.time, "time", return_value=inbox.time.time() + 65):
+        run(main._retry_report())
+        run(main._retry_report())
+    check("a persisted failure is picked up once without rerunning the job", sent == ["111"], sent)
+
+    main._gui_qua_kenh = one_fails
+    kw["dedup"] = "rem:daily:3"
+    run(main._notify_owner("", "Report 3", **kw))
+    sent.clear()
+    ok, err = run(main._notify_owner("", "Report 3", **kw))
+    check("unknown failure remains visible and is not blindly repeated", not ok and not sent)
+finally:
+    main._gui_qua_kenh = real_channel
+
 # ---- 4. the outside senders no longer guess ----
 set_tg("111,222")
 ok, err = run(main._gui_qua_kenh("999", "x"))

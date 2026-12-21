@@ -113,3 +113,86 @@ async def check_suggest():
 
 asyncio.run(check_suggest())
 print("OK - a known seller suggests its own model names")
+
+
+# ---- OpenCode Go: x-opencode-session on every request, one stable id per conversation ----
+# The gateway answers 400 MissingSessionID without it. The owner should not have to type a header.
+import turn_context  # noqa: E402
+
+OCG = "https://opencode.ai/inference/go/openai/v1"
+assert pp.match(OA, OCG)["id"] == "opencode-go"
+assert any(x["id"] == "opencode-go" and x["plan"] for x in pp.for_card(OA))
+for path in ("/chat/completions", "/models", ""):
+    h = pp.session_headers(OCG + path)
+    assert list(h) == ["x-opencode-session"] and h["x-opencode-session"].startswith("javis-"), (path, h)
+for other in ("https://api.kimi.com/coding/v1/chat/completions", "https://opencode.ai.evil.example/v1",
+              "https://opencode.ai/inference/gox/openai/v1/chat/completions", ""):
+    assert pp.session_headers(other) == {}, other
+
+
+def sid_in(turn):
+    token = turn_context.bind(turn)
+    try:
+        return pp.session_headers(OCG + "/chat/completions")["x-opencode-session"]
+    finally:
+        turn_context.reset(token)
+
+
+a1 = sid_in(turn_context.make("dashboard", session_id="s-111", la_chu=True))
+a2 = sid_in(turn_context.make("dashboard", session_id="s-111", la_chu=True))
+b = sid_in(turn_context.make("dashboard", session_id="s-222", la_chu=True))
+z1 = sid_in(turn_context.make("zalo", sender_id="u1", chat_id="g-9"))
+z2 = sid_in(turn_context.make("zalo", sender_id="u2", chat_id="g-9"))
+assert a1 == a2, "same chat session must keep one id"
+assert a1 != b, "two chat sessions must not share an id"
+assert z1 == z2 and z1 != a1, "a channel chat keeps one id whoever speaks"
+assert "s-111" not in a1 and "g-9" not in z1, "ids are hashed, no chat id leaves the machine as it is"
+loose1 = pp.session_headers(OCG + "/chat/completions")["x-opencode-session"]
+loose2 = pp.session_headers(OCG + "/chat/completions")["x-opencode-session"]
+assert loose1 != loose2, "no conversation bound: a fresh id per call, never one shared fixed id"
+print("OK - OpenCode Go session id: stable per conversation, distinct across, hashed")
+
+
+class Stop(Exception):
+    pass
+
+
+sent = []
+
+
+class StreamClient(Client):
+    def stream(self, method, url, headers=None, json=None, **kw):
+        sent.append((url, dict(headers or {})))
+        raise Stop()
+
+    async def post(self, url, headers=None, json=None, **kw):
+        sent.append((url, dict(headers or {})))
+        return Response(200, {"choices": [{"message": {"content": "pong"}}]})
+
+
+async def check_engine_sends_header():
+    token = turn_context.bind(turn_context.make("dashboard", session_id="s-333", la_chu=True))
+    try:
+        with patch("httpx.AsyncClient", StreamClient):
+            async for _ in engine._openai_compat_stream(OCG + "/chat/completions", "OpenAI Compatible", "k",
+                                                        "glm-5.3", [{"role": "user", "content": "hi"}], "off", False):
+                pass
+            async for _ in engine._openai_compat_stream("https://api.kimi.com/coding/v1/chat/completions", "Kimi",
+                                                        "k", "kimi", [{"role": "user", "content": "hi"}], "off", False):
+                pass
+    finally:
+        turn_context.reset(token)
+    (u1, h1), (u2, h2) = sent[-2:]
+    assert h1.get("x-opencode-session") == sid_in(turn_context.make("dashboard", session_id="s-333", la_chu=True)), h1
+    assert h1["Authorization"] == "Bearer k"
+    assert "x-opencode-session" not in h2, h2
+
+
+asyncio.run(check_engine_sends_header())
+print("OK - the chat request to OpenCode Go carries x-opencode-session, other sellers do not")
+
+src = (SERVER / "engine.py").read_text(encoding="utf-8")
+assert src.count("provider_presets.session_headers(url)") >= 3, "stream, tool loop and forced-tool call"
+msrc = (SERVER / "main.py").read_text(encoding="utf-8")
+assert msrc.count("provider_presets.session_headers(url)") >= 2, "model list and the connect ping"
+print("OK - every OpenAI-format path of the gateway card adds the seller's header")

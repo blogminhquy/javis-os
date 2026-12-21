@@ -728,3 +728,23 @@
 .ib-rule-list li span { flex: 1 1 auto; min-width: 0; padding-top: 4px; }
 .ib-rule-x { flex: none; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .ib-rule-x svg { width: 16px; height: 16px; }
+
+/* Dates share the message clock. The first visible day's label stays in the fixed chat header. */
+.ib-v5 .ht-day {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  margin: 8px 0;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.ib-v5 .ht-day::before, .ib-v5 .ht-day::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid currentColor;
+  opacity: .24;
+}
+.ib-v5 .ht-visible-day:not(:empty) { margin-right: 8px; font-variant-numeric: tabular-nums; }

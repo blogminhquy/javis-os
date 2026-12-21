@@ -87,6 +87,15 @@ def cancel_all(tag=None):
     return n
 
 
+def _yield_cpu(p) -> None:
+    """An engine process just started runs below the web server's CPU priority (cpu_yield.py, 2026-12-21)."""
+    try:
+        import cpu_yield
+        cpu_yield.lower(p.pid)
+    except Exception:  # noqa: BLE001 - never worth a failed turn
+        pass
+
+
 def _kill_tree(p, grace_s: float = 2.0):
     """Giết 1 tiến trình claude/codex VÀ TOÀN BỘ cây con (node) - dùng cho watchdog idle-timeout.
     Tiến trình treo (kẹt auth / flail trên path không tồn tại) nếu không giết sẽ sống mãi, ngốn
@@ -1570,6 +1579,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception as e:  # noqa: BLE001 - the guard must never stop a turn
         print(f"[secret guard] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
+        # 2026-12-21: the CLI of a Claude turn runs below the web server's CPU priority. Before the exit reason wrapper,
+        # which checks only the top of the `query` chain for its own mark.
+        import cpu_yield
+        cpu_yield.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[cpu yield] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
         # 2026-11-12 (customer report): a `claude` that exits before answering names the reason it printed, in place
         # of the SDK's "Check stderr output for details".
         import claude_exit_reason
@@ -1997,6 +2013,15 @@ def codex_mcp_open_login_terminal(name):
 # auto) của Codex không bao giờ chạy được. Mà loop tạo từ chat mặc định là suggest, nên mọi
 # việc nền chạy bằng ChatGPT trong Docker đều câm theo đúng kiểu này.
 _SANDBOX_HONG = re.compile(r"bwrap:|Failed to make / slave", re.I)
+
+
+def _codex_sandbox_failed(event: dict) -> bool:
+    item = event.get("item") or {}
+    if (event.get("type") != "item.completed" or item.get("type") != "command_execution"
+            or item.get("exit_code") == 0):
+        return False
+    return bool(_SANDBOX_HONG.search(str(item.get("aggregated_output") or item.get("error") or "")))
+
 
 _NOTE_SANDBOX_HONG = (
     "⚠ Javis tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trên máy này (hệ "
@@ -2489,6 +2514,7 @@ class CodexCLI:
                 )
                 with _PROC_LOCK:
                     _ACTIVE_PROCS[proc] = self.tag
+                _yield_cpu(proc)
                 # Nhớ pid (= mã nhóm tiến trình) theo tag lượt: hết lượt mà nhóm còn sống là Codex
                 # đã bỏ lại lệnh chạy ngầm, Javis nhận theo dõi (tien_trinh_nen, 0.64.66).
                 try:
@@ -2618,18 +2644,16 @@ class CodexCLI:
                 yield {"type": "error", "content": item["__error__"],
                        "resume_failed": resume_requested and _looks_like_codex_resume_error(item["__error__"])}
                 continue
-            # Soi trên DÒNG THÔ: output của lệnh nằm rải trong nhiều khuôn item khác nhau tuỳ
-            # bản CLI, còn dấu vết của bwrap thì luôn đi qua đây nguyên văn.
-            if not sandbox_hong and isinstance(item, str) and _SANDBOX_HONG.search(item):
-                sandbox_hong = True
-                print(f"[codex sandbox] rào riêng của Codex không khởi động được "
-                      f"(sandbox={self.sandbox or 'bypass'}) - xem _NOTE_SANDBOX_HONG",
-                      file=sys.stderr)
             try:
                 ev = json.loads(item)
             except json.JSONDecodeError:
                 continue
             t = ev.get("type")
+            # A model quoting a bwrap error (or a successful command reading one
+            # from a log) is not evidence that this turn failed to start a sandbox.
+            if self.sandbox and not sandbox_hong and _codex_sandbox_failed(ev):
+                sandbox_hong = True
+                print(f"[codex sandbox] sandbox={self.sandbox} failed to start", file=sys.stderr)
             if t == "thread.started":
                 thread_id = ev.get("thread_id") or ""
                 if thread_id and "--ephemeral" not in args:
@@ -2702,8 +2726,14 @@ class CodexCLI:
                 # một bài dài model tự kể lại nỗi bối rối của nó, và không ai đọc ra được là
                 # phải đi sửa ở tầng container.
                 if sandbox_hong:
-                    final_text = ((final_text + "\n\n" if final_text else "")
-                                  + localefmt.chu(_NOTE_SANDBOX_HONG, _NOTE_SANDBOX_HONG_EN))
+                    note = localefmt.chu(_NOTE_SANDBOX_HONG, _NOTE_SANDBOX_HONG_EN)
+                    if self.sandbox == "read-only":
+                        note = localefmt.chu(
+                            "⚠ Codex không chạy được lệnh cục bộ trong sandbox chỉ đọc. Câu trả lời vẫn có thể "
+                            "dựa trên nội dung đã cung cấp. Những tệp cần đọc bằng lệnh đó chưa được kiểm tra.",
+                            "⚠ Codex could not run a local command in the read-only sandbox. The answer can "
+                            "still use the supplied context. Files that required that command remain unchecked.")
+                    final_text = (final_text + "\n\n" if final_text else "") + note
                 if "--ephemeral" in args:
                     try:
                         import usage_index

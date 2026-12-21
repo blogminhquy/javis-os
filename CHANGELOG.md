@@ -6,6 +6,32 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.780.0] - 2026-12-21
+### Thêm mới
+- **Chọn được OpenCode Go ở thẻ OpenAI Compatible.** Chọn OpenCode Go trong danh sách, dán API key là dùng được các model chạy định dạng OpenAI của gói Go (GLM, Kimi, DeepSeek...). Javis tự gửi header `x-opencode-session` mà OpenCode Go bắt buộc, mỗi cuộc hội thoại một mã riêng, nên không còn lỗi 400 MissingSessionID và không phải tự thêm header.
+
+## [0.779.1] - 2026-12-21
+### Sửa lỗi
+- **Bấm nhanh qua nhiều cộng sự không còn kéo theo yêu cầu thừa.** Sau bản 0.776.5, mỗi cộng sự vừa bấm lướt qua vẫn để lại một yêu cầu đọc trong lần mở hội thoại kế tiếp. Giờ lần mở kế tiếp chỉ đọc đúng hội thoại đang mở.
+### Bảo mật
+- **Đăng xuất thì trình duyệt xoá các hội thoại đã lưu tạm.** Trước đó, trên máy dùng chung, nút đăng xuất trong cửa sổ Cài đặt vẫn để lại bản sao hội thoại lưu trong trình duyệt, và cả hai nút đăng xuất (cửa sổ Cài đặt và trang Tài khoản) đều để lại các tin nhắn gần nhất của khung chat chính, cộng sự đang xem và hội thoại gần nhất của từng cộng sự. Giờ những thứ đó được xoá khi đăng xuất. Vài ghi nhớ nhỏ khác, như mục tiêu của hội thoại, vẫn còn lại. Dữ liệu trên máy chủ không đổi.
+
+## [0.779.0] - 2026-12-21
+### Thêm mới
+- Chọn giờ trực riêng cho từng ngày. Với tin riêng Messenger và Zalo OA ở chế độ AI, có thể cho bot trả lời ngoài giờ trực nếu khách chờ quá số phút đã chọn.
+- Hội thoại hiện ngày khi cuộn. Bàn với Agent mặc định lưu quy tắc cho riêng cuộc chat và phân biệt quyền chat riêng với quyền dạy bot trong nhóm.
+- Kết nối MCP trên máy cá nhân có thể dùng đường dẫn quay về ngắn cho từng máy chủ được chọn.
+### Sửa lỗi
+- Bot Messenger giữ thứ tự chữ và ảnh. Bot có thể gộp thêm tin mới trước khi gửi nếu lượt soạn chưa chạy công cụ.
+- Báo cáo có mã chống trùng ghi riêng kết quả từng kênh. Javis thử gửi lại một số báo cáo Telegram khi xác định được lỗi kết nối.
+- Zalo cá nhân có thể xử lý tin đến trễ sau khi kết nối lại. Cập nhật gói Pancake hội thoại lên 1.4.0 để phân biệt nhóm, nhân viên và tin tự động.
+- Antigravity tách quyền giữa các lượt và kiểm tra tài khoản còn hạn mức. Team giữ thêm ngữ cảnh và chọn mô hình phù hợp khi hết lượt.
+- Claude Code có thể kết thúc câu trả lời khi lệnh quá giờ tự chuyển xuống nền. Ollama Local thử đọc lại phản hồi trống sau khi gọi công cụ.
+
+## [0.778.0] - 2026-12-21
+### Cải thiện
+- **Giao diện không còn chậm theo việc nền.** Trên máy ít nhân (VPS 2 nhân chẳng hạn), khi nhiều engine và việc nền cùng chạy thì mỗi cú bấm trên giao diện phải xếp hàng chờ CPU, có lúc mở hội thoại bị lỗi. Giờ các engine (Claude Code, Codex, Grok, Antigravity), lệnh máy chúng chạy và script hẹn giờ tự nhường CPU cho máy chủ web. Việc nền gần như không chậm đi, vì chúng chỉ nhường đúng lúc giao diện cần. Có tác dụng trên Linux và macOS, với các tiến trình khởi động sau khi cập nhật. Engine trả lời trong cuộc gọi thoại giữ nguyên ưu tiên.
+
 ## [0.777.1] - 2026-12-21
 ### Sửa lỗi
 - Cài đặt chatbot đã ghi đúng phiên bản cần để lọc theo nhãn. Hãy cập nhật gói Pancake hội thoại lên 1.3.3 trở lên trước khi bật bộ lọc.

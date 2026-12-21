@@ -27,6 +27,7 @@ import httpx
 import fast_mode   # composer Fast mode bolt: per-provider parameters (0.164.0)
 import limit_learner
 import localefmt
+import provider_presets   # sellers that need a per-conversation header (OpenCode Go)
 import vision_input
 import steer_inbox   # 0.206.0: messages the owner sends while a turn runs
 import tool_result_reuse   # 2026-11-17: repeated results become references, JSON compact
@@ -461,6 +462,7 @@ class _GomCC:
         self.id = None
         self.content, self.reasoning_content, self.reasoning = [], [], []
         self.calls, self.order = {}, []
+        self.refusal = False
         self.usage = None
         self.finish = None
 
@@ -476,6 +478,8 @@ class _GomCC:
             if (ch.get("index") or 0) != 0:
                 continue
             d = ch.get("delta") or ch.get("message") or {}
+            if d.get("refusal"):
+                self.refusal = True
             c = d.get("content")
             if isinstance(c, str) and c:
                 self.content.append(c)
@@ -531,6 +535,8 @@ class _GomCC:
 
     def ket(self) -> dict:
         msg = {"role": "assistant", "content": "".join(self.content) or None}
+        if self.refusal:
+            msg["refusal"] = True
         if self.reasoning_content:
             msg["reasoning_content"] = "".join(self.reasoning_content)
         if self.reasoning:
@@ -1288,6 +1294,7 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
     Stream token-by-token + usage token ở chunk cuối. label chỉ dùng cho thông báo lỗi.
     extra_payload: provider-specific fields merged last (DeepSeek's thinking switch)."""
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))   # OpenCode Go: x-opencode-session, else nothing
     payload = {"model": model, "messages": messages, "stream": True,
                "stream_options": {"include_usage": True}}   # → chunk cuối kèm usage token
     if reasoning not in (None, "", "off") and send_reasoning:
@@ -1435,6 +1442,7 @@ async def openai_compat_chat_with_mcp(api_key, model, messages, reasoning, mcp_t
         yield {"type": "error", "content": _c("Chưa đặt Base URL cho OpenAI Compatible trong trang Models.", "No Base URL set for OpenAI Compatible on the Models page.")}
         return
     headers = {"Authorization": f"Bearer {api_key or 'none'}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))   # one id for every tool round of the turn
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(url, headers, model, messages,
                                   mcp_tools, mcp_route, {}, "OpenAI Compatible"):
@@ -1485,7 +1493,7 @@ async def ollama_local_chat_with_mcp(api_key, model, messages, reasoning, mcp_to
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(url, headers, model, messages,
                                   mcp_tools, mcp_route, extra, "Ollama (Local)",
-                                  thinking_fallback=fallback):
+                                  thinking_fallback=fallback, retry_empty_stream=True):
         yield ev
 
 
@@ -1704,6 +1712,7 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
         return {"status": "error", "error_code": "provider_not_supported", "input": 0, "output": 0}
     url, actual_model = endpoints[provider]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))
     if provider == "openrouter":
         headers.update({"HTTP-Referer": "http://localhost:7777", "X-Title": "Javis OS"})
     payload = {
@@ -2506,7 +2515,7 @@ def _gon_ket_qua_cu(hoi_thoai, ngan_sach: int | None = None) -> int:
 
 
 async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, reasoning_extra, label,
-                        cache_system=False, thinking_fallback=None, transport=None):
+                        cache_system=False, thinking_fallback=None, transport=None, retry_empty_stream=False):
     """Vòng Chat Completions + tool (OpenAI/OpenRouter). Non-stream từng vòng; yield tool_call + text cuối.
     cache_system=True (OpenRouter + model Claude): đánh cache_control lên system - OpenAI/Gemini
     tự cache nên không cần.
@@ -2643,6 +2652,19 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
                     print(f"[vòng stream] {label} không nhận stream, lui về non-stream: {(r.text or '')[:160]}",
                           file=sys.stderr)
                     continue
+                # #2551. Ollama can end an SSE response with no answer after a tool.
+                # Retry just this model request once as JSON, preserving the tool results.
+                if (retry_empty_stream and not vong_hien and r.status_code == 200
+                        and "event-stream" in (r.headers.get("content-type") or "").lower()):
+                    empty = r.json()
+                    choice = empty["choices"][0]
+                    msg = choice["message"]
+                    if (choice.get("finish_reason") in (None, "stop") and not msg.get("content")
+                            and not msg.get("tool_calls") and not msg.get("refusal")
+                            and not msg.get("reasoning") and not msg.get("reasoning_content")):
+                        usage_in += (empty.get("usage") or {}).get("prompt_tokens") or 0
+                        usage_out += (empty.get("usage") or {}).get("completion_tokens") or 0
+                        r = await _gui()
             else:
                 r = await _gui_vong(_gui, label)
             if r.status_code == 200 and (reasoning_extra or {}).get("service_tier"):

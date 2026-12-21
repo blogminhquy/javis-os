@@ -122,6 +122,11 @@ check("nhận ra dấu vết bwrap trong dòng thô của Codex",
 check("không bắt nhầm một lượt chạy bình thường",
       not claude_cli._SANDBOX_HONG.search('{"item":{"type":"command_execution",'
                                           '"aggregated_output":"đã ghi xong báo cáo"}}'))
+blocked = {"type": "command_execution", "aggregated_output": "bwrap: Failed to make / slave"}
+for item, expected in [(blocked, True), (dict(blocked, exit_code=0), False),
+                       (dict(blocked, type="agent_message"), False)]:
+    check("only a failed sandbox command triggers the warning " + str(item),
+          claude_cli._codex_sandbox_failed({"type": "item.completed", "item": item}) is expected)
 NOTE = claude_cli._NOTE_SANDBOX_HONG
 check("lời giải thích nói đúng thủ phạm chứ không đổ cho lượt chạy",
       "container" in NOTE and "không phải lỗi của lượt chạy" in NOTE)

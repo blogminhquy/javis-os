@@ -383,7 +383,7 @@ def _resolve(raw: str, brain_root: str) -> str:
 
 
 def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = (),
-         turn_text: str = "") -> Tuple[str, List[dict]]:
+         turn_text: str = "", segments=None) -> Tuple[str, List[dict]]:
     """Split the images the Agent asked to send out of `text`.
 
     Returns `(text without those images, [{"path": absolute path, "caption": alt text}])`. A web image is taken only
@@ -397,7 +397,13 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
     docs = set(doc_links or ())
     deadline = time.monotonic() + PICK_DEADLINE_S
 
+    # One text segment before each unique, approved file, plus the tail.
+    # Rejected markdown stays in place and duplicate images disappear.
+    cursor = 0
+    pending = []
+
     def repl(m):
+        nonlocal cursor
         if m.group(1) != "!" or len(files) >= MAX_IMAGES:
             return m.group(0)
         target = channel_context._md_link_target(m)
@@ -410,6 +416,12 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
         if not path:
             return m.group(0)
         key = os.path.normcase(path)
+        if segments is not None:
+            pending.append(text[cursor:m.start()])
+            cursor = m.end()
+            if key not in seen:
+                segments.append("".join(pending))
+                pending.clear()
         if key not in seen:
             seen.add(key)
             files.append({"path": path, "caption": (m.group(2) or "").strip()[:200]})
@@ -418,6 +430,8 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
     cleaned = channel_context._MD_LINK_RE.sub(repl, text)
     if not files:
         return text, []
+    if segments is not None:
+        segments.append("".join(pending) + text[cursor:])
     cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip(), files

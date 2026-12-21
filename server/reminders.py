@@ -1363,6 +1363,11 @@ class RemindersFeature:
         except Exception as e:
             return "", localefmt.chu(f"không chạy được script: {type(e).__name__}: {e}",
                                      f"could not run the script: {type(e).__name__}: {e}"), -1
+        try:   # a scheduled script is background work: below the web server's CPU priority (cpu_yield.py)
+            import cpu_yield
+            cpu_yield.lower(proc.pid)
+        except Exception:  # noqa: BLE001
+            pass
         try:
             out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=SCRIPT_TIMEOUT_S)
         except asyncio.TimeoutError:

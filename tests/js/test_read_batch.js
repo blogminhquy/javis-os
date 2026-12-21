@@ -123,8 +123,12 @@ async function onlyTheMomentsOwnReads() {
     await get(win, "/agents/get?slug=" + partners[i] + "&brain=b");
     await get(win, "/sessions?brain=b&limit=21&channel=agent%3A" + partners[i] + "&bots=1&unread_first=1");
     const sid = "cccccc00000" + i;
+    // workspace.js asks which chat is newest BEFORE the remembered chat opens (2026-12-21): asked after, this read
+    // was recorded under the partner's own channel, one more per partner clicked.
+    const newest = get(win, "/sessions?brain=b&channel=agent%3A" + partners[i] + "&limit=1");
     F.visit("chat", { sid });
     await get(win, "/sessions/" + sid + "?limit=30&tools=0");
+    await newest;
     await get(win, "/sessions/" + sid + "/meta");
     await wait(30);
   }
@@ -209,7 +213,7 @@ async function hangingBatch() {
   check("a failed batch also stops batching for the tab", f.F.batchOff() === true);
 }
 
-function wiring() {
+async function wiring() {
   const g = read("dashboard/fetch-gop.js");
   check("the batch post itself never drops the page copies", /NO_CHANGE_POSTS = [^\n]*\|batch\)/.test(g)
     && /gocThat\("\/batch"/.test(g));
@@ -220,7 +224,37 @@ function wiring() {
   const loads = app.match(/_taiPhien\([^)]*\)/g) || [];
   check("app.js: only the chat being opened is read as part of the moment, every other chat load is aside",
     loads.filter((x) => x === "_taiPhien(id)").length === 1 && /const fresh = _taiPhien\(id\);/.test(app)
-    && loads.filter((x) => /, true\)$/.test(x)).length === loads.length - 2 && /gop\.aside\(ask\)/.test(app), loads);
+    && loads.filter((x) => /, true\)$/.test(x)).length === loads.length - 2 && /batcher\.aside\(ask\)/.test(app), loads);
+  const ws = read("dashboard/workspace.js");
+  check("the Partners page asks which chat is newest before the remembered chat opens",
+    /var newest = api\("\/sessions\?brain=" \+ b \+ "&channel="[^\n]*\n\s+openEarly\(\);\n\s+var r = null;\n\s+try \{ r = await newest; \}/.test(ws));
+  // Both sign-out buttons, run for real: what the browser kept of the chats is gone before the page reloads.
+  const KEPT = ["javis.session.v1", "javis_workspace_view", "javis_ws_last_chat"];
+  const handler = (src, from) => {
+    const at = src.indexOf('await fetch("/auth/logout", { method: "POST" });', src.indexOf(from));
+    return src.slice(at, src.indexOf("location.reload();", at) + "location.reload();".length);
+  };
+  const signOut = async (body) => {
+    const kept = { other: "stays" }; KEPT.forEach((k) => { kept[k] = "x"; });
+    const seen = { cache: 0, reloadedWith: null };
+    const ctx = {
+      SESSION_KEY: "javis.session.v1", fetch: async () => ({}),
+      localStorage: { removeItem: (k) => { delete kept[k]; } },
+      window: { JavisChatCache: { clear: async () => { seen.cache++; } } },
+      location: { reload: () => { seen.reloadedWith = Object.keys(kept).sort().join(","); } },
+    };
+    vm.createContext(ctx);
+    await vm.runInContext("(async () => {" + body + "})()", ctx);
+    return seen;
+  };
+  const viaApp = handler(app, 'getElementById("logoutBtn")'), viaAccount = handler(read("dashboard/console.js"), "lo.onclick = async");
+  for (const [name, body] of [["Settings window", viaApp], ["Account page", viaAccount]]) {
+    const seen = body ? await signOut(body) : { cache: 0, reloadedWith: null };
+    check("sign-out (" + name + "): the kept chats, the main chat's last messages and the partner view are gone before the reload",
+      seen.cache === 1 && seen.reloadedWith === "other", seen);
+  }
+  check("the keys the sign-out removes are the ones the pages write",
+    /SESSION_KEY = "javis\.session\.v1"/.test(app) && /VI_TRI_KEY = "javis_workspace_view"/.test(ws) && /LAST_CHAT_KEY = "javis_ws_last_chat"/.test(ws));
   check("the Partners page ends the chat moment before it reads the partner clicked",
     /chatReady\(false\); veGiua\(item\);\s*\n[^\n]*\n\s*try \{ if \(window\.JavisFetchGop && window\.JavisFetchGop\.endMoment\) window\.JavisFetchGop\.endMoment\("chat"\); \}/.test(read("dashboard/workspace.js")));
   for (const f of ["dashboard/fetch-gop.js", "tests/js/test_read_batch.js"]) {

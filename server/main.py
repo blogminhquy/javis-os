@@ -404,7 +404,7 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       "/domain/auto", "/domain/whoami",
                       # /hub/mcp: Claude CLI/Codex gọi bằng Bearer hub_token riêng (không có cookie).
                       # /connect/oauth/callback: browser redirect từ provider OAuth về.
-                      "/hub/mcp", "/connect/oauth/callback",
+                      "/hub/mcp", "/connect/oauth/callback", "/callback",
                       # /whatsapp/webhook: Meta calls it with no cookie. GET is the setup
                       # handshake (verify token), POST must carry a valid X-Hub-Signature-256
                       # under a known app secret, checked in the route itself.
@@ -5848,7 +5848,7 @@ def _agy_bot_rule(tools: bool, again: bool) -> str:
     """Appended to a bot's instructions on Antigravity: the CLI's own tools are off and reaching for one ends the turn."""
     head = ("Your previous attempt at this message reached for a tool you do not have here, so it was stopped and the "
             "customer got nothing. " if again else "")
-    have = ("The only tools you may call are the ones of the MCP server named \"javis\"."
+    have = ("The only tools you may call are the ones of the Javis MCP server (its name starts with javis)."
             if tools else "You have no tools in this chat.")
     return ("\n\n# === TOOLS IN THIS CHAT ===\n" + head + "You are answering a customer. Do not use any file, "
             "terminal, browser, search or web tool of your own: they are switched off here, and reaching for one "
@@ -5857,7 +5857,7 @@ def _agy_bot_rule(tools: bool, again: bool) -> str:
 
 def _agy_member_rule(tools: bool) -> str:
     """Appended to the instructions of an account given Antigravity's own tools (D8): where they reach."""
-    have = (" The tools of the MCP server named \"javis\" are this person's Javis tools: use them for the brain's "
+    have = (" The tools of the Javis MCP server are this person's Javis tools: use them for the brain's "
             "files and the connected services." if tools else "")
     return ("\n\n# === TOOLS IN THIS CHAT ===\nYou may use your own tools inside your working folder, which is an "
             "empty scratch folder of this chat. Reaching outside it, or running a terminal command, is refused." + have)
@@ -5895,6 +5895,37 @@ def _agy_bot_tripped(err) -> bool:
     """`err` is the owner's notice of a tripped Antigravity bot turn (`_agy_bot_tripped_notice`)."""
     t = str(err or "").lstrip("⚠ ").strip()
     return t.startswith(_AGY_TRIP_HEAD)
+
+
+async def _agy_channel_events(cli, prompt, *, bootstrap=None):
+    """Rotate on a quota refusal only before a tool or text. Threads belong to one account's HOME."""
+    provider = "antigravity-cli"
+    previous = getattr(cli, "account_id", None)
+    aid = await asyncio.to_thread(_plan_account_apply, cli, provider)
+    if previous and previous != aid:
+        cli.session_id = None
+    for hop in range(REROUTE_MAX_HOPS + 1):
+        question = bootstrap() if bootstrap and not getattr(cli, "session_id", None) else prompt
+        acted = False
+        limit = None
+        async for ev in cli.query(question):
+            kind = ev.get("type")
+            raw = str(ev.get("content") or "")
+            refused = kind == "error" or (kind == "final" and (ev.get("is_error") or _het_luot_ap_dao(raw)))
+            if refused and _step_limit_hit(provider, raw)[0]:
+                limit = raw
+                continue
+            if kind == "tool_call" or (kind in ("delta", "final") and raw.strip()):
+                acted = True
+            yield ev
+        if not limit:
+            return
+        nxt = await asyncio.to_thread(_step_quota_next, provider, cli, limit)
+        if acted or not nxt or hop == REROUTE_MAX_HOPS:
+            yield {"type": "error", "content": limit, "quota": True}
+            return
+        await asyncio.to_thread(plan_accounts.use, cli, provider, nxt["id"])
+        cli.session_id = None
 
 
 async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=None, tag="bot", muc_quyen=None,
@@ -5950,7 +5981,8 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
         g.hub_entry = hub
         held = []
         ran_tool = False
-        async for ev in _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model):
+        async for ev in _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model,
+                                     rotate_agy=True):
             if ev.get("type") in ("tool_call", "usage", "meta"):
                 ran_tool = ran_tool or ev.get("type") == "tool_call"
                 yield ev
@@ -5958,6 +5990,10 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
                 held.append(ev)
         tripped = str(getattr(g, "bot_tripped", "") or "")
         if not tripped:
+            for ev in held:
+                if ev.get("type") == "error" and _step_limit_hit("antigravity-cli", ev.get("content"))[0]:
+                    yield ev
+                    return
             for ev in held:
                 yield ev
             return
@@ -6150,7 +6186,7 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
         yield ev
 
 
-async def _cli_sub_doc(g, prompt, model, with_input=False):
+async def _cli_sub_doc(g, prompt, model, with_input=False, *, rotate_agy=False):
     """Một lượt engine CLI (Antigravity hoặc Grok) -> hợp đồng sự kiện của `_api_stream`.
 
     `with_input` (2026-12-17): each `tool_call` also carries the step's raw arguments as `input`, for a caller that
@@ -6165,7 +6201,8 @@ async def _cli_sub_doc(g, prompt, model, with_input=False):
     carry (a warning the engine appends at the end), never the whole answer a second time."""
     yield {"type": "meta", "model": model}
     streamed, usage = "", None
-    async for ev in g.query(prompt):
+    events = _agy_channel_events(g, prompt) if rotate_agy else g.query(prompt)
+    async for ev in events:
         et = ev.get("type")
         if et == "delta":
             txt = ev.get("content") or ""
@@ -7738,7 +7775,10 @@ def _apply_antigravity_hub(cli, vault_root=None, mode="full", bot=False):
         if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
             headers["X-Javis-Bot"] = "1"
         hub = antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
-    antigravity_cli.ghi_mcp_settings(root, hub)
+    # #2627: every agy process reads HOME. Only the owner may set its persistent defaults.
+    cli.private_hub = mode != "full" or bot
+    if not cli.private_hub:
+        antigravity_cli.ghi_mcp_settings(root, hub)
     cli.hub_entry = hub      # agy acp gets it on the session, not from the shared HOME file (agy_acp.mcp_servers)
     try:
         cli.mcp_config = mcp_hub.antigravity_config_path(mode, root, bot=bot) if hub else None
@@ -9922,6 +9962,10 @@ async def _finish_oauth(state, code, error="", error_description=""):
 @app.get("/connect/oauth/callback")
 async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), error: str = Query(""),
                                  error_description: str = Query("")):
+    return await _oauth_callback_response(state, code, error, error_description)
+
+
+async def _oauth_callback_response(state, code, error, error_description):
     res = await _finish_oauth(state, code, error, error_description)
     if res.get("retry_url"):
         return RedirectResponse(url=res["retry_url"], status_code=302)
@@ -10843,7 +10887,8 @@ async def _openai_list_models(base: str, key: str, timeout: float = 20) -> dict:
     async with httpx.AsyncClient(timeout=timeout) as c:
         for url, at in _openai_list_urls(base):
             try:
-                r = await c.get(url, headers=headers)
+                # A seller that needs a per-conversation header (OpenCode Go) may refuse the list without it too.
+                r = await c.get(url, headers={**headers, **provider_presets.session_headers(url)})
             except Exception as e:
                 out["why"] = out["why"] or type(e).__name__
                 break   # the host itself did not answer: another path on it will not either
@@ -19285,6 +19330,38 @@ async def _account_chat_send(user, owner_chat, text) -> tuple:
     return await asyncio.to_thread(invite_delivery.send_text, channel, _raw_chat(channel, cid), text, uid)
 
 
+async def _send_report_external(key, user, web_status, target, text, *, attempts=0, buttons=None, viec=None, ngan=""):
+    """A web copy never stands in for a transport receipt. Recheck the recipient
+    on every attempt. Do not replay ambiguous timeouts or multipart sends."""
+    try:
+        if user == identity.OWNER_ID:
+            ok, error = await _gui_qua_kenh(target, text, ngan=ngan, viec=viec, buttons=buttons)
+        else:
+            ok, error = await _account_chat_send(user, target, ngan or text)
+    except Exception as exc:
+        ok, error = False, type(exc).__name__
+    if key:
+        text = ngan or text
+        retry = None
+        if (not ok and attempts < 3 and str(target).lstrip("-").isdigit() and not buttons
+                and len(text) <= 3000 and len(telegram_bot._chunks(text)) == 1
+                and str(error).lower().startswith(("connecterror", "connecttimeout", "pooltimeout",
+                                                    "too many requests", "http 429"))):
+            retry = {"target": target, "text": text, "attempts": attempts + 1,
+                     "due": time.time() + (60, 180, 600)[attempts]}
+        status = "sent" if ok else ("pending" if retry else "failed")
+        await asyncio.to_thread(inbox.record_delivery, key, web_status, status, retry)
+    return ok, ("" if ok else "External delivery failed")
+
+
+async def _retry_report(item_id=None, user=None):
+    job = await asyncio.to_thread(inbox.claim_retry, item_id, user)
+    if job:
+        key, recipient, web_status, args = job
+        return await _send_report_external(key, recipient, web_status, args["target"], args["text"],
+                                           attempts=args["attempts"])
+
+
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                         quiet=False, ngan="", viec=None, web="", card="", brain="", dedup="",
                         level="", group="", title="", summary="", in_chat=True, buttons=None,
@@ -19327,7 +19404,8 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     `buttons` (#2184): the tap buttons of the report (`channel_context.reply_buttons` of its raw text). Only an
     outside channel that can draw them uses them (the owner's Telegram); everywhere else the numbered list stays.
 
-    Trả (ok, error). `ok` là ĐÃ TỚI ĐƯỢC NGƯỜI DÙNG, và hòm thư tính là tới: nó nằm ở
+    A report with a deduplication key and a selected external channel must reach that channel.
+    Với thông báo thông thường, ok là đã tới được người dùng và hòm thư tính là tới: nó nằm ở
     server, còn sau F5, thấy được từ máy khác. Nhờ vậy một cái nhắc hẹn trên máy chưa đấu
     Telegram không còn bị ghi là "failed" trong khi nội dung đang nằm sẵn trong hòm."""
     # Owner, 2026-11-19: a background run may end with a JAVIS_NOTIFY block (notice_text.py), its own headline for
@@ -19379,6 +19457,11 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                                     routing=route.get("routing") or "", decision=dec, title=title, summary=summary,
                                     push_body=push_body, user_id=to)
     if vao_hom and vao_hom.get("duplicate"):
+        receipt = vao_hom.get("delivery") or {}
+        if receipt.get("external") == "pending":
+            return await _retry_report(vao_hom["id"], to) or (False, "External delivery unconfirmed")
+        if receipt.get("external") in ("failed", "unconfirmed"):
+            return False, "External delivery failed"
         return True, ""   # filed before: a retry must not post or ring a second time
     if vao_hom and vao_hom.get("dropped") and not chat and not route.get("external"):
         return True, ""   # the owner turned this group off: nothing to deliver, and that is not a failure
@@ -19402,11 +19485,14 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     ext = route.get("external") or ""
     if ext:
         # Each channel on its own: one that fails does not stop the other or lose the report.
-        if to == identity.OWNER_ID:
-            ok2, err2 = await _gui_qua_kenh(ext, text, ngan=ngan, viec=viec, web=web, card=card, buttons=buttons)
-        else:
-            # C11: an account's own linked chat is not on the owner's list, so the owner's senders would refuse it.
-            ok2, err2 = await _account_chat_send(to, ext, ngan or text)
+        web_status = ("sent" if ok else "failed") if chat and in_chat else "skipped"
+        key = (vao_hom or {}).get("id") if kind == "report" or dedup else None
+        ok2, err2 = await _send_report_external(key, to, web_status, ext, text,
+                                               ngan=ngan, buttons=buttons, viec=viec)
+        # A keyed report has a caller tracking this specific firing. Unkeyed
+        # notices retain the original "reached any channel" contract.
+        if dedup and not ok2:
+            return False, err2
         ok, err = (ok or ok2), (err if ok2 else (err2 or err))
     if ok or not vao_hom:
         return ok, ("" if ok else err)
@@ -23377,6 +23463,7 @@ async def _push_policy_loop_start():
             try:
                 await asyncio.sleep(60)
                 await _push_digest_tick()
+                await _retry_report()
                 n += 1
                 if n % 60 == 0:
                     await _push_learn()
@@ -30996,7 +31083,7 @@ async def openai_compat_connect(request: Request):
         payload = {"model": typed[0], "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=15)) as c:
-                r = await c.post(url, headers=headers, json=payload)
+                r = await c.post(url, headers={**headers, **provider_presets.session_headers(url)}, json=payload)
         except Exception as e:
             return {"ok": False, "error": localefmt.chu(f"Không gọi được {url} ({type(e).__name__}). Kiểm tra lại Base URL.",
                                                         f"Could not reach {url} ({type(e).__name__}). Check the Base URL.")}
@@ -33089,7 +33176,8 @@ def _tg_signin_card(prov: str, kind: str, api_key) -> str:
 
 def _tg_turn_account(sess, prov: str):
     """The plan account a channel turn just ran on: plan_accounts.use left it on that chat's engine object."""
-    eng = (sess or {}).get({"openai-oauth": "codex", "grok-cli": "grok", "anthropic-cli": "cli"}.get(prov, ""))
+    eng = (sess or {}).get({"openai-oauth": "codex", "grok-cli": "grok", "anthropic-cli": "cli",
+                            "antigravity-cli": "antigravity"}.get(prov, ""))
     acc = getattr(eng, "account_id", None)
     return acc if isinstance(acc, str) and acc else None
 
@@ -33295,6 +33383,10 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             # own sentence about `claude auth login` on a machine they may not have a terminal on.
             out = _signin_lost_message(_tg_signin_card(prov, kind, api_key), out.lstrip("⚠ ").strip())
 
+        # Use the same activity guard as quota fallback. No signal from a
+        # third-party engine means the bot must assume the turn acted.
+        if bot and isinstance(out, dict) and channel in ("messenger", "pancake"):
+            out["_no_tool_calls"] = not _hop_acted[0]
         if agent and isinstance(out, dict):
             # The agent prompt asks for JAVIS_LESSON / JAVIS_RULE lines and says they are saved. The
             # /chat caller is the authenticated owner, as on the dashboard, so end the turn through
@@ -34043,6 +34135,9 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
             # Issue #2481: the tool loop stopped itself (stuck, out of rounds). Answering again without the tools would
             # answer without the data the turn went for; the turn fails and the on-duty person hears it.
             return "", loi_, False
+        if prov == "antigravity-cli" and any(_step_limit_hit(prov, x)[0] for x in loi_):
+            # Account rotation already ran. A second pass without tools could repeat a completed action.
+            return "", loi_, False
         if any(_agy_bot_tripped(x) for x in loi_):
             # The model reached for Antigravity's own tools: a run without the hub would not change that, and the
             # warning below would send the owner to another model (issue #2314).
@@ -34063,7 +34158,8 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     # Lần đầu GIỮ ẢNH cho cả đường không-tool (0.94.0). Trước đó vòng tool rỗng là ảnh bị đổ lỗi ngay: bot "Javis Vũ" trên gói
     # ChatGPT bị ghi "từ chối ảnh" ở những lượt mà thứ hỏng thật là vòng tool (cùng ngày nó báo 129 lượt không gọi được công cụ).
     out, loi, roi_tool = await _mot_lan(gui)
-    if not out and co_anh and not _bot_noticed(loi):
+    agy_limit = prov == "antigravity-cli" and any(_step_limit_hit(prov, x)[0] for x in loi)
+    if not out and co_anh and not _bot_noticed(loi) and not agy_limit:
         # Có ảnh mà vẫn rỗng cả khi bỏ tool: lỗi nằm ở ảnh. Mượn mắt bộ não khác (0.94.0), thử lại với ảnh đã thành chữ (không
         # ai xem hộ được thì chỉ chữ + nhãn thật thà). Mất ảnh gốc, không mất công cụ. Lỗi GỐC đi vào cảnh báo.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -34503,17 +34599,14 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             return ("⚠ Chưa cài Antigravity CLI trên máy chạy Javis. Cài một lần:\n"
                     f"`{antigravity_cli.lenh_cai()}`\n"
                     "Rồi gõ `agy` một lần để đăng nhập Google.")
-        _hoi = _text_engine
-        if not getattr(acli, "session_id", None):
-            # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
-            # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
-            # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
-            _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
-            _hoi = compaction.bootstrap_prompt(_raw_cu, _hoi, summary=_tom_cu)
+        def bootstrap():
+            raw, summary = _tg_lich_su_kho(store, conv_sid, text)
+            return compaction.bootstrap_prompt(raw, _text_engine, summary=summary)
+
         out, loi = "", []
         _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
         t0, written = time.time(), []   # #2220: files the turn made go out with the reply, as for Codex and Claude
-        async for ev in acli.query(_hoi):
+        async for ev in _agy_channel_events(acli, _text_engine, bootstrap=bootstrap):
             et = ev.get("type")
             if et == "tool_call":
                 _turn.step()
@@ -34527,6 +34620,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             elif et == "final":
                 out = ev.get("content") or ""
             elif et == "error":
+                if ev.get("quota"):
+                    raw = ev.get("content") or ""
+                    return _subscription_limit_message(raw, prov) or ("⚠ Antigravity CLI lỗi: " + raw[:400])
                 loi.append(str(ev.get("content") or ""))
         if out and _bot_full:
             out = _turn.answer(out)
@@ -34684,6 +34780,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             ccli.session_id = None
             loi.clear()
             await _nuot_codex(compaction.codex_bootstrap_prompt(_raw, _hien_tai))
+        if _bot_full and out:
+            for error in loi:
+                hit, reset = _step_limit_hit(prov, error)
+                if hit:
+                    _note_pin_limit("codex", reset, account=_tg_turn_account(sess, prov))
+                    return "⚠ " + error
         if not out:
             return "⚠ " + (loi[0] if loi else "Codex không trả về nội dung nào.")
         if _bot_full and _codex_steps:
@@ -38719,7 +38821,7 @@ def _rp_bot(bot_id: str):
 
 @app.get("/chatbots/{bot_id}/reply-policy")
 async def reply_policy_state(bot_id: str, limit: int = Query(100), only_silent: bool = Query(False),
-                             chat_id: str = Query("")):
+                             chat_id: str = Query(""), conv_id: int = 0):
     """Trạng thái bộ phán xử của một bot: cấu hình, quyết định gần đây (KỂ CẢ lúc bot im), ca đã học, bài học
     và độ lệch ngưỡng từng cuộc chat. Bot chưa từng bật thì không đụng kho (không sinh file rỗng)."""
     bot, err = _rp_bot(bot_id)
@@ -38729,6 +38831,8 @@ async def reply_policy_state(bot_id: str, limit: int = Query(100), only_silent: 
     out = {"ok": True, "config": cfg, "stats": {"decisions": 0, "silent": 0, "labeled": 0, "cases": 0,
                                                "cases_bootstrap": 0, "lessons": 0},
            "decisions": [], "cases": [], "lessons": [], "offsets": [], "role_profile": ""}
+    if cfg["trainer_ids"] or conv_id:
+        out.update(await asyncio.to_thread(inbox_agent_chat.policy_people, bot, cfg["trainer_ids"], conv_id))
     if not chatbot_reply_policy_store.db_path().exists():
         return out
     st_ = chatbot_reply_policy_store
@@ -39276,7 +39380,7 @@ def _agent_spec_available(spec: dict, settings: dict = None) -> tuple:
     return aux_engine.availability(spec, settings)
 
 
-def _team_main(settings, tools: bool = False) -> dict:
+def _team_main(settings, tools: bool = False, gated: bool = False, *, quota=None) -> dict:
     """The main model a team turn falls back to when the assistant's own model cannot run: MAIN while it can run,
     else the first card of the usage order that can, among those this kind of turn supports (2026-11-22).
 
@@ -39287,12 +39391,26 @@ def _team_main(settings, tools: bool = False) -> dict:
     em = _effective_main(settings or {})
     m = (settings or {}).get("model") or {}
     try:
-        if _route_ready(m, em["provider"]):
+        fits = team_engine.tools_supported if tools else team_engine.text_only_supported
+
+        def ready(prov):
+            if not fits(prov) or (gated and not _team_gate_support(prov)["ok"]):
+                return False
+            if _route_ready(m, prov):
+                if quota is not None:
+                    quota["next"] = _route_name(prov)
+                return True
+            if quota is not None:
+                until = _pin_limited_until(prov)
+                if until:
+                    quota.setdefault("resting", {})[_route_name(prov)] = until
+            return False
+
+        if ready(em["provider"]):
             return em
         connected = _routing_connected_ids(settings or {})
-        fits = team_engine.tools_supported if tools else team_engine.text_only_supported
         for cand in _routing_order(m, connected):
-            if cand != em["provider"] and cand in connected and fits(cand) and _route_ready(m, cand):
+            if cand != em["provider"] and cand in connected and ready(cand):
                 return {"provider": cand, "model": model_routing.profile(m, cand).get("model") or ""}
     except Exception as e:  # noqa: BLE001 - the turn then runs on MAIN and reports its own error, as before
         print(f"[team] fallback card: {type(e).__name__}: {e}", file=sys.stderr)
@@ -39504,12 +39622,19 @@ def _team_engine_for(team, agent_key, role):
     root = team["brain_id"]
     info = _team_agent_info(root, agent_key) or {}
     settings = cfgmod.read_settings() or {}
+
+    def available(sp):
+        if _pin_limited_until(sp["provider"]):
+            return False, localefmt.chu("hết lượt", "out of quota")
+        return _agent_spec_available(sp, settings)
+
     spec = team_engine.choose_spec(
         info.get("model") or "", info.get("model_provider") or "", _team_main(settings),
-        _agent_model_provider, lambda sp: _agent_spec_available(sp, settings))
+        _agent_model_provider, available)
     tool_spec = team_engine.choose_spec(
-        info.get("model") or "", info.get("model_provider") or "", _team_main(settings, tools=True),
-        _agent_model_provider, lambda sp: _agent_spec_available(sp, settings), tools=True)
+        info.get("model") or "", info.get("model_provider") or "",
+        _team_main(settings, tools=True, gated=team.get("work_mode") != team_gate.FULL),
+        _agent_model_provider, available, tools=True)
 
     def _build_tools(system, tag, gate_id=""):
         # 0.194.0: a Work/Help step of a job runs like a private chat with this member: cwd is the team's working folder
@@ -39662,6 +39787,17 @@ def _team_engine_for(team, agent_key, role):
             # tool (a refusal comes before any work; running a step twice could send or post something twice).
             nxt = await asyncio.to_thread(_team_quota_next, prov, eng, failed)
             if not nxt or hops >= REROUTE_MAX_HOPS or int(getattr(outcome, "tool_calls", 0) or 0):
+                # Let the normal job retry chain enforce its budget and rebuild the entire gate on
+                # the next provider. Never move a step that may have acted.
+                if (not nxt and getattr(failed, "team_tool_calls", None) == 0
+                        and isinstance(failed, team_runner.EngineOutcomeError)
+                        and failed.kind in ("final_error", "error_event")
+                        and _step_limit_hit(prov, failed.detail)[0]):
+                    quota = {"provider": prov, "current": _route_name(prov)}
+                    await asyncio.to_thread(_team_main, settings, tools_on, bool(req.get("team_gate")), quota=quota)
+                    if quota.get("next") == quota["current"]:
+                        quota.pop("next", None)
+                    failed.team_quota = quota
                 raise failed
             hops += 1
             moved = nxt["status"]
@@ -43205,6 +43341,15 @@ def _view_as_brain_name(key: str) -> str:
 import routes.view_as as view_as_routes   # noqa: E402
 view_as_routes.register(app, view_as_routes.ViewAsDeps(store=get_store, brain_name=_view_as_brain_name,
                                                        member_send=_member_send, page=_view_as_page))
+
+
+@app.get("/callback")
+async def local_mcp_callback(request: Request, state: str = "", code: str = "",
+                             error: str = "", error_description: str = ""):
+    peer = request.client.host if request.client else ""
+    if not oauth_mcp.short_callback_allowed(state, peer, request.headers):
+        return Response(status_code=404)
+    return await _oauth_callback_response(state, code, error, error_description)
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

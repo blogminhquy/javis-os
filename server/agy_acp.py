@@ -40,10 +40,9 @@ The protocol (JSON-RPC 2.0, one JSON object per line on stdin and stdout), as ag
 Same contract as agy_warm.run, so main.py does not know which one served the turn, plus one event: `thinking`. The
 owner's dashboard chat comes here (main sets `cli.stream_turns`), and so does every customer bot turn (`cli.bot_turn`,
 issue #2314), on this path only. A bot turn is held to the bot's own access on the same model, never moved to another:
-- its MCP servers are the bot's hub entry as "javis" (the bot's brain and level, X-Javis-Bot) or, with no tools, a
-  server with none (mcp_null_server.py), plus that empty server under the name of every server in the HOME config,
-  which agy loads on its own and which holds the owner's hub and the owner's own servers (bot_servers);
-- every permission request is rejected unless it is a call to that "javis" (BOT_POLICY), and the process runs with
+- the bot's hub entry (its own brain and level, X-Javis-Bot) gets a fresh name for the session. Every HOME
+  name including "javis" is masked with a server offering no tools. A text-only turn has only those empty servers.
+- every permission request is rejected unless it is a call to that registered hub (BOT_POLICY). The process runs with
   `--sandbox` when agy lists it, never `--dangerously-skip-permissions`, in an empty folder of its own, with TMPDIR
   inside that folder (antigravity_cli.bot_temp_env), so the folder is the one place agy reaches without asking;
 - agy still runs file steps in that folder without asking, so any step that is not a "javis" call ends the turn at
@@ -59,6 +58,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -141,22 +141,22 @@ def request_line(rid: int, method: str, params: dict) -> str:
     return _line({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
 
 
-def hub_call(name: str, args, servers=()) -> bool:
-    """A tool step that calls the "javis" MCP server and nothing else: `mcp_javis_<tool>`, or `call_mcp_tool` with
-    ServerName "javis". `servers` (longest first, as server_names gives them) settles a name another server's prefix
+def hub_call(name: str, args, servers=(), hub_name=HUB_NAME) -> bool:
+    """A tool step that calls the session's registered hub, either directly or through call_mcp_tool.
+    An empty hub_name denies all calls. `servers` (longest first, as server_names gives them) settles a name another server's prefix
     also fits, such as a HOME server called "javis_x". Anything else, native tools first, is not."""
     import antigravity_cli
     low = str(name or "").strip().lower()
-    if not low:
+    if not low or not hub_name:
         return False
     if low == antigravity_cli._MCP_CALL.lower():
         named = {str(k).lower(): v for k, v in args.items()} if isinstance(args, dict) else {}
-        return str(named.get("servername") or "").strip().lower() == HUB_NAME
-    names = sorted({str(n) for n in (servers or ()) if n} | {HUB_NAME}, key=len, reverse=True)
+        return str(named.get("servername") or "").strip().lower() == hub_name
+    names = sorted({str(n) for n in (servers or ()) if n} | {hub_name}, key=len, reverse=True)
     for server in names:
         prefix = f"mcp_{server}_".lower()
         if low.startswith(prefix) and len(low) > len(prefix):
-            return server.lower() == HUB_NAME
+            return server.lower() == hub_name
     return False
 
 
@@ -178,14 +178,14 @@ def native_step(update, st: dict) -> str:
     tid, name, args = step_name(update)
     if tid and (tid in st["tools"] or tid in st["hub_ids"]):
         return ""
-    if hub_call(name, args, st.get("servers") or ()):
+    if hub_call(name, args, st.get("servers") or (), st.get("hub_name", HUB_NAME)):
         if tid:
             st["hub_ids"].add(tid)
         return ""
     return name or "tool"
 
 
-def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=()) -> str:
+def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=(), hub_name=HUB_NAME) -> str:
     """agy's own request to the client. A permission request is allowed on full/auto and rejected otherwise (any
     unknown mode rejects); on BOT_POLICY only a "javis" call (`hub_call`, or a step `native_step` let through, in
     `hub_ids`) is allowed. Anything else is "method not found" so agy never waits on it."""
@@ -195,7 +195,7 @@ def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=()) -> st
         if str(mode or "") == BOT_POLICY:
             call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
             tid, name, args = step_name({**call, "sessionUpdate": "tool_call"})
-            allow = bool(tid and tid in (hub_ids or ())) or hub_call(name, args, servers)
+            allow = bool(tid and tid in (hub_ids or ())) or hub_call(name, args, servers, hub_name)
         else:
             allow = str(mode or "").strip().lower() in ("full", "auto")
         pick = None
@@ -312,10 +312,12 @@ def mcp_servers(cli) -> list:
         s = acp_server("javis", hub)
         if s:
             out["javis"] = s
+    elif getattr(cli, "private_hub", False):
+        out[HUB_NAME] = null_server(HUB_NAME)
     return list(out.values())
 
 
-def with_turn_key(servers: list, key: str) -> list:
+def with_turn_key(servers: list, key: str, hub_name=HUB_NAME) -> list:
     """`servers` with `key` as the X-Javis-Turn header of the hub entry ("javis", http), the way the Claude and Codex
     engines send it. agy takes MCP servers once per session, so the key is a lane key (turn_lane.Lane): fixed for the
     process, pointed at each turn while it runs and at nobody between turns. Left out of the fingerprint, which is
@@ -323,7 +325,7 @@ def with_turn_key(servers: list, key: str) -> list:
     import turn_context
     out = []
     for s in servers:
-        if isinstance(s, dict) and s.get("name") == "javis" and s.get("type") == "http":
+        if isinstance(s, dict) and s.get("name") == hub_name and s.get("type") == "http":
             heads = [h for h in (s.get("headers") or []) if not (isinstance(h, dict)
                                                                  and h.get("name") == turn_context.HEADER)]
             s = {**s, "headers": heads + [{"name": turn_context.HEADER, "value": key}]}
@@ -395,7 +397,7 @@ async def _call(proc, lines, rid: int, method: str, params: dict, mode, timeout:
             continue
         if msg.get("method"):
             if "id" in msg:
-                await _write(proc, answer_request(msg, mode))
+                await _write(proc, answer_request(msg, mode, hub_name=""))
             continue
         if msg.get("id") != rid:
             continue
@@ -408,13 +410,13 @@ async def _call(proc, lines, rid: int, method: str, params: dict, mode, timeout:
 
 
 async def open_session(argv: list, env, cwd: str, want: str, model, effort, mode, servers: Optional[list] = None,
-                       timeout: float = SETUP_TIMEOUT_S, lane: Optional[turn_lane.Lane] = None):
+                       timeout: float = SETUP_TIMEOUT_S, lane: Optional[turn_lane.Lane] = None, hub_name=HUB_NAME):
     """Start `agy acp` and make its session ready: resume `want` (or open a new one when it does not come back) with
     `servers` as its MCP servers, then set the model and effort. Returns (proc, lines, session_id, lost, last_id).
     `lane`: its key rides on the hub entry as X-Javis-Turn (with_turn_key). Raises Fallback."""
     servers = list(servers or [])
     if lane is not None:
-        servers = with_turn_key(servers, lane.key)
+        servers = with_turn_key(servers, lane.key, hub_name)
     try:
         proc = await asyncio.to_thread(agy_warm._spawn, argv, cwd, env)
     except Exception as e:  # noqa: BLE001
@@ -592,6 +594,20 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     env = cli.engine_env()
     cwd = str(cli.cwd)
     servers = mcp_servers(cli)
+    # #2580. Some versions resolve name collisions with a suffix. Never infer trust from a
+    # suffix in model input. Register our own unambiguous name and match only that exact name.
+    hub_name = HUB_NAME
+    if bot:
+        hub_name = ""
+        reserved = {s["name"].lower() for s in servers}
+        for index, entry in enumerate(servers):
+            if entry.get("name") == HUB_NAME and entry.get("type") == "http":
+                hub_name = HUB_NAME
+                while hub_name in reserved:
+                    hub_name = f"{HUB_NAME}_{secrets.token_hex(4)}"
+                servers[index] = dict(entry, name=hub_name)
+                servers.append(null_server(HUB_NAME))
+                break
     # Only the hub entry Javis wrote for this turn gets the turn key: a workspace "javis" may point anywhere.
     keyed = isinstance(getattr(cli, "hub_entry", None), dict)
     why: dict = {}
@@ -614,7 +630,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             lane = turn_lane.Lane() if keyed else None
             proc, lines, sid, lost, last = await open_session(argv, env, cwd, want, cli.model,
                                                               getattr(cli, "effort", None), policy,
-                                                              servers, lane=lane)  # raises Fallback
+                                                              servers, lane=lane, hub_name=hub_name)  # raises Fallback
             handle = AcpHandle(proc, lines, sid, last, lane)
             if lost:
                 why["cold"] = "thread_lost"
@@ -668,6 +684,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         deadline = (time.monotonic() + cap) if cap > 0 else None
         pieces: list = []
         st = new_state(server_names(cli, servers))
+        st["hub_name"] = hub_name
         errors: list = []
         used_tool = after_tool = maybe_running = False
         status = ""
@@ -690,7 +707,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 if "id" in msg:
                     try:
                         await asyncio.to_thread(agy_warm._write, proc,
-                                                answer_request(msg, policy, st["hub_ids"], st["servers"]))
+                                                answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name))
                     except (OSError, ValueError):
                         pass
                     continue
@@ -771,7 +788,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         errors = [localefmt.chu("Antigravity CLI chưa đăng nhập. Gõ `agy` một lần trên máy chạy Javis.",
                                 "Antigravity CLI is not signed in. Type `agy` once on the machine running Javis.")
                   if agy._la_loi_chua_dang_nhap(e) else e for e in errors]
-        if (not bot and not ok and not text and not used_tool and not timed_out
+        if (not bot and not getattr(cli, "private_hub", False) and not ok and not text and not used_tool and not timed_out
                 and any(agy._la_loi_tam_thoi(e) for e in errors)):
             # Nothing done yet and the provider may only be busy: the one-shot path retries with a pause.
             cli.retry_one_shot = True

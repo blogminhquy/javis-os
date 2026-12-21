@@ -364,6 +364,9 @@
   // there is one; else the text without the title it starts with. A card used to print the title twice when the text
   // was a single sentence.
   function dongPhu(item) {
+    var delivery = (item.delivery || {}).external;
+    if (delivery === "pending") return window.t("noti.delivery_pending");
+    if (delivery === "failed" || delivery === "unconfirmed") return window.t("noti.delivery_failed");
     // Owner, 19/11/2026: "headline and content the same: one line, not two". Compared without punctuation, marks,
     // spaces or case, so "- **Em kiểm tra ...**" under "Em kiểm tra ..." also counts as the same line.
     function gon(s) { return plainLinks(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""); }

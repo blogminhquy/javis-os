@@ -161,7 +161,7 @@ from unittest.mock import patch
 import bot_gateway
 
 
-async def compose_burst(count):
+async def compose_burst(count, safe=False):
     prompts, sent, filed, recorded = [], [], [], []
 
     class Gateway(bot_gateway.HangLuot):
@@ -182,7 +182,7 @@ async def compose_burst(count):
         prompts.append(text)
         if len(prompts) < count:
             await gateway._dispatch(None, "burst", str(len(prompts) + 1), meta("burst"))
-        return {"text": "answer " + str(len(prompts))}
+        return {"text": "answer " + str(len(prompts)), "_no_tool_calls": safe}
 
     with patch.dict(chatbot_runtime._deps, answer=compose), \
             patch.object(chatbot_runtime, "record_customer_message", side_effect=lambda c, m, t: filed.append(t)), \
@@ -202,6 +202,8 @@ check("continuous messages cannot suppress replies indefinitely", burst[1] == ["
 for level in ("full", "auto"):
     ok, err = chatbot_store.update_bot(bid, {"muc_quyen": level, "xac_nhan_rui_ro": True})
     check("test bot has the requested access " + level, ok and chatbot_store.get_bot(bid)["muc_quyen"] == level, err)
+    combined = asyncio.run(compose_burst(2, safe=True))
+    check("a tool-free turn can merge new messages " + level, combined[1] == ["answer 2"], combined)
     burst = asyncio.run(compose_burst(2))
     check("a turn with side effects is never replayed " + level,
           burst[0] == ["1", "2"] and len(burst[1]) == 2, burst)

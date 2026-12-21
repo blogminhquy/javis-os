@@ -453,6 +453,15 @@ def _co_tao_tien_trinh() -> int:
     return winproc.no_window() | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
 
+def _yield_cpu(p: subprocess.Popen) -> None:
+    """A command an engine runs stays below the web server's CPU priority (cpu_yield.py, 2026-12-21)."""
+    try:
+        import cpu_yield
+        cpu_yield.lower(p.pid)
+    except Exception:  # noqa: BLE001 - never worth a failed command
+        pass
+
+
 def _dung_nhom(p: subprocess.Popen) -> None:
     """Dừng cả nhóm tiến trình: TERM, đợi 3 giây, rồi KILL."""
     try:
@@ -575,6 +584,7 @@ def chay(command: str, sid: str, goc: List[str], timeout: Optional[float] = None
             p = subprocess.Popen(argv, cwd=cwd, env=env_sach(), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  start_new_session=POSIX, creationflags=_co_tao_tien_trinh())
+            _yield_cpu(p)
             dem = [0]
             th = threading.Thread(target=lambda: dem.__setitem__(0, _doc_ong(p.stdout, f_day_du,
                                                                               FILE_DAY_DU_TOI_DA, duoi)),
@@ -735,6 +745,7 @@ def chay_nen(command: str, sid: str, goc: List[str], workdir: str = "", brain_ro
         p = subprocess.Popen(argv, cwd=cwd, env=env_sach(), stdin=subprocess.DEVNULL, stdout=f,
                              stderr=subprocess.STDOUT, start_new_session=POSIX,
                              creationflags=_co_tao_tien_trinh())
+        _yield_cpu(p)
         f.close()
     except OSError as e:
         return f"ERROR: không bật được tiến trình nền: {type(e).__name__}: {e}"

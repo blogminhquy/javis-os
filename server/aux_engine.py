@@ -1285,6 +1285,7 @@ def _build_antigravity(spec, claude_cli_obj, mode, tag):
                            model=spec.get("model") or None,
                            instructions=getattr(claude_cli_obj, "system_prompt", None))
     ac.mode = muc
+    ac.private_hub = muc != "full"
     vault = getattr(claude_cli_obj, "javis_vault", None) or getattr(claude_cli_obj, "cwd", None)
     if vault:
         try:
@@ -1294,7 +1295,10 @@ def _build_antigravity(spec, claude_cli_obj, mode, tag):
                 hub = _a.hub_entry(mcp_hub.hub_url(),
                                    {"Authorization": f"Bearer {mcp_hub.hub_token()}",
                                     "X-Javis-Mode": muc, "X-Javis-Vault": mcp_hub.vault_header_value(vault)})
-            _a.ghi_mcp_settings(vault, hub)
+            ac.hub_entry = hub
+            if not ac.private_hub:
+                _a.ghi_mcp_settings(vault, hub)
+            ac.mcp_config = mcp_hub.antigravity_config_path(muc, vault) if hub else None
         except Exception as e:
             print(f"[aux antigravity mcp] {e}", file=sys.stderr)
     return ac

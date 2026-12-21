@@ -13,6 +13,11 @@ const helper = src.match(/ {2}function plainLinks\(s\) \{[\s\S]*?\n {2}\}\n/);
 assert.ok(helper, "plainLinks() is in notifications.js");
 const dongPhu = new Function(helper[0] + m[0] + "; return dongPhu;")();
 
+const receipt = new Function("window", helper[0] + m[0] + "; return dongPhu;")({t: key => key});
+assert.strictEqual(receipt({delivery:{external:"pending"}}), "noti.delivery_pending");
+assert.strictEqual(receipt({delivery:{external:"failed"}}), "noti.delivery_failed");
+assert.strictEqual(receipt({delivery:{external:"sent"},summary:"Ready"}), "Ready");
+
 const T = "Em kiểm tra hướng dẫn và lượt nhắc đến hạn, rồi đối chiếu lịch sử khách trước khi gửi.";
 assert.strictEqual(dongPhu({ title: T, body: T }), "", "the owner's screenshot: title and text the same, one line");
 assert.strictEqual(dongPhu({ title: T, body: T.slice(0, -1) }), "", "a missing full stop is still the same line");

@@ -9,6 +9,8 @@ ResultMessage until it is qualified again.
 """
 from __future__ import annotations
 
+import re
+
 import localefmt
 
 
@@ -41,10 +43,18 @@ class BackgroundWait:
         self.rounds = 0
         self.prior = ""
         self.last_final = ""
+        self.timed_out = set()
 
     def keep_going(self, msg, completion, now) -> bool:
         """At a ResultMessage: True = background tasks are still running, keep reading the next turn."""
         if not self.cap or getattr(msg, "is_error", False) or not completion.tasks or self.rounds >= self.max_rounds:
+            self.waiting = False
+            return False
+        # #2569. End this turn only when every remaining task was demoted by
+        # a shell timeout. The warm lane still keeps the busy process alive.
+        if (self.timed_out and completion.tasks <= self.timed_out
+                and getattr(msg, "stop_reason", None) == "end_turn"
+                and str(getattr(msg, "result", "") or self.last_final).strip()):
             self.waiting = False
             return False
         if self.deadline is None:
@@ -71,6 +81,16 @@ class BackgroundWait:
 
     def observe(self, msg) -> bool:
         """True on the first message of the follow-up turn (the loop puts a paragraph break in the streamed text)."""
+        from claude_agent_sdk import UserMessage, ToolResultBlock
+        if isinstance(msg, UserMessage) and not getattr(msg, "parent_tool_use_id", None):
+            result = getattr(msg, "tool_use_result", None)
+            task = result.get("backgroundTaskId") if isinstance(result, dict) else None
+            if isinstance(task, str) and task and not result.get("backgroundedByUser"):
+                for block in msg.content or ():
+                    if isinstance(block, ToolResultBlock) and re.search(
+                            r"Command did not complete within its \d+(?:\.\d+)?s timeout and was moved to the background",
+                            str(block.content)):
+                        self.timed_out.add(task)
         if not self.waiting or self.resumed:
             return False
         from claude_agent_sdk import AssistantMessage, StreamEvent

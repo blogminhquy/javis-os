@@ -76,7 +76,7 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _home_dir, _no_window, tim_binary
+from claude_cli import _home_dir, _no_window, _yield_cpu, tim_binary
 
 try:                       # Python 3.11+ có sẵn; đọc TOML, KHÔNG ghi được.
     import tomllib
@@ -1130,6 +1130,9 @@ class GrokCLI:
     nơi gọi (chat dashboard, Telegram, việc nền) không phải biết đây là engine nào.
     """
 
+    # Runs below the web server's CPU priority (cpu_yield.py). A voice call turns this off: its answer is spoken live.
+    yield_cpu = True
+
     def __init__(self, cwd: Optional[str] = None, tag: str = "chat", model: Optional[str] = None,
                  instructions: Optional[str] = None):
         self.cli_path = find_grok_cli()
@@ -1332,6 +1335,8 @@ class GrokCLI:
                     start_new_session=(os.name != "nt"),
                 )
                 self._proc = proc
+                if self.yield_cpu:
+                    _yield_cpu(proc)
                 if self._stopped:
                     self.stop()
                 try:   # lệnh chạy ngầm Grok bỏ lại sẽ được theo dõi sau lượt (tien_trinh_nen)
