@@ -29,7 +29,7 @@
   const locked = () => active() && !!(binding.locked_at || pending);
   const cloud = () => providers.includes(model().provider);
   const where = () => binding.locked_at ? binding.effective_target : target(binding, cloud());
-  const label = v => v === "cloud" ? "Cloud" : "Local";
+  const label = v => t(v === "cloud" ? "cloudLabel" : "localLabel");
   const show = code => { status = code; render(); };
   const draftKey = () => "javis.execution.owner." + key();
   function remember() {
@@ -86,10 +86,11 @@
     if (e.type === "tool_call") activity = (e.payload.files || []).slice(0, 2).join(", ").slice(0, 120);
     if (e.type === "github") Object.assign(run, e.payload);
   }
-  async function refresh(force) {
+  async function refresh(force, completedId) {
     const k = key();
     if (k === context && (!force || pending)) return;
     if (k !== context) {
+      if (context) restoreWaiting();
       previousRuns.clear();
       cursor = ""; last = 0; activity = "";
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
@@ -113,6 +114,10 @@
           run = {...state.run};
           (state.events || []).forEach(consume);
           run.status = state.run.status;
+          const entry = waiting.get(sid());
+          if (entry && (entry.runId !== run.run_id || (!inFlight() && completedId !== sid()))) {
+            restoreWaiting();
+          }
         }
       } else if (enabled) {
         const cached = JSON.parse(sessionStorage.getItem(draftKey()) || "null");
@@ -194,7 +199,7 @@
       a.href = run.url; a.target = "_blank"; a.rel = "noopener noreferrer";
       a.textContent = t("open"); note.append(" ", a); note.hidden = false;
     }
-    if (active() && run.ci) note.append(" · CI " + run.ci);
+    if (active() && run.ci) note.append(" · " + t("ci_" + run.ci));
   }
   function resultPanel(d, action, title, body) {
     const id = sid(), rid = run.run_id, k = key();
@@ -204,7 +209,7 @@
       input.placeholder = t(name); input.setAttribute("aria-label", t(name));
       input.value = value || ""; input.readOnly = !!value; d.append(input);
     }
-    hint.textContent = run.head_sha ? "CI · " + run.ci : t("noRef"); d.append(hint);
+    hint.textContent = run.head_sha ? t("ci_" + run.ci) : t("noRef"); d.append(hint);
     const submit = async create => {
       if (key() !== k || rid !== run.run_id) return;
       try {
@@ -235,7 +240,7 @@
           try {
             const {counts} = await post({nonce, allow: true});
             const input = $("chatInput");
-            input.value += (input.value ? "\n" : "") + service + " · HTTP (5 min) " + JSON.stringify(counts);
+            input.value += (input.value ? "\n" : "") + service + " · " + t("httpWindow") + " " + JSON.stringify(counts);
             input.dispatchEvent(new Event("input", {bubbles: true})); input.focus();
           } catch (_) { if (k === key()) show("scope"); }
         });
@@ -245,7 +250,7 @@
     if (!run.head_sha) return;
     const a = document.createElement("a");
     a.href = "https://github.com/" + binding.full_name + (run.pr ? "/pull/" + run.pr + "/files" : "/commit/" + run.head_sha);
-    a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = run.pr ? "PR #" + run.pr : t("diff");
+    a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = run.pr ? t("pullRequest") + run.pr : t("diff");
     d.append(a);
     if (!run.pr && enabled) action(t("draftPR"), () => submit(true));
   }
@@ -305,20 +310,29 @@
     if (!d.open) d.showModal();
   }
   const waiting = new Map();
+  const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
+  function restoreWaiting() {
+    for (const [id, entry] of waiting) {
+      waiting.delete(id);
+      entry.callback(entry.text, false);
+    }
+  }
   function enqueue(text, hasContext, callback) {
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
     if (hasContext || waiting.has(sid())) { show(hasContext ? "context" : "waiting"); return true; }
-    waiting.set(sid(), {text, callback, revision: binding.revision});
+    if (!inFlight()) { show("running"); return true; }
+    waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id});
     $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
     render(); return true;
   }
   async function done(id) {
-    if (id === sid()) await release(id);
+    if (id === sid()) await release(id, "", true);
     const entry = waiting.get(id);
     if (!entry) return;
     waiting.delete(id);
-    const ok = id === sid() && binding.revision === entry.revision && binding.locked_at &&
+    const ok = id === sid() && entry.runId === run.run_id && binding.revision === entry.revision && binding.locked_at &&
       ["completed","queued"].includes(run.status);
+    render();
     entry.callback(entry.text, ok);
   }
   function beforeSend(hasContext, running, text) {
@@ -346,10 +360,10 @@
     try { sessionStorage.removeItem(oldKey); } catch (_) {}
     render(); repaint(); return selected;
   }
-  function release(id, code) {
+  function release(id, code, completed = false) {
     if (id !== sid()) return;
     pending = false;
-    return refresh(true).then(() => { if (code && id === sid()) show(code); });
+    return refresh(true, completed ? id : "").then(() => { if (code && id === sid()) show(code); });
   }
   function guard() {
     if (!locked()) return false;

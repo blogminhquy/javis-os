@@ -3000,15 +3000,22 @@ class SessionStore:
             ((title or "").strip()[:120], time.time(), session_id),
         ))
 
-    def delete(self, session_id: str) -> None:
+    def delete(self, session_id: str) -> bool:
         # ON DELETE CASCADE xoá messages; trigger dọn messages_fts.
         def _del(c):
+            import cloud_store
+            # Admission and deletion share this writer. A send can land during the route's file scan.
+            latest = c.execute("SELECT status FROM cloud_runs WHERE sid=? ORDER BY created_at DESC LIMIT 1",
+                               (session_id,)).fetchone()
+            if latest and latest["status"] in cloud_store.ACTIVE:
+                return False
             c.execute("DELETE FROM pin_order WHERE session_id = ?", (session_id,))   # 0.454.0
             c.execute("DELETE FROM session_read WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM session_prefs WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM session_users WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-        self._write(_del)
+            return True
+        return self._write(_del)
 
     def message_texts(self, session_id: str) -> List[tuple]:
         """(ts, text) of every message of one chat, its tool calls included (chat_delete_files reads the files it

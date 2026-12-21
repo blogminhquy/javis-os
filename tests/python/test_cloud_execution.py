@@ -59,6 +59,18 @@ class ExecutionTests(unittest.TestCase):
             start.assert_called_once()
             self.assertEqual(len(self.store.get_messages(self.sid)), 1)
 
+    def test_delete_refuses_active_but_allows_unresolved_history(self):
+        self.db.select(self.pick, 0)
+        self.db.accept(self.pick, 1, "r")
+        self.assertFalse(self.store.delete(self.sid))
+        self.assertTrue(self.store.get_session(self.sid))
+        cs.recover(self.store)
+        with self.assertRaisesRegex(cs.Conflict, "unknown"):
+            self.db.accept(self.pick, 1, "s")
+        self.assertTrue(self.store.delete(self.sid))
+        self.assertFalse(cs.binding(self.store, self.sid))
+        self.assertFalse(self.store._read("SELECT sid FROM cloud_runs WHERE sid=?", (self.sid,)))
+
     def test_duplicate_and_conflict(self):
         self.db.select(self.pick, 0)
         with self.assertRaises(cs.Conflict):

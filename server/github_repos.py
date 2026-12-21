@@ -894,7 +894,7 @@ def _worktree_dir(rec: Dict[str, Any], sid: str) -> Path:
     return coding_store.WORKTREE_DIR / f"gh-{rec['id']}-{_sid8(sid)}"
 
 
-def ensure_worktree(sid: str, rec: Dict[str, Any]) -> Dict[str, str]:
+def ensure_worktree(sid: str, rec: Dict[str, Any], *, expected_sha: str = "") -> Dict[str, str]:
     """This conversation's worktree of the repo, created on `javis/<session>` from origin's default branch."""
     ensure_identity(rec["path"])       # the engine runs git in the worktree: merge and stash need a committer
     existing = coding_store.worktree_thu_muc(sid, rec["folder_id"])
@@ -919,6 +919,11 @@ def ensure_worktree(sid: str, rec: Dict[str, Any]) -> Dict[str, str]:
                 git(["fetch", "origin", f"+refs/heads/{base_name}:refs/remotes/origin/{base_name}"], clone, auth=True,
                     timeout=300)
             base = f"origin/{base_name}"
+            if expected_sha:
+                ref = f"refs/heads/{branch}" if have else f"refs/remotes/{base}"
+                if git_out(["rev-parse", "--verify", ref], clone) != expected_sha:
+                    raise RepoError(_c("Nhánh đã thay đổi.", "The branch has changed."))
+                base = expected_sha
             args = ["worktree", "add", str(dest), branch] if have else ["worktree", "add", "-b", branch, str(dest), base]
             git(args, clone, **CHECKOUT)
             # The branch tracks nothing yet; the first push sets its upstream.
@@ -956,7 +961,7 @@ def attach(sid: str, brain: str, brain_root: str, full_names: List[str]) -> Dict
     return session_view(sid, brain)
 
 
-def _attach_one(sid: str, brain: str, brain_root: str, full_name: str) -> Dict[str, Any]:
+def _attach_one(sid: str, brain: str, brain_root: str, full_name: str, *, expected_sha: str = "") -> Dict[str, Any]:
     """Bind ONE more repo to the chat, after what it already has, with its worktree. Nothing else is touched.
 
     A folder bound without its worktree would put the engine in the shared clone, so a failure takes the binding off
@@ -967,7 +972,10 @@ def _attach_one(sid: str, brain: str, brain_root: str, full_name: str) -> Dict[s
     try:
         if fresh:
             coding_store.dat_rang_buoc(sid, thu_muc_ids=ids + [rec["folder_id"]])
-        ensure_worktree(sid, rec)
+        if expected_sha:
+            ensure_worktree(sid, rec, expected_sha=expected_sha)
+        else:
+            ensure_worktree(sid, rec)
     except Exception:
         if fresh:
             try:
@@ -978,7 +986,7 @@ def _attach_one(sid: str, brain: str, brain_root: str, full_name: str) -> Dict[s
     return rec
 
 
-def add(sid: str, brain: str, brain_root: str, full_name: str) -> Dict[str, Any]:
+def add(sid: str, brain: str, brain_root: str, full_name: str, *, expected_sha: str = "") -> Dict[str, Any]:
     """Attach one repo to a conversation and leave its other repos alone (the "+" of the picker, 2026-11-21).
 
     The picker used to send the whole list (`attach`) for every tick. One repo that could not come off (unsaved work)
@@ -990,7 +998,10 @@ def add(sid: str, brain: str, brain_root: str, full_name: str) -> Dict[str, Any]
     n = norm_full_name(full_name)
     on_chat = {str(r.get("repo") or "").lower() for r in coding_store.thu_muc_cua_phien(sid) if r.get("nguon") == SOURCE}
     if n.lower() not in on_chat:
-        _attach_one(sid, brain, brain_root, n)
+        if expected_sha:
+            _attach_one(sid, brain, brain_root, n, expected_sha=expected_sha)
+        else:
+            _attach_one(sid, brain, brain_root, n)
     return session_view(sid, brain)
 
 

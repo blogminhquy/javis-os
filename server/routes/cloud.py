@@ -10,7 +10,6 @@ import cloud_store as cs
 import coding_store
 import config
 import github_repos as repos
-import plan_accounts
 from github_api import GitHubError
 from sessions import get_store
 
@@ -41,7 +40,7 @@ def make_pick(db, data, mcfg, route):
     if (not repo.get("id") or repo.get("full_name", "").lower() != name.lower()
             or not re.fullmatch("[0-9a-f]{40}", sha or "")):
         raise cs.Conflict("repo")
-    account = plan_accounts.current(mcfg, provider)
+    account = policy.account_ref(mcfg, provider)
     if data.get("account_ref") != account:
         raise cs.Conflict("account")
     env = identity = ""
@@ -50,6 +49,8 @@ def make_pick(db, data, mcfg, route):
             _, _, env, identity = policy.verified(provider, account, model, name, branch, sha)
         except cs.Conflict:
             pass  # A draft can outlive a login. Recheck before dispatch.
+    else:
+        identity = policy.local_principal(mcfg, route)
     return dict(full_name=name, base_ref=branch, base_sha=sha, repo_id=repo["id"], provider=provider,
                 model_id=model or "", account_ref=account, env_ref=env, principal=identity, github_id=repos.user_id(),
                 target_preference=pref, effective_target=where,
@@ -134,7 +135,7 @@ def register(app, brain_key, resolve, ready, busy):
                 if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
                         or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
                     raise cs.Conflict("scope")
-                data.update(provider=route[0], model_id=route[3] or "", account_ref=plan_accounts.current(m, route[0]),
+                data.update(provider=route[0], model_id=route[3] or "", account_ref=policy.account_ref(m, route[0]),
                             target_preference="auto", effective_target=policy.target(route[0], "auto"))
             pick = make_pick(db, data, m, route) if data.get("full_name") else None
             recipe = ""

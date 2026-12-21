@@ -26577,10 +26577,14 @@ async def _chat_socket(ws):
             if not _route:
                 await _seed_chat_repos(ws, _row0, brain, _persona)
             prov, kind, api_key, api_model = _route or _chat_provider_for_session(mcfg, _row0)
-            if _binding.get("full_name") and (
-                    (prov, api_model or "", plan_accounts.current(mcfg, prov)) !=
-                    (_binding["provider"], _binding["model_id"], _binding["account_ref"])):
-                raise cloud_store.Conflict("account")
+            _bound_cwd = ""
+            if _binding.get("full_name"):
+                _bound_cwd = await asyncio.to_thread(cloud_runner.checked_local_cwd, conv_sid, brain, _binding)
+                import cloud_policy
+                if ((prov, api_model or "", cloud_policy.account_ref(mcfg, prov)) !=
+                        (_binding["provider"], _binding["model_id"], _binding["account_ref"])
+                        or cloud_policy.local_principal(mcfg, (prov, kind, api_key, api_model)) != _binding["principal"]):
+                    raise cloud_store.Conflict("account")
             # Owner, 05/11/2026: tell the composer which model really answers, so its chip stops showing the chosen
             # model with a green dot while a fallback card does the work. `rerouted`: run_turn already wrote the line.
             try:
@@ -26621,7 +26625,7 @@ async def _chat_socket(ws):
             # cwd: brain như cũ, TRỪ phiên của trang Coding thì là repo/worktree của nó
             # (xem _cwd_luot_chat). Phiên coding đổi cwd nên transcript `--resume` của Claude
             # Code nằm theo thư mục đó, đúng ý: mỗi repo một mạch riêng.
-            cli = claude_engine(system_prompt=SYSTEM_PROMPT, cwd=_cwd_luot_chat(_row0, brain), tag=turn_tag)
+            cli = claude_engine(system_prompt=SYSTEM_PROMPT, cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), tag=turn_tag)
             cli.session_id = _row0.get("cli_session_id") or None    # --resume đúng mạch phiên này
             final_text = ""
             ws.can_hold = _hops_left > 0      # 0.354.0: hold a quota error back while another route may take over
@@ -26829,7 +26833,7 @@ async def _chat_socket(ws):
                 actual_model = api_model or None
                 sysprompt, _sub_plan = await _subscription_system_prompt(
                     "grok-cli", actual_model or "", kind)
-                kcli = grok_cli.GrokCLI(cwd=_cwd_luot_chat(_row0, brain), model=actual_model,
+                kcli = grok_cli.GrokCLI(cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), model=actual_model,
                                         tag=turn_tag, instructions=sysprompt)
                 kcli.mode = _muc_quyen_luot_chat(_row0, user_message)
                 # Hub trỏ BRAIN kể cả khi cwd là repo: MCP, cron và nhắc hẹn thuộc bộ não của
@@ -26950,7 +26954,7 @@ async def _chat_socket(ws):
                 _a_stable = not _persona
                 sysprompt, _sub_plan = await _subscription_system_prompt(
                     "antigravity-cli", actual_model or "", kind, stable=_a_stable)
-                acli = antigravity_cli.AntigravityCLI(cwd=_cwd_luot_chat(_row0, brain), model=actual_model,
+                acli = antigravity_cli.AntigravityCLI(cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), model=actual_model,
                                                       tag=turn_tag, instructions=sysprompt)
                 acli.mode = _muc_quyen_luot_chat(_row0, user_message)
                 # Hub trỏ BRAIN kể cả khi cwd là repo - xem chú thích ở nhánh Grok.
@@ -27116,7 +27120,7 @@ async def _chat_socket(ws):
                 # cwd=brain (để Codex đọc được Javis/skills + .claude/skills mirror bằng tool file
                 # native, như nhánh workflow) + instructions=sysprompt (kèm ROUTER SKILL) → Codex
                 # dùng được skill. Mỗi hội thoại dashboard giữ riêng codex_thread_id để resume.
-                ccli = CodexCLI(cwd=_cwd_luot_chat(_row0, brain), model=actual_model, tag=turn_tag, instructions=sysprompt)
+                ccli = CodexCLI(cwd=_bound_cwd or _cwd_luot_chat(_row0, brain), model=actual_model, tag=turn_tag, instructions=sysprompt)
                 ccli.steer = True   # 0.213.0: the chat engine takes messages mid-way (codex_steer.py)
                 ccli.warm_key = conv_sid   # 0.382.0: keep app-server and the thread for the next turn (warm_pool)
                 # Hub vẫn trỏ BRAIN kể cả khi cwd là repo: MCP, cron và nhắc hẹn thuộc về bộ
@@ -30275,8 +30279,8 @@ async def sessions_delete(session_id: str):
     b = cloud_store.binding(get_store(), session_id)
     if b:
         db = cloud_store.Execution(get_store(), session_id, b["brain"])
-        if db.recent().get("status") in cloud_store.BUSY:
-            return JSONResponse({"ok": False, "code": "running"}, status_code=409)
+        if db.recent().get("status") in cloud_store.ACTIVE:
+            return JSONResponse({"ok": False, "code": "running", "error": "running"}, status_code=409)
     return await _delete_chat(session_id)
 
 
@@ -30291,7 +30295,8 @@ async def _delete_chat(session_id: str, *, unless_running: bool = False):
     own_files = await asyncio.to_thread(_chat_files_before_delete, store, session_id)
     if unless_running and session_id in _MEMBER_RUNNING:
         return None
-    store.delete(session_id)
+    if store.delete(session_id) is False:
+        return JSONResponse({"ok": False, "code": "running", "error": "running"}, status_code=409)
     warm_pool.POOL.forget(session_id)   # 0.382.0: its warm engine process and prewarm recipe go with it
     # 0.256.0: terminal của engine API giữ tiến trình nền, thư mục và biến môi trường theo phiên,
     # kho mốc khôi phục giữ ref theo phiên. Phiên mất thì dọn theo, kẻo dev server chạy mãi.

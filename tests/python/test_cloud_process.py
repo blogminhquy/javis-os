@@ -31,6 +31,38 @@ else:
 
 
 class ProcessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pipe_error_reaps_child(self):
+        import os
+        import sys
+
+        async def stop(chunk):
+            raise cs.Conflict("callback")
+
+        for callback, expected in ((None, "size"), (stop, "callback")):
+            with self.subTest(expected), self.assertRaisesRegex(cs.Conflict, expected):
+                job = cloud_process.process([sys.executable, "-c", "import sys; sys.stdout.write('x'*32000000)"],
+                                            os.environ.copy(), os.getcwd(), consume=callback)
+                await asyncio.wait_for(job, 8)
+
+    async def test_moved_ref_after_admission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = sessions.SessionStore(Path(tmp)/"db")
+            db = cs.Execution(store, store.create_session(), "brain")
+            pick = dict(provider="openai-oauth", account_ref="main", model_id="test", env_ref="env",
+                        principal="fixture", effective_target="cloud", full_name="org/app", github_id=2,
+                        repo_id=3, base_ref="main", base_sha="a"*40)
+            db.select(pick, 0)
+            run = db.accept(pick, 1, "first")
+            with patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"), \
+                 patch("cloud_policy.verified", return_value=("cli", "--env", "env", "fixture")), \
+                 patch("config.read_settings", return_value={}), patch("github_repos.user_id", return_value=2), \
+                 patch("github_repos.client") as gh, patch("cloud_process.process") as cli:
+                gh.return_value.repo.return_value = {"id":3}
+                gh.return_value.branch_sha.return_value = "b"*40
+                await cloud_process.execute(db, pick, run, "private prompt", AsyncMock())
+                cli.assert_not_called()
+                self.assertEqual((db.recent()["status"], db.recent()["error"]), ("failed", "ref_changed"))
+
     async def test_socket_lifetime(self):
         import cloud_runner
         from types import SimpleNamespace
@@ -57,6 +89,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             self.assertFalse(cloud_runner.running("session"))
 
+    @patch("cloud_policy.recheck_submission", new=lambda *_: None)
     async def test_git_preparation_fails_before_submission(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = sessions.SessionStore(Path(tmp)/"db")
@@ -77,6 +110,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(db.accept(pick, 1, "first")["duplicate"])
                 self.assertIsNone(db.accept(pick, 1, "manual-retry")["remote_id"])
 
+    @patch("cloud_policy.recheck_submission", new=lambda *_: None)
     async def test_two_turns(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/"cli"

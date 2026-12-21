@@ -26,8 +26,68 @@ def target(provider, preference):
     return "cloud" if supports(provider) and preference != "local" else "local"
 
 
+def account_ref(mcfg, provider):
+    """Plan profile or selected API account. Keep raw credentials out of the public binding."""
+    import adv_keys
+    import model_routing
+    if plan_accounts.supported(provider):
+        return plan_accounts.current(mcfg, provider)
+    if provider in adv_keys.PROVIDERS:
+        account = adv_keys.active(mcfg, provider)
+    else:
+        account = model_routing.active_account(mcfg, provider)
+    if account:
+        return "api_" + principal(provider, str(account["id"]))[:24]
+    return plan_accounts.MAIN
+
+
+def local_principal(mcfg, route):
+    """Private fingerprint of the resolved credential and endpoint, including single-key cards."""
+    provider, kind, key, _ = route
+    mode = kind
+    if provider == "anthropic-cli":
+        import claude_auth
+        settings = {"model": mcfg}
+        mode = claude_auth.che_do(settings)
+        if mode == claude_auth.API_KEY:
+            key = claude_auth.api_key(settings)
+        elif mode == "token":
+            key = claude_auth.oauth_token(settings)
+    endpoint = {"openai-compat": "openai_compat_base", "anthropic-compat": "anthropic_compat_base",
+                "ollama-local": "ollama_local_endpoint"}.get(provider)
+    return principal(provider, json.dumps([mode, key or "", mcfg.get(endpoint) if endpoint else ""]))
+
+
+def recheck_submission(pick, first):
+    """A worker may have waited behind another task after socket admission."""
+    import config
+    import github_repos
+    from github_api import GitHubError
+    mcfg = config.read_settings().get("model", {})
+    if (account_ref(mcfg, pick["provider"]) != pick["account_ref"]
+            or github_repos.user_id() != pick["github_id"]):
+        raise Conflict("account")
+    try:
+        gh = github_repos.client()
+        name = pick["full_name"]
+        if gh.repo(name).get("id") != pick["repo_id"]:
+            raise Conflict("repo")
+        if first and gh.branch_sha(name, pick["base_ref"]) != pick["base_sha"]:
+            raise Conflict("ref_changed")
+    except (GitHubError, github_repos.RepoError):
+        raise Conflict("repo") from None
+
+
 def profile(provider, account):
-    folder = plan_accounts.home(provider, account, create=False) or plan_accounts.default_home(provider)
+    folder = plan_accounts.home(provider, account, create=False)
+    if account != plan_accounts.MAIN and not folder:
+        raise Conflict("account")
+    if provider == "anthropic-cli":
+        import claude_auth
+        # The Cloud adapter authenticates with the profile login only. A token may bill another account.
+        if (not folder and claude_auth.che_do() != claude_auth.SUBSCRIPTION) or plan_accounts.claude_token(folder):
+            raise Conflict("account")
+    folder = folder or plan_accounts.default_home(provider)
     env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "LANG", "SSL_CERT_FILE") if k in os.environ}
     env["CODEX_HOME" if provider == "openai-oauth" else "CLAUDE_CONFIG_DIR"] = str(folder.resolve())
     return env
@@ -105,6 +165,10 @@ def verified(provider, account, model, repo, ref, sha=""):
         if not re.fullmatch("[0-9a-f]{40}", str(item.get("sha"))) or (sha and item["sha"] != sha):
             reason = "ref_changed"
             continue
+        # exec --env cannot select a ref. Only allow a sandbox verified to enforce this exact checkout.
+        if name == "codex" and item.get("pinned_sha") != item.get("sha"):
+            reason = "unverified"
+            continue
         if isinstance(item.get("env"), str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", item["env"]):
             return binary, flag, item["env"], identity
     raise Conflict(reason)
@@ -112,7 +176,7 @@ def verified(provider, account, model, repo, ref, sha=""):
 
 def capability(provider, model, mcfg, repo, ref):
     cloud = supports(provider)
-    account = plan_accounts.current(mcfg, provider)
+    account = account_ref(mcfg, provider)
     info = dict(cloud=cloud, account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
     if cloud and repo:

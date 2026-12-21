@@ -7,7 +7,7 @@ Bấm **Chọn dự án** hoặc mở dấu cộng và chọn **Repository GitHu
 | Kết nối | Nơi chạy và dữ liệu có thể hiển thị |
 | --- | --- |
 | Codex qua ChatGPT, `openai-oauth` | Cloud mặc định nếu đủ điều kiện. Đọc sự kiện JSONL công khai, hoạt động công cụ, tệp, usage, câu trả lời và ID để tiếp tục. Chỉ mở URL chính chủ nếu CLI cung cấp. |
-| Claude Code dùng gói đăng nhập, `anthropic-cli` | Cloud mặc định nếu đủ điều kiện. Gửi vào một phiên, mở liên kết Claude và gửi tiếp. Xác nhận nhận tin không có nghĩa đã làm xong. |
+| Claude Code dùng gói đăng nhập trực tiếp, không dùng setup-token, `anthropic-cli` | Cloud mặc định nếu đủ điều kiện. Gửi vào một phiên, mở liên kết Claude và gửi tiếp. Xác nhận nhận tin không có nghĩa đã làm xong. |
 | Claude qua API key, OpenAI API, Gemini, Grok, OpenRouter, Ollama và kết nối khác | Công cụ chạy ở Local, trên máy hoặc container đang chạy Javis. Model vẫn có thể dùng API từ xa. |
 
 Bấm nhãn Cloud để chọn Local. Quyết định Local áp dụng cho repo hiện tại cho tới khi chọn Cloud, gỡ hoặc đổi repo. Nếu Cloud bị chặn, bản nháp vẫn ở ô nhập. Bấm nhãn để kiểm tra lại hoặc chọn Local. Kiểm tra nội dung trước khi gửi. Chỉ gửi văn bản đã được phép ra ngoài. Bộ lọc có thể bỏ sót bí mật chưa biết. Cloud không nhận tệp đính kèm, thư mục máy, brain hoặc lệnh thoại.
@@ -65,10 +65,13 @@ Sau khi kiểm chứng, đặt `JAVIS_CLOUD_VERIFIED` thành mảng chứa từn
   "repo": "<owner/repository>",
   "ref": "<branch>",
   "sha": "<40 hex digits>",
+  "pinned_sha": "<same 40 hex digits for Codex>",
   "model": "<exact model id>",
   "env": "<provider environment id>"
 }]
 ```
+
+Codex exec chỉ chọn môi trường bằng `--env`. Chỉ khai báo `pinned_sha` sau khi xác minh môi trường đó buộc checkout đúng commit bất biến cho tác vụ. Nếu chưa bảo đảm điều này, giữ Codex Cloud tắt. Javis đối chiếu lại tài khoản, repo và SHA trước khi gửi lượt đầu sau thời gian chờ.
 
 Cấu hình môi trường ở [Codex](https://chatgpt.com/codex/cloud/settings/general) hoặc [Claude Code](https://claude.ai/code). Đọc hướng dẫn repo, tệp runtime, manifest, lockfile, `.env.example` ở môi trường đó. Chỉ cấp biến cần thiết cho sandbox. Dùng database thử riêng nếu cần. Máy Javis chỉ đọc danh sách tên và object ID ở gốc repo. Nếu đã xác minh setup thành công, có thể thêm `setup_passed` bằng true, `recipe` là tên ngắn và `fingerprint` từ `cloud_results.environment(gh, pick)`. Cache chỉ lưu nhãn theo repo, tài khoản, môi trường, runtime và dấu vết đầu vào. Không cài dependency hoặc chạy lệnh setup của repo trên Local cho tác vụ Cloud.
 
@@ -80,7 +83,7 @@ Cấu hình môi trường ở [Codex](https://chatgpt.com/codex/cloud/settings/
 
 ## Khôi phục và rollback
 
-Schema SQLite bổ sung `cloud_bindings`, `cloud_runs`, `cloud_events`, `cloud_recipes` khi mở SessionStore. Không chuyển đổi hàng loạt các phiên cũ. Khi khởi động lại, lượt đang xử lý chuyển sang `unknown`. Với Cloud, kiểm tra trực tiếp ở nhà cung cấp. Không tự gửi lại khi thiếu ID, cần xác nhận hoặc kết quả chưa rõ. Dữ liệu sự kiện giới hạn 256 mỗi lượt, dashboard đồng bộ tối đa 64 sự kiện gần nhất và tải tin cuối qua luồng lịch sử hiện có.
+Schema SQLite bổ sung `cloud_bindings`, `cloud_runs`, `cloud_events`, `cloud_recipes` khi mở SessionStore. Không chuyển đổi hàng loạt các phiên cũ. Khi khởi động lại, lượt đang xử lý chuyển sang `unknown`. Với Cloud, kiểm tra trực tiếp ở nhà cung cấp. Không tự gửi lại khi thiếu ID, cần xác nhận hoặc kết quả chưa rõ. Nếu cần tiếp tục sau khi kiểm tra kết quả chưa rõ, mở phiên mới. Xóa lịch sử trên Javis không hủy tác vụ bên nhà cung cấp. Dữ liệu sự kiện giới hạn 256 mỗi lượt, dashboard đồng bộ tối đa 64 sự kiện gần nhất và tải tin cuối qua luồng lịch sử hiện có.
 
 Để dừng mở phiên mới, tắt picker và các cờ adapter, Gate rồi khởi động lại sau khi đối chiếu lượt đang chạy. Giữ SQLite, thư mục hồ sơ và bản mã có hỗ trợ khóa để đọc lịch sử. Chat Local cũ và phiên Local đã khóa vẫn dùng được. Tắt cờ không hủy tác vụ ở nhà cung cấp. Nếu phải quay về bản mã trước tính năng, dùng bản sao lưu nhất quán trước thử nghiệm ở môi trường cô lập. Bản cũ không hiểu khóa Cloud.
 

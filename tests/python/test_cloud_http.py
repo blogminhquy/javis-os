@@ -49,6 +49,29 @@ with tempfile.TemporaryDirectory() as root:
     handled = asyncio.run(cloud_runner.intercept(store, payload, brain, route, m, [], brain, AsyncMock(), reply, False))
     assert not handled, reply.call_args
     assert github_repos.session_repos(sid, brain)[0]["base_branch"] == "develop"
+    import cloud_store as cs
+    from unittest import TestCase
+    case = TestCase()
+    pick = cs.binding(store, sid)
+    attached = github_repos.session_repos(sid, brain)[0]
+    with patch("coding_store.cwd_cua_phien", return_value=attached["clone"]), case.assertRaises(cs.Conflict):
+        cloud_runner.checked_local_cwd(sid, brain, pick)
+    with patch("github_repos.session_repos", return_value=[dict(attached, worktree=root + "/gone")]), \
+         case.assertRaises(cs.Conflict):
+        cloud_runner.checked_local_cwd(sid, brain, pick)
+    with case.assertRaisesRegex(cs.Conflict, "ref_changed"):
+        cloud_runner.checked_local_cwd(sid, brain, dict(pick, base_sha="0"*40), first=True)
+    cloud_runner.finish_local(store, sid, "completed")
+    db = cs.Execution(store, sid, brain)
+
+    def admit_during_scan(store, sid):
+        db.accept(pick, pick["revision"], "next")
+        return []
+
+    with patch("main._chat_files_before_delete", side_effect=admit_during_scan):
+        response = api.post(f"/sessions/{sid}/delete")
+        assert response.status_code == 409 and response.json()["error"] == "running", response.text
+        assert store.get_session(sid)
     cloud_runner.finish_local(store, sid, "completed")
     for path in ("model", "project", "reasoning"):
         r = api.post(f"/sessions/{sid}/{path}", data={})

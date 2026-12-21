@@ -51,7 +51,6 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload):
     import coding_store
     import github_repos as repos
     import cloud_policy as policy
-    import plan_accounts
 
     if not isinstance(snapshot, dict) or not pick.get("full_name"):
         raise cs.Conflict("stale")
@@ -64,7 +63,9 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload):
     if (provider, pick["model_id"]) != (route[0], route[3] or ""):
         raise cs.Conflict("model")
     if (policy.target(provider, pick["target_preference"]) != pick["effective_target"]
-            or plan_accounts.current(mcfg, provider) != pick["account_ref"]):
+            or policy.account_ref(mcfg, provider) != pick["account_ref"]):
+        raise cs.Conflict("account")
+    if pick["effective_target"] == "local" and policy.local_principal(mcfg, route) != pick["principal"]:
         raise cs.Conflict("account")
     if (payload.get("voice") or payload.get("action") not in (None, "", "chat")
             or not isinstance(payload.get("client_msg_id"), str) or payload.get("effort")):
@@ -102,12 +103,34 @@ def prepare_local(db, pick, root):
     import github_repos as repos
     if not pick["locked_at"]:
         repos.set_initial_base(db.sid, pick["full_name"], pick["base_ref"])
-    repos.add(db.sid, db.brain, root, pick["full_name"])
+    repos.add(db.sid, db.brain, root, pick["full_name"], expected_sha=pick["base_sha"] if not pick["locked_at"] else "")
     repos.revive_worktrees(db.sid, db.brain)
-    attached = repos.session_repos(db.sid, db.brain)
-    if (len(attached) != 1 or attached[0]["full_name"] != pick["full_name"]
+    checked_local_cwd(db.sid, db.brain, pick, first=not pick["locked_at"])
+
+
+def checked_local_cwd(sid, brain, pick, first=False):
+    """Never let a failed worktree revival fall through to the shared clone or brain."""
+    from pathlib import Path
+    import coding_store
+    import github_repos as repos
+
+    attached = repos.session_repos(sid, brain)
+    rec = repos.find(brain, pick["full_name"])
+    if (not rec or len(attached) != 1 or attached[0]["full_name"] != pick["full_name"]
             or attached[0]["base_branch"] != pick["base_ref"] or not attached[0].get("worktree")):
-        raise cs.Conflict("context")
+        raise cs.Conflict("worktree")
+    wt = Path(attached[0]["worktree"])
+    if (wt.is_symlink() or not (wt / ".git").is_file() or wt != repos._worktree_dir(rec, sid)
+            or str(wt) != coding_store.cwd_cua_phien(sid)):
+        raise cs.Conflict("worktree")
+    top = repos.git_out(["rev-parse", "--show-toplevel"], str(wt))
+    common = repos.git_out(["rev-parse", "--git-common-dir"], str(wt))
+    if (not top or not common or Path(top).resolve() != wt.resolve()
+            or (wt / common).resolve() != (Path(rec["path"]) / ".git").resolve()):
+        raise cs.Conflict("worktree")
+    if first and repos.git_out(["rev-parse", "HEAD"], str(wt)) != pick["base_sha"]:
+        raise cs.Conflict("ref_changed")
+    return str(wt)
 
 
 def finish_local(store, sid, status):

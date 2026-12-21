@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS cloud_events (
 );
 """
 FIELDS = "full_name repo_id base_ref base_sha provider model_id account_ref env_ref principal target_preference effective_target github_id reasoning".split()
-BUSY = ("preparing", "submitted", "running", "unknown", "needs_input")
+ACTIVE = ("preparing", "submitted", "running")
+BUSY = ACTIVE + ("unknown", "needs_input")
 UPDATES = {"remote_id", "url", "head_sha", "branch", "pr", "ci", "status", "error"}
 
 

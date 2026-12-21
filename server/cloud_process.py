@@ -48,8 +48,11 @@ async def process(argv, env, cwd, text="", consume=None):
     try:
         out, err, _, code = await asyncio.wait_for(asyncio.gather(*jobs), timeout=1800 if consume else 120)
         return code, out, err
-    finally:
-        if proc.returncode is None:
+    except BaseException:
+        # A reader can fail while its pipe is full. wait() alone then blocks even after SIGKILL.
+        for job in jobs:
+            job.cancel()
+        if os.name == "posix" or proc.returncode is None:
             try:
                 if os.name == "posix":
                     os.killpg(proc.pid, signal.SIGKILL)
@@ -57,10 +60,18 @@ async def process(argv, env, cwd, text="", consume=None):
                     proc.kill()
             except ProcessLookupError:
                 pass
-            await proc.wait()
-        for job in jobs:
-            job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
+
+        async def discard(stream):
+            while await stream.read(65536):
+                pass
+
+        try:
+            await asyncio.wait_for(asyncio.gather(discard(proc.stdout), discard(proc.stderr),
+                                                  proc.wait(), return_exceptions=True), timeout=3)
+        except asyncio.TimeoutError:
+            pass
+        raise
 
 
 async def execute(db, pick, run, prompt, publish):
@@ -114,6 +125,7 @@ async def execute(db, pick, run, prompt, publish):
                 raise Conflict("account")
             if environment != pick["env_ref"] or not policy.enabled("picker"):
                 raise Conflict("disabled")
+            await asyncio.to_thread(policy.recheck_submission, pick, not run["remote_id"])
             with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
                 env = policy.profile(provider, pick["account_ref"])
                 env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")

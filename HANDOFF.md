@@ -13,7 +13,7 @@ Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu
 ## Bằng chứng và giới hạn
 
 - Kiểm tra CLI thật không gửi tác vụ. Codex 0.172.0-alpha.2 thiếu cờ Cloud. Codex 0.179.0 có ChatGPT, hỗ trợ exec Cloud và resume với JSONL, chọn môi trường bằng `--env`. Claude Code 2.1.353 có cờ Cloud nhưng chưa đăng nhập. Không có sandbox từ xa được phép để dùng quota hoặc thử thu hồi quyền.
-- FastAPI, WebSocket, SQLite, Git, subprocess và dashboard Chromium chạy thật. Dịch vụ GitHub và phản hồi hai CLI dùng fixture. Mỗi adapter có hai lượt cùng phiên, kiểm tra gửi lặp, cô lập Local và lưu câu trả lời. Local tạo worktree Git thật tại nhánh develop. Chưa chạy một lượt model trả phí. Không có PR hoặc CI thật được kích hoạt.
+- FastAPI, WebSocket, SQLite, Git, subprocess và dashboard Chromium chạy thật. Dịch vụ GitHub và phản hồi hai CLI dùng fixture. Mỗi adapter có hai lượt cùng phiên, kiểm tra gửi lặp, cô lập Local và lưu câu trả lời. Local tạo worktree Git thật tại nhánh develop. Chưa chạy một lượt model trả phí. Các ca thử tính năng không tạo PR hay kích hoạt CI trên repo thật. PR triển khai #2649 chạy CI riêng.
 - Kiểm tra Git Claude với hai nhánh qua upload-pack cô lập, lấy một đối tượng commit, 2.164 byte tệp trong .git, không checkout. Sai SHA bị chặn. Đây là đo trong sandbox tổng hợp.
 - Đo bằng wait4 trên Linux, gồm khởi động Python và dependency. Test hai adapter dùng CPU 0,637 giây và RSS đỉnh 31.524 KiB. Test socket Claude dùng 3,46 giây CPU và 120.792 KiB. Test Local gồm worktree và retry dùng 3,43 giây CPU và 132.888 KiB. Không ngoại suy mức tiết kiệm hoặc chi phí dịch vụ thật.
 - 50 ảnh dashboard trong Javis-UI.zip và kịch bản chạy lại. Đối chiếu riêng với HTML duyệt ở 320×670, 390×844, 1024×768, 1440×900. Sáng, tối, sidebar, hai lối chọn, nhãn dài, Escape, model, Cloud, Local, khóa, cấp quyền, khôi phục lịch sử, gửi tiếp. Không lỗi console hoặc tràn ngang trong các ca đã chạy. Bàn phím mô phỏng bằng giảm chiều cao. Bản đóng gói đã chạy lại ở 390 px.
@@ -43,7 +43,9 @@ Ba lỗi môi trường cũng tái hiện tại c92bcc2e. `test_antigravity_stop
 - Ghi tin Cloud, tạo lượt và khóa phiên trong cùng giao dịch SQLite. Test chủ động làm INSERT thất bại rồi gửi lại, chỉ tạo một lượt.
 - Chuẩn bị Git trước khi đánh dấu đã gửi Claude. Nếu chuẩn bị thất bại và chưa gọi CLI, cho phép chủ gửi yêu cầu mới. Không tự gửi lại sau trạng thái chưa rõ.
 - Đổi lượt sẽ xóa trạng thái CI cũ. Test dashboard mô phỏng sự kiện trùng và phản hồi lịch sử từ lượt trước về trễ.
-- Bản tích hợp chạy qua 40/40 tệp liên quan, kiểm tra fragment, compileall, Ruff và mypy theo phạm vi trên. GitHub kiểm tra lại từng commit của PR.
+- Bản tích hợp chạy qua 41/41 tệp liên quan, kiểm tra fragment, compileall, Ruff và mypy theo phạm vi trên. GitHub kiểm tra lại từng commit của PR.
+- Rà soát lần hai đã bổ sung kiểm tra tài khoản API, phương thức đăng nhập Claude, SHA sau thời gian chờ và worktree trước khi chạy. Với Codex chỉ dùng môi trường đã xác minh ghim đúng SHA. Máy chủ kiểm tra lại khi xóa phiên và giải phóng tiến trình khi đầu ra quá giới hạn.
+- Tin nhắn chờ gắn với ID lượt. Mất đồng bộ thì khôi phục bản nháp. Kiểm thử JS đạt 502/502 tệp sau khi cập nhật bản dịch và xử lý kết nối lại.
 - Push nhánh tính năng và mở PR không chạy Release. Sau merge, main có thể tự đánh phiên bản, xuất bản Docker image latest và khiến các máy dùng Watchtower tự cập nhật.
 
 ## Nhật ký checkpoint
