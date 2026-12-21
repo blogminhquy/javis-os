@@ -352,7 +352,15 @@
   // 2026-11-05: the last chat each partner opened in, by brain and channel. It lives outside S (S is rebuilt on every
   // visit), so coming back to a partner opens its chat at once, from app.js's chat cache, while the server confirms
   // it is still the newest one. It is a hint only: the server's answer always wins.
+  // 2026-12-21: also kept in this browser across reloads (LAST_CHAT_KEY). After a reload the first click on each
+  // partner used to wait for two answers in a row (which chat is newest, then its messages) with nothing on screen,
+  // and a server slow at that moment left the chat unopened; now it paints the kept copy of that chat at once.
+  var LAST_CHAT_KEY = "javis_ws_last_chat", LAST_CHAT_MAX = 300;
   var _phienGanNhat = {};
+  try {
+    var keptLast = JSON.parse(localStorage.getItem(LAST_CHAT_KEY) || "{}");
+    if (keptLast && typeof keptLast === "object" && !Array.isArray(keptLast)) _phienGanNhat = keptLast;
+  } catch (e) {}
   function khoaGanNhat(item) { return brain() + "|" + kenh(item); }
 
   function danhSach() { return S.loai === "agent" ? S.agents : S.workflows; }
@@ -1855,6 +1863,8 @@
   async function moPhien(item, moiHan, sidChiDinh) {
     var ticket = ++opening;
     chatReady(false); veGiua(item);
+    // The reads below belong to this open, not to the chat that is leaving the screen (fetch-gop.js endMoment).
+    try { if (window.JavisFetchGop && window.JavisFetchGop.endMoment) window.JavisFetchGop.endMoment("chat"); } catch (e) {}
     if (!item) return false;
     var still = function () { return active && ticket === opening && conDangXem(item); };
     // 2026-11-08 (customer report: "chỉ bấm vào chat là không được"): the chat box stays locked until this open ends,
@@ -1877,25 +1887,40 @@
       // New conversation: the old chat leaves the screen at once instead of after the server answers.
       if (moiHan && window.JavisSessions && window.JavisSessions.blank) window.JavisSessions.blank();
       var b = encodeURIComponent(brain()), ch = kenh(item), id = sidChiDinh || null;
+      // 2026-11-05: open the remembered chat right away, in parallel with asking which chat it should be. Before, the
+      // chat waited for that answer and then for its own messages: two round trips in a row on every click.
+      // 2026-12-21: with the remembered chat already on its way to the screen, a failed answer keeps that chat instead
+      // of ending the open. Before, one failed read here wiped the chat just drawn and showed the error, although the
+      // chat itself was readable. Javis Core takes the same path now (its remembered chat is its default one).
+      var moSom = null, nho = null;
+      var openEarly = function () {
+        if (moSom) return;
+        nho = _phienGanNhat[khoaGanNhat(item)] || null;
+        if (!nho || !window.JavisSessions) { nho = null; return; }
+        S.sessionCuaPhien[nho] = item.slug;
+        moSom = window.JavisSessions.open(nho, still);
+      };
+      var coreDefault = false;
       if (!id && !moiHan && item.system) {
         // Javis Core: open the brain's default chat, the one reports land in (the server makes it when missing).
-        var c = await api("/javis-core/session", { method: "POST", body: fd({ brain: brain() }),
-                                                   signal: abortAfter(CORE_SESSION_WAIT_MS) });
+        // The request leaves before the early open: it is a write, and a write drops the batched answers on their way.
+        var asked = api("/javis-core/session", { method: "POST", body: fd({ brain: brain() }),
+                                                 signal: abortAfter(CORE_SESSION_WAIT_MS) });
+        openEarly();
+        var c = null;
+        try { c = await asked; } catch (e) { if (!moSom) throw e; }
         if (!still()) return false;
-        id = c && c.id;
+        id = (c && c.id) || (moSom && !c ? nho : null);
+        coreDefault = !!(c && c.id);
       }
-      var moSom = null, nho = null;
       if (!id && !moiHan) {
-        // 2026-11-05: open the remembered chat right away, in parallel with asking which chat is newest. Before, the
-        // chat waited for this answer and then for its own messages: two round trips in a row on every click.
-        nho = !item.system ? _phienGanNhat[khoaGanNhat(item)] : null;
-        if (nho && window.JavisSessions) {
-          S.sessionCuaPhien[nho] = item.slug;
-          moSom = window.JavisSessions.open(nho, still);
-        }
-        var r = await api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1");
+        openEarly();
+        var r = null;
+        try { r = await api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1"); }
+        catch (e) { if (!moSom) throw e; }
         if (!still()) return false;
-        if (r.sessions && r.sessions[0]) id = r.sessions[0].id;
+        if (r && r.sessions && r.sessions[0]) id = r.sessions[0].id;
+        else if (moSom && !(r && Array.isArray(r.sessions))) id = nho;
       }
       var phienMoiTao = !id;
       if (!id) {
@@ -1918,7 +1943,8 @@
       else if (window.JavisSessions) await window.JavisSessions.open(id, still, phienMoiTao ? { empty: true } : undefined);
       if (!still()) return false;
       if (!window.JavisSessions || window.JavisSessions.current() !== id) throw new Error(t("ws.err_session"));
-      if (!item.system) _phienGanNhat[khoaGanNhat(item)] = id;
+      // Javis Core remembers its default chat only, never one picked from its history or opened from the inbox.
+      if (!item.system || coreDefault) rememberChat(khoaGanNhat(item), id);
       chatReady(true);
       clearOpenError();
       luuViTri(id);
@@ -1933,6 +1959,16 @@
     } finally {
       clearTimeout(slow);
     }
+  }
+  // The chat a partner opened in, newest last, so the oldest fall out first once there are more than LAST_CHAT_MAX.
+  function rememberChat(key, id) {
+    delete _phienGanNhat[key];
+    _phienGanNhat[key] = id;
+    try {
+      var keys = Object.keys(_phienGanNhat);
+      keys.slice(0, Math.max(0, keys.length - LAST_CHAT_MAX)).forEach(function (k) { delete _phienGanNhat[k]; });
+      localStorage.setItem(LAST_CHAT_KEY, JSON.stringify(_phienGanNhat));
+    } catch (e) {}
   }
   // 16 s: a batched read may wait ANSWER_WAIT_MS (4 s) before going to the server on its own, and the open makes a few
   // reads in a row. 12 s showed the error on opens that were only slow, never stuck (#1213).

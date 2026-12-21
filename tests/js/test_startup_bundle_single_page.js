@@ -173,7 +173,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2882 (2026-12-21, +0.5 KB): the C6 inbox gate and the first sign-in hold (app.js hands a held session to the
 //    lazy set-password screen) landed together; each fit alone, both together pass 2881 by a few hundred bytes. Both
 //    run at start by nature; their screens stay lazy.
-const CEILING = 2882 * 1024;
+//    2883 (2026-12-21, +1.1 KB): a chat switch batches only that chat's own reads. fetch-gop.js gained aside() and
+//    endMoment(), and app.js marks every chat load made ahead of need. Both files wrap or make the very first reads,
+//    so this is start-up code by nature; it removes up to 35 wasted reads from each partner click.
+const CEILING = 2883 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

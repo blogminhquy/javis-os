@@ -11,6 +11,8 @@
    - a batch that never answers costs at most ANSWER_WAIT_MS, then the read goes to the server and the tab stops
      batching (customer report 2026-11-08: the Partners chat box stayed locked after the update, Ctrl+Shift+R or not);
    - a write drops the answers on their way; the batch itself never drops the page copies;
+   - a read made ahead of need (a chat warmed while idle) is never recorded, and a moment ended by the page stops
+     recording, so a chat switch sends only that chat's own reads however fast the partners are clicked (2026-12-21);
    - app.js starts a "chat" moment on each switch, console.js a page moment on each page draw, fetch-gop.js the "boot"
      moment as it loads.
 
@@ -94,6 +96,48 @@ async function chatTemplate() {
   check("the next switch batches the reads of the NEW chat", m.from === "batch" && m.p === "/sessions/bbbbbb222222/meta" && net.length === 1);
 }
 
+// 2026-12-21, measured on the Partners page: the chats warmed for one partner, and the settings and history read as the
+// next partner was clicked, were recorded into the chat-switch moment. A click then sent 12 reads (7 of them the
+// previous partner's chats) and quick clicks reached BATCH_MAX, all run and streamed back with nobody waiting.
+async function onlyTheMomentsOwnReads() {
+  const { win, F, net, store } = load();
+  const manifest = () => JSON.parse(store["javis.batch.chat"] || "[]");
+  F.visit("chat", { sid: "aaaaaa111111" });
+  await get(win, "/sessions/aaaaaa111111?limit=30&tools=0");
+  await get(win, "/sessions/aaaaaa111111/meta");
+  const warmed = await F.aside(() => get(win, "/sessions/zzzzzz999999?limit=30&tools=0"));
+  check("a read made aside still reaches the server", warmed.from === "server" && net.includes("GET /sessions/zzzzzz999999?limit=30&tools=0"), net);
+  await wait(2700);
+  check("a read made aside is not recorded", manifest().length === 2 && manifest().every((x) => x.indexOf("zzzzzz999999") < 0), manifest());
+  let threw = false;
+  try { F.aside(() => { throw new Error("x"); }); } catch (e) { threw = true; }
+  F.visit("chat", { sid: "bbbbbb222222" });
+  await get(win, "/sessions/bbbbbb222222/meta");
+  await wait(2700);
+  check("aside ends even when the read throws: later reads are recorded again", threw && manifest().includes("/sessions/{sid}/meta"), manifest());
+
+  // Quick clicks: partner after partner, each click reading that partner's settings and history before its chat opens.
+  const partners = ["viet-email", "cham-khach", "ke-toan", "dang-bai", "tu-van"];
+  for (let i = 0; i < partners.length; i++) {
+    F.endMoment("chat");
+    await get(win, "/agents/get?slug=" + partners[i] + "&brain=b");
+    await get(win, "/sessions?brain=b&limit=21&channel=agent%3A" + partners[i] + "&bots=1&unread_first=1");
+    const sid = "cccccc00000" + i;
+    F.visit("chat", { sid });
+    await get(win, "/sessions/" + sid + "?limit=30&tools=0");
+    await get(win, "/sessions/" + sid + "/meta");
+    await wait(30);
+  }
+  net.length = 0;
+  F.endMoment("chat");
+  F.visit("chat", { sid: "dddddd444444" });
+  const sent = manifest();
+  check("after quick partner clicks the chat moment holds only the chat's own reads",
+    sent.length === 2 && sent.includes("/sessions/{sid}?limit=30&tools=0") && sent.includes("/sessions/{sid}/meta"), sent);
+  check("and the next click still sends them in one batch", net.length === 1 && net[0] === "POST /batch", net);
+  check("a moment ended twice, or never begun, is nothing", (F.endMoment("chat"), F.endMoment("nope"), true));
+}
+
 async function fallbacks() {
   let t = load({ batchFails: true });
   t.F.visit("page:x"); await get(t.win, "/skills?brain=b"); await get(t.win, "/plugins?brain=b"); await wait(2700);
@@ -171,7 +215,14 @@ function wiring() {
     && /gocThat\("\/batch"/.test(g));
   check("fetch-gop starts the boot moment as it loads", /api\.visit\("boot"\);\s*\n\}\)\(\);\s*$/.test(g));
   check("every page draw is a moment", /api\.visit\("page:" \+ page\);/.test(g));
-  check("every chat switch is a moment", /window\.JavisFetchGop\.visit\("chat", \{ sid: id \}\)/.test(read("dashboard/app.js")));
+  const app = read("dashboard/app.js");
+  check("every chat switch is a moment", /window\.JavisFetchGop\.visit\("chat", \{ sid: id \}\)/.test(app));
+  const loads = app.match(/_taiPhien\([^)]*\)/g) || [];
+  check("app.js: only the chat being opened is read as part of the moment, every other chat load is aside",
+    loads.filter((x) => x === "_taiPhien(id)").length === 1 && /const fresh = _taiPhien\(id\);/.test(app)
+    && loads.filter((x) => /, true\)$/.test(x)).length === loads.length - 2 && /gop\.aside\(ask\)/.test(app), loads);
+  check("the Partners page ends the chat moment before it reads the partner clicked",
+    /chatReady\(false\); veGiua\(item\);\s*\n[^\n]*\n\s*try \{ if \(window\.JavisFetchGop && window\.JavisFetchGop\.endMoment\) window\.JavisFetchGop\.endMoment\("chat"\); \}/.test(read("dashboard/workspace.js")));
   for (const f of ["dashboard/fetch-gop.js", "tests/js/test_read_batch.js"]) {
     const s = read(f);
     check(f + " has no long dash", s.indexOf(String.fromCharCode(0x2014)) < 0 && s.indexOf(String.fromCharCode(0x2013)) < 0);
@@ -181,7 +232,7 @@ function wiring() {
 // A read stranded for good leaves no timer behind, so node would just exit with code 0 halfway: count that as a fail.
 let finished = false;
 process.on("exit", () => { if (!finished) { console.log("FAIL - test_read_batch ended before all checks ran (a read never got its answer)"); process.exitCode = 1; } });
-learnAndSend().then(chatTemplate).then(fallbacks).then(writeDuringBatch).then(hangingBatch).then(wiring).then(() => {
+learnAndSend().then(chatTemplate).then(onlyTheMomentsOwnReads).then(fallbacks).then(writeDuringBatch).then(hangingBatch).then(wiring).then(() => {
   if (fails.length) { console.log("\nFAIL - test_read_batch: " + fails.length); process.exit(1); }
   finished = true;
   console.log("\nOK - test_read_batch: all pass");

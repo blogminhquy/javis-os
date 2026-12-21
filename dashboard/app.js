@@ -1361,7 +1361,7 @@ function handleMessage(data) {
         window.JavisChatReactions.onAgentFrame(data, { isOpen: isActive, entryFor: isActive ? userEntryFor : null });
       }
       // A chat kept in the cache but not on screen: read it again, so going back draws the chip.
-      if (sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid).catch(() => {});
+      if (sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid, true).catch(() => {});
     } catch (e) {}
     return;
   }
@@ -1373,7 +1373,7 @@ function handleMessage(data) {
     // 2026-11-08: a chat answered while another one is on screen (the owner switched away mid-turn): refresh its kept
     // copy now, so going back draws the answer at once.
     try {
-      if (data.type === "turn_saved" && sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid).catch(() => {});
+      if (data.type === "turn_saved" && sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid, true).catch(() => {});
     } catch (e) {}
     return;
   }
@@ -2804,14 +2804,17 @@ function _vanTayPhien(sess) {
     `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}` +
     `:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
 }
-function _taiPhien(id) {
+// `ahead`: nobody waits for this chat (warmed, or refreshed off screen): kept out of the next switch's batch (aside).
+function _taiPhien(id, ahead) {
   // #1213: a load still in flight after STALE_MS is not handed out again. Retry on the Partners page used to join the
   // very read that was hanging, so it hung too; now it asks the server afresh (the old read, if it ever answers, still
   // fills the cache).
   const STALE_MS = 10 * 1000;
   const cur = _phienDangTai.get(id);
   if (cur && Date.now() - (cur.at || 0) < STALE_MS) return cur;
-  const p = fetch(_urlPhien(id)).then(r => r.json()).then(sess => {
+  const ask = () => fetch(_urlPhien(id));
+  const gop = ahead && typeof window !== "undefined" ? window.JavisFetchGop : null;
+  const p = (gop && gop.aside ? gop.aside(ask) : ask()).then(r => r.json()).then(sess => {
     if (sess && !sess.error) _ghiCachePhien(id, sess);
     return sess;
   }).finally(() => { if (_phienDangTai.get(id) === p) _phienDangTai.delete(id); });
@@ -2824,7 +2827,7 @@ function prefetchSession(id) {
   if (!id || id === savedSessionId) return;
   const e = _phienCache.get(id);
   if (e && Date.now() - e.at < _PREFETCH_TUOI) return;
-  _taiPhien(id).catch(() => {});
+  _taiPhien(id, true).catch(() => {});
 }
 // Phones have no hover: once the history list is drawn and the page idle, warm its first chats one at a time
 // (2026-11-08). Skipped on a data-saving connection; a chat with a fresh enough copy is not asked again.
@@ -2843,7 +2846,7 @@ function prefetchMany(ids) {
   const next = () => {
     const id = todo.shift();
     if (!id) { _warming = false; return; }
-    whenIdle(() => { _taiPhien(id).catch(() => {}).finally(next); });
+    whenIdle(() => { _taiPhien(id, true).catch(() => {}).finally(next); });
   };
   next();
 }
@@ -2852,7 +2855,7 @@ function prefetchMany(ids) {
 // chat being taught always waited for the server; now the copy is usually fresh again before the owner returns.
 function _quenPhienNeuDoi() {
   if (_phienMoLuc && _phienMoLuc.id === savedSessionId && convo.length !== _phienMoLuc.len) {
-    _taiPhien(_phienMoLuc.id).catch(() => {});
+    _taiPhien(_phienMoLuc.id, true).catch(() => {});
   }
 }
 

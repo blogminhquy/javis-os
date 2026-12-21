@@ -283,9 +283,17 @@
     writeManifest(r.kind, tpls);
   }
   function record(path) {
+    if (asideDepth) return;
     var now = Date.now();
     recs.forEach(function (r) { if (now <= r.until && r.paths.indexOf(path) < 0) r.paths.push(path); });
   }
+  // 2026-12-21: a read made ahead of need (a chat warmed while idle) is not part of the moment it happens in. Recorded,
+  // the next partner click sent 7 chats of the previous partner. See tests/js/test_read_batch.js.
+  var asideDepth = 0;
+  api.aside = function (fn) {
+    asideDepth++;
+    try { return fn(); } finally { asideDepth--; }
+  };
 
   // Server-sent events of POST /batch, handed one by one to `each` as they arrive.
   function readEvents(r, each) {
@@ -380,6 +388,13 @@
       list.push(p);
     });
     if (list.length >= 2 && !batchOff) sendBatch(list.slice(0, BATCH_MAX));
+  };
+
+  // 2026-12-21: the moment is over. The Partners page calls it as a partner is clicked, so that partner's own reads
+  // are not recorded as the tail of the chat leaving the screen (quick clicks piled them up to BATCH_MAX).
+  api.endMoment = function (kind) {
+    kind = String(kind || "");
+    recs.filter(function (r) { return r.kind === kind; }).forEach(function (r) { endRec(r, false); });
   };
 
   // ── Kept copies for the console pages (see SWR above) ──
