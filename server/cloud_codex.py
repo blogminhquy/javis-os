@@ -1,9 +1,12 @@
 """Codex exec Cloud JSONL. Only public, structured fields cross into chat."""
 import json
+import os
 import re
+import subprocess
 import uuid
 
 import turn_plan
+import winproc
 from cloud_store import Conflict
 from secret_redact import redact_secrets
 
@@ -19,6 +22,18 @@ def thread(value):
         return str(uuid.UUID(str(value)))
     except ValueError:
         raise Conflict("missing_session") from None
+
+
+def context(cwd):
+    """Codex checks for a Git root even with --cloud. Use an empty, disposable repo."""
+    env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "LANG") if key in os.environ}
+    env.update(HOME=cwd, USERPROFILE=cwd, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    try:
+        subprocess.run(["git", "init", "-q", "--template=", "-b", "main"], cwd=cwd, env=env,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=10, check=True, **winproc.kwargs_no_window())
+    except (OSError, subprocess.SubprocessError):
+        raise Conflict("repo") from None
 
 
 def command(binary, flag, env, model, remote):

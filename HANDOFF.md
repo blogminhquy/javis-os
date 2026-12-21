@@ -2,7 +2,16 @@
 
 Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Đã tích hợp main đến `7e30f7df` trên nhánh tính năng và mở [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649). Không thay đổi dependency sản phẩm hay VERSION.
 
-## Phạm vi
+## Kiểm tra sau khi phát hành 0.781.0
+
+[PR #2649](https://github.com/blogminhquy/javis-os/pull/2649) đã vào main tại `ec29199a`, bản phát hành `e0c6fabd`. Các thay đổi sau đây thuộc nhánh riêng `fix/cloud-live-preflight`. Không đổi mặc định của máy đang chạy.
+
+- Trên mã dashboard và server từ image 0.781.0, Chromium với GitHub giả lập trả về `picker=false` khi tắt cờ. Bật riêng `JAVIS_CLOUD_PICKER=1` hiện Cloud cạnh repo và đổi sang Local được. Gửi Cloud vẫn cần cờ riêng, quyền và cấu hình đã xác minh. Tệp Compose bổ sung và cách khôi phục nằm trong [hướng dẫn](docs/dev/cloud-local-execution.md).
+- Từ Javis Gate, Codex 0.179.0 trả đúng mã thử hai lượt cùng một phiên trong môi trường trống. CLI yêu cầu thư mục Git ngay cả với Cloud. Bản sửa khởi tạo Git trống tạm thời cho mỗi lượt và hỗ trợ ID môi trường có phạm vi tài khoản. Chưa xác minh checkout của repo GitHub hai nhánh hay thu hồi quyền thật.
+- Lần thử tạo phiên Claude Code thật không nhận được ID hay URL. CLI 2.1.353 yêu cầu terminal tương tác để mở phiên hosted. Nhánh sửa hỗ trợ phiên hosted riêng đã mở và xác minh, không dùng lại ID sau khi xóa chat. Với pool tự quản, kiểm tra biên nhận tạo phiên bằng JSON. Chỉ báo đã nhận tin khi có biên nhận đúng phiên. Cả hai đường mới được thử bằng fixture. Chưa hoàn thành hai lượt Claude thật.
+- Kiểm thử nhánh sửa bằng `python tests/run.py test_cloud_ windows_no_console loop_blocking_budget deploy_environment hostinger_compose_size hostinger_khong_traefik domain_setup_ui github project_repos test_route_access --jobs 4 -v` đạt 42/42 tệp. Ruff, mypy, compileall và cấu hình Compose chuẩn, Hostinger đạt. Kiểm tra giao diện ở 390 px đạt 13 trạng thái với dịch vụ giả lập. Chưa bật adapter trên máy thật.
+
+## Phạm vi ban đầu của PR #2649
 
 - `dashboard/cloud-execution.js`, `github-connect.js`, `app.js` và bộ chọn model dùng chung chat hiện có. Bản nháp chưa có sid chỉ giữ lựa chọn trong tab. Người dùng có thể chọn Local, đổi nhánh, mở lại phiên hoặc mở chat mới từ một phiên đã khóa.
 - `server/routes/cloud.py`, `cloud_store.py`, `cloud_runner.py`, `sessions.py` và `main.py` kiểm tra chủ, brain, repo, tài khoản và revision trước khi vào luồng Local. Schema bổ sung tự tạo khi mở SQLite. Lượt chưa rõ kết quả không tự gửi lại lên Cloud. Có kiểm tra khóa qua HTTP và WebSocket.

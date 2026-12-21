@@ -55,9 +55,10 @@ async def run(args):
     print("Verified sandbox refs", sha, other_sha)
     if not args.submit:
         return
-    if (not re.fullmatch("[A-Za-z0-9_-]{1,160}", args.env)
+    if (not policy.valid_environment(args.provider, args.env)
             or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_./:-]{0,159}", args.model) or args.submit != sha):
         raise Conflict("configuration")
+    policy.check_environment(args.provider, args.account, args.env)
     # Neither value is a credential. The second request does not supply the first request's nonce.
     nonce = secrets.token_hex(6)
     prompts = (
@@ -69,17 +70,26 @@ async def run(args):
         env = policy.profile(args.provider, args.account)
         env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
         if args.provider == "anthropic-cli":
-            claude.context(cwd, dict(full_name=name, base_ref=ref, base_sha=sha))
-            code, out, err = await process(claude.create(binary, args.env, args.model), env, cwd)
-            if code or "is not on GitHub" in out + err:
-                raise Conflict("unknown")
-            remote, _ = claude.receipt(out + "\n" + err)
+            if args.env.startswith("env_"):
+                if not re.fullmatch(claude.SESSION, args.claude_session):
+                    raise Conflict("missing_session")
+                remote = args.claude_session
+            else:
+                if args.claude_session:
+                    raise Conflict("configuration")
+                claude.context(cwd, dict(full_name=name, base_ref=ref, base_sha=sha))
+                code, out, _ = await process(claude.create(binary, args.env, args.model, ref), env, cwd)
+                if code:
+                    raise Conflict("unknown")
+                remote, _ = claude.created(out, args.env)
+            print("Review this session locally on claude.ai/code before approving the environment:", remote, flush=True)
             for prompt in prompts:
                 code, out, _ = await process(claude.follow_up(binary, remote), env, cwd, prompt)
                 if code or claude.receipt(out, remote)[0] != remote:
                     raise Conflict("unknown")
             print("Two ACKs only. Verify the same session, SHA, marker, nonce and test on claude.ai/code.")
             return
+        await asyncio.to_thread(codex.context, cwd)
         remote = None
         for prompt in prompts:
             parser = codex.Codex(remote)
@@ -102,6 +112,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("provider", choices=sorted(policy.PROVIDERS))
     cli.add_argument("--account", default="main")
+    cli.add_argument("--claude-session", default="", help="Dedicated hosted sandbox session opened interactively")
     for field in ("repo", "ref", "other-ref", "env", "model"):
         cli.add_argument("--" + field, default="")
     cli.add_argument("--submit", metavar="APPROVED_SHA", help="Start one real session, using provider quota.")

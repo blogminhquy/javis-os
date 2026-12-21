@@ -107,7 +107,11 @@ def profile(provider, account):
     if provider == "anthropic-cli":
         import claude_auth
         # The Cloud adapter authenticates with the profile login only. A token may bill another account.
-        if (not folder and claude_auth.che_do() != claude_auth.SUBSCRIPTION) or plan_accounts.claude_token(folder):
+        if not folder:
+            mode = claude_auth.che_do()
+            if mode != claude_auth.SUBSCRIPTION and not (mode == claude_auth.TOKEN and enabled("claude_login")):
+                raise Conflict("account")
+        if plan_accounts.claude_token(folder):
             raise Conflict("account")
     folder = folder or plan_accounts.default_home(provider)
     env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "LANG", "SSL_CERT_FILE") if k in os.environ}
@@ -164,6 +168,33 @@ def probe(provider, account):
     return binary, version[0], "--environment", principal(provider, subject)
 
 
+def valid_environment(provider, value):
+    if not isinstance(value, str):
+        return False
+    if provider == "anthropic-cli":
+        # --environment is reserved for self-hosted pools. Hosted environments use /remote-env.
+        return bool(re.fullmatch(r"(?:env|ccpool)_[a-zA-Z0-9_-]{1,150}", value))
+    if re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,159}", value):
+        return True
+    return provider == "openai-oauth" and bool(re.fullmatch(
+        r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}~asenvcfg_[0-9a-f]{32}", value))
+
+
+def check_environment(provider, account, value):
+    """Never let a missing or changed Claude CLI selection silently choose another environment."""
+    if not valid_environment(provider, value):
+        raise Conflict("unverified")
+    if provider != "anthropic-cli" or not value.startswith("env_"):
+        return
+    folder = Path(profile(provider, account)["CLAUDE_CONFIG_DIR"])
+    try:
+        settings = json.loads((folder / "settings.json").read_text(encoding="utf-8"))
+        if settings["remote"]["defaultEnvironmentId"] != value:
+            raise Conflict("unverified")
+    except (KeyError, TypeError, ValueError, OSError):
+        raise Conflict("unverified") from None
+
+
 def verified(provider, account, model, repo, ref, sha=""):
     name = PROVIDERS[provider]
     if not enabled(name):
@@ -192,8 +223,22 @@ def verified(provider, account, model, repo, ref, sha=""):
         if name == "codex" and item.get("pinned_sha") != item.get("sha"):
             reason = "unverified"
             continue
-        if isinstance(item.get("env"), str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", item["env"]):
-            return binary, flag, item["env"], identity
+        try:
+            check_environment(provider, account, item.get("env"))
+        except Conflict as exc:
+            reason = str(exc)
+            continue
+        environment = item["env"]
+        if provider == "anthropic-cli" and environment.startswith("env_"):
+            from cloud_claude import SESSION
+            remote = item.get("session_id")
+            if not isinstance(remote, str) or not re.fullmatch(SESSION, remote):
+                reason = "unverified"
+                continue
+            # The owner has opened and verified a dedicated hosted session in a real terminal.
+            # Bind the exact receipt as well as the environment. Never accept it from a chat payload.
+            environment += ":" + remote
+        return binary, flag, environment, identity
     raise Conflict(reason)
 
 
@@ -205,6 +250,7 @@ def capability(provider, model, mcfg, repo, ref):
     if cloud and repo:
         try:
             _, _, info["env_ref"], _ = verified(provider, account, model, repo, ref)
+            info["env_ref"] = info["env_ref"].split(":", 1)[0]
             info.update(stream=provider == "openai-oauth", follow_up=True)
         except Conflict as e:
             info["reason"] = str(e)

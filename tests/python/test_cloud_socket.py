@@ -126,15 +126,16 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
         cli = Path(root.name) / "fixture"
         cli.write_text("""#!/usr/bin/env python3
 import sys
-if '-p' in sys.argv:
+if '--cloud' in sys.argv:
     assert sys.stdin.read() == 'fixture'
     print('{"ok":true,"session_id":"session_demo","url":"https://claude.ai/code/session_demo"}')
 else:
-    print('View: https://claude.ai/code/session_demo')
+    assert '-p' in sys.argv and '--environment' in sys.argv
+    print('{"ok":true,"session_id":"session_demo","pool_id":"ccpool_sandbox","url":"https://claude.ai/code/session_demo"}')
 """)
         cli.chmod(0o700)
         with patch("github_repos.client",return_value=gh), patch("cloud_policy.supports",return_value=True), \
-             patch("cloud_policy.verified",return_value=(str(cli),"--environment","sandbox","fixture")), \
+             patch("cloud_policy.verified",return_value=(str(cli),"--environment","ccpool_sandbox","fixture")), \
              patch("cloud_results.remember_setup",return_value=""), patch("cloud_claude.context"), \
              patch("github_repos.ensure_clone",side_effect=AssertionError) as clone, \
              patch("github_repos.ensure_worktree",side_effect=AssertionError) as tree, \
@@ -180,7 +181,7 @@ else:
                 self.assertNotIn("principal", saved["binding"])
                 for endpoint in ("merge", "push", "review", "next", "detach", "base"):
                     self.assertEqual(api.post(f"/github/session/{sid}/{endpoint}").status_code, 409)
-                with patch("cloud_policy.verified", return_value=(str(cli),"--environment","sandbox","other")):
+                with patch("cloud_policy.verified", return_value=(str(cli),"--environment","ccpool_sandbox","other")):
                     ws.send_json(dict(packet,client_msg_id="changed"))
                     self.assertEqual(ws.receive_json()["execution_error"], "account")
                 self.assertEqual(saved["run"]["remote_id"],"session_demo")

@@ -1,0 +1,9 @@
+# Optional overlay. Use with the existing Compose project after sandbox verification.
+services:
+  javis:
+    environment:
+      JAVIS_CLOUD_PICKER: "${JAVIS_CLOUD_PICKER:-0}"
+      JAVIS_CLOUD_CODEX: "${JAVIS_CLOUD_CODEX:-0}"
+      JAVIS_CLOUD_CLAUDE: "${JAVIS_CLOUD_CLAUDE:-0}"
+      JAVIS_CLOUD_CLAUDE_LOGIN: "${JAVIS_CLOUD_CLAUDE_LOGIN:-0}"
+      JAVIS_CLOUD_VERIFIED: "${JAVIS_CLOUD_VERIFIED:-[]}"

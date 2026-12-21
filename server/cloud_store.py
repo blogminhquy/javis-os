@@ -1,9 +1,11 @@
 """Owner web chat execution. Share SessionStore's WAL, writer and session lifetime."""
+import hashlib
 import json
 import time
 import uuid
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
  sid TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -138,6 +140,13 @@ class Execution:
                 raise Conflict("stale")
             now = time.time()
             if not row["locked_at"]:
+                env = row["env_ref"] or ""
+                if row["provider"] == "anthropic-cli" and row["effective_target"] == "cloud" and env.startswith("env_"):
+                    # Keep only a digest after deletion so the same hosted session cannot leak into a new chat.
+                    remote = env.partition(":")[2]
+                    digest = hashlib.sha256(remote.encode()).hexdigest()
+                    if not remote or not c.execute("INSERT OR IGNORE INTO cloud_claims VALUES(?)", (digest,)).rowcount:
+                        raise Conflict("unverified")
                 c.execute("UPDATE sessions SET pinned_provider=?,pinned_model=? WHERE id=?",
                           (row["provider"], row["model_id"], self.sid))
                 c.execute("UPDATE cloud_bindings SET locked_at=? WHERE sid=?", (now, self.sid))

@@ -65,6 +65,59 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(Conflict, "account"):
                 verify(None, pick, pick, route, m, [], {}, lambda name: name)
 
+    def test_scoped_cloud_environment_ids(self):
+        scoped = "11111111-1111-1111-1111-111111111111~asenvcfg_" + "a"*32
+        for env in (scoped, "asenvcfg_base", "env_123", "dev-1"):
+            self.assertTrue(policy.valid_environment("openai-oauth", env))
+        for env in (None, "", "-c", "bad value", "a~b", "x/y", scoped + "!", "a"*161):
+            self.assertFalse(policy.valid_environment("openai-oauth", env))
+        self.assertFalse(policy.valid_environment("anthropic-cli", scoped))
+
+    def test_explicit_claude_cloud_login_keeps_local_auth_separate(self):
+        from cloud_store import Conflict
+        with patch.dict("os.environ", JAVIS_CLOUD_CLAUDE_LOGIN="1", CLAUDE_CODE_OAUTH_TOKEN="fixture",
+                        ANTHROPIC_API_KEY="fixture"), patch("claude_auth.che_do", return_value="token"):
+            env = policy.profile("anthropic-cli", "main")
+            self.assertIn("CLAUDE_CONFIG_DIR", env)
+            self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+            self.assertNotIn("ANTHROPIC_API_KEY", env)
+            with patch("claude_auth.che_do", return_value="api_key"), self.assertRaisesRegex(Conflict, "account"):
+                policy.profile("anthropic-cli", "main")
+        self.assertFalse(policy.valid_environment("anthropic-cli", "cli-selected"))
+        self.assertTrue(policy.valid_environment("anthropic-cli", "ccpool_example"))
+        self.assertTrue(policy.valid_environment("anthropic-cli", "env_hosted"))
+
+    def test_hosted_environment_must_match_saved_selection(self):
+        import tempfile
+        from pathlib import Path
+        from cloud_store import Conflict
+        with tempfile.TemporaryDirectory() as folder, patch("cloud_policy.profile", return_value={"CLAUDE_CONFIG_DIR":folder}):
+            file = Path(folder) / "settings.json"
+            args = ("anthropic-cli", "main", "env_hosted")
+            with self.assertRaisesRegex(Conflict, "unverified"):
+                policy.check_environment(*args)
+            file.write_text('{"remote":{"defaultEnvironmentId":"env_hosted"}}')
+            policy.check_environment(*args)
+            for changed in ('{"remote":{"defaultEnvironmentId":"env_other"}}', 'null', 'invalid'):
+                file.write_text(changed)
+                with self.assertRaisesRegex(Conflict, "unverified"):
+                    policy.check_environment(*args)
+
+    def test_hosted_session_scope_is_private_and_required(self):
+        import json
+        scope = dict(provider="anthropic-cli", account="main", model="opus", repo="org/app", ref="main",
+                     version="1", env="env_test", sha="1"*40, principal="fixture")
+        args = ("anthropic-cli", "opus", {}, "org/app", "main")
+        with patch("cloud_policy.supports", return_value=True), patch("cloud_policy.check_environment"), \
+             patch("cloud_policy.probe", return_value=("claude","1","--environment","fixture")), \
+             patch.dict("os.environ", JAVIS_CLOUD_CLAUDE="1", JAVIS_CLOUD_VERIFIED=json.dumps([scope])):
+            self.assertEqual(policy.capability(*args)["reason"], "unverified")
+            scope["session_id"] = "session_one"
+            with patch.dict("os.environ", JAVIS_CLOUD_VERIFIED=json.dumps([scope])):
+                cap = policy.capability(*args)
+                self.assertEqual(cap["env_ref"], "env_test")
+                self.assertNotIn("session_one", str(cap))
+
     def test_no_fallback(self):
         with patch.dict("os.environ", {"JAVIS_CLOUD_CODEX": "0"}):
             cap = policy.capability("openai-oauth", "m", {}, "org/app", "main")

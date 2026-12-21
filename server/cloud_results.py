@@ -105,7 +105,7 @@ def remember_setup(db, pick):
     if rows:
         return rows[0]["recipe"]
     for record in json.loads(os.getenv("JAVIS_CLOUD_VERIFIED", "[]")):
-        if (isinstance(record, dict) and record.get("env") == pick["env_ref"]
+        if (isinstance(record, dict) and record.get("env") == pick["env_ref"].split(":", 1)[0]
                 and record.get("provider") == pick["provider"] and record.get("account") == pick["account_ref"]
                 and record.get("repo") == pick["full_name"] and record.get("fingerprint") == meta["fingerprint"]
                 and record.get("principal") == pick["principal"]
