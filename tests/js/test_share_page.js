@@ -44,8 +44,10 @@ function cut(src, decl) {
 }
 
 const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
-const body = cut(consoleSrc, "async function renderSharePage(el) {");
-check("renderSharePage is found in console.js", !!body && body.length > 1200, body ? body.length + " chars" : "missing");
+// 2026-12-21: the page moved to share-page.js (lazy group "share").
+const pageSrc = fs.readFileSync(path.join(ROOT, "dashboard", "share-page.js"), "utf8");
+const body = cut(pageSrc, "async function renderSharePage(el) {");
+check("renderSharePage is found in share-page.js", !!body && body.length > 1200, body ? body.length + " chars" : "missing");
 
 const vi = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
 const en = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
@@ -88,7 +90,7 @@ function stub(id) {
 }
 
 function constant(name, dflt) {
-  const m = new RegExp("const\\s+" + name + "\\s*=\\s*(\\d+)").exec(consoleSrc);
+  const m = new RegExp("const\\s+" + name + "\\s*=\\s*(\\d+)").exec(pageSrc);
   return m ? Number(m[1]) : dflt;
 }
 const PER_PAGE = constant("SHARE_PER_PAGE", 20);
@@ -130,6 +132,16 @@ async function run(items, opts) {
       if (opts.netError) throw new Error("offline");
       return { json: async () => ({ ok: true, items }) };
     }
+    if (url === "/share/others") {
+      if (opts.othersHang) return new Promise(() => {});
+      if (opts.othersDown) return { ok: false, json: async () => ({}) };
+      return { ok: true, json: async () => ({ ok: true, sources: opts.sources || [], items: opts.others || [],
+        failed: opts.failed || [], strings: opts.strings || {} }) };
+    }
+    if (url === "/share/others/revoke") {
+      if (opts.unshareError) return { ok: false, json: async () => ({ ok: false, error: opts.unshareError }) };
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
     if (url === "/share/rename") {
       const b = JSON.parse(o.body);
       if (opts.renameError) return { json: async () => ({ ok: false, error: opts.renameError, field: "slug" }) };
@@ -141,9 +153,11 @@ async function run(items, opts) {
   const store = opts.store || {};
   const win = {
     confirm: opts.confirm || (() => true),
+    alert: (m) => { (opts.alerts || []).push(m); },
     isSecureContext: false,
     JavisPager: (box, arr, per, draw, empty, o) => realPager(box, arr, per, draw, empty, o, win),
     t: t,
+    JavisI18n: { addStrings: (w) => { (opts.added || []).push(w); } },
   };
   const doc = {
     createElement: () => { const d = stub("dlg"); dialogs.push(d); return d; },
@@ -151,10 +165,12 @@ async function run(items, opts) {
     addEventListener() {}, removeEventListener() {},
   };
   const ls = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
-  await new Function("el", "_renderGen", "ic", "t", "esc", "fetch", "location", "navigator", "window", "document",
+  await new Function("el", "renderGen", "ic", "t", "esc", "fetch", "location", "navigator", "window", "document",
     "localStorage", "SHARE_PER_PAGE", "SHARE_SEARCH_MIN", "return (async () => {" + body + "})();")(
-    el, 1, ic, t, esc, fakeFetch, { origin: "https://nas.example" }, { clipboard: null }, win, doc, ls,
+    el, () => 1, ic, t, esc, fakeFetch, { origin: "https://nas.example" }, { clipboard: null }, win, doc, ls,
     PER_PAGE, SEARCH_MIN);
+  // The plugin items come after the links are drawn (never awaited by the page): let that answer land.
+  for (let i = 0; i < 5; i++) await new Promise((res) => setTimeout(res, 0));
   return { el, list, search, sort, calls, dialogs, store };
 }
 
@@ -279,7 +295,7 @@ const tokensOf = (h) => (h.match(/data-token="([^"]*)"/g) || []).map((x) => x.sl
     check("there is a PNG download", /data-dlg="png" href="[^"]*fmt=png&amp;dl=1"[^>]*download/.test(d._html));
     d.querySelector('[data-dlg="close"]').onclick();
     check("Close removes the QR dialog", d.removed === true);
-    check("opening a QR calls nothing but the image", !r.calls.some((g) => g.url !== "/share/list"));
+    check("opening a QR calls nothing but the image", !r.calls.some((g) => g.url !== "/share/list" && g.url !== "/share/others"));
   }
 
   // ---- 5. search, filters, sort ----
@@ -354,14 +370,86 @@ const tokensOf = (h) => (h.match(/data-token="([^"]*)"/g) || []).map((x) => x.sl
     check("searching goes back to page 1 of the results", !/data-pg="prev"[^>]*>/.test(r.list._html) || /data-pg="prev"[^>]*disabled/.test(r.list._html));
   }
 
+  // ---- 6b. what a plugin shared with a team or a person (2026-12-21) ----
+  {
+    const SOURCES = [{ slug: "javis-business", kinds: { agent: { key: "plugin.javis-business.k_agent", text: "k_agent" },
+      app: { key: "", text: "Ứng dụng" } } }];
+    const OTHERS = [
+      { source: "javis-business", id: "a1", kind: "agent", name: "Trợ lý bán hàng", to: "Team Kinh doanh", created: 1789000300 },
+      { source: "javis-business", id: "p1", kind: "app", name: "Zalo", to: "Lan Nguyễn", created: 1789000050 },
+    ];
+    const keep = t;
+    vi["plugin.javis-business.k_agent"] = "Cộng sự";
+    const r = await run(SAMPLE.map((x) => Object.assign({}, x)), { sources: SOURCES, others: OTHERS.map((x) => Object.assign({}, x)) });
+    const html = r.el.innerHTML;
+    check("asks for what plugins shared", r.calls.some((g) => g.url === "/share/others"));
+    check("plugin items join the public links in one list", rowsOf(html) + (html.match(/class="share-row share-ext"/g) || []).length === 4);
+    check("each plugin item says whom it is shared with", html.includes(esc(t("share.to", { ai: "Team Kinh doanh" })))
+      && html.includes(esc(t("share.to", { ai: "Lan Nguyễn" }))));
+    check("each public link says anyone with the link can open it",
+      html.split("<span>" + esc(vi["share.to_anyone"]) + "</span>").length - 1 === SAMPLE.length);
+    check("a kind label from the plugin's strings is shown in the owner's language", html.includes(">Cộng sự · "));
+    check("a plain-text kind label is shown as is", html.includes(">Ứng dụng · "));
+    check("one filter chip per plugin kind", !!r.el.querySelectorAll('[data-share-filter="ext:javis-business:agent"]')[0]
+      && !!r.el.querySelectorAll('[data-share-filter="ext:javis-business:app"]')[0]);
+    check("the summary counts what was shared with people", html.includes("<b>2</b> " + vi["share.to_people"]));
+    r.el.querySelectorAll('[data-share-filter="ext:javis-business:agent"]')[0].onclick();
+    check("a plugin kind chip shows only that kind", r.list._html.includes("Trợ lý bán hàng") && !r.list._html.includes(">Zalo<")
+      && rowsOf(r.list._html) === 0);
+    r.el.querySelectorAll('[data-share-filter="file"]')[0].onclick();
+    check("the File chip leaves plugin items out", !r.list._html.includes("share-ext"));
+    r.el.querySelectorAll('[data-share-filter="all"]')[0].onclick();
+
+    const asked = [];
+    const no = await run([], { sources: SOURCES, others: OTHERS.map((x) => Object.assign({}, x)), confirm: (q) => { asked.push(q); return false; } });
+    check("with no public link but plugin items the list still draws", no.list._html.includes("Trợ lý bán hàng"));
+    await press(no, '[data-share-unshare="javis-business/a1"]');
+    check("Revoke asks first, naming the item and whom", asked[0] === t("share.unshare_ask", { ten: "Trợ lý bán hàng", ai: "Team Kinh doanh" }), asked[0]);
+    check("answering No calls nothing", !no.calls.some((g) => g.url === "/share/others/revoke"));
+
+    await press(r, '[data-share-unshare="javis-business/a1"]');
+    const rv = r.calls.find((g) => g.url === "/share/others/revoke");
+    check("Yes sends the source and the item id", !!rv && JSON.parse(rv.body).source === "javis-business" && JSON.parse(rv.body).id === "a1", rv && rv.body);
+    check("the revoked item leaves the list", !r.el.innerHTML.includes("Trợ lý bán hàng") && r.el.innerHTML.includes(">Zalo<"));
+
+    const alerts = [];
+    const bad = await run([], { sources: SOURCES, others: OTHERS.map((x) => Object.assign({}, x)), unshareError: "Không thu hồi được", alerts });
+    await press(bad, '[data-share-unshare="javis-business/a1"]');
+    check("a refused revoke says why and keeps the item", alerts[0] === "Không thu hồi được" && bad.list._html.includes("Trợ lý bán hàng"));
+
+    const down = await run(SAMPLE.map((x) => Object.assign({}, x)), { othersDown: true });
+    check("a failing plugin list leaves the public links on the page", rowsOf(down.el.innerHTML) === SAMPLE.length);
+    const hang = await run(SAMPLE.map((x) => Object.assign({}, x)), { othersHang: true });
+    check("a plugin that never answers leaves the public links drawn", rowsOf(hang.el.innerHTML) === SAMPLE.length);
+    const fail = await run(SAMPLE.map((x) => Object.assign({}, x)), { failed: ["javis-business"] });
+    check("a plugin whose list failed is named on the page, not silently missing",
+      fail.el.innerHTML.includes(esc(vi["share.others_failed"])));
+    check("no failure, no warning", !r.el.innerHTML.includes(esc(vi["share.others_failed"])));
+    const added = [];
+    const words = { vi: { "plugin.javis-business.k_agent": "Cộng sự" } };
+    await run([], { sources: SOURCES, others: OTHERS.map((x) => Object.assign({}, x)), strings: words, added });
+    check("the plugin's own words are added to the dictionary", added.length === 1 && added[0] === words);
+    const none = await run([], { othersDown: true });
+    check("nothing shared at all still explains how to share", none.el.innerHTML.includes(vi["share.empty"]));
+    delete vi["plugin.javis-business.k_agent"];
+    void keep;
+  }
+
   // ---- 7. registered everywhere, labels in both languages ----
   {
     const ui = fs.readFileSync(path.join(ROOT, "dashboard", "ui-actions.js"), "utf8");
     const py = fs.readFileSync(path.join(ROOT, "server", "ui_targets.py"), "utf8");
     check("console.js has an icon for the page", /\n\s*share: "[^"]+",/.test(consoleSrc));
-    check("the router knows the share page", /if \(id === "share"\) return renderSharePage\(el\);/.test(consoleSrc));
+    const html = fs.readFileSync(path.join(ROOT, "dashboard", "index.html"), "utf8");
+    check("the router hands the share page to share-page.js", /if \(id === "share"\) \{\s*if \(window\.JavisSharePage\) return window\.JavisSharePage\.render\(el\);/.test(consoleSrc));
+    check("share-page.js is the lazy group the share page waits for", /\bshare: \["share"\]/.test(consoleSrc)
+      && /"share": \[\s*"\/static\/share-page\.js\?v=\d+"\s*\]/.test(html) && /window\.JavisSharePage = \{ render: renderSharePage \}/.test(pageSrc));
     check("ui-actions.js lists the share page", /"pet", "share"\]/.test(ui));
     check("ui_targets.py lists the share page and its spoken name", /"pet", "share",/.test(py) && /"chia se": "share"/.test(py));
+    const work = /nav\.group\.viec"\)[\s\S]{0,140}?ids:\s*\[([^\]]*)\]/.exec(consoleSrc);
+    const brain = /nav\.group\.bo_nao"\)[\s\S]{0,140}?ids:\s*\[([^\]]*)\]/.exec(consoleSrc);
+    check("Sharing sits in the Work group of the menu, not under Brain (2026-12-21)",
+      !!work && /"share"/.test(work[1]) && !!brain && !/"share"/.test(brain[1]));
     const used = new Set((body.match(/t\("(share\.[a-z0-9_.]+)"/g) || []).map((x) => x.slice(3, -1)));
     for (const k of ["page.share.label", "page.share.title", "page.share.sub", "share.heading"]) used.add(k);
     const missing = [...used].filter((k) => typeof vi[k] !== "string" || typeof en[k] !== "string");

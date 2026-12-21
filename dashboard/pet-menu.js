@@ -55,7 +55,7 @@
     { id: "logins", label: "page.logins.label", fb: "Cookies", page: true, sub: "page.logins.sub" },
     { id: "models", label: "page.models.label", fb: "Models", page: true, sub: "page.models.sub" },
     { id: "settings", label: "page.settings.label", fb: "Settings", page: true, sub: "" },
-    { id: "share", label: "page.share.label", fb: "Share links", page: true, sub: "page.share.sub" },
+    { id: "share", label: "page.share.label", fb: "Sharing", page: true, sub: "page.share.sub" },
     { id: "account", label: "page.account.label", fb: "Account", page: true, sub: "page.account.sub" },
     { id: "usage", label: "page.usage.label", fb: "Usage", page: true, sub: "page.usage.sub" },
     { id: "logs", label: "page.logs.label", fb: "Updates", page: true, sub: "page.logs.sub" },

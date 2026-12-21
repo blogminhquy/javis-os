@@ -27,7 +27,7 @@ Once setup is done, the related items sit on the navigation rail on the left. Th
 |---|---|---|
 | Connections | **Models** | Change the main model, sign providers in and out (see [Models & engines](../10-models-va-engine.md)) |
 | System | **Settings** | Five tabs: General, Voice, Mascot, Usage, Updates |
-| System | **Share links** | View, copy and revoke public links |
+| Work | **Sharing** | Everything shared with other people: public links, and what a plugin shared with a team or one person. Revoke on each row |
 | System | **Account** | Change the password, sign out, disable login (see [Security & accounts](../14-bao-mat-tai-khoan.md)) |
 
 ## Step by step
@@ -86,7 +86,7 @@ Full detail on each provider and model: [Models & engines](../10-models-va-engin
 
 ## The Settings page: five tabs
 
-Open **Settings** (**System** group on the rail). The page has five tabs: **General**, **Voice**, **Mascot**, **Usage**, **Updates**. Share links and Account remain separate System menu items. On a phone, swipe the tab row horizontally to reach the remaining tabs.
+Open **Settings** (**System** group on the rail). The page has five tabs: **General**, **Voice**, **Mascot**, **Usage**, **Updates**. Account remains a separate System menu item; Sharing sits in the Work group. On a phone, swipe the tab row horizontally to reach the remaining tabs.
 
 ### General tab: System
 

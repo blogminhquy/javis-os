@@ -27,8 +27,8 @@ const groups = [...block.matchAll(/\{ id: "(\w+)",[^\n]*ids: \[([^\]]*)\]([^\n]*
 const byId = Object.fromEntries(groups.map(g => [g.id, g]));
 
 check("five groups, Work first and System last", groups.map(g => g.id).join() === "viec,bo_nao,nang_luc,ket_noi,he_thong");
-check("Work holds the daily pages", byId.viec.ids.join() === "tasks,workspace,teams,conversations");
-check("Brain holds the neural network, files, learning and share links", byId.bo_nao.ids.join() === "home,files,learn,share");
+check("Work holds the daily pages and Sharing (2026-12-21)", byId.viec.ids.join() === "tasks,workspace,teams,conversations,share");
+check("Brain holds the neural network, files and learning", byId.bo_nao.ids.join() === "home,files,learn");
 check("Connections holds Webhooks", byId.ket_noi.ids.includes("webhooks") && !byId.viec.ids.includes("webhooks"));
 check("System is the only group at the foot", groups.filter(g => g.foot).map(g => g.id).join() === "he_thong");
 check("System includes machine resources after models", byId.he_thong.ids.join() === "models,resources,settings,account");
