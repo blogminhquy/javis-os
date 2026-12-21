@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.776.0] - 2026-12-21
+### Thêm mới
+- **Link đặt mật khẩu gửi thẳng vào Telegram hay Zalo của chính người đó.** Gói quản lý người dùng giờ nhờ Javis gửi link mời hay link đặt lại mật khẩu vào chat riêng người đó đã gắn với bot của chủ, nên người bấm đặt lại không bao giờ thấy link. Không gửi được thì không tạo link nào và mật khẩu cũ còn nguyên.
+- **Gói có thể để lại thông báo trong chuông của một người.** Chỉ người đó thấy, chủ máy không thấy.
+### Sửa lỗi
+- **Kết quả việc nền của nhân viên giờ tới được Telegram hay Zalo đã gắn của họ.** Trước đây nó bị chặn vì chat đó không nằm trong danh sách của chủ, nên chỉ nằm trong chuông.
+
 ## [0.775.0] - 2026-12-21
 ### Thêm mới
 - **Nhật ký thao tác và mức dùng theo từng người** cho gói quản lý người dùng: ai gọi kết nối nào, lúc nào, được hay bị chặn, cùng số lượt, token và chi phí mỗi ngày. Không bao giờ có nội dung cuộc trò chuyện hay dữ liệu đã gửi.
