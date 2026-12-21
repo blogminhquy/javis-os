@@ -13928,8 +13928,7 @@ def _repo_names_form(raw: str) -> list:
 
 
 async def _repos_prepare(brain: str, have: list, names: list):
-    """The list to store for a project or an assistant: the names kept as they are, the new ones checked and cloned
-    (github_repos.prepare) so their chats only add a worktree. Returns (names, error JSONResponse or None)."""
+    """Validate newly added repositories and keep existing names. Cloning depends on the picker setting."""
     import github_repos
     low = {h.lower() for h in have}
     new = [n for n in names if n.lower() not in low]
@@ -38075,7 +38074,7 @@ coding_routes.register(app, coding_routes.CodingDeps(
 import routes.github as github_routes   # noqa: E402
 github_routes.register(app, github_routes.GitHubDeps(brain_root=lambda b: str(_brain_root(b))))
 import routes.cloud as cloud_routes   # noqa: E402
-cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job)
+cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job, _codex_safe_model)
 import github_work   # noqa: E402
 # 0.363.0: the gate result (and from G3 the PR and CI news) lands in the chat that owns the repo, plus the inbox.
 def _github_team(sid: str):

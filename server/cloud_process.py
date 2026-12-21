@@ -106,10 +106,15 @@ async def execute(db, pick, run, prompt, publish):
     async def claude_turn(binary, env, cwd):
         remote = run["remote_id"]
         if not remote:
-            code, out, err = await process(claude.create(binary, pick["env_ref"], pick["model_id"]), env, cwd)
-            if code or "is not on GitHub" in out + err:
-                raise Conflict("unknown")
-            remote, url = claude.receipt(out + "\n" + err)
+            pool, _, hosted = pick["env_ref"].partition(":")
+            if hosted:
+                remote, url = claude.receipt("https://claude.ai/code/" + hosted)
+            else:
+                argv = claude.create(binary, pool, pick["model_id"], pick["base_ref"])
+                code, out, _ = await process(argv, env, cwd)
+                if code:
+                    raise Conflict("unknown")
+                remote, url = claude.created(out, pool)
             await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
         code, out, _ = await process(claude.follow_up(binary, remote), env, cwd, prompt)
         claude.receipt(out, remote)
@@ -121,7 +126,7 @@ async def execute(db, pick, run, prompt, publish):
         async with _slots:
             binary, flag, environment, identity = await asyncio.to_thread(
                 policy.verified, provider, pick["account_ref"], pick["model_id"],
-                pick["full_name"], pick["base_ref"], pick["base_sha"])
+                pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"])
             if identity != pick["principal"]:
                 raise Conflict("account")
             if environment != pick["env_ref"] or not policy.enabled("picker"):
@@ -130,7 +135,9 @@ async def execute(db, pick, run, prompt, publish):
             with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
                 env = policy.profile(provider, pick["account_ref"])
                 env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
-                if provider == "anthropic-cli" and not run["remote_id"]:
+                if provider == "openai-oauth":
+                    await asyncio.to_thread(codex.context, cwd)
+                elif provider == "anthropic-cli" and not run["remote_id"] and not environment.startswith("env_"):
                     await asyncio.to_thread(claude.context, cwd, pick)
                 await emit("status", {"status": "submitted"}, status="submitted")
                 submitted = True

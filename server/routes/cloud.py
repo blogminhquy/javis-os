@@ -24,7 +24,7 @@ def error(e, current=None):
                          "binding": public(current or {})}, status_code=409)
 
 
-def make_pick(db, data, mcfg, route):
+def make_pick(db, data, mcfg, route, codex_model):
     provider, _, _, model = route
     name = repos.norm_full_name(data["full_name"])
     pref = data.get("target_preference", "auto")
@@ -46,25 +46,28 @@ def make_pick(db, data, mcfg, route):
     env = identity = ""
     if where == "cloud":
         try:
-            _, _, env, identity = policy.verified(provider, account, model, name, branch, sha)
+            _, _, env, identity = policy.verified(provider, account, model, name, branch, sha, store=db.store)
         except cs.Conflict:
             pass  # A draft can outlive a login. Recheck before dispatch.
     else:
         identity = policy.local_principal(mcfg, route)
+        if provider == "openai-oauth" and not model:
+            # Keep the empty provider pin. Bind its resolved launch model privately.
+            env = "local-default:" + codex_model("")
     return dict(full_name=name, base_ref=branch, base_sha=sha, repo_id=repo["id"], provider=provider,
                 model_id=model or "", account_ref=account, env_ref=env, principal=identity, github_id=repos.user_id(),
                 target_preference=pref, effective_target=where,
                 reasoning=db.store.get_session(db.sid).get("pinned_reasoning") or "")
 
 
-def register(app, brain_key, resolve, ready, busy):
+def register(app, brain_key, resolve, ready, busy, codex_model):
     r = APIRouter()
 
     @r.get("/github/execution")
     def capability(provider: str = "", model: str = "", repo: str = "", branch: str = "",
                    project: str = "", brain: str = ""):
         m = config.read_settings().get("model", {})
-        cap = policy.capability(provider, model, m, repo, branch)
+        cap = policy.capability(provider, model, m, repo, branch, store=get_store())
         if provider and not ready(m, provider):
             cap["reason"] = "unavailable"
         if project and policy.enabled("picker"):
@@ -78,8 +81,9 @@ def register(app, brain_key, resolve, ready, busy):
                 except (repos.RepoError, GitHubError):
                     cap["base_ref"] = ""
         cap["history"] = bool(get_store()._read("SELECT 1 FROM cloud_bindings WHERE full_name IS NOT NULL LIMIT 1", ()))
+        providers = [p for p in policy.PROVIDERS if policy.supports(p)]
         return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
-                    providers=[p for p in policy.PROVIDERS if policy.supports(p)])
+                    providers=providers, cloud_defaults=[p for p in providers if policy.default_preference(p) == "auto"])
 
     @r.get("/github/session/{sid}/execution")
     def read(sid: str, brain: str, after: int = 0, run_id: str = "", cursor: str = ""):
@@ -94,9 +98,11 @@ def register(app, brain_key, resolve, ready, busy):
                 after = max(after, run.get("last_seq", 0) - 64)
             if not b:
                 from cloud_runner import inherited_pick
-                name = inherited_pick(db.store, db.store.get_session(sid))
+                row = db.store.get_session(sid)
+                name = inherited_pick(db.store, row)
                 if name:
-                    b = dict(full_name=name, revision=0, target_preference="auto", base_ref="")
+                    provider = resolve(config.read_settings().get("model", {}), row)[0]
+                    b = dict(full_name=name, revision=0, target_preference=policy.default_preference(provider), base_ref="")
                     try:
                         b["base_ref"] = repos.norm_branch(repos.client().repo(name)["default_branch"])
                     except (repos.RepoError, GitHubError):
@@ -135,11 +141,12 @@ def register(app, brain_key, resolve, ready, busy):
                 if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
                         or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
                     raise cs.Conflict("scope")
+                pref = policy.default_preference(route[0])
                 data.update(provider=route[0], model_id=route[3] or "", account_ref=policy.account_ref(m, route[0]),
-                            target_preference="auto", effective_target=policy.target(route[0], "auto"))
-            pick = make_pick(db, data, m, route) if data.get("full_name") else None
+                            target_preference=pref, effective_target=policy.target(route[0], pref))
+            pick = make_pick(db, data, m, route, codex_model) if data.get("full_name") else None
             recipe = ""
-            if pick and pick["env_ref"]:
+            if pick and pick["effective_target"] == "cloud" and pick["env_ref"]:
                 from cloud_results import remember_setup
                 recipe = remember_setup(db, pick)
             return dict(ok=True, recipe=recipe, binding=public(db.select(pick, data["revision"])))

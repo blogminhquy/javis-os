@@ -25,6 +25,25 @@ class ResultTests(unittest.TestCase):
         self.pr = dict(number=4, base=dict(ref="main", repo=dict(id=1)),
                        head=dict(ref="feature", sha="a"*40, repo=dict(id=1)))
 
+    def test_recipe_does_not_retain_hosted_session_id(self):
+        import json
+        from cloud_results import environment, remember_setup
+        pick = dict(self.b, provider="anthropic-cli", effective_target="cloud", account_ref="main",
+                    principal="fixture", env_ref="env_demo:session_private", model_id="opus")
+        record = dict(env="env_demo", provider="anthropic-cli", account="main", principal="fixture",
+                      repo="org/app", fingerprint=environment(self.gh, pick)["fingerprint"],
+                      setup_passed=True, recipe="example")
+        with tempfile.TemporaryDirectory() as tmp, patch("github_repos.client", return_value=self.gh), \
+             patch.dict("os.environ", JAVIS_CLOUD_VERIFIED=json.dumps([record])):
+            store = sessions.SessionStore(Path(tmp) / "state")
+            db = Execution(store, store.create_session(), "brain")
+            db.select(pick, 0)
+            self.assertEqual(remember_setup(db, pick), "example")
+            self.assertTrue(store.delete(db.sid))
+            cache = store._read("SELECT id FROM cloud_recipes")
+            self.assertIn("env_demo", cache[0]["id"])
+            self.assertNotIn("session_private", cache[0]["id"])
+
     def test_draft_and_red(self):
         self.gh.create_pull.return_value = self.pr
         self.assertEqual(inspect(self.gh, self.b, "feature", "a"*40, True)["ci"], "none")

@@ -29,12 +29,28 @@ def receipt(text, expected=""):
     return rid, "https://claude.ai/code/" + rid
 
 
-def create(binary, env, model):
-    # The first command takes a positional argument. Never expose user text on the process list.
-    args = [binary, "--environment", env]
+def create(binary, env, model, ref):
+    # Non-interactive creation is only available on a self-hosted pool.
+    if not re.fullmatch(r"ccpool_[a-zA-Z0-9_-]{1,150}", env):
+        raise Conflict("unverified")
+    args = [binary, "-p", "Wait for the next message. Do not change files or run commands.",
+            "--environment", env, "--ref", ref, "--output-format", "json"]
     if model:
         args += ["--model", model]
-    return args + ["--cloud", "Wait for the next message. Do not change files or run commands."]
+    return args
+
+
+def created(text, pool):
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise Conflict("unknown") from None
+    if not isinstance(data, dict) or data.get("pool_id") != pool:
+        raise Conflict("unknown")
+    remote = data.get("session_id")
+    if not isinstance(remote, str) or not re.fullmatch(SESSION, remote):
+        raise Conflict("unknown")
+    return receipt(text, remote)
 
 
 def follow_up(binary, remote):

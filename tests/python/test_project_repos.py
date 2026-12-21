@@ -9,7 +9,7 @@ của agent và team cũng có khả năng thêm repo". What is guarded here, be
    native trial reads exact column lists. Deleting the project drops the list, never a clone or a chat's branch.
 2. An assistant's list rides in its own file (`assets.repos`) and survives every file and link edit, which all rebuild
    `assets` through one helper.
-3. Adding a repo checks and clones it at once, so a chat that inherits it only adds a worktree.
+3. Adding a repo validates metadata and defers cloning unless the picker is explicitly disabled.
 4. A chat gets each inherited repo ONCE: a repo the person detached from that chat stays detached, a repo the project
    gains later still reaches it, a failure is retried next turn, and nothing is ever detached by the seeding.
 5. The seeding runs before the engine reads the chat's folder, so the very first turn already works inside the repo.
@@ -97,9 +97,16 @@ cols = {r[1] for r in st._read("PRAGMA table_info(projects)")}
 check("no new column on `projects` (the qualified trial reads exact column lists)", "repos" not in cols, cols)
 
 # ============================================================
-# 2. The drawer's route for a project: checks and clones at once
+# 2. Default selection defers the clone. An explicit opt-out keeps eager cloning.
 # ============================================================
+os.environ.pop("JAVIS_CLOUD_PICKER", None)
 r = client.post(f"/projects/{pid}/repos", data={"repos": "acme/app"})
+check("default picker saves metadata without cloning", r.status_code == 200
+      and st.project_repo_names(pid) == ["acme/app"] and not github_repos.find(B, "acme/app"), r.text)
+st.set_project_repos(pid, [])  # Re-add from an empty list to test the legacy path.
+os.environ["JAVIS_CLOUD_PICKER"] = "0"
+r = client.post(f"/projects/{pid}/repos", data={"repos": "acme/app"})
+os.environ.pop("JAVIS_CLOUD_PICKER")
 check("POST /projects/<id>/repos stores the repo", r.status_code == 200 and names(r.json()["repos"]) == ["acme/app"], r.text)
 check("the repo is cloned right away, so a chat only adds a worktree", bool(github_repos.find(B, "acme/app"))
       and Path(github_repos.find(B, "acme/app")["path"]).is_dir())

@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 
 with tempfile.TemporaryDirectory() as root:
     fake = FakeGitHub()
-    os.environ.update(JAVIS_CLOUD_PICKER="1", JAVIS_STATE_DIR=root, JAVIS_GITHUB_API=fake.url)
+    for flag in ("PICKER", "CODEX", "CLAUDE"):
+        os.environ.pop("JAVIS_CLOUD_" + flag, None)
+    os.environ.update(JAVIS_STATE_DIR=root, JAVIS_GITHUB_API=fake.url)
     import main
     import github_repos
     import cloud_runner
@@ -26,6 +28,23 @@ with tempfile.TemporaryDirectory() as root:
     Path(brain).mkdir(exist_ok=True)
     sid = store.create_session(brain=brain)
     api = TestClient(main.app, base_url="http://127.0.0.1")
+    info = api.get("/github/execution").json()
+    assert info["picker"] and "openai-oauth" in info["providers"] and not info["cloud_defaults"], info
+    with patch.dict(os.environ, JAVIS_CLOUD_CODEX="1"):
+        assert api.get("/github/execution").json()["cloud_defaults"] == ["openai-oauth"]
+    with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
+        assert not api.get("/github/execution").json()["picker"]
+    project = store.create_project("Inherited", brain=brain)
+    store.set_project_repos(project, ["org/app"])
+    inherited = store.create_session(brain=brain)
+    store.set_project(inherited, project)
+    store.set_pinned_model(inherited, "openai-oauth", "fixture")
+    inherited_url = f"/github/session/{inherited}/execution"
+    def inherited_binding():
+        return api.get(inherited_url, params={"brain": brain}).json()["binding"]
+    assert inherited_binding()["target_preference"] == "local"
+    with patch.dict(os.environ, JAVIS_CLOUD_CODEX="1"):
+        assert inherited_binding()["target_preference"] == "auto"
     url = f"/github/session/{sid}/execution"
     m = config.read_settings().get("model", {})
     route = main._chat_provider_for_session(m, store.get_session(sid))
@@ -95,5 +114,21 @@ with tempfile.TemporaryDirectory() as root:
                                 {}, [], payload, main._codex_safe_model)
         with case.assertRaisesRegex(cs.Conflict, "model"):
             cloud_policy.check_codex_model(codex, main._codex_safe_model("chosen"))
+    for defaults in ([], ["default-codex"]):
+        fresh = store.create_session(brain=brain)
+        store.set_pinned_model(fresh, "openai-oauth", "")
+        cfg = dict(config.read_settings(), model={"catalog": {"openai-oauth": defaults}})
+        with patch("config.read_settings", return_value=cfg), \
+             patch("cloud_policy.local_codex_principal", return_value="test"), \
+             patch("cloud_results.remember_setup", side_effect=AssertionError):
+            default_data = dict(data, provider="openai-oauth", model_id="")
+            result = api.put(f"/github/session/{fresh}/execution", json=default_data)
+            assert result.status_code == 200, result.text
+            default_pick = cs.binding(store, fresh)
+            assert default_pick["model_id"] == ""
+            assert "env_ref" not in result.json()["binding"]
+            cloud_policy.check_codex_model(default_pick, main._codex_safe_model(""))
+            with case.assertRaisesRegex(cs.Conflict, "model"):
+                cloud_policy.check_codex_model(default_pick, "changed")
     fake.close()
     print("HTTP, scope, stale tab, Local worktree and locked controls OK")

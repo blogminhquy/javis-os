@@ -2,7 +2,7 @@
 import unittest
 from _paths import ROOT  # noqa: F401 - initialize test paths
 from cloud_codex import Codex, command
-from cloud_claude import receipt, follow_up
+from cloud_claude import create, created, receipt, follow_up
 from cloud_store import Conflict
 
 ID = "01234567-89ab-cdef-0123-456789abcdef"
@@ -32,6 +32,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(c.result(1)[0], "needs_input")
         with self.assertRaises(Conflict):
             c.feed(b'{"type":"thread.started","thread_id":"different"}\n')
+
+    def test_claude_environment_selection(self):
+        with self.assertRaises(Conflict):
+            create("claude", "env_hosted", "opus", "main")
+        args = create("claude", "ccpool_example", "opus", "develop")
+        self.assertNotIn("--cloud", args)
+        self.assertIn("-p", args)
+        self.assertEqual(args[args.index("--ref")+1], "develop")
+        out = '{"ok":true,"session_id":"session_x","pool_id":"ccpool_example","url":"https://claude.ai/code/session_x"}'
+        self.assertEqual(created(out, "ccpool_example")[0], "session_x")
+        with self.assertRaises(Conflict):
+            created(out, "ccpool_other")
 
     def test_claude(self):
         url = "https://claude.ai/code/session_xyz"
