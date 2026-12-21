@@ -366,3 +366,46 @@ def online_done(key: str) -> None:
     """A start went through: back to `--prefer-offline`."""
     with _online_lock:
         _ONLINE_NEXT.discard(key)
+
+
+# ── Back-off for a connector that keeps failing to start (2026-12-21) ────────────────────────────────────────
+# A stdio connector whose handshake fails is started again by whoever needs it next: the Zalo read loop every 20
+# seconds, every chat turn's discovery. Each of those starts runs `npx`, and a start with no usable installed copy
+# (or one switched to `--prefer-online`) downloads the package again. On 2026-12-21 one machine downloaded the pinned
+# javis-zalo archive 2,424 times in 14 hours this way, and all machines together 7,952 times. After a failed start
+# the next one now waits: a minute, five minutes, half an hour, then six hours, until a start goes through.
+# Kept on the module, by connection: the pool replaces a session whose handshake failed. A server restart, saving the
+# connection or signing in again clears it (`start_reset`).
+START_WAITS = (60, 300, 1800, 6 * 3600)
+_START_FAILS: dict[str, dict] = {}
+_start_lock = threading.Lock()
+
+
+def start_failed(key: str, now: float | None = None) -> float:
+    """Note one failed start of `key`; returns how many seconds the next start has to wait."""
+    if not key:
+        return 0.0
+    now = time.time() if now is None else now
+    with _start_lock:
+        ent = _START_FAILS.setdefault(key, {"n": 0, "until": 0.0})
+        ent["n"] += 1
+        wait = START_WAITS[min(ent["n"], len(START_WAITS)) - 1]
+        ent["until"] = now + wait
+        return float(wait)
+
+
+def start_wait(key: str, now: float | None = None) -> float:
+    """Seconds until `key` may be started again; 0 when it may start now."""
+    now = time.time() if now is None else now
+    with _start_lock:
+        ent = _START_FAILS.get(key)
+        return max(0.0, float(ent["until"]) - now) if ent else 0.0
+
+
+def start_reset(key: str = "") -> None:
+    """A start went through, or a person changed the connection: start again at once. No key clears every one."""
+    with _start_lock:
+        if key:
+            _START_FAILS.pop(key, None)
+        else:
+            _START_FAILS.clear()

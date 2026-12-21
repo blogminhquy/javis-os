@@ -54,6 +54,9 @@ _os.environ["JAVIS_NO_REPLY_DELAY"] = "1"
 # override means "no address", so a turn or a server start in a test sends nothing. test_install_ping points it at a
 # local stand-in.
 _os.environ["JAVIS_INSTALL_PING_URL"] = ""
+# No test asks git.javisos.com for VERSION or the release files (release_feed.py, 2026-12-21): set to "", the override
+# means "never ask". test_release_feed points it at a local stand-in.
+_os.environ["JAVIS_RELEASE_FEED_URL"] = ""
 
 # A test started inside a live Javis container must not see its state folder, brains or admin password (owner incident
 # 2026-11-22, see _live_env.py). Before the temp folder below moves, so a folder a test made earlier in the system temp
