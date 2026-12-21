@@ -860,6 +860,8 @@ class SessionStore:
             self._conn.executescript(_READ_SQL)
             self._conn.executescript(_USERS_SQL)
             self._conn.executescript(_PREFS_SQL)
+            import cloud_store
+            self._conn.executescript(cloud_store.SCHEMA)
             if not had_read:
                 # Chats from before the upgrade count as read, so the history does not light up all at once.
                 self._conn.execute("INSERT OR IGNORE INTO session_read(session_id, read_at) "
@@ -1103,27 +1105,32 @@ class SessionStore:
             else json.dumps(content, ensure_ascii=False)
         now = time.time()
 
-        def _do(conn):
-            cur = conn.execute(
-                "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id, visual_content) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (session_id, role, stored, now, tc_json, client_msg_id or None, visual_content),
-            )
-            # 2026-11-09: a new message from a person brings an archived chat back to the list (like a mail reply).
-            # Javis's own replies and background reports do not: a report into an archived chat stays out of sight.
+        return self._write(lambda conn: self._insert_message(
+            conn, session_id, role, stored, now, tc_json, report, client_msg_id, visual_content))
+
+    @staticmethod
+    def _insert_message(conn, session_id, role, stored, now, tc_json=None, report=None,
+                        client_msg_id=None, visual_content=None):
+        """Share one transaction with a durable turn reservation when required."""
+        cur = conn.execute(
+            "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id, visual_content) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, role, stored, now, tc_json, client_msg_id or None, visual_content),
+        )
+        # 2026-11-09: a new message from a person brings an archived chat back to the list (like a mail reply).
+        # Javis's own replies and background reports do not: a report into an archived chat stays out of sight.
+        conn.execute(
+            "UPDATE sessions SET msg_count = msg_count + 1, updated_at = ?, "
+            "archived = CASE WHEN ? THEN 0 ELSE archived END WHERE id = ?",
+            (now, 1 if role == "user" else 0, session_id),
+        )
+        if report and report.get("key") and report.get("goal_id"):
             conn.execute(
-                "UPDATE sessions SET msg_count = msg_count + 1, updated_at = ?, "
-                "archived = CASE WHEN ? THEN 0 ELSE archived END WHERE id = ?",
-                (now, 1 if role == "user" else 0, session_id),
+                "INSERT OR IGNORE INTO report_receipts (session_id, report_key, goal_id, message_id) "
+                "VALUES (?, ?, ?, ?)",
+                (session_id, str(report["key"]), str(report["goal_id"]), cur.lastrowid),
             )
-            if report and report.get("key") and report.get("goal_id"):
-                conn.execute(
-                    "INSERT OR IGNORE INTO report_receipts (session_id, report_key, goal_id, message_id) "
-                    "VALUES (?, ?, ?, ?)",
-                    (session_id, str(report["key"]), str(report["goal_id"]), cur.lastrowid),
-                )
-            return cur.lastrowid
-        return self._write(_do)
+        return cur.lastrowid
 
     # ───────────── nhóm chat team (spec 2026-10-13 mục 5.3) ─────────────
 
@@ -2358,9 +2365,10 @@ class SessionStore:
             self.create_session(brain=brain, session_id=session_id)
         if not self.get_session(session_id):
             return False
-        self._write(lambda c: c.execute(
-            "UPDATE sessions SET project_id = ? WHERE id = ?", (pid, session_id)))
-        return True
+        return self._write(lambda c: c.execute(
+            "UPDATE sessions SET project_id = ? WHERE id = ? AND NOT EXISTS "
+            "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL)",
+            (pid, session_id, session_id)).rowcount == 1)
 
     def frequent_chat_models(self, brain) -> list:
         """One vote per manually pinned web chat of the current user. Recent activity breaks ties."""
@@ -2404,6 +2412,9 @@ class SessionStore:
         if not self.get_session(session_id):
             return False
         def save(c):
+            if c.execute("SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL",
+                         (session_id,)).fetchone():
+                return False
             if by_owner is None:
                 # Repairing a broken web pin is automatic. Its replacement must not inherit a vote.
                 c.execute("UPDATE session_prefs SET pinned_by_owner=0 WHERE session_id=? AND pinned_by_owner=1 "
@@ -2416,8 +2427,8 @@ class SessionStore:
                           (session_id, int(bool(by_owner and prov))))
             c.execute("UPDATE sessions SET pinned_provider = ?, pinned_model = ? WHERE id = ?",
                       (prov, mdl, session_id))
-        self._write(save)
-        return True
+            return True
+        return self._write(save)
 
     def set_pinned_reasoning(self, session_id: str, level: Optional[str], *,
                              brain: Optional[str] = None) -> bool:
@@ -2427,11 +2438,11 @@ class SessionStore:
             self.create_session(brain=brain, session_id=session_id)
         if not self.get_session(session_id):
             return False
-        self._write(lambda c: c.execute(
-            "INSERT INTO session_prefs(session_id, pinned_reasoning) VALUES(?, ?) "
+        return self._write(lambda c: c.execute(
+            "INSERT INTO session_prefs(session_id, pinned_reasoning) SELECT ?, ? WHERE NOT EXISTS "
+            "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL) "
             "ON CONFLICT(session_id) DO UPDATE SET pinned_reasoning = excluded.pinned_reasoning",
-            (session_id, lv)))
-        return True
+            (session_id, lv, session_id)).rowcount == 1)
 
     # ── projects (nhóm hội thoại) ──
 
@@ -2989,15 +3000,22 @@ class SessionStore:
             ((title or "").strip()[:120], time.time(), session_id),
         ))
 
-    def delete(self, session_id: str) -> None:
+    def delete(self, session_id: str) -> bool:
         # ON DELETE CASCADE xoá messages; trigger dọn messages_fts.
         def _del(c):
+            import cloud_store
+            # Admission and deletion share this writer. A send can land during the route's file scan.
+            latest = c.execute("SELECT status FROM cloud_runs WHERE sid=? ORDER BY created_at DESC LIMIT 1",
+                               (session_id,)).fetchone()
+            if latest and latest["status"] in cloud_store.ACTIVE:
+                return False
             c.execute("DELETE FROM pin_order WHERE session_id = ?", (session_id,))   # 0.454.0
             c.execute("DELETE FROM session_read WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM session_prefs WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM session_users WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-        self._write(_del)
+            return True
+        return self._write(_del)
 
     def message_texts(self, session_id: str) -> List[tuple]:
         """(ts, text) of every message of one chat, its tool calls included (chat_delete_files reads the files it

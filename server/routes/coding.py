@@ -28,7 +28,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Callable
 
-from fastapi import APIRouter, Form, Query
+from fastapi import APIRouter, Depends, Form, Query
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -168,7 +168,8 @@ def _pin(sid: str, raw: str, brain: str):
 
 
 def _make_router() -> APIRouter:
-    r = APIRouter()
+    from routes.cloud import protect
+    r = APIRouter(dependencies=[Depends(protect)])
 
     @r.get("/coding/folders")
     async def coding_thu_muc_ds(brain: str = Query("")):

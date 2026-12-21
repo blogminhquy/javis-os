@@ -1,0 +1,99 @@
+"""Exercise real routes, WS admission and a real isolated Git worktree with fixture GitHub."""
+import asyncio
+import os
+import tempfile
+from pathlib import Path
+from unittest.mock import patch, AsyncMock
+
+from _paths import ROOT  # noqa: F401 - initialize test paths
+from _fake_github import FakeGitHub, GOOD_TOKEN
+from fastapi.testclient import TestClient
+
+with tempfile.TemporaryDirectory() as root:
+    fake = FakeGitHub()
+    os.environ.update(JAVIS_CLOUD_PICKER="1", JAVIS_STATE_DIR=root, JAVIS_GITHUB_API=fake.url)
+    import main
+    import github_repos
+    import cloud_runner
+    import config
+
+    fake.add_repo("org/app")
+    fake.repos["org/app"]["id"] = 33
+    fake.add_branch("org/app", "develop")
+    github_repos.connect(GOOD_TOKEN)
+    store = main.get_store()
+    brain = str(Path(root) / "brain")
+    Path(brain).mkdir(exist_ok=True)
+    sid = store.create_session(brain=brain)
+    api = TestClient(main.app, base_url="http://127.0.0.1")
+    url = f"/github/session/{sid}/execution"
+    m = config.read_settings().get("model", {})
+    route = main._chat_provider_for_session(m, store.get_session(sid))
+    data = dict(brain=brain, revision=0, provider=route[0], model_id=route[3] or "", account_ref="main",
+                full_name="org/app", base_ref="develop", target_preference="local", effective_target="local")
+    with patch.object(github_repos, "ensure_clone", side_effect=AssertionError):
+        r = api.put(url, json=data)
+        assert r.status_code == 200, r.text
+        selected = r.json()["binding"]
+        assert api.put(url, json=data).status_code == 409
+        assert api.get(url, params={"brain": "wrong"}).status_code == 409
+        assert api.post(f"/github/session/{sid}/repos", data={"add": "org/app"}).status_code == 409
+    payload = dict(session_id=sid, message="fixture", execution=selected, client_msg_id="a")
+    reply = AsyncMock()
+    with patch("github_repos.add", side_effect=OSError):
+        assert asyncio.run(cloud_runner.intercept(store, payload, brain, route, m, [], brain, AsyncMock(), reply, False))
+        assert reply.call_args.args[0]["execution_error"] == "worktree"
+        selected = api.get(url, params={"brain": brain}).json()["binding"]
+        assert not selected["locked_at"] and selected["revision"] == 2
+        payload.update(execution=selected, client_msg_id="retry")
+    handled = asyncio.run(cloud_runner.intercept(store, payload, brain, route, m, [], brain, AsyncMock(), reply, False))
+    assert not handled, reply.call_args
+    assert github_repos.session_repos(sid, brain)[0]["base_branch"] == "develop"
+    import cloud_store as cs
+    from unittest import TestCase
+    case = TestCase()
+    pick = cs.binding(store, sid)
+    attached = github_repos.session_repos(sid, brain)[0]
+    row = dict(id=sid, _verified_worktree=cloud_runner.checked_local_cwd(sid, brain, pick))
+    with patch("coding_store.cwd_cua_phien", return_value=attached["clone"]):
+        assert main._cwd_luot_chat(row, brain) == attached["worktree"]
+        with case.assertRaises(cs.Conflict):
+            main._cwd_luot_chat(dict(row, _verified_worktree=root + "/gone"), brain)
+    with patch("coding_store.cwd_cua_phien", return_value=attached["clone"]), case.assertRaises(cs.Conflict):
+        cloud_runner.checked_local_cwd(sid, brain, pick)
+    with patch("github_repos.session_repos", return_value=[dict(attached, worktree=root + "/gone")]), \
+         case.assertRaises(cs.Conflict):
+        cloud_runner.checked_local_cwd(sid, brain, pick)
+    with case.assertRaisesRegex(cs.Conflict, "ref_changed"):
+        cloud_runner.checked_local_cwd(sid, brain, dict(pick, base_sha="0"*40), first=True)
+    cloud_runner.finish_local(store, sid, "completed")
+    db = cs.Execution(store, sid, brain)
+
+    def admit_during_scan(store, sid):
+        db.accept(pick, pick["revision"], "next")
+        return []
+
+    with patch("main._chat_files_before_delete", side_effect=admit_during_scan):
+        response = api.post(f"/sessions/{sid}/delete")
+        assert response.status_code == 409 and response.json()["error"] == "running", response.text
+        assert store.get_session(sid)
+    cloud_runner.finish_local(store, sid, "completed")
+    for path in ("model", "project", "reasoning"):
+        r = api.post(f"/sessions/{sid}/{path}", data={})
+        assert r.status_code == 409, (path, r.text)
+    assert api.post(f"/github/session/{sid}/detach", data={"full_name": "org/app"}).status_code == 409
+    assert api.post(f"/coding/session/{sid}/pin", data={}).status_code == 409
+    assert api.put(url, json=dict(data, revision=1)).status_code == 409
+    codex = dict(pick, provider="openai-oauth", model_id="chosen", account_ref="main")
+    catalog = {"model": {"catalog": {"openai-oauth": ["chosen", "other"]}}}
+    with patch("config.read_settings", return_value=catalog):
+        import cloud_policy
+        cloud_policy.check_codex_model(codex, main._codex_safe_model("chosen"))
+        catalog["model"]["catalog"]["openai-oauth"].remove("chosen")
+        with case.assertRaisesRegex(cs.Conflict, "model"):
+            cloud_runner.verify(db, codex, codex, ("openai-oauth", "oauth", "", "chosen"),
+                                {}, [], payload, main._codex_safe_model)
+        with case.assertRaisesRegex(cs.Conflict, "model"):
+            cloud_policy.check_codex_model(codex, main._codex_safe_model("chosen"))
+    fake.close()
+    print("HTTP, scope, stale tab, Local worktree and locked controls OK")

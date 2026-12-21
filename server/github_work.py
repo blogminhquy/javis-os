@@ -1803,6 +1803,9 @@ async def run_watcher() -> None:
             print(f"[github watcher] {type(e).__name__}: {e}")
         try:
             await retry_due()
+            from cloud_results import poll
+            from sessions import get_store
+            await asyncio.to_thread(poll, get_store())
         except Exception as e:  # noqa: BLE001
             print(f"[github retry] {type(e).__name__}: {e}")
         await asyncio.sleep(delay)

@@ -1,0 +1,205 @@
+"""Actual dashboard web socket, FastAPI and SQLite. GitHub and Cloud are contract fixtures."""
+from _paths import ROOT  # noqa: F401 - initialize test paths
+import os
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+from pathlib import Path
+
+root = tempfile.TemporaryDirectory()
+os.environ.update(JAVIS_STATE_DIR=root.name, JAVIS_CLOUD_PICKER="1")
+from fastapi.testclient import TestClient
+import main
+
+
+class SocketTests(unittest.TestCase):
+    def test_local_greeting_must_reach_the_selected_profile(self):
+        import cloud_policy
+        import cloud_store
+        import fast_path_runtime
+        self.assertTrue(fast_path_runtime.is_small_talk("hello"))
+        self.enterContext(patch("main._brain_root", return_value=root.name))
+        (Path(root.name) / ".git").write_text("fixture")
+        store = main.get_store()
+        brain = main._brain_key("brain")
+        sid = store.create_session(brain=brain)
+        db = cloud_store.Execution(store, sid, brain)
+        api = TestClient(main.app, base_url="http://127.0.0.1")
+        pick = db.select(dict(provider="openai-oauth", model_id="fixture-codex", account_ref="extra",
+                              full_name="org/demo", base_ref="main", target_preference="local",
+                              effective_target="local", github_id=1, repo_id=2, base_sha="b"*40,
+                              principal=cloud_policy.principal("openai-oauth", "profile-b")), 0)
+        gh = Mock()
+        gh.branch_sha.return_value = "b"*40
+        gh.repo.return_value = {"id":2}
+        route = ("openai-oauth", "oauth", "", "fixture-codex")
+        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=1), \
+             patch("main._route_ready", return_value=True), patch("main._chat_provider_for_session", return_value=route), \
+             patch("cloud_runner.prepare_local"), patch("cloud_runner.checked_local_cwd", return_value=root.name), \
+             patch("plan_accounts.current", return_value="extra"), patch("plan_accounts.home", return_value=Path(root.name)), \
+             patch("codex_steer._codex_account", return_value="profile-b"), patch("main._apply_codex_hub"), \
+             patch("openai_oauth.write_codex_auth"), patch("openai_oauth.valid_creds", return_value={"account_id":"profile-a"}) as primary, \
+             patch("main._FAST_PATH.prepare", return_value=None) as shortcut, patch("main.CodexCLI") as cli, \
+             patch("main._plan_account_apply", side_effect=RuntimeError("fixture stop before dispatch")) as apply, \
+             patch("github_work.after_turn"), \
+             api.websocket_connect("/ws", headers={"host":"127.0.0.1:7777","origin":"http://127.0.0.1:7777"}) as ws:
+            self.assertEqual(ws.receive_json()["type"], "hello")
+            ws.send_json(dict(session_id=sid, brain="brain", client_msg_id="greet", message="hello", execution=pick))
+            frames = [ws.receive_json()]
+            self.assertFalse(frames[0].get("rejected"), frames[0])
+            while frames[-1]["type"] != "turn_done":
+                frames.append(ws.receive_json())
+            self.assertEqual(apply.call_count, 1, frames)
+            self.assertEqual(apply.call_args.args[:2], (cli.return_value, "openai-oauth"))
+            shortcut.assert_not_called()
+            primary.assert_not_called()
+
+    def test_codex_public_turns(self):
+        """Use the socket and message history with a deterministic official CLI protocol fixture."""
+        import cloud_store
+        store = main.get_store()
+        brain = main._brain_key("brain")
+        sid = store.create_session(brain=brain)
+        db = cloud_store.Execution(store, sid, brain)
+        gh = Mock()
+        gh.branch_sha.return_value = "b"*40
+        gh.repo.return_value = {"id": 2, "full_name": "org/demo"}
+        cli = Path(root.name) / "codex-fixture"
+        cli.write_text("""#!/usr/bin/env python3
+import json,sys
+uid='01234567-89ab-cdef-0123-456789abcdef'
+assert '--cloud' in sys.argv and '--json' in sys.argv
+if 'resume' in sys.argv:
+    assert uid in sys.argv and sys.stdin.read()=='two'
+else:
+    assert '--env' in sys.argv and sys.stdin.read()=='one'
+print(json.dumps(dict(type='thread.started', thread_id=uid)))
+print(json.dumps(dict(type='item.completed', item=dict(type='reasoning',text='hidden'))))
+print(json.dumps(dict(type='item.completed', item=dict(type='agent_message',text='fixture answer'))))
+print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
+""")
+        cli.chmod(0o700)
+        api = TestClient(main.app, base_url="http://127.0.0.1")
+        pick = dict(provider="openai-oauth", model_id="fixture", account_ref="main",
+                    full_name="org/demo", base_ref="main", target_preference="auto", effective_target="cloud",
+                    principal="fixture", github_id=1, env_ref="sandbox", repo_id=2, base_sha="b"*40)
+        selection = db.select(pick, 0)
+        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=1), \
+             patch("main._route_ready",return_value=True), patch("cloud_policy.supports",return_value=True), \
+             patch("main._chat_provider_for_session",return_value=("openai-oauth","","","fixture")), \
+             patch("cloud_policy.verified",return_value=(str(cli),"--env","sandbox","fixture")), \
+             patch("github_work.after_turn",side_effect=AssertionError) as ship, \
+             patch("github_repos.ensure_clone",side_effect=AssertionError) as clone, \
+             api.websocket_connect("/ws", headers={"host":"127.0.0.1:7777","origin":"http://127.0.0.1:7777"}) as ws:
+            self.assertEqual(ws.receive_json()["type"], "hello")
+            for msg in ("one", "two"):
+                packet = dict(session_id=sid,brain="brain",client_msg_id=msg,message=msg,
+                              execution_text=msg,execution=selection)
+                ws.send_json(packet)
+                frames = [ws.receive_json()]
+                self.assertEqual(frames[0]["type"],"chat_ack")
+                self.assertFalse(frames[0].get("rejected"), frames[0])
+                while frames[-1]["type"] != "turn_done":
+                    frames.append(ws.receive_json())
+                self.assertEqual(sum(x["type"]=="response" for x in frames), 1)
+                self.assertNotIn("hidden", str(frames))
+                self.assertEqual(db.recent()["status"],"completed")
+                ws.send_json(packet)
+                self.assertTrue(ws.receive_json()["dup"])
+            self.assertEqual([m["content"] for m in store.get_messages(sid)],
+                             ["one", "fixture answer", "two", "fixture answer"])
+            ship.assert_not_called()
+            clone.assert_not_called()
+
+    def test_cloud_only(self):
+        store = main.get_store()
+        brain = main._brain_key("brain")
+        sid = store.create_session(brain=brain)
+        store.set_pinned_model(sid, "anthropic-cli", "opus")
+        api = TestClient(main.app, base_url="http://127.0.0.1")
+        url = f"/github/session/{sid}/execution"
+        data = dict(brain="brain", revision=0, provider="anthropic-cli", model_id="opus", account_ref="main",
+                    full_name="org/app", base_ref="main", target_preference="auto", effective_target="cloud")
+        gh = Mock()
+        gh.branch_sha.return_value = "a"*40
+        gh.repo.return_value = {"id": 1, "full_name": "org/app"}
+        cli = Path(root.name) / "fixture"
+        cli.write_text("""#!/usr/bin/env python3
+import sys
+if '-p' in sys.argv:
+    assert sys.stdin.read() == 'fixture'
+    print('{"ok":true,"session_id":"session_demo","url":"https://claude.ai/code/session_demo"}')
+else:
+    print('View: https://claude.ai/code/session_demo')
+""")
+        cli.chmod(0o700)
+        with patch("github_repos.client",return_value=gh), patch("cloud_policy.supports",return_value=True), \
+             patch("cloud_policy.verified",return_value=(str(cli),"--environment","sandbox","fixture")), \
+             patch("cloud_results.remember_setup",return_value=""), patch("cloud_claude.context"), \
+             patch("github_repos.ensure_clone",side_effect=AssertionError) as clone, \
+             patch("github_repos.ensure_worktree",side_effect=AssertionError) as tree, \
+             patch("github_repos.seed_session",side_effect=AssertionError) as seed, \
+             patch("github_repos.revive_worktrees",side_effect=AssertionError) as revive, \
+             patch("github_work.after_turn",side_effect=AssertionError) as ship:
+            selected = api.put(url, json=data)
+            self.assertEqual(selected.status_code, 200, selected.text)
+            b = selected.json()["binding"]
+            with api.websocket_connect("/ws", headers={"host":"127.0.0.1:7777", "origin":"http://127.0.0.1:7777"}) as ws:
+                self.assertEqual(ws.receive_json()["type"],"hello")
+                msg = dict(session_id=sid, brain="brain", client_msg_id="id0", message="fixture",execution_text="fixture")
+                ws.send_json(msg)
+                self.assertEqual(ws.receive_json()["execution_error"],"stale")
+                ws.send_json(dict(msg,execution=dict(b,effective_target="local")))
+                self.assertEqual(ws.receive_json()["execution_error"],"stale")
+                with patch("main._route_ready", return_value=False):
+                    ws.send_json(dict(msg, execution=b))
+                    self.assertEqual(ws.receive_json()["execution_error"], "unavailable")
+                ws.send_json(dict(msg, execution=b, message="password=fixture", execution_text="password=fixture"))
+                self.assertEqual(ws.receive_json()["execution_error"], "sensitive")
+                self.assertEqual(store.get_messages(sid), [])
+                for i in range(2):
+                    packet = dict(msg, client_msg_id="id"+str(i), execution=b)
+                    ws.send_json(packet)
+                    event = ws.receive_json()
+                    self.assertEqual(event["type"], "chat_ack", event)
+                    self.assertFalse(event.get("rejected"),event)
+                    while True:
+                        event = ws.receive_json()
+                        self.assertNotEqual(event["type"], "response")
+                        if event["type"] == "turn_done":
+                            break
+                    ws.send_json(packet)
+                    self.assertTrue(ws.receive_json()["dup"])
+                saved = api.get(url,params={"brain":"brain"}).json()
+                self.assertEqual(saved["run"]["status"],"queued")
+                rid = saved["run"]["run_id"]
+                seq = saved["run"]["last_seq"]
+                replay = api.get(url, params={"brain":"brain","cursor":rid,"after":seq-1}).json()
+                self.assertEqual([e["seq"] for e in replay["events"]], [seq])
+                self.assertEqual(replay["events"][0]["run_id"], rid)
+                self.assertNotIn("principal", saved["binding"])
+                for endpoint in ("merge", "push", "review", "next", "detach", "base"):
+                    self.assertEqual(api.post(f"/github/session/{sid}/{endpoint}").status_code, 409)
+                with patch("cloud_policy.verified", return_value=(str(cli),"--environment","sandbox","other")):
+                    ws.send_json(dict(packet,client_msg_id="changed"))
+                    self.assertEqual(ws.receive_json()["execution_error"], "account")
+                self.assertEqual(saved["run"]["remote_id"],"session_demo")
+                self.assertEqual(len(store.get_messages(sid)),2)
+                self.assertFalse(store.set_pinned_model(sid,"gemini","x"))
+                self.assertFalse(store.set_pinned_reasoning(sid,"high"))
+                self.assertFalse(store.set_project(sid,"other"))
+                fork = api.put("/github/session/another/execution", json=dict(data, fork_from=sid))
+                self.assertEqual(fork.status_code, 200, fork.text)
+                self.assertIsNone(fork.json()["binding"]["locked_at"])
+                self.assertFalse(store.get_messages("another"))
+                self.assertEqual(api.put(url,json=dict(data,revision=1)).status_code,409)
+                with patch.dict(os.environ,JAVIS_CLOUD_PICKER="0"):
+                    ws.send_json(dict(packet,client_msg_id="off"))
+                    self.assertEqual(ws.receive_json()["execution_error"],"disabled")
+                    self.assertTrue(api.get(url,params={"brain":"brain"}).json()["run"]["url"])
+            for spy in (clone,tree,seed,revive,ship):
+                spy.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

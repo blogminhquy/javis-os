@@ -301,6 +301,7 @@
 
   function chonProject(id) {
     setCurProject(id);
+    if (!kenhLoc) window.dispatchEvent(new Event("javis:project-picked"));
     shown = PAGE;
     cached = null;          // the list of the filter just left; the one kept for the new filter paints at once (loadList)
     renderProjBar();
@@ -2961,6 +2962,7 @@
     var r = {};
     try { r = await (await fetch(sessUrl(s.id) + "/delete", { method: "POST" })).json(); }
     catch (e) { r = { error: String(e) }; }
+    if (r && r.code === "running") return {error: window.t("execution.deleteBusy")};
     if (r && r.error) return r;
     if (s.id === currentId() && window.JavisSessions) window.JavisSessions.new();
     dropLists();

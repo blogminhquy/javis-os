@@ -156,7 +156,7 @@
         const cur = p.id === sel.provider && id === sel.model;
         h += `<div class="mb-item ${cur ? "cur" : ""}" data-prov="${esc(p.id)}" `
           + `data-model="${esc(id)}"><span class="tick">`
-          + `${cur ? IC("check", { cls: "ic-ok" }) : ""}</span><span>${esc(short(id))}</span></div>`;
+          + `${cur ? IC("check", { cls: "ic-ok" }) : ""}</span><span>${esc(short(id))}</span>${window.JavisExecution?.provider(p.id) ? IC("cloud", {cls: "execution-badge"}) : ""}</div>`;
       }
       if (ids.length > limit) {
         h += `<div class="mb-empty">${esc(T("mpick.more").replace("{n}", String(ids.length - limit)))}</div>`;
