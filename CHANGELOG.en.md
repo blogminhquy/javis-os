@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.776.5] - 2026-12-21
+### Fixed
+- **The Partners page no longer shows "Could not open conversation" because one request to the server failed.** The partner's remembered chat stays on screen, readable and ready for a message, instead of being cleared with an error.
+### Improved
+- **Switching partners is much lighter on the server.** Each click used to carry the chats of the partner just left (quick clicks could reach 40 reads per click). Now it is 5 to 9 reads, all for the chat being opened.
+- **After a page reload, a click on a partner shows its chat at once.** Javis remembers each partner's latest chat in the browser, Javis Core included, so the click no longer waits for two requests in a row.
+
 ## [0.776.4] - 2026-12-21
 ### Security
 - **Workflow history shows an account only the runs of brains it may open.** The `javis_workflow` tool now checks the brain of each run: a run in another brain reads as an unknown id, and the list for a brain the account cannot open is empty. The owner still sees every run as before.

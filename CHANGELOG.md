@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.776.5] - 2026-12-21
+### Sửa lỗi
+- **Trang Cộng sự không còn báo "Không mở được hội thoại" chỉ vì một lượt hỏi máy chủ hỏng.** Hội thoại đã nhớ của cộng sự vẫn hiện để đọc và nhắn tiếp, thay vì bị xoá trắng kèm câu báo lỗi.
+### Cải thiện
+- **Bấm đổi cộng sự nhẹ hơn hẳn với máy chủ.** Mỗi lần bấm trước đây kéo theo cả các hội thoại của cộng sự vừa rời đi (bấm nhanh liên tục có thể lên tới 40 lượt đọc một lần bấm). Giờ chỉ còn 5 đến 9 lượt, đúng của hội thoại đang mở.
+- **Sau khi tải lại trang, bấm vào cộng sự là thấy hội thoại ngay.** Javis nhớ hội thoại gần nhất của từng cộng sự ngay trong trình duyệt, kể cả Javis Core, nên không phải chờ hai lượt hỏi máy chủ nối tiếp nhau.
+
 ## [0.776.4] - 2026-12-21
 ### Bảo mật
 - **Lịch sử quy trình chỉ cho tài khoản xem lần chạy của brain nó được mở.** Tool `javis_workflow` giờ hỏi quyền brain của từng lần chạy: lần chạy ở brain khác hiện như id không có, danh sách của brain không được mở thì trống. Chủ máy vẫn xem mọi lần chạy như trước.
