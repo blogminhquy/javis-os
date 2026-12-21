@@ -553,7 +553,7 @@ def xoa_cache() -> None:
 # ============================================================
 def tim(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = None,
         chat_id: Any = None, files: Optional[Iterable[str]] = None) -> List[dict]:
-    """Các mảnh tài liệu khớp nhất với câu hỏi, sắp theo điểm giảm dần.
+    """Ưu tiên mảnh đủ độ phủ, rồi xếp theo điểm giảm dần trong từng nhóm.
 
     `chat_id` (0.338.0): also search the scoped documents of that chat, and only that chat."""
     cap = _tach_cap(cau_hoi)
@@ -574,6 +574,7 @@ def tim(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = None,
     nang = {t: idf.get(t, tb_idf) for t in hoi}
     tong = sum(nang.values()) or 1.0
 
+    minimum = KHOP_TOI_THIEU if len(hoi) >= 3 else 1
     ra = []
     for m in ix["manh"]:
         d, khop, n_khop = 0.0, 0.0, 0
@@ -600,11 +601,15 @@ def tim(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = None,
             d += w
             khop += nang[t] * he_so
         if d > 0:
-            ra.append((d, khop / tong, n_khop, m))
-    ra.sort(key=lambda x: -x[0])
-    return [{"diem": round(d, 3), "phu": round(p, 3), "so_khop": n, "path": m["path"],
-             "ten": m["ten"], "text": m["text"]}
-            for d, p, n, m in ra[:k]]
+            # Rank before limiting: many rows repeating "price" can otherwise push the
+            # only result matching the actual product code out of the candidate list.
+            coverage = round(khop / tong, 3)
+            strong = round(d, 3) >= DIEM_SAN and coverage >= PHU_SAN and n_khop >= minimum
+            ra.append((strong, d, coverage, n_khop, m))
+    ra.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [{"strong": strong, "diem": round(d, 3), "phu": coverage, "so_khop": n,
+             "path": m["path"], "ten": m["ten"], "text": m["text"]}
+            for strong, d, coverage, n, m in ra[:k]]
 
 
 # Lines Javis itself adds to a customer's turn for the model to read: the hand-over note of a turn held while the owner
@@ -618,6 +623,45 @@ _JAVIS_NOTE = re.compile(r"^[ \t]*\[(?:Ghi chú của Javis|Kèm ảnh khách g�
 def customer_words(text: Any) -> str:
     """`text` without the note lines Javis added to the turn: what the customer actually wrote, for searching."""
     return _JAVIS_NOTE.sub("", str(text or "")).strip()
+
+
+def relevant_hits(hits: List[dict]) -> List[dict]:
+    """Require a strong primary hit. Judge supporting passages against the coverage
+    of that hit: a question can include extra words absent from all documents."""
+    if not hits or not hits[0]["strong"]:
+        return []
+    floor = hits[0]["phu"] * PHU_SAN
+    return [h for h in hits if h["strong"] or (
+        h["diem"] >= DIEM_SAN and h["so_khop"] >= KHOP_TOI_THIEU and h["phu"] >= floor)]
+
+
+def excerpt(text: str, question: str, limit: int) -> str:
+    """Keep the part that matched, even in a single long line such as a product catalog."""
+    if len(text) <= limit:
+        return text
+    # A window of half the budget leaves room for conditions and prices around the match.
+    # Track distinct words, so repeating "price" cannot outweigh an actual product code.
+    text = unicodedata.normalize("NFC", text)
+    terms = set(_tach_tu(question))
+    recent = {}
+    best = start = 0
+    size = limit - 2  # omission marks
+    for match in re.finditer(r"[a-z0-9]+", _bo_dau(text).lower()):
+        term = match.group()
+        if term not in terms:
+            continue
+        recent.pop(term, None)
+        recent[term] = match.start()
+        while recent and match.end() - next(iter(recent.values())) > size // 2:
+            del recent[next(iter(recent))]
+        if len(recent) > best:
+            best = len(recent)
+            middle = (next(iter(recent.values())) + match.end()) // 2
+            start = max(0, min(middle - size // 2, len(text) - size))
+            if best == len(terms):
+                break
+    end = start + size
+    return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
 def thu_thap(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = None,
@@ -636,22 +680,12 @@ def thu_thap(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = 
     except Exception as e:
         print(f"[chatbot grounding] tìm lỗi: {e}", file=sys.stderr)
         return {"co": False, "khoi": "", "nguon": []}
-    # Mảnh ĐẦU phải tự nó đủ liên quan; qua được cửa đó rồi thì các mảnh sau chỉ cần đạt điểm
-    # sàn, vì chúng vào prompt với tư cách ngữ cảnh bổ sung chứ không phải căn cứ chính.
-    can = KHOP_TOI_THIEU if len(set(_tach_tu(cau_hoi))) >= 3 else 1
-    # so_khop chỉ đếm chữ khớp THẬT, nên luật "câu dài phải trúng hai chữ" giờ là hai chữ trúng
-    # thật, không phải hai chữ trùng nhau sau khi bỏ dấu.
-    if (not hit or hit[0]["phu"] < PHU_SAN or hit[0]["diem"] < DIEM_SAN
-            or hit[0]["so_khop"] < can):
-        return {"co": False, "khoi": "", "nguon": []}
-    hit = [h for h in hit if h["diem"] >= DIEM_SAN]
+    hit = relevant_hits(hit)
     if not hit:
         return {"co": False, "khoi": "", "nguon": []}
     phan, nguon, con = [], [], NGAN_SACH
     for h in hit:
-        t = h["text"][:CHUNK_MAX]
-        if len(t) > con:
-            t = t[:max(0, con)]
+        t = excerpt(h["text"], cau_hoi, min(CHUNK_MAX, con))
         if not t.strip():
             break
         phan.append(f"### {h['ten']}\n(nguồn: {h['path']})\n\n{t.strip()}")
