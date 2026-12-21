@@ -96,7 +96,7 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
         if clean(payload["message"]) != payload["message"]:
             raise cs.Conflict("sensitive")
         _, _, env, identity = policy.verified(provider, pick["account_ref"], pick["model_id"],
-                                    pick["full_name"], pick["base_ref"], pick["base_sha"])
+                                    pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"])
         if identity != pick["principal"]:
             raise cs.Conflict("account")
         if env != pick["env_ref"]:

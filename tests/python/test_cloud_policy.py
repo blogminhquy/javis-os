@@ -133,6 +133,42 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(cap["env_ref"], "env_test")
                 self.assertNotIn("session_one", str(cap))
 
+    def test_claimed_hosted_sessions_do_not_shadow_new_or_bound_sessions(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        import sessions
+        import cloud_store as cs
+        first = dict(provider="anthropic-cli", account="main", model="opus", repo="org/app", ref="main",
+                     version="1", env="env_test", sha="1"*40, principal="fixture", session_id="session_one")
+        second = dict(first, session_id="session_two")
+        args = ("anthropic-cli", "main", "opus", "org/app", "main", "1"*40)
+        with tempfile.TemporaryDirectory() as tmp, patch("cloud_policy.supports", return_value=True), \
+             patch("cloud_policy.check_environment"), \
+             patch("cloud_policy.probe", return_value=("claude", "1", "--environment", "fixture")), \
+             patch.dict("os.environ", JAVIS_CLOUD_CLAUDE="1", JAVIS_CLOUD_VERIFIED=json.dumps([first, second])):
+            store = sessions.SessionStore(Path(tmp)/"db")
+            db = cs.Execution(store, store.create_session(), "brain")
+            env = policy.verified(*args, store=store)[2]
+            self.assertEqual(env, "env_test:session_one")
+            pick = dict(provider="anthropic-cli", account_ref="main", model_id="opus", env_ref=env,
+                        principal="fixture", effective_target="cloud", full_name="org/app",
+                        base_ref="main", base_sha="1"*40)
+            db.select(pick, 0)
+            run = db.accept(pick, 1, "one")
+            db.record(run["run_id"], "status", {}, status="queued", remote_id="session_one")
+            self.assertEqual(policy.verified(*args, store=store)[2], "env_test:session_two")
+            with patch.dict("os.environ", JAVIS_CLOUD_VERIFIED=json.dumps([second, first])):
+                self.assertEqual(policy.verified(*args, bound=env)[2], env)
+            with patch.dict("os.environ", JAVIS_CLOUD_VERIFIED=json.dumps([second])):
+                with self.assertRaisesRegex(cs.Conflict, "unverified"):
+                    policy.verified(*args, bound=env)
+            self.assertTrue(store.delete(db.sid))
+            self.assertEqual(policy.verified(*args, store=store)[2], "env_test:session_two")
+            with patch.dict("os.environ", JAVIS_CLOUD_VERIFIED=json.dumps([first])):
+                with self.assertRaisesRegex(cs.Conflict, "unverified"):
+                    policy.verified(*args, store=store)
+
     def test_no_fallback(self):
         with patch.dict("os.environ", {"JAVIS_CLOUD_CODEX": "0"}):
             cap = policy.capability("openai-oauth", "m", {}, "org/app", "main")

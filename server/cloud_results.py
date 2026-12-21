@@ -98,14 +98,15 @@ def remember_setup(db, pick):
     import json
     import os
     meta = environment(github_repos.client(), pick)
-    key = [pick[k] for k in ("repo_id", "provider", "account_ref", "principal", "env_ref")]
-    key.extend([meta["runtime"], meta["fingerprint"]])
+    environment_id = pick["env_ref"].split(":", 1)[0]
+    key = [pick[k] for k in ("repo_id", "provider", "account_ref", "principal")]
+    key.extend([environment_id, meta["runtime"], meta["fingerprint"]])
     identifier = json.dumps(key, sort_keys=True)
     rows = db.store._read("SELECT recipe FROM cloud_recipes WHERE id=?", (identifier,))
     if rows:
         return rows[0]["recipe"]
     for record in json.loads(os.getenv("JAVIS_CLOUD_VERIFIED", "[]")):
-        if (isinstance(record, dict) and record.get("env") == pick["env_ref"].split(":", 1)[0]
+        if (isinstance(record, dict) and record.get("env") == environment_id
                 and record.get("provider") == pick["provider"] and record.get("account") == pick["account_ref"]
                 and record.get("repo") == pick["full_name"] and record.get("fingerprint") == meta["fingerprint"]
                 and record.get("principal") == pick["principal"]

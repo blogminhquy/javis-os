@@ -64,7 +64,16 @@ def local_codex_principal(mcfg, account, *, launched=False):
 
 
 def check_codex_model(pick, actual):
-    if pick.get("full_name") and (not actual or actual != pick["model_id"]):
+    if not pick.get("full_name"):
+        return
+    expected = pick["model_id"]
+    if not expected and pick.get("effective_target") == "local":
+        launch = pick.get("env_ref") or ""
+        if launch.startswith("local-default:"):
+            expected = launch.removeprefix("local-default:")
+        else:
+            raise Conflict("model")
+    if actual is None or actual != expected:
         raise Conflict("model")
 
 
@@ -202,7 +211,7 @@ def check_environment(provider, account, value):
         raise Conflict("unverified") from None
 
 
-def verified(provider, account, model, repo, ref, sha=""):
+def verified(provider, account, model, repo, ref, sha="", *, store=None, bound=""):
     name = PROVIDERS[provider]
     if not enabled(name):
         raise Conflict("disabled")
@@ -244,19 +253,27 @@ def verified(provider, account, model, repo, ref, sha=""):
                 continue
             # The owner has opened and verified a dedicated hosted session in a real terminal.
             # Bind the exact receipt as well as the environment. Never accept it from a chat payload.
+            if store is not None and not bound:
+                from cloud_store import claimed
+                if claimed(store, remote):
+                    reason = "unverified"
+                    continue
             environment += ":" + remote
+        if bound and environment != bound:
+            reason = "unverified"
+            continue
         return binary, flag, environment, identity
     raise Conflict(reason)
 
 
-def capability(provider, model, mcfg, repo, ref):
+def capability(provider, model, mcfg, repo, ref, *, store=None):
     cloud = supports(provider)
     account = account_ref(mcfg, provider)
     info = dict(cloud=cloud, account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
     if cloud and repo:
         try:
-            _, _, info["env_ref"], _ = verified(provider, account, model, repo, ref)
+            _, _, info["env_ref"], _ = verified(provider, account, model, repo, ref, store=store)
             info["env_ref"] = info["env_ref"].split(":", 1)[0]
             info.update(stream=provider == "openai-oauth", follow_up=True)
         except Conflict as e:

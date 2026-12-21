@@ -126,7 +126,7 @@ async def execute(db, pick, run, prompt, publish):
         async with _slots:
             binary, flag, environment, identity = await asyncio.to_thread(
                 policy.verified, provider, pick["account_ref"], pick["model_id"],
-                pick["full_name"], pick["base_ref"], pick["base_sha"])
+                pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"])
             if identity != pick["principal"]:
                 raise Conflict("account")
             if environment != pick["env_ref"] or not policy.enabled("picker"):

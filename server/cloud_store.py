@@ -38,6 +38,12 @@ class Conflict(Exception):
     """Only stable codes, never provider diagnostics."""
 
 
+def claimed(store, remote):
+    # Advisory only. accept() atomically claims the ID together with the first turn.
+    digest = hashlib.sha256(remote.encode()).hexdigest()
+    return bool(store._read("SELECT 1 FROM cloud_claims WHERE session_hash=?", (digest,)))
+
+
 def binding(store, sid):
     if not sid:
         return {}
