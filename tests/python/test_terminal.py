@@ -402,6 +402,135 @@ async def _nhanh_ong():
 if os.name != "nt":
     asyncio.run(_nhanh_ong())
 
+# ============================================================
+# 6. Mở shell không bao giờ treo server (vụ treo 20/12/2026)
+# ============================================================
+# Bản lỗi: Popen(preexec_fn=...) gọi thẳng trên event loop. preexec_fn bắt CPython chạy mã
+# Python (kèm mọi hook os.register_at_fork) trong tiến trình con giữa fork và exec; một thread
+# khác đang giữ khoá đúng lúc fork là con kẹt, Popen bên cha chờ mãi, loop đứng, /health im.
+TERMINAL_SRC = (SERVER / "terminal.py").read_text(encoding="utf-8")
+_code_only = "\n".join(line.split("#", 1)[0] for line in TERMINAL_SRC.splitlines())
+check("terminal.py KHÔNG dùng preexec_fn (không chạy Python giữa fork và exec)",
+      "preexec_fn=" not in _code_only)
+check("WS terminal mở shell qua open_async (fork/exec ngoài event loop)",
+      "terminal.KHO.open_async(" in _than and "terminal.KHO.mo(" not in _than)
+
+
+def _fork_lock_probe() -> tuple[bool, str]:
+    """Mở một phiên trong tiến trình Python RIÊNG có hook at-fork cần một khoá đang bị thread
+    khác giữ. Bản preexec_fn treo ở đây vĩnh viễn; bản đúng không chạy hook nào trong con."""
+    import subprocess as sp
+    code = (
+        "import asyncio, os, sys, threading, time\n"
+        f"sys.path.insert(0, {str(SERVER)!r})\n"
+        "import terminal\n"
+        "held = threading.Lock()\n"
+        "os.register_at_fork(after_in_child=held.acquire)\n"
+        "def hold():\n"
+        "    with held:\n"
+        "        time.sleep(60)\n"
+        "threading.Thread(target=hold, daemon=True).start()\n"
+        "time.sleep(0.2)\n"
+        "async def main():\n"
+        "    p = terminal.Phien('probe', '/tmp', 80, 24, asyncio.get_running_loop())\n"
+        "    q = p.gan()\n"
+        "    p.go('echo PROBE=$((20+22))\\n')\n"
+        "    buf = ''\n"
+        "    end = time.monotonic() + 15\n"
+        "    while 'PROBE=42' not in buf and time.monotonic() < end:\n"
+        "        try:\n"
+        "            g = await asyncio.wait_for(q.get(), timeout=0.5)\n"
+        "        except asyncio.TimeoutError:\n"
+        "            continue\n"
+        "        buf += g.get('data', '')\n"
+        "    p.dong()\n"
+        "    print('PROBE_OK' if 'PROBE=42' in buf else 'PROBE_NO_OUTPUT: ' + repr(buf[-200:]), flush=True)\n"
+        "asyncio.run(main())\n"
+        # os._exit: thread giữ khoá còn ngủ 60 giây, đừng chờ nó. flush ở trên vì _exit không xả đệm.
+        "os._exit(0)\n"
+    )
+    try:
+        r = sp.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=40)
+    except sp.TimeoutExpired:
+        return False, "treo quá 40 giây"
+    return "PROBE_OK" in r.stdout, f"rc={r.returncode} " + (r.stdout + r.stderr)[-300:]
+
+
+def _helper_gives_ctty() -> tuple[bool, str]:
+    """Tiến trình chạy qua _spawn_argv phải có controlling terminal: mở được /dev/tty.
+
+    Đo thẳng cái helper làm (TIOCSCTTY), không qua shell: bash trên Linux có lúc tự nhận tty
+    nên Ctrl-C ở trên vẫn chạy kể cả khi helper hỏng, còn shell khác và macOS thì không."""
+    import pty as _pty
+    import subprocess as sp
+    master, slave = _pty.openpty()
+    try:
+        r = sp.run(terminal._spawn_argv([sys.executable, "-c",
+                                         "import os; os.open('/dev/tty', os.O_RDWR); print('CTTY' + '_OK')"]),
+                   stdin=slave, stdout=sp.PIPE, stderr=sp.STDOUT, text=True,
+                   start_new_session=True, timeout=15)
+    finally:
+        os.close(slave)
+        os.close(master)
+    # Chữ dấu hiệu ghép lúc chạy: traceback in lại dòng mã, nên chữ nằm sẵn trong mã sẽ khớp nhầm.
+    return r.returncode == 0 and "CTTY_OK" in r.stdout, r.stdout[-200:]
+
+
+async def _ctrl_c_and_off_loop_open():
+    if terminal.CO_PTY:
+        ok, detail = _helper_gives_ctty()
+        check("helper nhận pty làm controlling terminal (mở được /dev/tty)", ok, detail)
+        loop = asyncio.get_running_loop()
+        p = terminal.Phien("ctrl-c", "/tmp", 80, 24, loop)
+        q = p.gan()
+        p.go("sleep 30; echo SLEPT$((1+1))\n")
+        await asyncio.sleep(0.5)
+        t0 = time.monotonic()
+        p.go("\x03")
+        p.go("echo AFTER=$((40+2))\n")
+        buf = await _doc(q, lambda b: "AFTER=42" in b, giay=5.0)
+        check("Ctrl-C giết đúng lệnh đang chạy (pty là controlling terminal của shell)",
+              "AFTER=42" in buf and "SLEPT2" not in buf and time.monotonic() - t0 < 4, repr(buf[-200:]))
+        p.dong()
+
+    # Tạo shell chậm (giả lập fork/exec kẹt) không được làm loop đứng: chỉ người mở phải chờ.
+    real = terminal.Phien
+
+    class SlowSession(real):
+        def __init__(self, *a, **kw):
+            time.sleep(1.5)
+            super().__init__(*a, **kw)
+
+    terminal.Phien = SlowSession
+    ticks = 0
+
+    async def ticker():
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0.05)
+
+    tick_task = asyncio.create_task(ticker())
+    kho = terminal.Kho()
+    try:
+        p = await kho.open_async("", "/tmp", 80, 24)
+        check("open_async: tạo shell chậm 1.5 giây mà event loop vẫn chạy (không chặn loop)",
+              ticks >= 15, f"ticks={ticks}")
+        check("open_async trả về phiên sống", p.song())
+        p2 = await kho.open_async(p.id, "/tmp", 80, 24)
+        check("open_async với id cũ nối lại đúng phiên cũ", p2 is p)
+    finally:
+        terminal.Phien = real
+        tick_task.cancel()
+        kho.dong_het()
+
+
+if os.name != "nt":
+    asyncio.run(_ctrl_c_and_off_loop_open())
+    if terminal.CO_PTY:
+        ok, detail = _fork_lock_probe()
+        check("mở terminal khi một thread khác đang giữ khoá at-fork: không treo, shell chạy", ok, detail)
+
 print()
 if _fails:
     print(f"{len(_fails)} test HỎNG: " + ", ".join(_fails))

@@ -154,6 +154,12 @@ class FakeDocker:
                 return 304, None
             c["State"]["Status"] = "running"
             return 204, None
+        if method == "POST" and parts[0] == "containers" and parts[-1] == "restart":
+            _, c = self.by_ref(parts[1])
+            if not c:
+                return 404, {"message": "No such container"}
+            c["State"] = {"Status": "running", "Health": {"Status": "starting"}}
+            return 204, None
         if method == "DELETE" and parts[0] == "containers":
             name, _ = self.by_ref(parts[1])
             self.containers.pop(name, None)
@@ -378,6 +384,55 @@ d.containers["javis"] = javis_inspect(cid="c" * 64, image=NEW_IMAGE)
 check("normal update: the guard creates and starts nothing", g.check() == "ok"
       and not d.made("/containers/create") and not [c for c in d.calls if c[1].endswith("/start")])
 check("and watches the new container", g.snap["container"]["Id"] == "c" * 64)
+
+
+# ------------------------------------------------------------------
+# 4b. Running but unhealthy: a hung server (2026-12-20, the web terminal froze the event loop)
+# ------------------------------------------------------------------
+# Docker keeps such a container "running" forever and never restarts it for failing its healthcheck.
+reset_store()
+d = FakeDocker()
+d.containers["javis"] = javis_inspect()
+g, clock = new_guard(d)
+g.check()
+
+
+def set_health(status):
+    d.containers["javis"]["State"]["Health"] = {"Status": status}
+
+
+def restarts():
+    return [c for c in d.calls if c[0] == "POST" and c[1].endswith("/restart?t=30")]
+
+
+set_health("starting")
+clock.t += 500
+check("health still starting (booting): left alone", g.check() == "ok" and not restarts())
+set_health("unhealthy")
+check("unhealthy just now: waits (a busy moment can pass)", g.check() == "unhealthy" and not restarts())
+clock.t += 60
+check("still waiting at 60 s", g.check() == "unhealthy" and not restarts())
+set_health("healthy")
+check("healthy again: the wait is forgotten", g.check() == "ok" and g.sick_since is None)
+set_health("unhealthy")
+g.check()
+clock.t += 60
+check("a new unhealthy spell counts from its own start", g.check() == "unhealthy" and not restarts())
+clock.t += 61
+check("unhealthy for 2 minutes: restarted", g.check() == "restarted" and len(restarts()) == 1)
+check("restart gives it 30 s to stop before SIGKILL, on the same container",
+      restarts()[0][1] == "/containers/" + "a" * 64 + "/restart?t=30" and d.containers["javis"]["Id"] == "a" * 64)
+check("nothing created or removed for it", not d.made("/containers/create")
+      and not [c for c in d.calls if c[0] == "DELETE"])
+set_health("unhealthy")
+g.check()
+clock.t += 200
+check("still sick right after a restart: no restart loop", g.check() == "unhealthy-cooldown" and len(restarts()) == 1)
+clock.t += 900
+check("after the cooldown it may restart again", g.check() == "restarted" and len(restarts()) == 2)
+del d.containers["javis"]["State"]["Health"]
+clock.t += 5000
+check("a container without a healthcheck is never restarted for health", g.check() == "ok" and len(restarts()) == 2)
 
 # ------------------------------------------------------------------
 # 5. The real transport: HTTP over the Docker unix socket
