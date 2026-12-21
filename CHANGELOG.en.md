@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.776.0] - 2026-12-21
+### Added
+- **Password links go straight to the person's own Telegram or Zalo.** A user-management pack can now have Javis send an invite or reset link to the private chat that person linked with the owner's bot, so whoever pressed reset never sees the link. If it cannot be sent, no link is made and the old password stays.
+- **A pack can leave a notice in one person's bell.** Only that person sees it, not the owner.
+### Fixed
+- **Background results of other accounts now reach their linked Telegram or Zalo chat.** They were refused because that chat is not on the owner's list, so they only showed in the bell.
+
 ## [0.775.0] - 2026-12-21
 ### Added
 - **An action log and usage per person** for the user management pack: who called which connection, when, allowed or refused, plus each day's turns, tokens and cost. Never the content of chats or what was sent.
