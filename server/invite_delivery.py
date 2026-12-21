@@ -121,7 +121,7 @@ def _language(user_id) -> str:
 
 def _units(text: str, channel: str) -> int:
     """Length as the channel counts it: Telegram counts UTF-16 code units, Zalo characters."""
-    return len(text.encode("utf-16-le")) // 2 if channel == "telegram" else len(text)
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2 if channel == "telegram" else len(text)
 
 
 def _cut(text: str, limit: int, channel: str) -> str:

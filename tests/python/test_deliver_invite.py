@@ -282,6 +282,8 @@ check("10. Telegram: cut to 3900 UTF-16 units", ok and units <= invite_delivery.
       units)
 check("10. ... never through an emoji", body.encode("utf-16-le").decode("utf-16-le") == body
       and all(ord(ch) < 0xD800 or ord(ch) > 0xDFFF for ch in body))
+check("10. ... and a lone surrogate from model output is counted, not raised on",
+      invite_delivery._units("a\ud83d", "telegram") == 2)
 check("10. the note is in the recipient's language", body.endswith("(more, read the full text in the Javis bell)"),
       body[-60:])
 user_prefs.update("lan", {"ui_lang": "vi"})
