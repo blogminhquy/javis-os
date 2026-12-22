@@ -43,7 +43,40 @@ CODE_WAIT_S = 45
 SESSION_MAX_S = 15 * 60
 
 _lock = threading.Lock()
-_S = {"proc": None, "fd": None, "raw": "", "url": "", "token": "", "error": "", "started": 0.0, "code_sent": False}
+# `who` names the sign-in the running command belongs to (2026-12-22): "card" for account 1 on the Models card, the
+# account id for an extra account. Only that sign-in may read the command's output, type into it or stop it, and a new
+# one is refused while it runs: the token it prints signs in to whoever started it.
+_S = {"proc": None, "fd": None, "raw": "", "url": "", "token": "", "error": "", "started": 0.0, "code_sent": False,
+      "who": ""}
+
+
+def _live() -> bool:
+    """A command is running and has not outlived its session."""
+    proc = _S["proc"]
+    return proc is not None and proc.poll() is None and time.time() - _S["started"] <= SESSION_MAX_S
+
+
+def holder() -> str:
+    """`who` of the running command, "" when none runs."""
+    with _lock:
+        return _S["who"] if _S["proc"] is not None else ""
+
+
+def busy_for(who: str = "") -> bool:
+    """Is a command of ANOTHER sign-in running now (a new start for `who` is then refused)."""
+    with _lock:
+        return _live() and _S["who"] != str(who or "")
+
+
+def _busy() -> dict:
+    return {"ok": False, "busy": True, "error": localefmt.chu(
+        "Đang có người khác đăng nhập Claude trên máy này. Đợi vài phút rồi thử lại.",
+        "Someone else is signing in to Claude on this machine. Wait a few minutes and try again.")}
+
+
+def _not_yours() -> dict:
+    return {"ok": False, "error": localefmt.chu("Chưa bắt đầu lấy token (bấm Lấy token trước).",
+                                                "Getting a token has not started (click Get token first).")}
 
 
 def supported() -> bool:
@@ -148,11 +181,14 @@ def _reader(fd: int, proc) -> None:
                     _S["error"] = _tail() or " ".join(low.split())[:300]
 
 
-def stop() -> None:
-    """End the running command, if any, and forget its output (the token included)."""
+def stop(who=None) -> None:
+    """End the running command, if any, and forget its output (the token included). With `who`, only when the command
+    belongs to that sign-in."""
     with _lock:
+        if who is not None and _S["proc"] is not None and _S["who"] != str(who or ""):
+            return
         proc, fd = _S["proc"], _S["fd"]
-        _S.update(proc=None, fd=None, raw="", url="", token="", error="", started=0.0, code_sent=False)
+        _S.update(proc=None, fd=None, raw="", url="", token="", error="", started=0.0, code_sent=False, who="")
     if proc is not None and proc.poll() is None:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
@@ -168,8 +204,9 @@ def stop() -> None:
             pass
 
 
-def start(cli: str, env: dict = None) -> dict:
-    """Run `claude setup-token` and wait for its sign-in link. {ok, url} or {ok: False, error}."""
+def start(cli: str, env: dict = None, who: str = "") -> dict:
+    """Run `claude setup-token` for the sign-in `who` and wait for its sign-in link. {ok, url} or {ok: False, error}.
+    Refused ({busy: True}) while another sign-in's command runs; that command is left alone."""
     if not supported():
         return {"ok": False, "unsupported": True, "error": localefmt.chu(
             "Máy này không chạy được bước lấy token tự động. Mở terminal, gõ claude setup-token, rồi dán token vào đây.",
@@ -178,6 +215,9 @@ def start(cli: str, env: dict = None) -> dict:
     if not cli:
         return {"ok": False, "error": localefmt.chu("Chưa cài Claude Code trên máy chạy Javis.",
                                                     "Claude Code is not installed on the machine running Javis.")}
+    who = str(who or "")
+    if busy_for(who):
+        return _busy()
     stop()
     import fcntl
     import pty
@@ -204,7 +244,19 @@ def start(cli: str, env: dict = None) -> dict:
         return {"ok": False, "error": f"{type(ex).__name__}: {ex}"}
     os.close(slave)
     with _lock:
-        _S.update(proc=proc, fd=master, raw="", url="", token="", error="", started=time.time(), code_sent=False)
+        if _live() and _S["who"] != who:          # another sign-in started meanwhile: this one gives way
+            raced = True
+        else:
+            raced = False
+            _S.update(proc=proc, fd=master, raw="", url="", token="", error="", started=time.time(), code_sent=False,
+                      who=who)
+    if raced:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except Exception:  # noqa: BLE001
+            pass
+        os.close(master)
+        return _busy()
     threading.Thread(target=_reader, args=(master, proc), daemon=True, name="claude-setup-token").start()
     deadline = time.time() + START_WAIT_S
     while time.time() < deadline:
@@ -219,7 +271,7 @@ def start(cli: str, env: dict = None) -> dict:
         if _S["url"] or _S["token"]:
             return {"ok": True, "url": _S["url"], "done": bool(_S["token"])}
         tail = _tail()
-    stop()
+    stop(who)
     if tail:
         return {"ok": False, "error": localefmt.chu("Claude Code không đưa ra link đăng nhập.",
                                                     "Claude Code gave no sign-in link.") + f" ({tail})"}
@@ -232,11 +284,14 @@ def start(cli: str, env: dict = None) -> dict:
         "Wait a minute and try again.")}
 
 
-def send_code(code: str) -> dict:
-    """Type the code the sign-in page showed and wait for the token. {ok, token} or {ok: False, error}."""
+def send_code(code: str, who: str = "") -> dict:
+    """Type the code the sign-in page showed and wait for the token. {ok, token} or {ok: False, error}. Only for the
+    sign-in `who` that started the command."""
     code = "".join(str(code or "").split())
     with _lock:
         proc, fd = _S["proc"], _S["fd"]
+        if proc is not None and _S["who"] != str(who or ""):
+            return _not_yours()
     if proc is None or fd is None:
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu lấy token (bấm Lấy token trước).",
                                                     "Getting a token has not started (click Get token first).")}
@@ -256,6 +311,8 @@ def send_code(code: str) -> dict:
     deadline = time.time() + CODE_WAIT_S
     while time.time() < deadline:
         with _lock:
+            if _S["proc"] is not proc:
+                return _not_yours()
             if _S["token"]:
                 return {"ok": True, "token": _S["token"]}
             if _S["error"]:
@@ -277,12 +334,12 @@ def send_code(code: str) -> dict:
                                                 "Claude gave no token after 45 seconds. Try again with a new link.")}
 
 
-def poll() -> dict:
+def poll(who: str = "") -> dict:
     """The token, when the command finished without a pasted code (a browser on the machine running Javis answers it
-    over localhost), or whether it is still waiting."""
+    over localhost), or whether it is still waiting. Only for the sign-in `who` that started the command."""
     with _lock:
         proc = _S["proc"]
-        if proc is None:
+        if proc is None or _S["who"] != str(who or ""):
             return {"waiting": False}
         if _S["token"]:
             return {"token": _S["token"]}
@@ -296,16 +353,19 @@ def poll() -> dict:
             return {"token": _S["token"]}
         tail = _tail() if ended else ""
     if ended:
-        stop()
+        stop(who)
         return {"ended": True, "error": localefmt.chu("Phiên lấy token đã kết thúc. Bấm Lấy token để lấy link mới.",
                                                       "This token request has ended. Click Get token for a new link.")
                 + (f" ({tail})" if tail else "")}
     return {"waiting": True}
 
 
-def take_token() -> str:
-    """The captured token, once, then the command is stopped and its output forgotten."""
+def take_token(who: str = "") -> str:
+    """The captured token, once, then the command is stopped and its output forgotten. "" for any sign-in but the one
+    `who` that started the command."""
     with _lock:
+        if _S["proc"] is None or _S["who"] != str(who or ""):
+            return ""
         tok = _S["token"]
-    stop()
+    stop(who)
     return tok

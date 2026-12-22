@@ -773,7 +773,21 @@ def login_huong_dan() -> dict:
 # Đây là chỗ Grok làm được thứ Antigravity không làm được: đăng nhập ngay trên dashboard, kể cả
 # khi Javis đang chạy trên VPS không có trình duyệt.
 _LOGIN: dict = {"proc": None, "url": "", "code": "", "loi": "", "bat_dau": 0.0,
-                "log": None, "ma_thoat": None}
+                "log": None, "ma_thoat": None, "who": ""}
+# `who` (2026-12-22): the sign-in the running `grok login` belongs to: "" for account 1 on the Models card, the account
+# id for an extra account. Only that sign-in reads its link and code or stops it, and a new one waits for it to end.
+LOGIN_MAX_S = 15 * 60
+
+
+def login_busy_for(who: str = "") -> bool:
+    """Is a `grok login` of ANOTHER sign-in running now."""
+    proc = _LOGIN.get("proc")
+    return bool(proc and proc.poll() is None and time.time() - float(_LOGIN.get("bat_dau") or 0) <= LOGIN_MAX_S
+                and _LOGIN.get("who", "") != str(who or ""))
+
+
+def login_holder() -> str:
+    return _LOGIN.get("who", "") if _LOGIN.get("proc") is not None else ""
 _URL_RE = None
 _BIMAT_RE = None
 NHAT_KY_TOI_DA = 60      # số dòng CLI giữ lại; đủ để đọc hiểu, không thành bãi rác trong RAM
@@ -872,7 +886,7 @@ def _doc_luong(proc) -> None:
         pass
 
 
-def login_start(cho_giay: float = 30.0, home=None) -> dict:
+def login_start(cho_giay: float = 30.0, home=None, who: str = "") -> dict:
     """Mở `grok login --device-auth`, trả {ok, url, code} để giao diện hiện ra cho người dùng.
 
     Tiến trình được GIỮ LẠI chạy tiếp sau khi hàm này trả về: nó còn phải hỏi máy chủ tới khi
@@ -882,6 +896,11 @@ def login_start(cho_giay: float = 30.0, home=None) -> dict:
     if not cli:
         return {"ok": False, "error": localefmt.chu(f"Chưa cài Grok CLI ({lenh_cai()}).",
                                                     f"Grok CLI is not installed ({lenh_cai()}).")}
+    who = str(who or "")
+    if login_busy_for(who):
+        return {"ok": False, "busy": True, "error": localefmt.chu(
+            "Đang có người khác đăng nhập Grok trên máy này. Đợi vài phút rồi thử lại.",
+            "Someone else is signing in to Grok on this machine. Wait a few minutes and try again.")}
     logout_huy_tien_trinh()
     args = [cli, "login"]
     if co_co("--device-auth", "--device-code"):
@@ -895,7 +914,7 @@ def login_start(cho_giay: float = 30.0, home=None) -> dict:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
     from collections import deque
     _LOGIN.update(proc=proc, url="", code="", loi="", bat_dau=time.time(),
-                  log=deque(maxlen=NHAT_KY_TOI_DA), ma_thoat=None)
+                  log=deque(maxlen=NHAT_KY_TOI_DA), ma_thoat=None, who=who)
     # Ghi luôn lệnh đã chạy: bản CLI không khai `--device-auth` thì Javis chạy `grok login`
     # trần, và hai đường đó hỏng theo hai kiểu khác nhau. Không ghi lại thì đoán mò.
     _ghi_nhat_ky("[Javis chạy] " + " ".join(args[1:]))
@@ -953,14 +972,17 @@ def login_trang_thai(home=None) -> dict:
             "error": loi}
 
 
-def logout_huy_tien_trinh() -> None:
+def logout_huy_tien_trinh(who=None) -> None:
+    """Stop the running `grok login`. With `who`, only when it belongs to that sign-in."""
+    if who is not None and _LOGIN.get("proc") is not None and _LOGIN.get("who", "") != str(who or ""):
+        return
     proc = _LOGIN.get("proc")
     if proc and proc.poll() is None:
         try:
             proc.kill()
         except Exception:
             pass
-    _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0)
+    _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="")
 
 
 def logout() -> dict:
@@ -969,7 +991,7 @@ def logout() -> dict:
     Khác `agy` (không có nút Ngắt vì token nằm trong keyring không đụng được): ở đây CLI có
     lệnh đăng xuất chính chủ, nên nút Ngắt làm đúng việc nó hứa.
     """
-    logout_huy_tien_trinh()
+    logout_huy_tien_trinh("")   # only account 1's own sign-in (2026-12-22)
     cli = find_grok_cli()
     if not cli:
         return {"ok": False, "error": localefmt.chu("Chưa cài Grok CLI.", "Grok CLI is not installed.")}

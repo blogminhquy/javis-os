@@ -66,8 +66,8 @@ _BOX: contextvars.ContextVar = contextvars.ContextVar("javis_ai_account_box", de
 class NoAccount(Exception):
     """The person behind a turn may use no account of the card it would run on."""
 
-    def __init__(self, provider: str = ""):
-        super().__init__(refusal())
+    def __init__(self, provider: str = "", text: str = ""):
+        super().__init__(text or refusal())
         self.provider = provider
 
 
@@ -131,13 +131,53 @@ def put(m: dict, provider, account, who=OWNER, added_at=None) -> dict:
     return dict(entry)
 
 
+_PENDING_REMOVED: list = []    # (provider, account, added_at) dropped in a save not yet written; see flush
+
+
 def drop(m: dict, provider, account) -> Optional[dict]:
-    """Take one account's entry out of `m` (the caller saves settings), and tell the plugin it was removed. Returns
-    the entry it had (None when it had none: then the plugin is still told, with no `added_at`)."""
+    """Take one account's entry out of `m` (the caller saves settings). The plugin is told it was removed at `flush`,
+    once the save is written and no settings lock is held (its hook may read `listing`, which takes that lock, while
+    the plugin holds its own). Returns the entry it had (None when it had none: the plugin is still told, with no
+    `added_at`)."""
     table = m.get(HOLDERS) if isinstance(m, dict) else None
     got = _clean_meta(table.pop(key(provider, account), None)) if isinstance(table, dict) else None
-    call_removed(provider, account, (got or {}).get("added_at") or None)
+    with _lock:
+        _PENDING_REMOVED.append((str(provider), str(account), (got or {}).get("added_at") or None))
     return got
+
+
+def flush() -> None:
+    """Tell the plugin of the removals and owner's additions saved since the last flush. Call it after the save is
+    written, never while holding the settings lock. Never raises."""
+    with _lock:
+        gone = list(_PENDING_REMOVED)
+        _PENDING_REMOVED.clear()
+    for provider, account, added_at in gone:
+        call_removed(provider, account, added_at)
+    flush_added()
+
+
+def merge(m: dict, before, fresh: dict) -> None:
+    """Three-way merge of the holder table for a save that read settings without the lock (settings_set): `before` is
+    the table as that save read it, `fresh` the model section on disk now, `m` the model section about to be written.
+    What this save changed wins; what changed on disk meanwhile (a sign-in stamped, an entry dropped) is kept, so a
+    stamp is never lost to a stale page. The caller holds the settings lock and writes right after."""
+    if not isinstance(m, dict):
+        return
+    before = before if isinstance(before, dict) else {}
+    now = (fresh or {}).get(HOLDERS) if isinstance(fresh, dict) else None
+    now = now if isinstance(now, dict) else {}
+    mine = m.get(HOLDERS) if isinstance(m.get(HOLDERS), dict) else {}
+    out = dict(mine)
+    for k in set(before) | set(now) | set(mine):
+        b, n, x = before.get(k), now.get(k), mine.get(k)
+        if x != b:
+            continue                    # this save changed it: keep its value
+        if n is None:
+            out.pop(k, None)            # dropped on disk meanwhile
+        else:
+            out[k] = n                  # stamped on disk meanwhile (or unchanged)
+    m[HOLDERS] = out
 
 
 _PENDING: list = []      # (provider, account) the owner added in a save not yet written; see flush_added
@@ -246,6 +286,30 @@ def keep(m, provider, accs, user=None) -> list:
     return [a for a in accs if allowed(m, provider, a.get("id"), who)]
 
 
+def member_turn() -> bool:
+    """Is the code running now a person's turn (not the owner's, not shared work)."""
+    return acting() not in ("", OWNER)
+
+
+def chatgpt_creds() -> dict:
+    """ChatGPT credentials of a direct HTTP call (Responses, image making, image reading): account 1, as before, for the
+    owner and shared work; for a person's turn the ChatGPT account that person may use now, {} when there is none
+    (2026-12-22). {} also when the card is paused for this person (plan_ban)."""
+    import openai_oauth
+    import plan_accounts
+    if not member_turn():
+        return openai_oauth.valid_creds() or {}
+    try:
+        m = cfgmod.read_settings().get("model") or {}
+        aid = plan_accounts.current(m, "openai-oauth")
+        if not keep(m, "openai-oauth", [{"id": aid}]):
+            return {}
+    except Exception:  # noqa: BLE001 - NoAccount, or anything else: a person never falls back to account 1
+        return {}
+    note("openai-oauth", aid)
+    return (openai_oauth.valid_creds_for(aid) if aid != plan_accounts.MAIN else openai_oauth.valid_creds()) or {}
+
+
 # ---------------------------------------------------------------- the list the plugin reads
 
 def _connected(settings) -> set:
@@ -351,6 +415,7 @@ def remove(provider, account) -> bool:
             else:
                 return False
             cfgmod.write_settings(cfg)
+        flush()
         return True
     except Exception as e:  # noqa: BLE001
         print(f"[ai accounts] remove {provider}|{account}: {type(e).__name__}: {e}", file=sys.stderr)
@@ -366,6 +431,7 @@ def forget_main(provider) -> None:
             m = cfg.setdefault("model", {})
             drop(m, provider, MAIN)
             cfgmod.write_settings(cfg)
+        flush()
     except Exception as e:  # noqa: BLE001
         print(f"[ai accounts] forget {provider}: {type(e).__name__}: {e}", file=sys.stderr)
 
@@ -485,7 +551,8 @@ def notify_owner(title, text, path="", source="") -> dict:
 def track():
     """Start counting the account of a person's turn (usage_store reads `current_key`). Returns the token for
     `untrack`."""
-    return _BOX.set({"key": ""})
+    import uuid
+    return _BOX.set({"key": "", "turn": uuid.uuid4().hex[:16]})
 
 
 def untrack(token) -> None:
@@ -505,3 +572,9 @@ def note(provider, account) -> None:
 def current_key() -> str:
     box = _BOX.get()
     return box.get("key", "") if isinstance(box, dict) else ""
+
+
+def current_turn() -> str:
+    """Id of the person's turn being tracked, so its usage counts one turn per account however many calls it made."""
+    box = _BOX.get()
+    return box.get("turn", "") if isinstance(box, dict) else ""

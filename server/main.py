@@ -4456,8 +4456,16 @@ def _ai_card_open(mcfg, prov) -> bool:
 
 
 def _member_account_refusal(mcfg, prov) -> str:
-    """Why a person's turn cannot run on `prov`: no AI account of it is for this person. "" when one is."""
-    return "" if _ai_card_open(mcfg, prov) else ai_accounts.refusal()
+    """Why a person's turn cannot run on `prov`: no AI account of it is for this person, or the card is paused and none
+    of its locked accounts is (plan_ban). "" when one is."""
+    if _ai_card_open(mcfg, prov):
+        return ""
+    try:
+        if prov in plan_accounts.KIND and plan_accounts.in_use(prov):
+            plan_accounts.current(mcfg or {}, prov)
+    except ai_accounts.NoAccount as e:
+        return str(e) or ai_accounts.refusal()
+    return ai_accounts.refusal()
 
 
 def _route_ready(mcfg, prov) -> bool:
@@ -4672,8 +4680,10 @@ def _plan_account_apply(engine, provider: str, mcfg=None) -> str:
         aid = plan_accounts.apply(engine, provider, m)
     except ai_accounts.NoAccount:
         raise          # a person with no account of this card: never account 1, which is the owner's
-    except Exception as e:  # noqa: BLE001 - choosing an account must never stop a chat turn
+    except Exception as e:  # noqa: BLE001 - choosing an account must never stop the owner's chat turn
         print(f"[plan accounts] {provider}: {type(e).__name__}: {e}", file=sys.stderr)
+        if ai_accounts.acting() not in ("", ai_accounts.OWNER):
+            raise ai_accounts.NoAccount(provider) from e   # a person's turn never falls back to the owner's account 1
         aid = plan_accounts.MAIN
     _PLAN_ACCOUNT_LAST[provider] = aid
     return aid
@@ -6198,6 +6208,7 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
             yield ev
         return
     home = tuple(home)
+    ai_accounts.note("grok-cli", plan_accounts.MAIN)   # this path runs on account 1 only: its usage counts there
     g = grok_cli.GrokCLI(cwd=folder, tag=tag, model=model or None,
                          instructions=str(sys_txt or "") + _GROK_GRANTED_RULE)
     g.mode = "suggest"
@@ -6398,16 +6409,8 @@ async def _drop_file_after(stream, path):
 
 def _openai_creds_for_turn() -> dict:
     """ChatGPT credentials of a Responses API call: account 1, as before, for the owner and shared work; for a
-    person's turn, the ChatGPT account that person may use (ai_accounts.py, 2026-12-22), and none when there is none."""
-    who = ai_accounts.acting()
-    if not who or who == identity.OWNER_ID:
-        return openai_oauth.valid_creds() or {}
-    try:
-        aid = plan_accounts.current(cfgmod.read_settings().get("model") or {}, "openai-oauth")
-    except ai_accounts.NoAccount:
-        return {}
-    ai_accounts.note("openai-oauth", aid)
-    return (openai_oauth.valid_creds_for(aid) if aid != plan_accounts.MAIN else openai_oauth.valid_creds()) or {}
+    person's turn, the ChatGPT account that person may use (ai_accounts.chatgpt_creds), and none when there is none."""
+    return ai_accounts.chatgpt_creds()
 
 
 def _api_stream_goc(prov, key, model, messages, reasoning="off"):
@@ -8638,15 +8641,67 @@ def grok_status():
 # Claude Code through `claude setup-token` (a link, then a code pasted back; since 2026-11-22 a long-lived token kept in
 # the account's folder). One sign-in runs at a time.
 _PLAN_LOGIN: dict = {}
+# 2026-12-22 (ai_accounts.py): a sign-in may be a member's. Every entry records its holder, the card it is for, and
+# whether it made the account's folder; it lives PLAN_LOGIN_MAX_S at most, and a member has one at a time.
+PLAN_LOGIN_MAX_S = 20 * 60
+_PLAN_ID_RE = re.compile(r"acc_[0-9a-f]{6,40}")
 
 
-def _plan_login_ok(provider: str, account_id: str) -> dict:
+def _plan_login_entry(aid: str):
+    """The live entry of the sign-in `aid`, None when there is none (an expired one is dropped with its folder)."""
+    _plan_login_expire()
+    return _PLAN_LOGIN.get(aid)
+
+
+def _plan_login_expire(now: float = None) -> None:
+    """Drop sign-ins older than PLAN_LOGIN_MAX_S, and the folders they made for an account that was never added."""
+    now = time.time() if now is None else now
+    for aid, p in list(_PLAN_LOGIN.items()):
+        if now - float((p or {}).get("ts") or 0) > PLAN_LOGIN_MAX_S:
+            if _PLAN_LOGIN.pop(aid, None) is not None:
+                _plan_login_drop_folder(p, aid)
+
+
+def _plan_login_drop_folder(p: dict, aid: str) -> None:
+    """Remove the folder a sign-in made, only when it made it and no card lists the account."""
+    if not (p or {}).get("made"):
+        return
+    try:
+        m = cfgmod.read_settings().get("model") or {}
+        if any(aid == a["id"] for prov in plan_accounts.KIND for a in plan_accounts.accounts(m, prov)):
+            return
+        plan_accounts.remove_folder(p.get("provider") or "", aid)
+    except Exception as e:  # noqa: BLE001
+        print(f"[plan accounts] drop folder {aid}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _plan_id_taken(aid: str) -> bool:
+    """Is `aid` an account of any card, a sign-in in progress, or a folder already there."""
+    if aid in _PLAN_LOGIN or (plan_accounts.root() / aid).exists():
+        return True
+    m = cfgmod.read_settings().get("model") or {}
+    return any(aid == a["id"] for prov in plan_accounts.KIND for a in plan_accounts.accounts(m, prov))
+
+
+def _plan_new_id() -> str:
+    for _ in range(20):
+        aid = model_routing.new_account_id()
+        if _PLAN_ID_RE.fullmatch(aid) and not _plan_id_taken(aid):
+            return aid
+    raise RuntimeError("no free account id")
+
+
+def _plan_login_ok(provider: str, account_id: str, entry: dict) -> dict:
     """Finish an extra account's sign-in: remember it, put it at the end of the card's list.
 
-    2026-12-22 (ai_accounts.py): the account is held by whoever started the sign-in. A new sign-in is written with its
-    holder and a new `added_at` in the same save as the account itself, so no turn ever sees it as the owner's; then
-    the plugin's `added` hears of it, and a person's sign-in it refuses is removed again."""
-    p = _PLAN_LOGIN.pop(account_id, None) or {}
+    2026-12-22 (ai_accounts.py): `entry` is the sign-in's record as the caller read it before any wait; the account is
+    held by `entry["holder"]`. Only the caller that takes the record out of _PLAN_LOGIN finishes it: a second finish
+    (two polls, a poll and a code) answers "done" and writes nothing. A new sign-in is written with its holder and a
+    new `added_at` in the same save as the account itself, so no turn ever sees it as the owner's; then the plugin's
+    `added` hears of it, and a person's sign-in it refuses is removed again."""
+    if _PLAN_LOGIN.get(account_id) is not entry or _PLAN_LOGIN.pop(account_id, None) is None:
+        return {"ok": True, "connected": True, "account_id": account_id, "already": True}
+    p = entry or {}
     holder = p.get("holder") or identity.OWNER_ID
     folder = plan_accounts.home(provider, account_id)
     plan_accounts.mark_signed_in(provider, folder)
@@ -8669,35 +8724,70 @@ def _plan_login_ok(provider: str, account_id: str) -> dict:
 
 
 def _plan_login_who(request: Request, prov: str, account_id: str = ""):
-    """(holder, refusal) of a sign-in on the Models page (2026-12-22, ai_accounts.py). The owner signs in its own
-    accounts, as always. Another account signs in one of its own only while a plugin runs AI accounts for staff
-    (ai_accounts.ready), the provider says yes to `add`, and the card is not Antigravity; a sign-in again names one of
-    its own accounts. `refusal` is a response to return, None when the sign-in may go on."""
+    """(holder, account id, refusal) of a sign-in on the Models page (2026-12-22, ai_accounts.py).
+
+    The owner signs in its own accounts, as always. Another account signs in one of its own only while a plugin runs
+    AI accounts for staff (ai_accounts.ready), the provider says yes to `add`, and the card is not Antigravity.
+    `account_id` signs an account in again only when it is, exactly, an account of this card held by the requester;
+    anything else gets a new id, never a folder another card or another person uses. `refusal` is a response to
+    return, None when the sign-in may go on."""
     who = identity.of(request)
     uid = who.user_id if who is not None and who.known else ""
     if not uid:
-        return "", JSONResponse({"ok": False, "error": "forbidden"}, 403)
-    no = JSONResponse({"ok": False, "error": localefmt.chu(
-        "Bạn chưa được tự thêm tài khoản AI ở thẻ này. Nhờ chủ máy cấp quyền.",
-        "You may not add your own AI account on this card. Ask the owner.")}, 403)
+        return "", "", JSONResponse({"ok": False, "error": "forbidden"}, 403)
     if not who.is_owner:
         if prov in ai_accounts.NO_MEMBER_SIGNIN or not ai_accounts.ready() \
                 or not access.ai_account_allowed(who, "add", provider=prov):
-            return uid, no
-    if account_id:
+            return uid, "", JSONResponse({"ok": False, "error": localefmt.chu(
+                "Bạn chưa được tự thêm tài khoản AI ở thẻ này. Nhờ chủ máy cấp quyền.",
+                "You may not add your own AI account on this card. Ask the owner.")}, 403)
+    aid = str(account_id or "")
+    _plan_login_expire()
+    p0 = _PLAN_LOGIN.get(aid) if aid else None
+    if p0 is not None and p0.get("holder") == uid and p0.get("provider") == prov:
+        return uid, aid, None           # the requester's own sign-in still pending: started again under its id
+    if not who.is_owner:
+        if any((p or {}).get("holder") == uid for p in _PLAN_LOGIN.values()):
+            return uid, "", JSONResponse({"ok": False, "busy": True, "error": localefmt.chu(
+                "Bạn đang đăng nhập một tài khoản khác. Xong hoặc huỷ nó trước đã.",
+                "You are already signing in another account. Finish or cancel it first.")}, 409)
+    if aid:
         m = cfgmod.read_settings().get("model") or {}
-        if any(a["id"] == account_id for a in plan_accounts.accounts(m, prov)) \
-                and ai_accounts.holder(m, prov, account_id) != uid:
-            return uid, no
-    return uid, None
+        # Exactly an account of this card, and an id its folder keeps as it is (plan_accounts.home cleans and cuts).
+        listed = aid != plan_accounts.MAIN and any(a["id"] == aid for a in plan_accounts.accounts(m, prov)) \
+            and "".join(c for c in aid if c.isalnum() or c in "_-")[:40] == aid
+        if listed and ai_accounts.holder(m, prov, aid) == uid:
+            return uid, aid, None
+        if listed and who.is_owner:
+            # The owner may not sign in again an account someone else holds: that person signs it in.
+            return uid, "", JSONResponse({"ok": False, "error": localefmt.chu(
+                "Tài khoản này do một người trong nhóm tự thêm, nên chỉ người đó đăng nhập lại được.",
+                "Someone on your team added this account, so only they can sign it in again.")}, 403)
+    return uid, _plan_new_id(), None
 
 
 def _plan_login_mine(request: Request, aid: str) -> bool:
-    """May the requester go on with (or stop) the sign-in `aid`: the one who started it, or the owner."""
+    """May the requester go on with (or stop) the sign-in `aid`: only the one who started it."""
     who = identity.of(request)
     if who is None or not who.known:
         return False
-    return who.is_owner or (_PLAN_LOGIN.get(aid) or {}).get("holder") == who.user_id
+    p = _plan_login_entry(aid)
+    return p is not None and p.get("holder") == who.user_id
+
+
+def _claude_ui_busy(who: str) -> bool:
+    """Is a `claude auth login` of ANOTHER sign-in running (claude_cli keeps one at a time)."""
+    try:
+        proc = claude_cli._LOGIN.get("proc")
+        return bool(proc and proc.poll() is None and claude_cli._LOGIN.get("javis_who", "") != str(who or ""))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _signin_busy() -> JSONResponse:
+    return JSONResponse({"ok": False, "busy": True, "error": localefmt.chu(
+        "Đang có người khác đăng nhập trên thẻ này. Đợi vài phút rồi thử lại.",
+        "Someone else is signing in on this card. Wait a few minutes and try again.")}, 409)
 
 
 @app.get("/me/ai-accounts")
@@ -8750,7 +8840,8 @@ def _plan_login_fresh(provider: str, account_id: str, folder) -> bool:
 
 @app.post("/plan-accounts/login-start")
 async def plan_account_login_start(request: Request):
-    """Start signing in an extra account. Body {provider, label, account_id?}; account_id re-signs an account."""
+    """Start signing in an extra account. Body {provider, label, choice?, account_id?}; account_id signs in again an
+    account of this card the requester holds (anything else gets a new id)."""
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -8759,31 +8850,40 @@ async def plan_account_login_start(request: Request):
     if not plan_accounts.supported(prov):
         return JSONResponse({"ok": False, "error": localefmt.chu("Thẻ này không thêm được tài khoản.",
                                                                  "This card cannot hold another account.")}, 400)
-    aid = str(body.get("account_id") or "") or model_routing.new_account_id()
-    if aid == plan_accounts.MAIN:
+    if str(body.get("account_id") or "") == plan_accounts.MAIN:
         return JSONResponse({"ok": False, "error": localefmt.chu("Tài khoản 1 đăng nhập ở phần trên của thẻ.",
                                                                  "Account 1 signs in at the top of the card.")}, 400)
-    holder, no = _plan_login_who(request, prov, str(body.get("account_id") or ""))
+    holder, aid, no = _plan_login_who(request, prov, str(body.get("account_id") or ""))
     if no is not None:
         return no
-    if aid in _PLAN_LOGIN and (_PLAN_LOGIN[aid] or {}).get("holder") not in (None, holder):
-        return JSONResponse({"ok": False, "error": "forbidden"}, 403)
+    kind = plan_accounts.KIND[prov]
+    if (kind == "claude" and (claude_setup_token.busy_for(aid) or _claude_ui_busy(aid))) \
+            or (kind == "grok" and grok_cli.login_busy_for(aid)):
+        return _signin_busy()
     choice = body.get("choice") if isinstance(body.get("choice"), dict) else {}
     ready = {}
-    if plan_accounts.KIND[prov] == "claude":
+    if kind == "claude":
         # 2026-11-30: before the account's folder is made, so a sign-in that waits for `claude update` (the page asks
         # again every few seconds) leaves nothing behind. Strict where it will be `claude auth login` (no pty).
         ready = await asyncio.to_thread(_claude_signin_ready, not claude_setup_token.supported())
         if not ready.get("ok"):
             return ready
+    made = not (plan_accounts.root() / aid).exists() or bool((_PLAN_LOGIN.get(aid) or {}).get("made"))
     folder = plan_accounts.home(prov, aid)
     if not folder:
         return JSONResponse({"ok": False, "error": localefmt.chu("Không tạo được thư mục cho tài khoản.",
                                                                  "Could not create the account's folder.")}, 500)
     plan_accounts.prepare(prov, folder)
-    _PLAN_LOGIN[aid] = {"provider": prov, "label": str(body.get("label") or choice.get("name") or "")[:60],
-                        "ts": time.time(), "holder": holder, "choice": choice}
-    kind = plan_accounts.KIND[prov]
+    entry = {"provider": prov, "label": str(body.get("label") or choice.get("name") or "")[:60],
+             "ts": time.time(), "holder": holder, "choice": choice, "made": made}
+    _PLAN_LOGIN[aid] = entry
+
+    def failed(d):
+        if _PLAN_LOGIN.get(aid) is entry:
+            _PLAN_LOGIN.pop(aid, None)
+            _plan_login_drop_folder(entry, aid)
+        return d
+
     if kind == "agy":
         # agy signs in on a keyboard screen in a terminal, so the page gives the command to paste into Javis's
         # Terminal page (same user as Javis): agy with this account's HOME and file storage.
@@ -8795,28 +8895,30 @@ async def plan_account_login_start(request: Request):
         try:
             d = await asyncio.to_thread(openai_oauth.start_device_for, aid)
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": str(e)}
+            return failed({"ok": False, "error": str(e)})
         return {"ok": True, "account_id": aid, "url": d.get("verification_uri", ""), "code": d.get("user_code", ""),
                 "needs_code": False}
     if kind == "grok":
-        d = await asyncio.to_thread(grok_cli.login_start, 30.0, folder)
+        d = await asyncio.to_thread(grok_cli.login_start, 30.0, folder, aid)
         if not d.get("ok"):
-            return d
+            return failed(d)
         if d.get("xong") and _plan_login_fresh(prov, aid, folder):
-            return _plan_login_ok(prov, aid)
+            return _plan_login_ok(prov, aid, entry)
         return {"ok": True, "account_id": aid, "url": d.get("url", ""), "code": d.get("code", ""), "needs_code": False}
     # Claude Code (2026-11-22): a long-lived token from `claude setup-token`, like account 1, so the account is never
     # signed out midway. The command runs with the account's folder; the token is kept in that folder.
     # 2026-11-30: where `setup-token` cannot run from here (Windows: no pseudo-terminal) the account signs in with
     # `claude auth login` into its folder, as before 2026-11-22, instead of failing.
     if claude_setup_token.supported():
-        d = await asyncio.to_thread(claude_setup_token.start, find_claude_cli(), plan_accounts.env_for(prov, folder))
+        d = await asyncio.to_thread(claude_setup_token.start, find_claude_cli(), plan_accounts.env_for(prov, folder),
+                                    aid)
     else:
-        _PLAN_LOGIN[aid]["via"] = "login"
+        entry["via"] = "login"
         d = await asyncio.to_thread(auth_login_ui_start, plan_accounts.env_for(prov, folder))
+        if d.get("ok"):
+            claude_cli._LOGIN["javis_who"] = aid
     if not d.get("ok"):
-        _PLAN_LOGIN.pop(aid, None)
-        return d
+        return failed(d)
     return _claude_signin_started({"ok": True, "account_id": aid, "url": d.get("url", ""), "code": "",
                                    "needs_code": True}, ready)
 
@@ -8827,15 +8929,15 @@ def _plan_claude_via_login(aid: str) -> bool:
     return (_PLAN_LOGIN.get(aid) or {}).get("via") == "login"
 
 
-def _plan_claude_token_done(prov: str, aid: str, token: str) -> dict:
+def _plan_claude_token_done(prov: str, aid: str, token: str, entry: dict) -> dict:
     """An extra Claude account's `setup-token` printed its token: keep it in the account's folder, finish the sign-in."""
     folder = plan_accounts.home(prov, aid)
     if not claude_auth.valid_token(token) or not plan_accounts.save_claude_token(folder, claude_auth.clean_token(token)):
         return {"ok": False, "error": localefmt.chu("Không lưu được token của tài khoản này.",
                                                     "Could not save this account's token.")}
-    claude_setup_token.stop()
+    claude_setup_token.stop(aid)
     warm_pool.POOL.drop_kind("claude")   # a warm `claude` keeps the credentials it started with
-    return _plan_login_ok(prov, aid)
+    return _plan_login_ok(prov, aid, entry)
 
 
 @app.post("/plan-accounts/login-code")
@@ -8846,23 +8948,27 @@ async def plan_account_login_code(request: Request):
     except Exception:  # noqa: BLE001
         body = {}
     prov, aid = str(body.get("provider") or ""), str(body.get("account_id") or "")
-    if prov != "anthropic-cli" or aid not in _PLAN_LOGIN or not _plan_login_mine(request, aid):
+    entry = _plan_login_entry(aid)
+    if prov != "anthropic-cli" or entry is None or entry.get("provider") != prov or not _plan_login_mine(request, aid):
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
-    if _plan_claude_via_login(aid):
+    if entry.get("via") == "login":
+        if claude_cli._LOGIN.get("javis_who", "") != aid:
+            return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
         d = await asyncio.to_thread(auth_login_ui_code, str(body.get("code") or ""))
         if d.get("ok") and _plan_login_fresh(prov, aid, plan_accounts.home(prov, aid)):
-            return _plan_login_ok(prov, aid)
+            return _plan_login_ok(prov, aid, entry)
         return {"ok": False, "error": d.get("error") or localefmt.chu("Đăng nhập chưa xong.", "Sign-in not finished.")}
-    d = await asyncio.to_thread(claude_setup_token.send_code, str(body.get("code") or ""))
+    d = await asyncio.to_thread(claude_setup_token.send_code, str(body.get("code") or ""), aid)
     if d.get("ok"):
-        return _plan_claude_token_done(prov, aid, claude_setup_token.take_token() or d.get("token") or "")
+        return _plan_claude_token_done(prov, aid, claude_setup_token.take_token(aid) or d.get("token") or "", entry)
     return {"ok": False, "error": d.get("error") or localefmt.chu("Đăng nhập chưa xong.", "Sign-in not finished.")}
 
 
 @app.get("/plan-accounts/login-poll")
 async def plan_account_login_poll(request: Request, provider: str = "", account_id: str = ""):
     """Has the extra account finished signing in? ChatGPT and Grok finish on the web, without a code."""
-    if not plan_accounts.supported(provider) or account_id not in _PLAN_LOGIN \
+    entry = _plan_login_entry(account_id)
+    if not plan_accounts.supported(provider) or entry is None or entry.get("provider") != provider \
             or not _plan_login_mine(request, account_id):
         return {"ok": False, "connected": False,
                 "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
@@ -8871,29 +8977,34 @@ async def plan_account_login_poll(request: Request, provider: str = "", account_
     if kind == "codex":
         d = await asyncio.to_thread(openai_oauth.poll_for, account_id, folder)
         if d.get("status") == "connected":
-            return _plan_login_ok(provider, account_id)
+            return _plan_login_ok(provider, account_id, entry)
         return {"ok": d.get("status") != "error", "connected": False, "error": d.get("error", "")}
     if kind == "grok":
+        if grok_cli.login_holder() != account_id:
+            return {"ok": True, "connected": False}
         d = await asyncio.to_thread(grok_cli.login_trang_thai, folder)
         if d.get("connected") and _plan_login_fresh(provider, account_id, folder):
-            return _plan_login_ok(provider, account_id)
+            return _plan_login_ok(provider, account_id, entry)
         return {"ok": True, "connected": False, "error": "" if d.get("dang_cho") else d.get("error", "")}
     if kind == "agy":
         if plan_accounts.agy_token_file(folder) and _plan_login_fresh(provider, account_id, folder):
-            return _plan_login_ok(provider, account_id)
+            return _plan_login_ok(provider, account_id, entry)
         return {"ok": True, "connected": False}
-    if _plan_claude_via_login(account_id):
+    if entry.get("via") == "login":
         # `claude auth login` into the account's folder (Windows): a browser on this machine finishes it without a code.
+        if claude_cli._LOGIN.get("javis_who", "") != account_id:
+            return {"ok": True, "connected": False}
         d = await asyncio.to_thread(claude_cli.auth_login_ui_poll)
         if d.get("connected") and _plan_login_fresh(provider, account_id, folder):
-            return _plan_login_ok(provider, account_id)
+            return _plan_login_ok(provider, account_id, entry)
         if d.get("ended"):
             return {"ok": False, "connected": False, "error": d.get("error", "")}
         return {"ok": True, "connected": False}
     # Claude: a browser on the machine running Javis finishes `setup-token` without a code; its token is kept then.
-    d = await asyncio.to_thread(claude_setup_token.poll)
+    d = await asyncio.to_thread(claude_setup_token.poll, account_id)
     if d.get("token"):
-        return _plan_claude_token_done(provider, account_id, claude_setup_token.take_token() or d["token"])
+        return _plan_claude_token_done(provider, account_id, claude_setup_token.take_token(account_id) or d["token"],
+                                       entry)
     if d.get("ended"):
         return {"ok": False, "connected": False, "error": d.get("error", "")}
     return {"ok": True, "connected": False}
@@ -8901,24 +9012,25 @@ async def plan_account_login_poll(request: Request, provider: str = "", account_
 
 @app.post("/plan-accounts/login-cancel")
 async def plan_account_login_cancel(request: Request):
-    """Stop a sign-in that was started and not finished; a never-finished account's empty folder goes too."""
+    """Stop a sign-in that was started and not finished: only the requester's own, only its own process, and only the
+    folder that sign-in made for an account no card lists."""
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
         body = {}
-    prov, aid = str(body.get("provider") or ""), str(body.get("account_id") or "")
+    aid = str(body.get("account_id") or "")
     p = _PLAN_LOGIN.pop(aid, None) if _plan_login_mine(request, aid) else None
-    if p and plan_accounts.supported(prov):
-        m = cfgmod.read_settings().get("model") or {}
-        if not any(a["id"] == aid for a in plan_accounts.accounts(m, prov)):
-            plan_accounts.remove_folder(prov, aid)
-        if plan_accounts.KIND[prov] == "grok":
-            grok_cli.logout_huy_tien_trinh()
-        elif plan_accounts.KIND[prov] == "claude":
-            claude_setup_token.stop()
+    if p:
+        prov = p.get("provider") or ""
+        _plan_login_drop_folder(p, aid)
+        kind = plan_accounts.KIND.get(prov)
+        if kind == "grok":
+            grok_cli.logout_huy_tien_trinh(aid)
+        elif kind == "claude":
+            claude_setup_token.stop(aid)
             try:
                 proc = claude_cli._LOGIN.get("proc")
-                if proc and proc.poll() is None:
+                if proc and proc.poll() is None and claude_cli._LOGIN.get("javis_who", "") == aid:
                     claude_cli._kill_tree(proc)
             except Exception:  # noqa: BLE001
                 pass
@@ -8946,6 +9058,11 @@ _GROK_MAIN_LOGIN_PENDING = False
 def grok_login_poll():
     """Bước 2: vòng đăng nhập tới đâu rồi. Giao diện hỏi lặp lại cái này sau login-start."""
     global _GROK_MAIN_LOGIN_PENDING
+    if grok_cli.login_holder():
+        # 2026-12-22: the `grok login` running is an extra account's (maybe a member's): its link and code are not
+        # this card's to show.
+        return {"connected": bool(grok_cli.auth_status().get("connected")), "dang_cho": False, "url": "", "code": "",
+                "error": ""}
     d = grok_cli.login_trang_thai()
     if d.get("connected") and _GROK_MAIN_LOGIN_PENDING:
         _GROK_MAIN_LOGIN_PENDING = False
@@ -9110,12 +9227,19 @@ def claude_login_start():
     ready = _claude_signin_ready(strict=True)
     if not ready.get("ok"):
         return ready
-    return _claude_signin_started(auth_login_ui_start(), ready)
+    if _claude_ui_busy(""):
+        return _signin_busy()
+    d = auth_login_ui_start()
+    if d.get("ok"):
+        claude_cli._LOGIN["javis_who"] = ""
+    return _claude_signin_started(d, ready)
 
 
 @app.post("/claude/login-code")
 def claude_login_code(code: str = Form("")):
     """Nhận code user dán sau khi mở link đăng nhập."""
+    if claude_cli._LOGIN.get("javis_who", ""):
+        return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
     d = auth_login_ui_code(code)
     if d.get("ok"):
         _claude_main_signed_in()
@@ -9143,7 +9267,7 @@ def claude_login_poll():
     """Has the sign-in from /claude/login-start finished without a code? On a machine with a browser the CLI opens
     the sign-in itself and gets the answer over localhost; the web page then only says "You're all set up" and shows
     no code to paste (owner report 02/11/2026). The card asks here every few seconds while it shows the code box."""
-    if (claude_cli._LOGIN.get("env") or {}).get("CLAUDE_CONFIG_DIR"):
+    if (claude_cli._LOGIN.get("env") or {}).get("CLAUDE_CONFIG_DIR") or claude_cli._LOGIN.get("javis_who", ""):
         return {"ok": True, "waiting": False, "connected": False}   # an extra account's sign-in, polled elsewhere
     d = claude_cli.auth_login_ui_poll()
     if d.get("connected") and not claude_cli._LOGIN.get("finalized"):
@@ -9273,7 +9397,7 @@ def claude_token_save(token: str = Form("")):
 
 def _claude_token_forget() -> bool:
     """Forget the long-lived token and leave token mode. True when there was one."""
-    claude_setup_token.stop()
+    claude_setup_token.stop("")     # account 1's own command only, never a sign-in of an extra account
     cfg = cfgmod.read_settings()
     m = cfg.setdefault("model", {})
     had = bool(m.get("claude_oauth_token"))
@@ -10303,6 +10427,8 @@ def _routing_view(mcfg, providers) -> dict:
 @app.post("/settings")
 async def settings_set(section: str = Form(...), data: str = Form("{}")):
     cfg = cfgmod.read_settings()
+    # 2026-12-22: the holder table as read now, so the write below keeps a stamp made meanwhile (ai_accounts.merge).
+    held_before = json.loads(json.dumps((cfg.get("model") or {}).get(ai_accounts.HOLDERS) or {}))
     try:
         patch = json.loads(data)
     except json.JSONDecodeError:
@@ -10758,9 +10884,14 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     else:
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
-    cfgmod.write_settings(cfg)
     if section == "model":
-        await asyncio.to_thread(ai_accounts.flush_added)   # 2026-12-22: the plugin hears of keys added just now
+        with cfgmod._SETTINGS_LOCK:
+            ai_accounts.merge(cfg.setdefault("model", {}), held_before, cfgmod.read_settings().get("model") or {})
+            cfgmod.write_settings(cfg)
+    else:
+        cfgmod.write_settings(cfg)
+    if section == "model":
+        await asyncio.to_thread(ai_accounts.flush)   # 2026-12-22: the plugin hears of keys added or removed just now
     if section == "general" and "install_ping" in patch:
         import install_ping
         install_ping.forget()   # the next activity reads the new switch, not a remembered "off"
@@ -34066,7 +34197,7 @@ async def _mat_muon_stream(prov, model, messages):
     signed in answers with a short "Not logged in" text instead of an error; that is turned into an error so it is never taken
     for a description of the photo."""
     if prov == "openai-oauth" and model == image_vision.VISION_MODEL:
-        creds = openai_oauth.valid_creds() or {}
+        creds = _openai_creds_for_turn()
         inner = engine.openai_responses_stream(creds.get("access_token", ""), creds.get("account_id", ""), model, messages, "off")
     else:
         inner = _api_stream(prov, aux_engine.api_key_for(prov), model, messages, "off")
@@ -43537,6 +43668,7 @@ async def plan_limits_use(provider: str = Form(...), account: str = Form(...)):
     else:
         return JSONResponse({"ok": False, "error": "provider"}, status_code=400)
     cfgmod.write_settings(cfg)
+    ai_accounts.flush()
     model_routing.clear_rest(pid, aid)
     _clear_pin_limit(pid, lift_lock=False)
     return {"ok": True, "provider": pid, "account": aid}

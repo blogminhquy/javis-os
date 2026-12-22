@@ -226,8 +226,12 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
     stop = plan_ban.refusal("openai-oauth")
     if stop:
         return {"ok": False, "error": stop}   # 2026-12-09: the card is paused after a lock; account 1 is not asked
-    creds = openai_oauth.valid_creds()
+    import ai_accounts
+    # 2026-12-22: a person's turn reads with that person's own ChatGPT account (ai_accounts.py), never account 1 by default
+    creds = ai_accounts.chatgpt_creds() if ai_accounts.member_turn() else openai_oauth.valid_creds()
     if not creds or not creds.get("access_token"):
+        if ai_accounts.member_turn():
+            return {"ok": False, "error": ai_accounts.refusal()}
         return {"ok": False, "error": not_connected_reason()}
     # Read every file BEFORE spending a network call: a wrong path is reported by name, not as a vague model answer.
     data_urls = []

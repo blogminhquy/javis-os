@@ -339,6 +339,7 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
     """Write the account list (order, label, on/off). Only accounts named in `removed` are deleted (with their login
     folder); one merely missing from `items`, as from a page drawn before it signed in, stays at the end of the list.
     Account 1 cannot be removed."""
+    import ai_accounts
     old = accounts(m, provider)
     before = {a["id"] for a in old}
     gone_ids = {str(x) for x in (removed or []) if str(x) != MAIN} & before
@@ -350,7 +351,11 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
         if aid not in before or aid in seen or aid in gone_ids:
             continue
         seen.add(aid)
-        clean.append({"id": aid, "label": str(a.get("label") or "")[:60], "enabled": a.get("enabled") is not False})
+        label = str(a.get("label") or "")[:60]
+        if ai_accounts.holder(m, provider, aid) != ai_accounts.OWNER:
+            # The page never shows the label of an account someone else holds (view), so it cannot change it.
+            label = next((o["label"] for o in old if o["id"] == aid), "")
+        clean.append({"id": aid, "label": label, "enabled": a.get("enabled") is not False})
     if MAIN not in seen:
         clean.insert(0, next((dict(a) for a in old if a["id"] == MAIN), {"id": MAIN, "label": "", "enabled": True}))
         seen.add(MAIN)
@@ -361,8 +366,7 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
     for gone in gone_ids:
         remove_folder(provider, gone)
         model_routing.clear_rest(provider, gone)
-        import ai_accounts
-        ai_accounts.drop(m, provider, gone)     # its holder entry goes, and the plugin is told (2026-12-22)
+        ai_accounts.drop(m, provider, gone)     # its holder entry goes; the plugin is told at ai_accounts.flush
     # A locked account the owner turned off or removed no longer holds the card (plan_ban, 2026-12-09).
     plan_ban.forget(provider, [a["id"] for a in clean if not a["enabled"]] + sorted(gone_ids))
 
@@ -431,12 +435,20 @@ def identity(provider: str, account_id: str) -> dict:
 
 def view(m: dict, provider: str) -> list:
     """What the Models page draws for a plan card's account list. `locked`: the provider locked it (plan_ban)."""
+    import ai_accounts
     out, lock = [], plan_ban.locked(provider)
     for a in accounts(m, provider):
         row = {"id": a["id"], "label": a["label"], "enabled": a["enabled"], "main": a["id"] == MAIN,
                "signed_in": signed_in(provider, a["id"]),
                "resting_until": model_routing.resting_until(provider, a["id"]),
                "locked": a["id"] in lock}
+        if a["id"] != MAIN and ai_accounts.holder(m, provider, a["id"]) != ai_accounts.OWNER:
+            # 2026-12-22 (Javis Business DESIGN, "What a viewer sees"): an account a person on the team signed in is
+            # theirs. The owner's page shows only that it is there: no label (often an e-mail), plan, token, sign-in
+            # or removal. Sharing it is the plugin's business.
+            row.update(label="", held=True)
+            out.append(row)
+            continue
         if row["signed_in"]:
             row.update(identity(provider, a["id"]))
         if KIND.get(provider) == "claude":
@@ -489,6 +501,11 @@ def current(m: dict, provider: str) -> str:
         acc = pick(m, provider) or fallback(m, provider)
         if acc:
             return acc["id"]
+        if plan_ban.locked(provider):
+            # Paused, and no locked account is this person's to run: the card's pause answers, never account 1
+            # (2026-12-22), which the pause keeps out of reach as it does for the owner.
+            import ai_accounts
+            raise ai_accounts.NoAccount(provider, plan_ban.refusal(provider))
     # 2026-12-22: account 1 is the owner's; a person the permission provider does not let use it gets no account at
     # all (ai_accounts.NoAccount), never account 1 by default.
     if _for_whom(m, provider, [{"id": MAIN}]):
@@ -536,6 +553,12 @@ def claude_env(m: dict, base_env: dict) -> dict:
 def use(engine, provider: str, account_id: str):
     """Point `engine` at one given account. Background work builds one link per account with this."""
     folder = home(provider, account_id)
+    if folder is None and account_id != MAIN:
+        # No folder for an extra account: the engine would run on account 1's own login. For a person's turn that is
+        # the owner's account, so it is refused (2026-12-22); the owner and shared work keep the old fallback.
+        import ai_accounts
+        if ai_accounts.acting() not in ("", ai_accounts.OWNER):
+            raise ai_accounts.NoAccount(provider)
     prepare(provider, folder)
     engine.account_provider = provider
     engine.account_id = account_id
