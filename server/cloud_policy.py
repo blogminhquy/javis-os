@@ -11,6 +11,9 @@ import plan_accounts
 from cloud_store import Conflict
 
 PROVIDERS = {"openai-oauth": "codex", "anthropic-cli": "claude"}
+# The environment of a chat the owner sends to Codex Cloud from the dashboard: Codex picks the project from the Git
+# origin (codex exec --cloud without --env), so nothing has to be verified or renewed before the first message.
+DIRECT = "direct"
 
 
 def enabled(name):
@@ -32,6 +35,28 @@ def target(provider, preference):
     if preference not in ("auto", "local", "cloud"):
         raise Conflict("preference")
     return "cloud" if supports(provider) and preference != "local" else "local"
+
+
+def mode(provider):
+    """What Cloud means for this connection when no administrator flag is set.
+
+    "chat": Javis sends the message and shows the answer here (Codex).
+    "handoff": Javis opens claude.ai/code with the project and the message filled in. The Claude CLI starts a hosted
+    session from an interactive terminal only and refuses scripts, so there is no supported way to start it from here.
+    "": no Cloud, or an administrator turned it off."""
+    if not enabled("picker") or not supports(provider):
+        return ""
+    flag = os.getenv("JAVIS_CLOUD_" + PROVIDERS[provider].upper())
+    if flag == "1":
+        return "chat"
+    if flag not in (None, ""):
+        return ""
+    return "chat" if provider == "openai-oauth" else "handoff"
+
+
+def direct(provider):
+    """Codex without an administrator's list of verified environments."""
+    return mode(provider) == "chat" and not enabled(PROVIDERS[provider])
 
 
 def account_ref(mcfg, provider):
@@ -151,7 +176,21 @@ def probe(provider, account, *, dashboard=False):
         raise Conflict("cli")
     env = profile(provider, account, dashboard=dashboard)
 
+    stamp = os.stat(binary) if os.path.isfile(binary) else None
+    known = (binary, stamp.st_mtime_ns, stamp.st_size) if stamp else None
+
     def read(*args):
+        cached = known and args[0] != "login" and args[0] != "auth"
+        if cached and (known, args) in _help:
+            return _help[known, args]
+        text = run(*args)
+        if cached and text:
+            if len(_help) > 32:
+                _help.clear()
+            _help[known, args] = text
+        return text
+
+    def run(*args):
         p = subprocess.run([binary, *args], env=env, cwd=Path.home(), stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8, text=True, check=False,
                            **winproc.kwargs_no_window())
@@ -192,6 +231,32 @@ def probe(provider, account, *, dashboard=False):
     return binary, version[0], "--environment", principal(provider, subject)
 
 
+_help = {}  # (binary, mtime, size) -> the CLI's Cloud support. A send asks three times.
+
+
+def dashboard_check(provider, model, account):
+    """Login, account and CLI for a chat the owner starts from the dashboard. No quota, no prompt."""
+    import config
+    if not enabled("picker") or not supports(provider):
+        raise Conflict("disabled")
+    if os.getenv("JAVIS_CLOUD_" + PROVIDERS[provider].upper()) not in (None, "", "1"):
+        raise Conflict("managed")
+    if model and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,159}", model):
+        raise Conflict("chooseModel")
+    m = config.read_settings().get("model", {})
+    if not plan_accounts.pick(m, provider):
+        raise Conflict("unavailable")
+    if account_ref(m, provider) != account:
+        raise Conflict("account")
+    try:
+        result = probe(provider, account, dashboard=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Conflict("cli") from None
+    if provider == "openai-oauth" and local_codex_principal(m, account) != result[3]:
+        raise Conflict("account")
+    return result
+
+
 def valid_environment(provider, value):
     if not isinstance(value, str):
         return False
@@ -223,6 +288,11 @@ def verified(provider, account, model, repo, ref, sha="", *, store=None, bound="
     if bound and bound.startswith("ui:"):
         import cloud_setup
         return cloud_setup.resolve(store, bound, provider, account, model, repo, ref, sha, sid, repo_id)
+    if bound == DIRECT or (not bound and direct(provider)):
+        if not direct(provider):
+            raise Conflict("disabled")
+        binary, _, flag, identity = dashboard_check(provider, model or "", account)
+        return binary, flag, DIRECT, identity
     name = PROVIDERS[provider]
     if not enabled(name):
         raise Conflict("disabled")
@@ -277,16 +347,17 @@ def verified(provider, account, model, repo, ref, sha="", *, store=None, bound="
     raise Conflict(reason)
 
 
-def capability(provider, model, mcfg, repo, ref, *, store=None, setup=""):
+def capability(provider, model, mcfg, repo, ref, *, store=None):
     cloud = supports(provider)
     account = account_ref(mcfg, provider)
-    info = dict(cloud=cloud, account_ref=account, env_ref="", reason="", stream=False,
+    info = dict(cloud=cloud, mode=mode(provider), account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
-    if cloud and repo:
+    if cloud and not info["mode"]:
+        info["reason"] = "managed"
+    elif cloud and repo and info["mode"] == "chat":
         try:
-            _, _, env, _ = verified(provider, account, model, repo, ref, store=store,
-                                    bound="ui:" + setup if setup else "")
-            info["env_ref"] = "" if setup else env.split(":", 1)[0]
+            _, _, env, _ = verified(provider, account, model, repo, ref, store=store)
+            info["env_ref"] = env.split(":", 1)[0]
             info.update(stream=provider == "openai-oauth", follow_up=True)
         except Conflict as e:
             info["reason"] = str(e)

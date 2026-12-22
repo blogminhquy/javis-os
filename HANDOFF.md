@@ -2,6 +2,10 @@
 
 Nhánh `feature/cloud-local-execution` trong `blogminhquy/javis-os` bắt đầu tại `c92bcc2e572546ce85c582223da93e13b40cd8e8`. Đã tích hợp main đến `7e30f7df` trên nhánh tính năng và mở [PR #2649](https://github.com/blogminhquy/javis-os/pull/2649). Không thay đổi dependency sản phẩm hay VERSION.
 
+## Bỏ bước thiết lập, gửi thẳng
+
+Nhánh `claude/cloud-or-local-picker` bỏ bước **Kết nối và kiểm tra** của mục dưới. Codex gửi thẳng, Claude Code mở trang của hãng với tin điền sẵn. Mục dưới giữ lại để tra lịch sử, `test_cloud_setup.py` và `cloud-setup.js` không còn. Lý do và giới hạn có trong [hướng dẫn](docs/dev/cloud-local-execution.md), kiểm thử ở `tests/python/test_cloud_direct.py`.
+
 ## Thiết lập trong dashboard sau 0.781.2
 
 [PR #2655](https://github.com/blogminhquy/javis-os/pull/2655) đã đưa bộ chọn vào bản 0.781.2. Nhánh `feature/cloud-setup-dashboard` bổ sung thiết lập theo từng chat. Xem [hướng dẫn](docs/dev/cloud-local-execution.md). Cấu hình quản trị vẫn được tôn trọng. Khi chưa đặt biến môi trường, chủ dashboard có thể kiểm tra Cloud và chọn dùng sau khi kết quả khớp. Không tự gửi bản nháp.

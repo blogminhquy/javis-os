@@ -41,8 +41,14 @@ def running(sid):
     return any(session == sid and not task.done() for task, session in _tasks.items())
 
 
+def stop(sid):
+    """The Stop button. True when this chat has a Cloud turn whose CLI took the request."""
+    from cloud_process import interrupt
+    return running(sid) and interrupt(sid)
+
+
 def snapshot():
-    # ChatRuntime owns transport. Never put an unverified remote cancellation in its Local job map.
+    # ChatRuntime owns transport. A Cloud turn is stopped through its own CLI, see `stop`.
     return [{"session_id": sid, "text": "", "cloud": True}
             for task, sid in _tasks.items() if not task.done()]
 
@@ -102,12 +108,14 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
             raise cs.Conflict("account")
         if env != pick["env_ref"]:
             raise cs.Conflict("stale")
+    # Codex opens the branch where it is now, so a commit pushed since the choice changes nothing for it.
+    follows_branch = pick["effective_target"] == "cloud" and pick["env_ref"] == policy.DIRECT
     if repos.user_id() != pick["github_id"]:
         raise cs.Conflict("account")
     client = repos.client()
     if client.repo(pick["full_name"]).get("id") != pick["repo_id"]:
         raise cs.Conflict("repo")
-    if not pick["locked_at"] and client.branch_sha(pick["full_name"], pick["base_ref"]) != pick["base_sha"]:
+    if not pick["locked_at"] and not follows_branch and client.branch_sha(pick["full_name"], pick["base_ref"]) != pick["base_sha"]:
         raise cs.Conflict("ref_changed")
 
 

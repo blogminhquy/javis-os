@@ -5107,7 +5107,7 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   white-space: nowrap;
   border-radius: 10px; border: 1px solid var(--hairline); background: var(--surface-1); color: var(--text); font: inherit;
   font-size: 16px; cursor: pointer; }
-.viec-kiem-btn.pri { border-color: var(--accent-solid); background: var(--accent-solid); color: #fff; font-weight: 600; }
+.viec-kiem-btn.pri { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
 .viec-kiem-btn[disabled] { opacity: .5; cursor: default; }
 .viec-kiem-btn svg, .viec-kiem-xong svg { width: 18px; height: 18px; }
 .viec-kiem-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
@@ -6491,26 +6491,53 @@ select.bp-parent { cursor: pointer; }
 .vc-scroll th button { text-align: inherit; padding: 0; }
 .vc-scroll .ic { margin-left: 6px; color: var(--text2); }
 
-/* Single-repository execution shares the chat's tray and controls. */
-#executionProject, #executionPlace, #executionDialog button {
+/* Where a GitHub chat runs: a button in the project tray, one line under the composer, one dialog (cloud-execution.js). */
+#executionProject, #executionPlace {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   border: 0; border-radius: 12px; background: transparent; color: var(--text2);
   font: inherit; font-size: 14px; padding: 0 8px; min-height: 34px; cursor: pointer; white-space: nowrap;
 }
 #executionProject[hidden], #executionNote[hidden], #ghChip .cp-pin-x[hidden] { display: none; }
-#executionProject:hover, #executionPlace:hover, #executionDialog button:hover { background: var(--bg3); color: var(--text); }
+#executionProject:hover, #executionPlace:hover { background: var(--bg3); color: var(--text); }
 #executionProject svg, #executionPlace svg, .execution-badge { flex: none; width: 16px; height: 16px; }
 #executionPlace { color: var(--text); flex: none; }
-#executionNote { grid-row: 4; font-size: 14px; color: var(--text2); padding: 4px 10px; overflow-wrap: anywhere; }
-#executionNote a { color: var(--link-ink); }
-#executionDialog { margin: auto; width: min(380px, 92vw); max-height: 80dvh; overflow: auto; background: var(--bg2);
-  color: var(--text); padding: 20px; border: 1px solid var(--border); border-radius: 20px; }
-#executionDialog::backdrop { background: rgb(0 0 0 / .38); }
-#executionDialog h2 { margin: 0; font-size: 18px; }
-#executionDialog p { margin: 12px 0; line-height: 1.45; overflow-wrap: anywhere; color: var(--text2); }
-#executionDialog button { width: 100%; justify-content: start; min-height: 44px; font-size: 16px; color: var(--text); white-space: normal; }
+#executionNote { grid-row: 4; font-size: 16px; line-height: 1.5; color: var(--text2); padding: 6px 12px; overflow-wrap: anywhere; }
+#executionNote.is-warn { color: var(--text); }
+#executionNote a, #executionNote button { color: var(--link-ink); font: inherit; text-decoration: underline; }
+#executionNote button { background: transparent; border: 0; padding: 4px; cursor: pointer; }
 .cp-under:has(#executionProject:not([hidden])) .cp-chips { flex: 0 1 auto; overflow: hidden; }
 .cp-under:has(#executionProject:not([hidden])) .mb-chip { min-width: 0; flex-shrink: 1; }
+
+#executionDialog { box-sizing: border-box; margin: auto; width: min(440px, 92vw); max-height: 86dvh; overflow: auto;
+  background: var(--bg2); color: var(--text); padding: 20px; border: 1px solid var(--border); border-radius: 24px;
+  font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+#executionDialog::backdrop { background: rgb(0 0 0 / .42); }
+#executionDialog svg { flex: none; width: 20px; height: 20px; }
+#executionDialog p { margin: 0 0 16px; color: var(--text2); }
+#executionDialog .ex-row + p { margin-top: 10px; }
+#executionDialog button { font: inherit; color: var(--text); cursor: pointer; }
+.ex-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.ex-head h2 { margin: 0; font-size: 19px; line-height: 1.35; }
+#executionDialog .ex-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -8px;
+  padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text2); }
+.ex-group { display: grid; gap: 12px; margin-bottom: 16px; }
+.ex-place { box-sizing: border-box; display: grid; grid-template-columns: 20px minmax(0, 1fr) 20px; align-items: start; gap: 12px; width: 100%;
+  padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); text-align: left; }
+.ex-place[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ex-place[aria-checked="true"] svg { color: var(--accent); }
+.ex-text { display: grid; gap: 4px; }
+.ex-text b { font-weight: 600; }
+.ex-text span { color: var(--text2); }
+.ex-row, .ex-main { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px;
+  padding: 10px 14px; border: 0; border-radius: 12px; background: transparent; text-align: left; text-decoration: none; }
+#executionDialog .ex-row { color: var(--text); }
+#executionDialog .ex-main { justify-content: center; margin-bottom: 12px; background: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+.ex-place:hover, .ex-row:hover, #executionDialog .ex-x:hover { background: var(--bg3); }
+#executionDialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 860px) {
+  #executionDialog { width: 100%; max-width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 24px 24px 0 0;
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
+}
 @media (max-width: 480px) {
   #ghChip:has(#executionPlace) .gh-chip-br { display: none; }
   #executionProject { padding: 0 3px; font-size: 13px; }
@@ -6522,23 +6549,3 @@ select.bp-parent { cursor: pointer; }
   #executionPlace, #executionProject { min-height: 44px; }
   .hud-voice:has(#executionProject) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
 }
-#executionDialog input { width: 100%; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);
-  font-size: 16px; color: var(--text); padding: 10px; margin-top: 6px; }
-#executionDialog a { color: var(--link-ink); }
-
-/* Cloud setup uses the same theme and composer controls as project settings. */
-#executionNote button { background: transparent; border: 0; color: var(--link-ink); font: inherit; cursor: pointer; text-decoration: underline; }
-#cloudSetup { width: min(412px, 92vw); max-height: 86dvh; padding: 22px; margin: auto; border-radius: 18px;
-  background: var(--bg2); color: var(--text); border: 1px solid var(--border); overflow: auto; overflow-wrap: anywhere; }
-#cloudSetup::backdrop { background: rgb(0 0 0 / .5); }
-#cloudSetup h2 { font-size: 19px; margin: 0; }
-#cloudSetup p { margin: 10px 0 16px; color: var(--text2); line-height: 1.5; }
-#cloudSetup strong { display: block; font-size: 15px; margin-bottom: 12px; }
-#cloudSetup a { display: block; color: var(--link-ink); padding-block: 8px; }
-#cloudSetup label { display: block; margin: 12px 0; font-size: 14px; }
-#cloudSetup input, #cloudSetup button { width: 100%; min-height: 44px; margin-top: 8px; border-radius: 10px; font-size: 16px;
-  background: var(--bg); color: var(--text); padding: 10px; border: 1px solid var(--border); white-space: normal; }
-#cloudSetup button { cursor: pointer; }
-#cloudSetup button:hover { background: var(--bg3); }
-#cloudSetup button.cloud-primary { background: var(--accent-solid); color: var(--on-accent, #111); font-weight: 600; }
-#cloudSetup button:disabled { opacity: .55; cursor: default; }
