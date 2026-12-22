@@ -126,6 +126,7 @@ import model_routing   # 0.350.0: provider order, per-card model/effort, several
 import agent_model_pick   # 27/11/2026: a new assistant gets a model that fits, from the cards this machine runs
 import plan_limits     # the plan's 5-hour and weekly meters (side work pauses near the limit)
 import plan_accounts   # 0.353.0: several accounts on one subscription plan card (Codex, Grok, Claude Code)
+import ai_accounts     # 2026-12-22: who holds each AI account, and who may run a turn on it
 import plan_ban   # 2026-12-09: a plan account its provider locked pauses the card instead of rotating on
 import adv_keys   # gateway lists: Advanced API key (OpenAI route) and Claude Compatible (Anthropic route)
 import muse       # Muse (Meta, muse.ai) through Muse Gateway, tools through text (owner 26/11/2026)
@@ -3168,6 +3169,10 @@ def _routing_order(mcfg, connected=None) -> list:
 
 # Background jobs (aux_engine.swap) count new cards the same way; aux_engine cannot import main.
 aux_engine.CONNECTED_IDS = lambda cfg: _routing_connected_ids(cfg)
+# AI accounts for staff (2026-12-22): which API cards hold accounts, and which cards are signed in; ai_accounts cannot
+# import main.
+ai_accounts.API_CARDS = _routing_key_fields()
+ai_accounts.CONNECTED = lambda cfg: _routing_connected_ids(cfg)
 aux_engine.LINK_EFFORT = lambda eng, prov, level: _link_effort(eng, prov, level)
 
 
@@ -4427,15 +4432,43 @@ def _provider_key(mcfg, d):
         return ""
     # 0.350.0: several keys per provider, used top to bottom; a key put to rest after a quota error is skipped.
     acc = model_routing.active_account(mcfg, d["id"], d["key_field"])
+    if acc is None and model_routing.accounts(mcfg, d["id"], d["key_field"]):
+        return ""      # every key is off, or none is for the person behind this turn (ai_accounts.py): never the old field
     return acc["key"] if acc else (mcfg.get(d["key_field"], "") or "")
+
+
+def _ai_card_open(mcfg, prov) -> bool:
+    """Whether the person behind the code running now may use at least one account of this card (ai_accounts.py,
+    2026-12-22). Always yes for the owner and shared work while no account is held by anyone else; a card with no
+    account list (one endpoint) is not an account question."""
+    try:
+        if prov in plan_accounts.KIND:
+            if plan_accounts.in_use(prov):
+                plan_accounts.current(mcfg or {}, prov)     # raises NoAccount when none is for this person
+                return True
+            return ai_accounts.allowed(mcfg or {}, prov, plan_accounts.MAIN)
+        field = ai_accounts.API_CARDS.get(prov)
+        if field and model_routing.accounts(mcfg or {}, prov, field):
+            return model_routing.active_account(mcfg or {}, prov, field) is not None
+        return True
+    except ai_accounts.NoAccount:
+        return False
+
+
+def _member_account_refusal(mcfg, prov) -> str:
+    """Why a person's turn cannot run on `prov`: no AI account of it is for this person. "" when one is."""
+    return "" if _ai_card_open(mcfg, prov) else ai_accounts.refusal()
 
 
 def _route_ready(mcfg, prov) -> bool:
     """Whether a card can take a chat turn right now: an API card needs a key that is not resting, a plan card must
     not be known to be out of quota or signed out (`_SIGNED_OUT`, 2026-11-12). Unknown means yes: the turn itself
-    reports the provider's own error."""
+    reports the provider's own error. A card none of whose accounts the person behind the turn may use is never
+    ready (ai_accounts.py, 2026-12-22)."""
     d = _provider_def(prov)
     if not d:
+        return False
+    if not _ai_card_open(mcfg, prov):
         return False
     if d.get("kind") == "api":
         if prov == muse.PROVIDER:
@@ -4637,6 +4670,8 @@ def _plan_account_apply(engine, provider: str, mcfg=None) -> str:
     try:
         m = mcfg if mcfg is not None else (cfgmod.read_settings().get("model") or {})
         aid = plan_accounts.apply(engine, provider, m)
+    except ai_accounts.NoAccount:
+        raise          # a person with no account of this card: never account 1, which is the owner's
     except Exception as e:  # noqa: BLE001 - choosing an account must never stop a chat turn
         print(f"[plan accounts] {provider}: {type(e).__name__}: {e}", file=sys.stderr)
         aid = plan_accounts.MAIN
@@ -4679,6 +4714,11 @@ def _plan_main_signed_in(provider: str) -> None:
     # 2026-12-03: Claude Code signed in takes back the top it stood aside from; any other card that can now run lets a
     # Claude Code that cannot step down.
     _routing_main_fix(signed_in=(provider == "anthropic-cli"))
+    # 2026-12-22: account 1 is the owner's; a new sign-in of it gets its own `added_at` and the plugin hears of it.
+    try:
+        ai_accounts.signed_in(provider, plan_accounts.MAIN, identity.OWNER_ID)
+    except Exception as e:  # noqa: BLE001 - a sign-in must never fail on this
+        print(f"[ai accounts] {provider} account 1: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _clear_pin_limit(provider: str, lift_lock: bool = True) -> bool:
@@ -6055,6 +6095,7 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member")
                          instructions=str(sys_txt or "") + _GROK_MEMBER_RULE)
     g.mode = "suggest"
     g.no_tools = True           # bypass only with the deny list; a build without --deny gets no approval flag at all
+    _plan_account_apply(g, "grok-cli")     # 2026-12-22: a Grok account this person may use (ai_accounts.py)
     held, tripped = [], ""
     stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
     try:
@@ -6126,7 +6167,14 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
     - the grant asked again while the turn runs: taken back, the turn stops the same way.
     The text is held until the turn ends, as on the no-tools path, and scrubbed of Javis's keys before it is released
     (`_engine_grant_scrub`). Not measured on a real CLI (engine_grants.py)."""
-    if not grok_cli.co_co("--deny"):
+    try:
+        other_account = plan_accounts.current(cfgmod.read_settings().get("model") or {}, "grok-cli") != \
+            plan_accounts.MAIN
+    except ai_accounts.NoAccount:
+        other_account = True        # the no-tools path reports it
+    if not grok_cli.co_co("--deny") or other_account:
+        # 2026-12-22: the masking of the owner's Grok servers below is measured on account 1's config only, so a turn
+        # on another Grok account (ai_accounts.py) runs with no tools.
         async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
             yield ev
         return
@@ -6313,7 +6361,6 @@ def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, ta
     cli = claude_engine(system_prompt=sys_txt, cwd=_bare_claude_cwd(), tag=tag,
                         allowed_tools=list(mcp_hub.allow_patterns()),
                         model=_claude_api_model(model) or None)
-    _without_claude_settings(cli)
     cli.javis_mode = mode
     cli.javis_vault = vault
     # `turn_key` (2026-12-15): the turn of an account that is not the owner reaches the hub with its own key only, in
@@ -6327,6 +6374,11 @@ def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, ta
     hidden = mcp_hub.hidden_tools(account) if account else mcp_hub.OWNER_ONLY_TOOLS
     cli.disallowed_tools = (list(BOT_CAM_NATIVE) + ["Skill", "SlashCommand"]
                             + [f"mcp__javis__{t}" for t in sorted(hidden)])
+    if account:
+        # 2026-12-22: a person's turn runs on a Claude account that person may use (ai_accounts.py), not always on
+        # account 1; its wrapper goes on before the one that drops settings.
+        _plan_account_apply(cli, "anthropic-cli")
+    _without_claude_settings(cli)
     stream = _claude_sub_doc(cli, _claude_kem_anh(messages, _cli_do_sau(cli, reasoning, prompt)), model)
     return _drop_file_after(stream, cli.mcp_config) if turn_key else stream
 
@@ -6342,6 +6394,20 @@ async def _drop_file_after(stream, path):
                 os.unlink(path)
             except OSError:
                 pass
+
+
+def _openai_creds_for_turn() -> dict:
+    """ChatGPT credentials of a Responses API call: account 1, as before, for the owner and shared work; for a
+    person's turn, the ChatGPT account that person may use (ai_accounts.py, 2026-12-22), and none when there is none."""
+    who = ai_accounts.acting()
+    if not who or who == identity.OWNER_ID:
+        return openai_oauth.valid_creds() or {}
+    try:
+        aid = plan_accounts.current(cfgmod.read_settings().get("model") or {}, "openai-oauth")
+    except ai_accounts.NoAccount:
+        return {}
+    ai_accounts.note("openai-oauth", aid)
+    return (openai_oauth.valid_creds_for(aid) if aid != plan_accounts.MAIN else openai_oauth.valid_creds()) or {}
 
 
 def _api_stream_goc(prov, key, model, messages, reasoning="off"):
@@ -6367,7 +6433,7 @@ def _api_stream_goc(prov, key, model, messages, reasoning="off"):
     if prov == "muse":
         return engine.muse_stream(key, model, messages, reasoning)
     if prov == "openai-oauth":
-        creds = openai_oauth.valid_creds() or {}
+        creds = _openai_creds_for_turn()
         return engine.openai_responses_stream(creds.get("access_token", ""), creds.get("account_id", ""),
                                               _codex_safe_model(model), messages, reasoning)
     if prov == "antigravity-cli":
@@ -7937,6 +8003,7 @@ def oauth_openai_disconnect():
         _sync_legacy_engine(cfg["model"])
     cfgmod.write_settings(cfg)
     openai_oauth.disconnect()
+    ai_accounts.forget_main("openai-oauth")   # 2026-12-22: account 1's sign-in is gone; the next one is a new one
     warm_pool.POOL.drop_kind("codex")   # 0.387.0: a warm app-server keeps the login it started with
     _routing_main_fix()   # 2026-12-03: back on a Claude Code that is not signed in, the next card that can run is MAIN
     try:
@@ -8574,16 +8641,90 @@ _PLAN_LOGIN: dict = {}
 
 
 def _plan_login_ok(provider: str, account_id: str) -> dict:
-    """Finish an extra account's sign-in: remember it, put it at the end of the card's list."""
+    """Finish an extra account's sign-in: remember it, put it at the end of the card's list.
+
+    2026-12-22 (ai_accounts.py): the account is held by whoever started the sign-in. A new sign-in is written with its
+    holder and a new `added_at` in the same save as the account itself, so no turn ever sees it as the owner's; then
+    the plugin's `added` hears of it, and a person's sign-in it refuses is removed again."""
     p = _PLAN_LOGIN.pop(account_id, None) or {}
+    holder = p.get("holder") or identity.OWNER_ID
     folder = plan_accounts.home(provider, account_id)
     plan_accounts.mark_signed_in(provider, folder)
     with cfgmod._SETTINGS_LOCK:
         cfg = cfgmod.read_settings()
-        plan_accounts.add(cfg["model"], provider, account_id, p.get("label", ""))
+        m = cfg["model"]
+        had = ai_accounts.meta(m, provider, account_id)
+        new = not had or not had["added_at"] or had["holder"] != holder or not any(
+            a["id"] == account_id for a in plan_accounts.accounts(m, provider))
+        if new:
+            ai_accounts.put(m, provider, account_id, holder)
+        plan_accounts.add(m, provider, account_id, p.get("label", ""))
         model_routing.clear_rest(provider, account_id)
         cfgmod.write_settings(cfg)
+    if new or p.get("choice"):
+        got = ai_accounts.signed_in(provider, account_id, holder, p.get("choice") or {}, new=True)
+        if not got.get("ok"):
+            return {"ok": False, "connected": False, "error": got.get("error", "")}
     return {"ok": True, "connected": True, "account_id": account_id}
+
+
+def _plan_login_who(request: Request, prov: str, account_id: str = ""):
+    """(holder, refusal) of a sign-in on the Models page (2026-12-22, ai_accounts.py). The owner signs in its own
+    accounts, as always. Another account signs in one of its own only while a plugin runs AI accounts for staff
+    (ai_accounts.ready), the provider says yes to `add`, and the card is not Antigravity; a sign-in again names one of
+    its own accounts. `refusal` is a response to return, None when the sign-in may go on."""
+    who = identity.of(request)
+    uid = who.user_id if who is not None and who.known else ""
+    if not uid:
+        return "", JSONResponse({"ok": False, "error": "forbidden"}, 403)
+    no = JSONResponse({"ok": False, "error": localefmt.chu(
+        "Bạn chưa được tự thêm tài khoản AI ở thẻ này. Nhờ chủ máy cấp quyền.",
+        "You may not add your own AI account on this card. Ask the owner.")}, 403)
+    if not who.is_owner:
+        if prov in ai_accounts.NO_MEMBER_SIGNIN or not ai_accounts.ready() \
+                or not access.ai_account_allowed(who, "add", provider=prov):
+            return uid, no
+    if account_id:
+        m = cfgmod.read_settings().get("model") or {}
+        if any(a["id"] == account_id for a in plan_accounts.accounts(m, prov)) \
+                and ai_accounts.holder(m, prov, account_id) != uid:
+            return uid, no
+    return uid, None
+
+
+def _plan_login_mine(request: Request, aid: str) -> bool:
+    """May the requester go on with (or stop) the sign-in `aid`: the one who started it, or the owner."""
+    who = identity.of(request)
+    if who is None or not who.known:
+        return False
+    return who.is_owner or (_PLAN_LOGIN.get(aid) or {}).get("holder") == who.user_id
+
+
+@app.get("/me/ai-accounts")
+def me_ai_accounts(request: Request):
+    """The sharing part of the Models page (2026-12-22, ai_accounts.py): whether a plugin runs AI accounts for staff
+    now, the script that draws it (`/ext/<slug>/ai.js`, which defines window.JBAI), and the cards that hold AI
+    accounts, each with whether an own account can be signed in on it from this page (`signin`). Nothing about any
+    account: the plugin's own routes say who may see what."""
+    who = identity.of(request)
+    if who is None or not who.known:
+        return JSONResponse({"ok": False, "error": "forbidden"}, 403)
+    on = ai_accounts.ready()
+    cards = []
+    if on:
+        for p in PROVIDER_DEFS:
+            pid = p["id"]
+            if pid in ai_accounts.PLAN_CARDS:
+                if not plan_accounts.available(pid):
+                    continue
+                signin = pid not in ai_accounts.NO_MEMBER_SIGNIN or who.is_owner
+            elif pid in ai_accounts.API_CARDS:
+                signin = False      # a key is added on the owner's Models page only
+            else:
+                continue
+            cards.append({"id": pid, "label": _card_label(p), "signin": bool(signin)})
+    slug = ai_accounts.hooks_slug() if on else ""
+    return {"ok": True, "on": on, "script": f"/ext/{slug}/ai.js" if slug else "", "cards": cards}
 
 
 def _plan_login_fresh(provider: str, account_id: str, folder) -> bool:
@@ -8622,6 +8763,12 @@ async def plan_account_login_start(request: Request):
     if aid == plan_accounts.MAIN:
         return JSONResponse({"ok": False, "error": localefmt.chu("Tài khoản 1 đăng nhập ở phần trên của thẻ.",
                                                                  "Account 1 signs in at the top of the card.")}, 400)
+    holder, no = _plan_login_who(request, prov, str(body.get("account_id") or ""))
+    if no is not None:
+        return no
+    if aid in _PLAN_LOGIN and (_PLAN_LOGIN[aid] or {}).get("holder") not in (None, holder):
+        return JSONResponse({"ok": False, "error": "forbidden"}, 403)
+    choice = body.get("choice") if isinstance(body.get("choice"), dict) else {}
     ready = {}
     if plan_accounts.KIND[prov] == "claude":
         # 2026-11-30: before the account's folder is made, so a sign-in that waits for `claude update` (the page asks
@@ -8634,7 +8781,8 @@ async def plan_account_login_start(request: Request):
         return JSONResponse({"ok": False, "error": localefmt.chu("Không tạo được thư mục cho tài khoản.",
                                                                  "Could not create the account's folder.")}, 500)
     plan_accounts.prepare(prov, folder)
-    _PLAN_LOGIN[aid] = {"provider": prov, "label": str(body.get("label") or "")[:60], "ts": time.time()}
+    _PLAN_LOGIN[aid] = {"provider": prov, "label": str(body.get("label") or choice.get("name") or "")[:60],
+                        "ts": time.time(), "holder": holder, "choice": choice}
     kind = plan_accounts.KIND[prov]
     if kind == "agy":
         # agy signs in on a keyboard screen in a terminal, so the page gives the command to paste into Javis's
@@ -8698,7 +8846,7 @@ async def plan_account_login_code(request: Request):
     except Exception:  # noqa: BLE001
         body = {}
     prov, aid = str(body.get("provider") or ""), str(body.get("account_id") or "")
-    if prov != "anthropic-cli" or aid not in _PLAN_LOGIN:
+    if prov != "anthropic-cli" or aid not in _PLAN_LOGIN or not _plan_login_mine(request, aid):
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
     if _plan_claude_via_login(aid):
         d = await asyncio.to_thread(auth_login_ui_code, str(body.get("code") or ""))
@@ -8712,9 +8860,10 @@ async def plan_account_login_code(request: Request):
 
 
 @app.get("/plan-accounts/login-poll")
-async def plan_account_login_poll(provider: str = "", account_id: str = ""):
+async def plan_account_login_poll(request: Request, provider: str = "", account_id: str = ""):
     """Has the extra account finished signing in? ChatGPT and Grok finish on the web, without a code."""
-    if not plan_accounts.supported(provider) or account_id not in _PLAN_LOGIN:
+    if not plan_accounts.supported(provider) or account_id not in _PLAN_LOGIN \
+            or not _plan_login_mine(request, account_id):
         return {"ok": False, "connected": False,
                 "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
     folder = plan_accounts.home(provider, account_id)
@@ -8758,7 +8907,7 @@ async def plan_account_login_cancel(request: Request):
     except Exception:  # noqa: BLE001
         body = {}
     prov, aid = str(body.get("provider") or ""), str(body.get("account_id") or "")
-    p = _PLAN_LOGIN.pop(aid, None)
+    p = _PLAN_LOGIN.pop(aid, None) if _plan_login_mine(request, aid) else None
     if p and plan_accounts.supported(prov):
         m = cfgmod.read_settings().get("model") or {}
         if not any(a["id"] == aid for a in plan_accounts.accounts(m, prov)):
@@ -8812,6 +8961,7 @@ async def grok_logout():
     Grok có lệnh đăng xuất chính chủ nên nút này làm đúng việc nó hứa.
     """
     out = await asyncio.to_thread(grok_cli.logout)
+    await asyncio.to_thread(ai_accounts.forget_main, "grok-cli")   # 2026-12-22: the next sign-in is a new one
     # 0.350.0: the card leaves the usage order (the next card becomes MAIN when it was MAIN).
     try:
         def _drop():
@@ -8848,6 +8998,7 @@ async def antigravity_logout():
     own sign-out when the binary lists one, and in any case switch the card off in Javis, so no chat, background job
     or fallback runs on it until the owner taps "Connect again"."""
     out = await asyncio.to_thread(antigravity_cli.logout)
+    await asyncio.to_thread(ai_accounts.forget_main, "antigravity-cli")   # 2026-12-22: the next sign-in is a new one
     try:
         def _save():
             _drop_card("antigravity-cli")
@@ -9005,6 +9156,7 @@ def claude_logout():
     d = claude_auth_logout()
     # Disconnect on the card means Claude Code stops here (2026-11-22): a long-lived token would keep it signed in.
     _claude_token_forget()
+    ai_accounts.forget_main("anthropic-cli")   # 2026-12-22: account 1's sign-in is gone; the next one is a new one
     warm_pool.POOL.drop_kind("claude")   # 0.387.0: a warm `claude` keeps the login it started with
     try:
         connect_health.probe_engines()   # ngắt chủ động → đèn phải đổi ngay, khỏi chờ vòng quét
@@ -10607,6 +10759,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
     cfgmod.write_settings(cfg)
+    if section == "model":
+        await asyncio.to_thread(ai_accounts.flush_added)   # 2026-12-22: the plugin hears of keys added just now
     if section == "general" and "install_ping" in patch:
         import install_ping
         install_ping.forget()   # the next activity reads the new switch, not a remembered "off"
@@ -25540,6 +25694,28 @@ def _member_background_cfg(user_id, settings, tag="account") -> dict:
                              or model_routing.profile(mcfg, prov).get("model") or ""}}
 
 
+def _member_engine(user_id, settings, *, background=False, tag="account") -> tuple:
+    """(mcfg, prov, kind, api_key, api_model, why) of an account's turn: its model settings (`_member_model_cfg`, or
+    `_member_background_cfg` for background work), the card the turn runs on, and why it cannot run there ("" when it
+    can). Every pick is made for `user_id`, so a card none of whose AI accounts it may use is passed over, and a turn
+    left with no such account is refused (ai_accounts.py, 2026-12-22). Call it in a worker thread or a sync context."""
+    with ai_accounts.acting_as(user_id):
+        mcfg = (_member_background_cfg(user_id, settings, tag) if background
+                else _member_model_cfg(user_id, settings))
+        prov, kind, api_key, api_model = _chat_provider(mcfg)
+        why = _member_account_refusal(mcfg, prov) or member_chat.engine_refusal(prov, kind, api_key)
+    return mcfg, prov, kind, api_key, api_model, why
+
+
+def _member_note_account(mcfg, prov, api_key) -> None:
+    """Count the API key an account's turn runs on for its usage (the plan cards note theirs in plan_accounts.use)."""
+    field = ai_accounts.API_CARDS.get(prov)
+    if field and api_key:
+        acc = model_routing.account_for_key(mcfg or {}, prov, api_key, field)
+        if acc:
+            ai_accounts.note(prov, acc["id"])
+
+
 def _member_brain_name(root) -> str:
     """The name the provider is asked about for the brain of an account's turn (member_chat.brain_name), the same
     name its opening was granted under. "" when it has none: then nothing is written there."""
@@ -25628,9 +25804,8 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
         yield {"type": "error", "content": member_chat.closed()}
         return
     settings = cfgmod.read_settings()
-    mcfg = await asyncio.to_thread(_member_background_cfg, uid, settings, tag)
-    prov, kind, api_key, api_model = _chat_provider(mcfg)
-    why = member_chat.engine_refusal(prov, kind, api_key)
+    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(
+        _member_engine, uid, settings, background=True, tag=tag)
     if why:
         yield {"type": "error", "content": why}
         return
@@ -25643,6 +25818,8 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     identity.stamp_turn(turn, principal, root)
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)
+    acc_token = ai_accounts.track()     # the AI account this work runs on, for its usage (2026-12-22)
+    _member_note_account(mcfg, prov, api_key)
     answer, shown, actual_model, stream = "", "", "", None
     try:
         prefs = await asyncio.to_thread(user_prefs.get, uid)
@@ -25698,6 +25875,7 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
                 await stream.aclose()
             except Exception:  # noqa: BLE001
                 pass
+        ai_accounts.untrack(acc_token)
         turn_context.reset(token)
 
 
@@ -25722,6 +25900,8 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
     install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     token = turn_context.bind(turn)
+    acc_token = ai_accounts.track()     # the AI account this turn runs on, for its usage (2026-12-22)
+    _member_note_account(mcfg, prov, api_key)
     answer, shown, errors, actual_model, stream = "", "", [], "", None
 
     async def emit(kind, payload):
@@ -25778,6 +25958,7 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
                 await stream.aclose()       # ends the engine now (and removes Claude Code's config of this turn)
             except Exception:  # noqa: BLE001
                 pass
+        ai_accounts.untrack(acc_token)
         turn_context.reset(token)
 
 
@@ -25854,9 +26035,7 @@ async def _member_message(principal, payload, reply) -> None:
     root, why = _member_brain(uid, want)
     if why:
         return await refuse(sid_in, why)
-    mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings())
-    prov, kind, api_key, api_model = _chat_provider(mcfg)
-    why = member_chat.engine_refusal(prov, kind, api_key)
+    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(_member_engine, uid, cfgmod.read_settings())
     if why:
         return await refuse(sid_in, why)
     conv_sid = row["id"] if row else await asyncio.to_thread(
@@ -34123,7 +34302,7 @@ def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
         if prov == "muse":
             return engine.muse_chat_with_mcp(key, model, messages, reasoning, tools, route)
         if prov == "openai-oauth":
-            creds = openai_oauth.valid_creds() or {}
+            creds = _openai_creds_for_turn()
             return engine.responses_with_mcp(creds.get("access_token", ""), creds.get("account_id", ""),
                                              _codex_safe_model(model), messages, reasoning, tools, route)
         if prov == "anthropic-cli":
@@ -35996,9 +36175,7 @@ async def _member_channel_turn(user_id, channel, chat, text) -> str:
             why += "\n" + localefmt.chu("Gửi /unlink rồi gắn lại để mở một cuộc chat mới.",
                                         "Send /unlink and link again to start a new chat.")
         return why
-    mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings())
-    prov, kind, api_key, api_model = _chat_provider(mcfg)
-    why = member_chat.engine_refusal(prov, kind, api_key)
+    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(_member_engine, uid, cfgmod.read_settings())
     if why:
         return why
     if row:
