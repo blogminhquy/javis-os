@@ -170,7 +170,7 @@ It stops the plain request, it is not a wall: code running as the same OS user c
 Signs: an unknown username, the right password reported wrong, your 2FA codes no longer accepted, a "settings file changed outside Javis" alert, or an unknown device in the Security tab. In this order:
 
 1. **Take the account back.** On Hostinger: add `JAVIS_ADMIN_USER` and `JAVIS_ADMIN_PASSWORD` (a NEW password) in the Environment box and redeploy. Javis resets the account, keeps 2FA and signs out every old session.
-2. **2FA is not yours?** Add `JAVIS_RESET_2FA=1` in the same step. Javis removes 2FA once at startup. It applies once per value; to use it again later, set another value, such as the date (`JAVIS_RESET_2FA=2026-11-09`).
+2. **2FA is not yours?** Add `JAVIS_RESET_2FA=1` in the same step. Javis removes 2FA once at startup. It applies once per value; to use it again later, set another value, such as the date (`JAVIS_RESET_2FA=2026-11-09`). An older compose file has no such field: add the line `JAVIS_RESET_2FA: "1"` right under `JAVIS_ADMIN_PASSWORD` in the `environment` block and redeploy.
 3. **Sign in, open Account > Security.** Read the sign-in history (IP, device, time) and press **Sign out all other devices**.
 4. **Turn 2FA on again** with your phone and keep the 8 recovery codes somewhere safe.
 5. **Remove `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA` from the Environment box** and redeploy. The account is not affected. The password sits there in plain text, so do not leave it.

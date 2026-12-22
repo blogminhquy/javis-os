@@ -80,10 +80,13 @@ async def read(path, for_bot=False, mode="full"):
     _tools, route = mcp_hub._builtin_tools(mode, str(BRAIN), for_bot=for_bot)
     return await route["javis_read_file"]["call"]({"path": path})
 
-for label, kw in (("owner run", {}), ("customer bot", {"for_bot": True, "mode": "auto"})):
-    out = asyncio.run(read(".grok/config.toml", **kw))
-    check(f"{label}: the engine config is returned without the bearer",
-          TOKEN not in out and "hub token hidden" in out and "mcp_servers.javis" in out, out[:200])
+out = asyncio.run(read(".grok/config.toml"))
+check("owner run: the engine config is returned without the bearer",
+      TOKEN not in out and "hub token hidden" in out and "mcp_servers.javis" in out, out[:200])
+# 2026-12-22: a dot folder is closed to a customer bot altogether (bot_paths).
+out = asyncio.run(read(".grok/config.toml", for_bot=True, mode="auto"))
+check("customer bot: the engine config is not opened", out.startswith("ERROR") and TOKEN not in out
+      and "mcp_servers.javis" not in out, out[:200])
 check("an ordinary note is unchanged", asyncio.run(read("note.md")) == "plain note")
 out = asyncio.run(read(".mcp_hub_full.json"))
 check("a per-run hub config is refused by the secret tripwire", '"x"' not in out and "CHẶN" in out, out[:120])

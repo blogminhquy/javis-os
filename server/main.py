@@ -509,7 +509,8 @@ async def _csrf_guard(request: Request, call_next):
         return JSONResponse({"error": d[1], "blocked": "web_security"}, status_code=d[0])
     # GET có tác dụng phụ (chạy workflow, duyệt node ghi): Origin không đủ, xem SIDE_EFFECT_GET.
     n = web_security.navigation_decision(duong_dan_router(request),
-                                         request.headers.get("sec-fetch-site"))
+                                         request.headers.get("sec-fetch-site"),
+                                         request.headers.get("sec-fetch-dest"))
     if n:
         return JSONResponse({"error": n[1], "blocked": "web_security"}, status_code=n[0])
     return await call_next(request)
@@ -7792,6 +7793,7 @@ def _apply_grok_hub(cli, vault_root=None, mode="full", bot=False):
         headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
         if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
             headers["X-Javis-Bot"] = "1"
+            headers[mcp_hub.DISCUSSION_HEADER] = "1"   # but the owner is the one talking
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), headers)
     grok_cli.ghi_mcp_settings(root, hub)
     return cli
@@ -7823,6 +7825,7 @@ def _apply_antigravity_hub(cli, vault_root=None, mode="full", bot=False):
         headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
         if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
             headers["X-Javis-Bot"] = "1"
+            headers[mcp_hub.DISCUSSION_HEADER] = "1"   # but the owner is the one talking
         hub = antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
     # #2627: every agy process reads HOME. Only the owner may set its persistent defaults.
     cli.private_hub = mode != "full" or bot
@@ -33436,6 +33439,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         # shows them under the bot's assistant instead of Javis Core.
         # A plain string, so a hook reading the turn (a shallow copy) cannot edit it for the next reader.
         _luot["bot_id"] = str(bot["id"])
+        # Full access is the owner's own channel by choice; every lower level is held to bot_paths (2026-12-22).
+        _luot["bot_full"] = str(bot.get("muc_quyen") or "").strip().lower() == "full"
         if isinstance(bot.get("_bot_agent"), dict):
             # 2026-12-04: the partner picked for this chat in the inbox. The doc tools list THAT partner's documents.
             _luot["bot_partner"] = str((bot.get("agent") or {}).get("slug") or "")
