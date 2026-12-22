@@ -2120,6 +2120,8 @@ async def stop(payload: dict = Body(None)):
     data = payload or {}
     session_id = str(data.get("session_id") or "").strip()
     tag = str(data.get("tag") or "").strip()
+    if session_id and cloud_runner.stop(session_id):
+        return {"ok": True, "cancelled": 1}
     if session_id:
         job_tag = await _stop_web_chat(session_id)
         n = cancel_all(job_tag) if job_tag else 0
@@ -29167,6 +29169,8 @@ async def _chat_socket(ws):
                 if action == "reset":
                     continue                        # client tự quản phiên; reset KHÔNG còn giết lượt nào
                 _bound_sid = str(payload.get("session_id") or "")
+                if action == "stop" and cloud_runner.stop(_bound_sid):
+                    continue
                 if (action in ("typing", "resume_now", "steer", "voice_answer", "stop")
                         and await asyncio.to_thread(cloud_store.blocks_local, store, _bound_sid)):
                     await send_client({"type": "execution_blocked", "session_id": _bound_sid, "code": "locked"})

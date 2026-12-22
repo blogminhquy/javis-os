@@ -40,6 +40,40 @@ def context(cwd, origin=""):
         raise Conflict("repo") from None
 
 
+BRANCH = re.compile(r"(?m)^[ \t]*`?JAVIS_BRANCH:[ \t]*`?([^\s`]{1,200})`?[ \t]*$")
+# What the CLI says when it cannot run, in the owner's terms. First match wins. Texts: codex-rs/exec 0.179.0.
+PROBLEMS = (
+    ("stillWorking", r"already has an active turn"),
+    ("quota", r"usage limit|rate limit|quota|out of credits|add credits"),
+    ("login", r"sign in|log in|not logged in|unauthori[sz]ed|\b401\b"),
+    ("cloudModel", r"model.{0,80}(?:not supported|unsupported|not available|does not exist|not found|unknown)"
+                   r"|(?:unsupported|unknown|invalid) model"),
+    ("noProject", r"repositor|github|checkout|clone"),
+    ("connection", r"disconnect|timed? ?out|network|connect|stream|unavailable|\b5\d\d\b"),
+)
+
+
+def explain(text):
+    return next((code for code, pattern in PROBLEMS if re.search(pattern, text or "", re.IGNORECASE)), "failed")
+
+
+def opening(pick, prompt):
+    """The first message of a Codex Cloud thread. Codex checks the project out by itself but takes no branch option,
+    so the branch is asked for in words, and the two refusals are fixed codes Javis turns into a clear message."""
+    name, ref = pick["full_name"], pick["base_ref"]
+    return (
+        f"Project: the GitHub repository {name}, starting branch {ref} (commit {pick['base_sha'][:12]} or newer).\n"
+        f"Work in the checkout of that repository. Before anything else make sure it is on {ref}; fetch the branch and "
+        "switch to it when it is not.\n"
+        "If the repository is not checked out here, change nothing and answer only: JAVIS_NO_PROJECT\n"
+        f"If {ref} cannot be opened, change nothing and answer only: JAVIS_NO_BRANCH\n"
+        "For this message and every later one: if you change files, commit them on a new branch (or the branch you "
+        f"already made in this thread) and push it. Never push to {ref}. After a push, the last line of the answer is "
+        "JAVIS_BRANCH: <branch name>\n"
+        "If a push is not possible, say in the answer that the changes are only in this Cloud session.\n"
+        "The request:\n\n" + prompt)
+
+
 def command(binary, flag, env, model, remote):
     args = [binary, "exec"]
     if remote:
@@ -63,10 +97,16 @@ class Codex:
         self.final = ""
         self.url = ""
         self.completed = self.failed = self.approval = False
+        self.problem = ""
 
     def diagnostic(self, text):
-        if re.search(r"approval|needs? (?:user )?input|requires? user|user input", text, re.IGNORECASE):
+        """stderr of the CLI. It also prints a standing warning about approvals before an ordinary turn, so only the
+        line that ends the run counts."""
+        if re.search(r"waiting for approval or user input", text, re.IGNORECASE):
             self.approval = True
+        errors = re.findall(r"(?m)^Error: (.+)$", text)
+        if errors:
+            self.problem = errors[-1]
 
     def feed(self, chunk):
         lines = (self.buffer + chunk).split(b"\n")
@@ -101,8 +141,13 @@ class Codex:
                     events.append(("usage", {k: usage[k] for k in ("input_tokens", "output_tokens",
                                     "cached_input_tokens", "reasoning_output_tokens") if type(usage.get(k)) is int}))
             elif kind in ("error", "turn.failed"):
-                self.diagnostic(str(event.get("error") or event.get("message")))
-                self.failed = True
+                # "error" is also sent for a dropped stream that the CLI then reconnects. Only turn.failed ends a turn.
+                error = event.get("error")
+                self.problem = str((error.get("message") if isinstance(error, dict) else error)
+                                   or event.get("message") or "")
+                if re.search(r"approval required|waiting for approval|user input", self.problem, re.IGNORECASE):
+                    self.approval = True
+                self.failed = self.failed or kind == "turn.failed"
             elif kind in ("approval.requested", "user_input.requested"):
                 self.approval = True
             elif kind in ("item.started", "item.updated", "item.completed"):
@@ -131,12 +176,19 @@ class Codex:
         return events
 
     def result(self, code):
+        if self.completed and self.final and self.remote and not self.failed:
+            return "completed", self.final
         if self.approval:
             return "needs_input", ""
+        if self.problem and not self.remote:
+            return "failed", ""
         if not self.remote:
             return "unknown", ""
         if self.failed or code:
             return "failed", ""
-        if self.completed and self.final:
-            return "completed", self.final
         return "unknown", ""
+
+    def refusal(self):
+        """The first turn answered with one of the two fixed codes of `opening`."""
+        words = self.final.strip().strip("`.").upper()
+        return {"JAVIS_NO_PROJECT": "noProject", "JAVIS_NO_BRANCH": "noBranch"}.get(words, "")

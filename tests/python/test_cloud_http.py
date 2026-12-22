@@ -32,6 +32,16 @@ with tempfile.TemporaryDirectory() as root:
     assert info["picker"] and "openai-oauth" in info["providers"] and not info["cloud_defaults"], info
     with patch.dict(os.environ, JAVIS_CLOUD_CODEX="1"):
         assert api.get("/github/execution").json()["cloud_defaults"] == ["openai-oauth"]
+    # Claude Code opens on its own page, so no login or CLI check stands in the way. Only a switched off flag does.
+    assert info["modes"] == {"openai-oauth": "chat", "anthropic-cli": "handoff"}, info
+    claude = dict(provider="anthropic-cli", model="opus", repo="org/app", branch="develop")
+    with patch("cloud_policy.profile", side_effect=AssertionError):
+        ready = api.get("/github/execution", params=claude).json()
+        assert not ready["reason"] and ready["default_branch"] == "main", ready
+    with patch.dict(os.environ, JAVIS_CLOUD_CLAUDE="0"):
+        off = api.get("/github/execution", params=claude).json()
+        assert off["modes"]["anthropic-cli"] == "" and off["reason"] == "managed", off
+    assert api.post("/github/execution/setup", json={}).status_code in (404, 405)
     with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
         assert not api.get("/github/execution").json()["picker"]
     project = store.create_project("Inherited", brain=brain)

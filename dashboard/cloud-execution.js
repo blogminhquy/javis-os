@@ -12,7 +12,9 @@
   if (typeof module !== "undefined" && module.exports) { module.exports = { target, select }; return; }
 
   const $ = id => document.getElementById(id);
-  const t = key => window.t(`execution.${key}`);
+  const t = (key, vars) => window.t(`execution.${key}`, vars);
+  const CODEX = "https://chatgpt.com/codex";
+  const LONG_LINK = 6000;  // Longer addresses are cut by some phones on the way to the Claude app.
   const sessions = () => window.JavisSessions;
   const sid = () => sessions()?.current() || "";
   const brain = () => sessions()?.brain() || "brain";
@@ -23,13 +25,26 @@
   const params = values => "?" + new URLSearchParams(values);
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
+  let failure = null, opened = null, canStop = false;
   let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
   let defaults = [];
   let editing = false, pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
   const active = () => context === key() && !!binding.full_name;
   const locked = () => active() && !!(binding.locked_at || pending);
   const cloud = () => providers.includes(model().provider);
-  const preference = () => !defaults.length || (cloud() && !defaults.includes(model().provider)) ? "local" : "auto";
+  let modes = {};
+  const handoff = () => modes[model().provider] === "handoff";
+  // The last place the owner picked for this kind of model, so Cloud is one choice and not one per chat.
+  const PLACES = "javis.execution.place";
+  function lastPlace(provider, value) {
+    try {
+      const all = JSON.parse(localStorage.getItem(PLACES) || "{}");
+      if (value) { all[provider] = value; localStorage.setItem(PLACES, JSON.stringify(all)); }
+      return all[provider] || "";
+    } catch (_) { return ""; }
+  }
+  const preference = () => cloud() && lastPlace(model().provider)
+    || (cloud() && defaults.includes(model().provider) ? "auto" : "local");
   const where = () => binding.locked_at ? binding.effective_target : target(binding, cloud());
   const label = v => t(v === "cloud" ? "cloudLabel" : "localLabel");
   const show = code => { status = code; render(); };
@@ -75,11 +90,9 @@
     cap = {}; status = ""; render();
     try {
       const info = await json("/github/execution" + params({provider: m.provider || "", model: m.model || "",
-        repo: binding.full_name, branch: binding.base_ref || "", setup: binding.setup_id || ""}));
+        repo: binding.full_name, branch: binding.base_ref || ""}));
       if (n !== epoch || k !== key()) return;
-      const failed = sid() && rejectedDraft();
-      if (failed && binding.setup_id === failed.request.setup_id) info.reason ||= failed.code;
-      cap = info; providers = info.providers; defaults = info.cloud_defaults || []; enabled = info.picker;
+      cap = info; providers = info.providers; modes = info.modes || {}; defaults = info.cloud_defaults || []; enabled = info.picker;
       render();
     } catch (_) { if (n === epoch) show("network"); }
   }
@@ -100,7 +113,10 @@
     }
     if (e.seq <= last) return;
     last = e.seq;
-    if (e.payload.status) { run.status = e.payload.status; activity = ""; }
+    if (e.payload.status) {
+      Object.assign(run, {status: e.payload.status, error: e.payload.error || "", detail: e.payload.detail || ""});
+      activity = "";
+    }
     if (e.type === "progress") activity = (e.payload.content || "").slice(0, 160);
     if (e.type === "tool_call") activity = (e.payload.files || []).slice(0, 2).join(", ").slice(0, 120);
     if (e.type === "github") Object.assign(run, e.payload);
@@ -113,9 +129,8 @@
       previousRuns.clear();
       cursor = ""; last = 0; activity = "";
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
-      editing = false;
+      editing = false; failure = null; opened = null; canStop = false;
       $("executionDialog")?.close();
-      $("cloudSetup")?.close();
       $("executionNote")?.replaceChildren();
       window.JavisComposerMenu?.close();
       repaint();
@@ -130,11 +145,16 @@
         if (cursor !== observed && state.run.run_id !== cursor) return;
         if (state.binding.revision > 0) keepRejected(null);
         binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
+        canStop = !!state.stop;
+        // A project group offers its repository before anything is saved: apply the last choice there too.
+        if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           run = {...state.run};
           (state.events || []).forEach(consume);
-          run.status = state.run.status;
+          Object.assign(run, {status: state.run.status, error: state.run.error || ""});
+          // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
+          failure = !binding.locked_at && where() === "cloud" && run.status === "failed" ? run : null;
           const entry = waiting.get(sid());
           if (entry && (entry.runId !== run.run_id || (!inFlight() && completedId !== sid()))) {
             restoreWaiting();
@@ -185,14 +205,28 @@
     if (name && binding.inherited) next.inherited = binding.inherited;
     return change(next);
   }
+  // The line under the composer speaks only when there is something to do or to wait for. Where the chat runs is on
+  // the button beside the project name.
   function reason() {
     if (status) return status;
     if (waiting.has(sid())) return "waiting";
     if (!enabled && !binding.locked_at) return "disabled";
-    if (binding.locked_at) return run.error || run.status || "";
+    if (binding.locked_at) {
+      if (where() !== "cloud") return "";
+      if (binding.provider === "anthropic-cli" && ["unknown", "needs_input"].includes(run.status)) return "look";
+      if (run.error && ["failed", "unknown"].includes(run.status)) return run.error;
+      if (run.status === "queued") return "ack";
+      return run.status === "completed" ? "" : run.status || "";
+    }
+    if (failure) return failure.error || "failed";
     if (!cap.account_ref) return "checking";
-    if (where() === "cloud") return cap.reason || (model().provider === "anthropic-cli" ? "ack" : binding.setup_id ? "connected" : "");
-    return cap.local ? "local" : "unavailable";
+    if (where() === "cloud") return cap.reason || (handoff() ? opened?.key === key() ? opened.note : "handoff" : "");
+    return cap.local ? "" : "unavailable";
+  }
+  function noteButton(note, key, fn) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = t(key); b.onclick = fn;
+    note.append(" ", b); note.hidden = false;
   }
   function render() {
     const button = $("executionProject"), note = $("executionNote");
@@ -203,168 +237,227 @@
     if (active() && chip) {
       const b = document.createElement("button");
       b.type = "button"; b.id = "executionPlace"; b.setAttribute("aria-haspopup", "dialog");
-      b.textContent = label(where());
-      b.title = t(locked() ? "locked" : "settings");
-      if (locked()) b.insertAdjacentHTML("beforeend", window.ic?.("lock") || "");
-      else if (cloud()) b.insertAdjacentHTML("beforeend", window.ic?.("chevron-down") || "");
+      b.innerHTML = window.ic?.(where() === "cloud" ? "cloud" : "monitor") || "";
+      b.append(label(where()));
+      b.title = t(locked() ? where() === "cloud" ? "onCloud" : "onLocal" : "where");
+      b.insertAdjacentHTML("beforeend", window.ic?.(locked() ? "lock" : "chevron-down") || "");
       b.onclick = e => { e.stopPropagation(); dialog(); };
       chip.querySelector(".cp-pin-x")?.before(b);
       if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
     }
     button.lastChild.textContent = t("project");
-    const code = active() ? reason() : enabled && chip ? "legacy" : "";
+    const code = active() ? reason() : "", why = failure || run;
     note.textContent = code ? t(code) : "";
     note.hidden = !code;
-    if (active() && !locked() && cloud() && where() === "cloud" && cap.reason && !editing) {
-      const setup = document.createElement("button");
-      setup.type = "button"; setup.textContent = t("setup"); setup.onclick = openSetup;
-      note.append(" ", setup); note.hidden = false;
+    note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
+    if (active() && why.detail && code === "failed") note.append(" " + why.detail);
+    const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
+    const [, name, fn] = known && fix(known) || [];
+    if (fn && name !== "retry") noteButton(note, name, fn);
+    if (opened?.key === key() && code.startsWith("opened")) {
+      noteButton(note, "openAgain", () => openTab(opened.url));
+      noteButton(note, "clearDraft", () => {
+        opened = null; $("chatInput").value = "";
+        $("chatInput").dispatchEvent(new Event("input", {bubbles: true})); render();
+      });
     }
     if (active() && activity && run.status === "running") note.append(" ", activity);
-    if (active() && run.url) {
-      const a = document.createElement("a");
-      a.href = run.url; a.target = "_blank"; a.rel = "noopener noreferrer";
-      a.textContent = t("open"); note.append(" ", a); note.hidden = false;
+    if (active() && run.url) link(note, "open", run.url);
+    if (active() && where() === "cloud" && run.head_sha) {
+      link(note, run.pr ? "pullRequest" : "diff", changesUrl(), run.pr || "");
+      if (run.ci && run.ci !== "none") note.append(" · " + t("ci_" + run.ci));
     }
-    if (active() && run.ci) note.append(" · " + t("ci_" + run.ci));
   }
-  function resultPanel(d, action, title, body) {
-    const id = sid(), rid = run.run_id, k = key();
-    const branch = document.createElement("input"), sha = document.createElement("input");
-    const hint = document.createElement("p");
-    for (const [input, name, value] of [[branch, "branchName", run.branch], [sha, "sha", run.head_sha]]) {
-      input.placeholder = t(name); input.setAttribute("aria-label", t(name));
-      input.value = value || ""; input.readOnly = !!value; d.append(input);
-    }
-    hint.textContent = run.head_sha ? t("ci_" + run.ci) : t("noRef"); d.append(hint);
-    const submit = async create => {
-      if (key() !== k || rid !== run.run_id) return;
-      try {
-        const resp = await fetch(endpoint(id) + "/result", {method: "POST", headers: {"Content-Type":"application/json"},
-          body: JSON.stringify({brain: brain(), run_id: rid, branch: branch.value.trim(), sha: sha.value.trim(), create})});
-        const result = await resp.json();
-        if (k !== key() || rid !== run.run_id) return;
-        if (!result.ok) { show(result.code || "repo"); return; }
-        Object.assign(run, result); render(); dialog();
-      } catch (_) { if (k === key()) show("network"); }
-    };
-    action(t("verify"), () => submit(false));
-    if (gate) action(t("logs"), async () => {
-      const post = async data => {
-        const res = await fetch(endpoint(id) + "/gate", {method: "POST", headers: {"Content-Type":"application/json"},
-          body: JSON.stringify({...data, brain: brain(), run_id: rid})});
-        const reply = await res.json();
-        if (!reply.ok || key() !== k || run.run_id !== rid) throw Error("scope");
-        return reply;
-      };
-      try {
-        const {nonce, service} = await post({});
-        title.textContent = service;
-        body.textContent = t("permission");
-        d.replaceChildren(title, body);
-        action(t("deny"), () => post({nonce, allow: false}).catch(() => {}));
-        action(t("allow"), async () => {
-          try {
-            const {counts} = await post({nonce, allow: true});
-            const input = $("chatInput");
-            input.value += (input.value ? "\n" : "") + service + " · " + t("httpWindow") + " " + JSON.stringify(counts);
-            input.dispatchEvent(new Event("input", {bubbles: true})); input.focus();
-          } catch (_) { if (k === key()) show("scope"); }
-        });
-        d.showModal();
-      } catch (_) { if (k === key()) show("disabled"); }
-    });
-    if (!run.head_sha) return;
+  function link(note, key, href, suffix = "") {
     const a = document.createElement("a");
-    a.href = "https://github.com/" + binding.full_name + (run.pr ? "/pull/" + run.pr + "/files" : "/commit/" + run.head_sha);
-    a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = run.pr ? t("pullRequest") + run.pr : t("diff");
-    d.append(a);
-    if (!run.pr && enabled) action(t("draftPR"), () => submit(true));
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.textContent = t(key) + suffix; note.append(note.textContent ? " · " : "", a); note.hidden = false;
   }
-  async function openSetup() {
-    if (!active() || locked() || !cloud()) return;
-    const identity = () => JSON.stringify([key(), binding.full_name, binding.base_ref, model().provider,
-      model().model, cap.account_ref]);
-    const original = identity();
-    const current = () => active() && !locked() && original === identity();
-    try {
-      await import("/static/cloud-setup.js?v=1");
-      if (!current()) return;
-      window.JavisCloudSetup.open({
-        scope: {provider: model().provider, model: model().model || "", account: cap.account_ref || "",
-          repo: binding.full_name, branch: binding.base_ref || ""},
-        storageKey: draftKey() + ".setup", ticket: binding.setup_id, current,
-        apply: async id => {
-          if (!current()) return;
-          const next = {...binding, target_preference: id ? "cloud" : "local"};
-          if (id) next.setup_id = id;
-          else delete next.setup_id;
-          await change(next);
-        }
+  const changesUrl = () => "https://github.com/" + binding.full_name + (run.pr ? "/pull/" + run.pr
+    : "/compare/" + encodeURIComponent(binding.base_ref) + "..." + encodeURIComponent(run.branch));
+  function resultPanel(d) {
+    const id = sid(), rid = run.run_id, k = key();
+    if (!run.head_sha) {
+      if (run.status === "completed") d.append(node("p", t("noRef")));
+    } else {
+      d.append(node("p", run.branch + " · " + t("ci_" + (run.ci || "none"))));
+      rowLink(d, "file-code", run.pr ? t("pullRequest") + run.pr : t("diff"), changesUrl());
+      if (!run.pr && enabled) row(d, "git-branch", t("draftPR"), async () => {
+        if (key() !== k || rid !== run.run_id) return;
+        try {
+          const resp = await fetch(endpoint(id) + "/result", {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({brain: brain(), run_id: rid, branch: run.branch, sha: run.head_sha, create: true})});
+          const result = await resp.json();
+          if (k !== key() || rid !== run.run_id) return;
+          if (!result.ok) { show(result.code || "repo"); return; }
+          Object.assign(run, result); render(); dialog();
+        } catch (_) { if (k === key()) show("network"); }
       });
-    } catch (_) { if (current()) show("network"); }
+    }
+    if (gate) row(d, "gauge", t("logs"), () => gatePanel(id, rid, k));
   }
-  function dialog() {
-    if (!active() || pending) return;
+  async function gatePanel(id, rid, k) {
+    const post = async data => {
+      const res = await fetch(endpoint(id) + "/gate", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({...data, brain: brain(), run_id: rid})});
+      const reply = await res.json();
+      if (!reply.ok || key() !== k || run.run_id !== rid) throw Error("scope");
+      return reply;
+    };
+    try {
+      const {nonce, service} = await post({}), d = shell(service);
+      d.append(node("p", t("permission")));
+      row(d, "x", t("deny"), () => post({nonce, allow: false}).catch(() => {}));
+      row(d, "check", t("allow"), async () => {
+        try {
+          const {counts} = await post({nonce, allow: true}), input = $("chatInput");
+          input.value += (input.value ? "\n" : "") + service + " · " + t("httpWindow") + " " + JSON.stringify(counts);
+          input.dispatchEvent(new Event("input", {bubbles: true})); input.focus();
+        } catch (_) { if (k === key()) show("scope"); }
+      });
+      d.showModal();
+    } catch (_) { if (k === key()) show("disabled"); }
+  }
+  // One question, one column: where does this chat run? A dialog on a computer, a sheet from below on a phone.
+  function shell(titleText) {
     let d = $("executionDialog");
     if (!d) {
       d = document.createElement("dialog"); d.id = "executionDialog"; document.body.append(d);
       d.setAttribute("aria-labelledby", "executionTitle");
+      d.addEventListener("click", e => { if (e.target === d) d.close(); });
     }
-    const title = document.createElement("h2"), body = document.createElement("p");
-    title.id = "executionTitle"; title.textContent = t(locked() ? "locked" : "settings");
-    body.textContent = binding.full_name + " · " + binding.base_ref + " · " + label(where());
-    d.replaceChildren(title, body);
-    function action(text, fn) {
-      const b = document.createElement("button"); b.type = "button"; b.textContent = text;
-      b.onclick = () => { d.close(); fn(); }; d.append(b);
-      return b;
-    }
+    const head = node("div", "", "ex-head"), title = node("h2", titleText), x = node("button", "", "ex-x");
+    title.id = "executionTitle";
+    x.type = "button"; x.setAttribute("aria-label", t("close")); x.title = t("close");
+    x.innerHTML = icon("x"); x.onclick = () => d.close();
+    head.append(title, x);
+    d.replaceChildren(head);
+    return d;
+  }
+  function node(tag, text = "", cls = "") {
+    const n = document.createElement(tag);
+    if (text) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+  const icon = name => window.ic?.(name) || "";
+  function row(d, name, text, fn, cls = "ex-row") {
+    const b = node("button", "", cls);
+    b.type = "button"; b.innerHTML = icon(name); b.append(node("span", text));
+    b.onclick = () => { d.close(); fn(); };
+    d.append(b);
+    return b;
+  }
+  function rowLink(d, name, text, href) {
+    const a = node("a", "", "ex-row");
+    a.innerHTML = icon(name); a.append(node("span", text));
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    d.append(a);
+  }
+  // A Cloud choice that cannot run yet: what is missing, and the one button that fixes it.
+  function fix(code) {
+    if (["login", "account", "unavailable", "cli"].includes(code)) return ["log-in", "openModels", openModels];
+    if (["model", "chooseModel", "cloudModel"].includes(code)) return ["sparkles", "models", () => $("mbOpen").click()];
+    if (code === "repo") return ["git-branch", "githubAccess", () => window.JavisExecution.connect()];
+    if (["noProject", "needs_input"].includes(code)) return ["external-link", "openCodex", () => openTab(CODEX)];
+    if (code === "noBranch") return ["git-branch", "branch", () => setTimeout(menu, 0)];
+    if (["managed", "quota"].includes(code)) return null;
+    return ["refresh-cw", "retry", check];
+  }
+  function openModels() {
+    if (window.JavisNav?.go) window.JavisNav.go("models");
+    else window.Alpine?.store("nav").go("models");
+  }
+  function place(group, value, name, hint, onPick) {
+    const on = where() === value, b = node("button", "", "ex-place");
+    b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(on));
+    b.innerHTML = icon(value === "cloud" ? "cloud" : "monitor");
+    const text = node("span", "", "ex-text");
+    text.append(node("b", name), node("span", hint));
+    b.append(text);
+    b.insertAdjacentHTML("beforeend", on ? icon("check") : "<i></i>");
+    b.onclick = onPick;
+    group.append(b);
+  }
+  function choosePlace(value) {
+    lastPlace(model().provider, value);
+    failure = null; opened = null; cap = {};
+    const done = change({...binding, target_preference: value}), open = () => $("executionDialog")?.open;
+    if (value === "local") { $("executionDialog")?.close(); return; }
+    dialog();  // Show the tick at once. The check below takes a second or two.
+    done.then(() => {
+      if (!open() || !active() || locked()) return;
+      if (blocked()) dialog();
+      else $("executionDialog").close();
+    });
+  }
+  const blocked = () => where() === "cloud" ? cap.reason || "" : "";
+  function dialog() {
+    if (!active() || pending) return;
+    const d = shell(locked() ? t(where() === "cloud" ? "onCloud" : "onLocal") : t("where"));
+    d.append(node("p", binding.full_name + (binding.base_ref ? " · " + binding.base_ref : ""), "ex-repo"));
     if (locked()) {
-      const hint = document.createElement("p"); hint.textContent = t("explain"); d.append(hint);
-      if (where() === "cloud" && run.remote_id) resultPanel(d, action, title, body);
-      action(t("stay"), () => {});
-      if (enabled) action(t("another"), async () => {
-        const k = key(), id = window.newSid();
-        try {
-          await save(id, {brain: brain(), revision: 0, fork_from: sid(),
-            full_name: binding.full_name, base_ref: binding.base_ref});
-          if (k !== key()) return;
-          await sessions().open(id, null, {empty: true});
-          await refresh(true);
-          if (id === sid()) $("mbOpen").click();
-        } catch (e) { if (k === key()) show(e.message); }
-      });
+      if (where() === "cloud") resultPanel(d);
+      d.append(node("p", t("explain")));
+      if (enabled) row(d, "plus", t("another"), fork, "ex-main");
     } else {
-      if (cloud()) {
-        for (const value of ["cloud", "local"]) {
-          const choice = action(label(value), () => {
-            if (value === "cloud" && cap.reason) return openSetup();
-            return change({...binding, target_preference: value});
-          });
-          choice.setAttribute("aria-pressed", String(where() === value));
-          if (where() === value) choice.insertAdjacentHTML("beforeend", window.ic?.("check") || "");
-        }
-        if (binding.setup_id || cap.reason) action(t(binding.setup_id ? "manage" : "setup"), openSetup);
-      } else action(t("models"), () => $("mbOpen").click());
-      action(t("branch"), () => setTimeout(menu, 0));
-      if (!sid()) action(t("multi"), async () => {
+      const group = node("div", "", "ex-group");
+      group.setAttribute("role", "radiogroup"); group.setAttribute("aria-labelledby", "executionTitle");
+      place(group, "local", t("localLabel"), t("localHint"), () => choosePlace("local"));
+      const hint = !cloud() ? "cloudNeedsModel" : handoff() ? "claudeHint" : "codexHint";
+      place(group, "cloud", t("cloudLabel"), t(hint),
+        () => cloud() ? choosePlace("cloud") : (d.close(), $("mbOpen").click()));
+      d.append(group);
+      const code = blocked();
+      if (where() === "cloud" && !cap.account_ref) d.append(node("p", t("checking"), "ex-why"));
+      if (code) {
+        d.append(node("p", t(code), "ex-why"));
+        const [name, label, fn] = fix(code) || [];
+        if (fn) row(d, name, t(label), fn, "ex-main");
+      }
+      row(d, "git-branch", t("branch"), () => setTimeout(menu, 0));
+      if (!sid()) row(d, "plus", t("multi"), async () => {
         const old = binding, k = key();
         if ((await choose("")).ok && k === key()) {
           window.JavisGithubRepos.holdLocal(old);
           setTimeout(menu, 0);
         }
       });
-      if (cloud() && where() === "cloud") {
-        const link = document.createElement("a");
-        link.href = model().provider === "anthropic-cli" ? "https://claude.ai/code" : "https://chatgpt.com/codex/cloud/settings/general";
-        link.textContent = t("provider"); link.target = "_blank"; link.rel = "noopener noreferrer";
-        d.append(link);
-      }
-      action(t("retry"), check);
-      action(t("close"), () => {});
     }
     if (!d.open) d.showModal();
+  }
+  async function fork() {
+    const k = key(), id = window.newSid();
+    try {
+      await save(id, {brain: brain(), revision: 0, fork_from: sid(),
+        full_name: binding.full_name, base_ref: binding.base_ref});
+      if (k !== key()) return;
+      await sessions().open(id, null, {empty: true});
+      await refresh(true);
+    } catch (e) { if (k === key()) show(e.message); }
+  }
+  // Claude Code starts a hosted session from its own screens only, so Send opens claude.ai/code with the project and
+  // the message filled in (documented link: code.claude.com/docs/en/web-quickstart, "Pre-fill sessions"). The draft
+  // stays here until the owner clears it, because this page cannot see whether it was sent there.
+  function handoffUrl(text) {
+    const other = binding.base_ref && cap.default_branch && binding.base_ref !== cap.default_branch;
+    const prompt = other ? t("onBranch", {branch: binding.base_ref}) + "\n\n" + text : text;
+    const address = values => "https://claude.ai/code" + params(values).replace(/\+/g, "%20");
+    const url = address({repositories: binding.full_name, prompt});
+    return url.length <= LONG_LINK ? {url} : {url: address({repositories: binding.full_name}), copy: prompt};
+  }
+  function openTab(url) {
+    const a = node("a");
+    a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    document.body.append(a); a.click(); a.remove();
+  }
+  function handOff(text) {
+    const {url, copy} = handoffUrl(text);
+    const mine = opened = {key: key(), url, note: copy ? "opened_long" : "opened"};
+    // Copy before the new tab takes the focus: a page without focus may not write to the clipboard.
+    if (copy) navigator.clipboard?.writeText(copy).then(() => { mine.note = "opened_copied"; render(); }, () => {});
+    openTab(url);
+    status = ""; render();
   }
   const waiting = new Map();
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
@@ -397,12 +490,14 @@
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
     if (pending || running) { show("running"); return false; }
+    failure = null;
     if (where() === "cloud" && /(?:\b[A-Z0-9_]*(?:token|secret|password|api_key|cookie|authorization)\s*[:=]|\b(?:sk-|ghp_|gho_|github_pat_|xai-|gsk_)[a-z0-9_-]{10,})/i.test(text)) {
       show("sensitive"); return false;
     }
     if (where() === "cloud" && hasContext) { show("context"); return false; }
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
-        (where() === "cloud" ? cap.reason : !cap.local))) { render(); return false; }
+        (where() === "cloud" ? cap.reason : !cap.local))) { render(); if (blocked()) dialog(); return false; }
+    if (!binding.locked_at && where() === "cloud" && handoff()) { handOff(text); return false; }
     pending = true; render();
     return {...snapshot(), draftKey: draftKey()};
   }
@@ -415,8 +510,8 @@
     try {
       selected = data.locked_at ? request : await save(id, request);
     } catch (e) {
-      if (k === key() && !request.revision && request.setup_id && request.effective_target === "cloud") {
-        keepRejected({request, code: e.message === "ref_changed" ? "stale" : "setupExpired"});
+      if (k === key() && !request.revision && request.effective_target === "cloud") {
+        keepRejected({request});
         binding = request;
         try { sessionStorage.removeItem(oldKey); } catch (_) {}
       }
@@ -436,11 +531,10 @@
     if (!locked()) return false;
     dialog(); return true;
   }
-  window.JavisExecution = { skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud", locked, guard, dialog, check, release, beforeSend, claim, render, choose,
+  window.JavisExecution = { skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
+    unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, check, release, beforeSend, claim, render, choose,
     branch: ref => {
-      const next = {...binding, base_ref: ref};
-      if (ref !== binding.base_ref) delete next.setup_id;
-      return change(next);
+      return change({...binding, base_ref: ref});
     }, pick: () => active() ? binding : null,
     enabled: () => enabled, provider: p => enabled && providers.includes(p),
     connect: () => { returning = key(); window.JavisGithubRepos.connect(); },
@@ -474,7 +568,7 @@
     $("hudVoice").prepend(note);
     try {
       const info = window.JavisExecutionInfo || await json("/github/execution");
-      providers = info.providers || []; defaults = info.cloud_defaults || []; enabled = !!info.picker;
+      providers = info.providers || []; modes = info.modes || {}; defaults = info.cloud_defaults || []; enabled = !!info.picker;
       await refresh(true);
     } catch (_) { render(); }
   }
