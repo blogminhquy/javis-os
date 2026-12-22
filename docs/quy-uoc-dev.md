@@ -916,18 +916,29 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
 ## Bàn giao khi một người bị khoá hay nghỉ (từ 2026-12-22)
 
 Lõi chỉ liệt kê và chuyển; ai nghỉ, ai nhận là việc của plugin. Hai lời gọi, chỉ cho plugin kèm app hay của gói đã
-cài, mỗi lần chuyển một dòng `handover` trong nhật ký bảo mật (`server/handover.py`):
+cài, mỗi lần chuyển một dòng `handover` trong nhật ký bảo mật và một báo trong chuông người nhận (`server/handover.py`):
 
 - `ctx.owned_items(id)`: `{agents, workflows, loops, reminders, tasks, unsupported, errors}`. Cộng sự và quy trình
-  theo kho người tạo (`account_agents`), việc lặp theo khoá `account` của file, nhắc hẹn theo `user_id` và
-  `user_since`, việc trên bảng chưa xong theo cột `user_id`. Hội thoại khách chưa có người nhận riêng từng hội thoại
-  trong lõi nên chỉ được nêu ở `unsupported: ["inbox_chats"]`.
-- `ctx.hand_over(id, to="", kinds=None)`: `to` rỗng là chủ máy. Việc lặp bị tắt, nhắc hẹn bị tạm dừng với lý do
-  `handed over`, kênh báo kết quả của cả hai bị xoá: người nhận đọc rồi mới bật. Việc trên bảng đang chạy để chạy
-  xong; việc còn xếp hàng giao cho chủ bị chặn (`block_kind` `handover`) cho tới khi chủ đọc, để chữ người khác viết
-  không chạy bằng quyền của chủ khi chủ chưa xem. Một kho hỏng chỉ ghi vào `errors`, kho khác vẫn chuyển.
-- Sub Brain riêng: `ctx.own_sub_brains().transfer(folder, to)`. Từ chối khi người nhận đã có một cái dưới cùng brain
-  chính, khi không đọc được ai giữ, khi thư mục không là Sub Brain riêng của ai. Một dòng `sub_brain_transfer`.
+  theo kho người tạo (chỉ bản ghi cùng `since` với tài khoản), việc lặp theo khoá `account`, nhắc hẹn theo `user_id`
+  và `user_since`, mọi việc chưa xong trên bảng (không giới hạn số). Việc đang chạy có `pending`: nó chuyển khi dừng.
+  Kho hỏng hay chưa gắn trong tiến trình này nằm ở `errors[kind]`, không giả là rỗng. Hội thoại khách chưa có người
+  nhận riêng trong lõi nên chỉ nêu ở `unsupported: ["inbox_chats"]`.
+- `ctx.hand_over(id, to="", kinds=None)`: `to` rỗng là chủ máy, còn lại phải là tài khoản đang mở. Việc lặp bị tắt,
+  nhắc hẹn bị tạm dừng, mọi kênh báo kết quả (`owner_chat`, `origin_chat`, `chat_id`) bị xoá. Việc trên bảng: việc chờ
+  duyệt giữ nguyên; mọi việc khác thành `blocked` loại `handover` (trạng thái cũ giữ trong `metadata.handover`), dù
+  người nhận là chủ hay tài khoản, để chữ người nghỉ viết không chạy bằng quyền người nhận khi chưa ai đọc. Việc đang
+  chạy được đánh dấu (`handover_to`) và chuyển khi nó dừng (xong, chờ duyệt, hỏi, chạy lại sau lỗi hay sau khởi động).
+  `handover` nằm trong `OWNER_BLOCK_KINDS`: bảng Việc xếp nó vào phần "đang hỏi bạn", nút xoá phần còn lại không xoá
+  được nó. Chủ bấm Chạy, tài khoản gạt công tắc trên thẻ Việc nền (`POST /me/background/switch` kind `task`): việc về
+  lại trạng thái cũ (`task_store.release_handover`).
+- Người nhận là tài khoản: món nằm trong brain nó không mở được, hay vượt mức tối đa (`MAX_LOOPS`, `MAX_REMINDERS`,
+  `MAX_QUEUED_JOBS`), ở lại và được nêu trong `skipped` và `errors`. Chuyển Sub Brain riêng trước thì việc lặp trong đó
+  theo sang được.
+- Kho nhắc hẹn chỉ sửa khi giữ khoá của nó: từ luồng khác thì qua vòng sự kiện, quá giờ thì huỷ hẳn, không áp sau.
+- Sub Brain riêng: `ctx.own_sub_brains().transfer(folder, to, expected_from=None)`. Sub Brain riêng cho chủ nó đọc
+  brain chính, nên người nhận phải được mở brain chính (`access.brain_allowed`) trước. Từ chối khi người nhận đã có
+  một cái dưới cùng brain chính, khi không đọc được ai giữ, khi người giữ đã khác `expected_from`. Một dòng
+  `sub_brain_transfer` ghi người cũ, người nhận và plugin gọi.
 - Chưa làm: xoá tài khoản bị khoá sau 30 ngày. Test: `tests/python/test_handover.py`.
 
 ## Nhật ký thao tác, mức dùng theo người và chủ xem như một người (C10, T9, từ 2026-12-20)
