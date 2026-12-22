@@ -48,7 +48,7 @@ PROBLEMS = (
     ("login", r"sign in|log in|not logged in|unauthori[sz]ed|\b401\b"),
     ("cloudModel", r"model.{0,80}(?:not supported|unsupported|not available|does not exist|not found|unknown)"
                    r"|(?:unsupported|unknown|invalid) model"),
-    ("noProject", r"repositor|github|checkout|clone"),
+    ("noProject", r"(?:clone|access|find|open|check ?out).{0,60}repositor|repositor\w*.{0,60}(?:not found|access|denied)"),
     ("connection", r"disconnect|timed? ?out|network|connect|stream|unavailable|\b5\d\d\b"),
 )
 
@@ -97,6 +97,9 @@ class Codex:
         self.final = ""
         self.url = ""
         self.completed = self.failed = self.approval = False
+        # begun: the provider confirmed the turn. worked: it said or did something. Codex names the thread before it
+        # submits the turn, so a thread ID alone proves neither.
+        self.begun = self.worked = False
         self.problem = ""
 
     def diagnostic(self, text):
@@ -106,7 +109,9 @@ class Codex:
             self.approval = True
         errors = re.findall(r"(?m)^Error: (.+)$", text)
         if errors:
-            self.problem = errors[-1]
+            # The first line can be general advice. The reason is then in the list of causes under it.
+            causes = re.findall(r"(?m)^\s+(?:\d+: )?(\S.*)$", text.partition("\nCaused by:")[2])
+            self.problem = " ".join([errors[-1], *causes[:6]])
 
     def feed(self, chunk):
         lines = (self.buffer + chunk).split(b"\n")
@@ -122,6 +127,8 @@ class Codex:
             if not isinstance(event, dict):
                 continue
             kind = event.get("type")
+            self.worked = self.worked or str(kind).startswith("item.")
+            self.begun = self.begun or self.worked or kind in ("turn.started", "turn.completed")
             if kind in ("thread.started", "approval.requested", "user_input.requested"):
                 url = event.get("url") or event.get("thread_url")
                 if isinstance(url, str) and re.fullmatch(

@@ -75,9 +75,18 @@ def blocks_local(store, sid):
 
 def recover(store):
     # Run once at server startup, never when a client reconnects.
-    store._write(lambda c: c.execute(
-        "UPDATE cloud_runs SET status='unknown',updated_at=? WHERE status IN ('preparing','submitted','running')",
-        (time.time(),)))
+    def save(c):
+        # Codex sent without a setup step and never confirmed: no thread to go back to, so the chat is free again.
+        lost = c.execute("SELECT r.run_id,b.sid FROM cloud_runs r JOIN cloud_bindings b ON r.binding_id=b.binding_id "
+                         "WHERE r.status IN ('preparing','submitted','running') AND r.remote_id IS NULL "
+                         "AND b.env_ref='direct' AND b.effective_target='cloud'").fetchall()
+        for run_id, sid in lost:
+            c.execute("UPDATE cloud_runs SET status='failed',error='notStarted',updated_at=? WHERE run_id=?",
+                      (time.time(), run_id))
+            c.execute("UPDATE cloud_bindings SET locked_at=NULL,revision=revision+1 WHERE sid=?", (sid,))
+        c.execute("UPDATE cloud_runs SET status='unknown',updated_at=? "
+                  "WHERE status IN ('preparing','submitted','running')", (time.time(),))
+    store._write(save)
 
 
 class Execution:
@@ -127,7 +136,7 @@ class Execution:
         return self.store._write(save)
 
     def unlock(self, rid):
-        """The first Cloud turn never reached the project, so nothing ties the chat to Cloud yet. Let the owner fix
+        """The first Cloud turn did nothing, so nothing ties the chat to Cloud yet. Let the owner fix
         the access and send again, or pick Local, in the same chat."""
         def save(c):
             row = c.execute("SELECT * FROM cloud_bindings WHERE sid=? AND owner=?", (self.sid, self.owner)).fetchone()
@@ -137,7 +146,7 @@ class Execution:
                                 (row["binding_id"], rid, row["locked_at"])).fetchone()
             run = c.execute("SELECT status FROM cloud_runs WHERE run_id=? AND binding_id=?",
                             (rid, row["binding_id"])).fetchone()
-            if earlier or not run or run["status"] != "failed":
+            if earlier or not run or run["status"] not in ("failed", "canceled"):
                 return False
             c.execute("UPDATE cloud_bindings SET locked_at=NULL, revision=revision+1 WHERE sid=?", (self.sid,))
             return True

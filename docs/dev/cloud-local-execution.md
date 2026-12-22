@@ -18,8 +18,8 @@ Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. 
 - CLI 0.179.0 lấy dự án từ `origin` của thư mục đang đứng và không có tùy chọn chọn nhánh. Javis tạo thư mục Git trống chỉ có `origin`, rồi ghi tên dự án, nhánh và commit vào đầu tin thứ nhất (`cloud_codex.opening`). Codex tự chuyển nhánh trong bản mã của nó.
 - Nếu Codex không mở được dự án hoặc nhánh, nó trả lời bằng mã cố định `JAVIS_NO_PROJECT` hoặc `JAVIS_NO_BRANCH`. Javis đổi thành câu dễ hiểu kèm nút sửa và trả lại quyền chọn nơi chạy. Đây là câu trả lời của model, không phải kiểm chứng của hãng.
 - Khi có sửa mã, Codex đẩy lên nhánh mới và ghi `JAVIS_BRANCH: <tên nhánh>` ở dòng cuối. Javis đối chiếu nhánh đó trên GitHub rồi hiện liên kết thay đổi và CI. Nhánh gốc không bị đẩy đè.
-- Lượt lỗi trước khi Codex bắt đầu làm sẽ mở khóa chat. Lượt đã bắt đầu rồi mất kết nối, hoặc Javis khởi động lại giữa chừng, để trạng thái `unknown` và gửi tiếp được vào cùng phiên. Javis không tự gửi lại.
-- Nút Dừng gửi tín hiệu ngắt cho CLI để dừng lượt trên cloud (Linux và macOS). Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
+- Lượt đầu bị lỗi hoặc bị dừng khi Codex chưa làm gì sẽ mở khóa chat, kể cả khi Javis khởi động lại. Lượt đã bắt đầu rồi mất kết nối, hoặc Javis khởi động lại giữa chừng, để trạng thái `unknown` và gửi tiếp được vào cùng phiên. Javis không tự gửi lại.
+- Nút Dừng dừng được cả lúc đang kiểm tra hoặc đợi tới lượt. Khi CLI đã chạy, Javis gửi tín hiệu ngắt để dừng lượt trên cloud (Linux và macOS). Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
 
 ### Vì sao Claude Code mở sang trang khác
 

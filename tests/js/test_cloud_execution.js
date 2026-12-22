@@ -74,6 +74,21 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.deepEqual(delivered[2], ["after F",true]);
   assert.equal(delivered.length,3);
 
+  // The page learns with the first reply that this turn can be stopped, and redraws the Stop button by itself.
+  let redrawn = 0;
+  page.JavisSyncActiveUI = () => { redrawn++; };
+  assert.ok(ui.unstoppable());
+  state.stop = true;
+  state.run = {run_id:"G", status:"running", last_seq:1};
+  await ui.reconnect();
+  assert.ok(!ui.unstoppable() && redrawn === 1);
+
+  // The reason of a failed turn is still there after the turn is read again.
+  ui.event({session_id:"s",event:{sid:"s",run_id:"G",seq:2,type:"status",payload:{status:"failed",error:"failed",detail:"why"}}});
+  state.run = {run_id:"G", status:"failed", error:"failed", last_seq:2};
+  await ui.reconnect();
+  assert.equal(note.textContent, "execution.failed why");
+
   // A rejected first PUT must never turn a restored Cloud draft into a Local chat.
   page.JavisSessions.current = () => "new";
   page.JavisModelBar = {selection: () => ({provider:"openai-oauth", model:"test"})};

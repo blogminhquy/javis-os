@@ -145,12 +145,13 @@
         if (cursor !== observed && state.run.run_id !== cursor) return;
         if (state.binding.revision > 0) keepRejected(null);
         binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
-        canStop = !!state.stop;
+        if (canStop !== !!state.stop) { canStop = !!state.stop; window.JavisSyncActiveUI?.(); }
         // A project group offers its repository before anything is saved: apply the last choice there too.
         if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
-          run = {...state.run};
+          // The reason text arrives with the live event only, so keep it when the same turn is read again.
+          run = {...state.run, detail: run.run_id === state.run.run_id ? run.detail : ""};
           (state.events || []).forEach(consume);
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
           // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
@@ -184,7 +185,7 @@
   function change(next) {
     if (locked()) { dialog(); return Promise.resolve({ok: false}); }
     const k = key(), id = sid();
-    editing = true; binding = next; remember(); repaint();
+    editing = true; binding = next; failure = null; remember(); repaint();
     saving = saving.then(async () => {
       if (key() !== k) return false;
       await check();
@@ -532,7 +533,9 @@
     dialog(); return true;
   }
   window.JavisExecution = { skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
-    unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, check, release, beforeSend, claim, render, choose,
+    unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, release,
+    check: () => { failure = null; return check(); },  // The model changed, so the last failure no longer applies.
+    beforeSend, claim, render, choose,
     branch: ref => {
       return change({...binding, base_ref: ref});
     }, pick: () => active() ? binding : null,

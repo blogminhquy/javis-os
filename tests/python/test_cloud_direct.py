@@ -31,7 +31,8 @@ def out(**event):
 sys.stderr.write(step.get("stderr", ""))
 if step.get("thread"):
     out(type="thread.started", thread_id=step["thread"])
-    out(type="turn.started")
+    if not step.get("untaken"):
+        out(type="turn.started")
 if step.get("hang"):
     signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
     print("{}", flush=True)
@@ -137,6 +138,38 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.db.get()["locked_at"])
         self.assertEqual((await self.turn("three"))["remote_id"], A)
 
+    async def test_quota_in_the_middle_of_the_first_turn_keeps_the_thread(self):
+        failed = dict(type="turn.failed", error=dict(message="You've hit your usage limit."))
+        work = dict(type="item.completed", item=dict(type="command_execution"))
+        self.plan(dict(thread=A, events=[work, failed], code=1), dict(thread=A, answer="on"))
+        self.assertEqual((await self.turn("go"))["error"], "quota")
+        self.assertTrue(self.db.get()["locked_at"])
+        await self.turn("continue")
+        self.assertIn("resume", self.calls()[1]["argv"])
+
+    async def test_a_thread_whose_first_turn_was_not_taken_is_not_reused(self):
+        advice = ("Error: Check Cloud thread x before retrying submission\n\nCaused by:\n    0: turn/start failed\n"
+                  "    1: You've hit your usage limit.\n")
+        self.plan(dict(thread=A, untaken=True, stderr=advice, code=1), dict(thread=B, answer="ok"))
+        run = await self.turn("go")
+        self.assertEqual((run["status"], run["error"], run["remote_id"]), ("failed", "quota", None))
+        self.assertEqual((await self.turn("again"))["remote_id"], B)
+        self.assertIn("starting branch dev", self.calls()[1]["text"])
+
+    async def test_nothing_started_frees_the_chat(self):
+        self.plan(dict(code=1), dict(thread=A, untaken=True, stderr="Error: stream disconnected\n", code=1),
+                  dict(thread=B, answer="ok"))
+        for text in ("silent exit", "dropped before the turn"):
+            run = await self.turn(text)
+            self.assertEqual((run["status"], run["error"]), ("failed", "notStarted"))
+            self.assertFalse(self.db.get()["locked_at"])
+        b = self.db.select(self.pick, self.db.get()["revision"])
+        self.db.accept(b, b["revision"], "interrupted by an update")
+        cs.recover(self.store)
+        self.assertEqual(self.db.recent()["error"], "notStarted")
+        self.assertFalse(self.db.get()["locked_at"])
+        self.assertEqual((await self.turn("again"))["status"], "completed")
+
     async def test_lost_connection_or_restart_can_go_on(self):
         self.plan(dict(thread=A, stderr="Error: app-server stream disconnected: gone\n", code=1),
                   dict(thread=A, answer="here is the result"))
@@ -168,6 +201,51 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(task, 10)
         self.assertEqual(self.db.recent()["status"], "canceled")
         self.assertEqual((await self.turn("next"))["status"], "completed")
+
+    @unittest.skipIf(os.name == "nt", "needs SIGINT")
+    async def test_stop_before_the_turn_was_sent(self):
+        self.plan(dict(thread=A, answer="ok"))
+        full = asyncio.Semaphore(1)
+        await full.acquire()
+        gate = asyncio.Event()
+
+        def slow_check(*_a, **_k):
+            asyncio.run_coroutine_threadsafe(gate.wait(), loop).result(10)
+
+        loop = asyncio.get_running_loop()
+        for waiting_for in (patch("cloud_process._slots", full), patch("cloud_policy.recheck_submission", slow_check)):
+            gate.clear()
+            with waiting_for:
+                b = self.db.select(self.pick, self.db.get().get("revision", 0))
+                run = self.db.accept(b, b["revision"], str(waiting_for.attribute), prompt="x")
+                task = cloud_runner.start_remote(self.db, b, run, "x", self.sent)
+                await asyncio.sleep(0.2)
+                self.assertTrue(cloud_runner.stop(self.db.sid))
+                gate.set()
+                await asyncio.wait_for(task, 10)
+            self.assertEqual(self.db.recent()["status"], "canceled")
+            self.assertFalse(self.db.get()["locked_at"])
+        self.assertFalse((self.home / "calls.jsonl").exists())
+        self.assertEqual(cloud_process._slots._value, 6)
+        self.assertEqual((await self.turn("again"))["status"], "completed")
+
+    def test_chat_connected_by_the_old_setup_goes_on(self):
+        import cloud_setup
+        token = "a" * 32
+        scope = dict(provider="openai-oauth", account="main", model="gpt", repo=REPO, ref="dev", sha=SHA, repo_id=3,
+                     github_id=2, principal="me")
+        self.store._write(lambda c: c.execute("INSERT INTO cloud_setup VALUES(?,?,'ready',0,?,NULL,?)",
+                                              (token, json.dumps(scope), A, self.db.sid)))
+        args = ("ui:" + token, "openai-oauth", "main", "gpt", REPO, "dev", SHA, self.db.sid, 3)
+        with patch("github_repos.user_id", return_value=2), \
+             patch("cloud_policy.dashboard_check", return_value=("codex", "a newer version", "--env", "me")) as check:
+            self.assertEqual(cloud_setup.resolve(self.store, *args)[3], "me")
+            self.assertEqual(cloud_setup.session(self.store, args[0], self.db.sid), A)
+            check.return_value = ("codex", "1", "--env", "someone else")
+            with self.assertRaisesRegex(cs.Conflict, "account"):
+                cloud_setup.resolve(self.store, *args)
+        with self.assertRaisesRegex(cs.Conflict, "unverified"):
+            cloud_setup.session(self.store, args[0], "another chat")
 
     async def test_pushed_branch_is_checked_and_stays_on_screen(self):
         self.plan(dict(thread=A, answer="Fixed.\n\n`JAVIS_BRANCH: codex/login`"), dict(thread=A, answer="Because."))
