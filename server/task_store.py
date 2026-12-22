@@ -591,6 +591,45 @@ class TaskStore:
                 (uid, max(1, min(200, int(limit))))).fetchall()
         return [dict(r) for r in rows]
 
+    # Jobs a handover moves (2026-12-22): every job not finished nor running. A running job ends as it is.
+    HANDOVER_STATUSES = ("triage", "todo", "ready", "review", "blocked")
+    HANDOVER_QUEUED = ("triage", "todo", "ready")
+
+    def hand_over_user(self, user_id: str, to: str, ids=None) -> list[dict]:
+        """Move the unfinished jobs of one account (not team jobs, not running) to `to`: another account, or "" for
+        the owner. With `ids`, only those. A queued job handed to the owner is blocked with block_kind "handover", so
+        text an account wrote never runs at the owner's reach before the owner reads it. Returns
+        [{"id", "title", "status", "brain_root"}] of the jobs moved, each with a `handover` event."""
+        uid = identity.creator(user_id)
+        dest = identity.creator(to) if to else ""
+        if not uid or uid == dest:
+            return []
+        want = None if ids is None else {str(x) for x in ids if isinstance(x, str) and x}
+        marks = ",".join("?" * len(self.HANDOVER_STATUSES))
+        moved = []
+        with self._lock:
+            rows = self._db.execute(
+                f"""SELECT id, title, status, brain_root FROM tasks
+                    WHERE user_id=? AND lane<>'team' AND status IN ({marks}) ORDER BY created_at""",
+                (uid, *self.HANDOVER_STATUSES)).fetchall()
+            t = now()
+            for r in rows:
+                if want is not None and r["id"] not in want:
+                    continue
+                status = r["status"]
+                if not dest and status in self.HANDOVER_QUEUED:
+                    self._db.execute(
+                        """UPDATE tasks SET user_id=?, status='blocked', block_kind='handover',
+                           block_reason=?, updated_at=? WHERE id=?""",
+                        (dest, "handed over to the owner: read it, then move it back to run", t, r["id"]))
+                    status = "blocked"
+                else:
+                    self._db.execute("UPDATE tasks SET user_id=?, updated_at=? WHERE id=?", (dest, t, r["id"]))
+                self._event(r["id"], "handover", f"{uid} -> {dest or 'owner'}", metadata={"from": uid, "to": dest})
+                moved.append({"id": r["id"], "title": r["title"], "status": status, "brain_root": r["brain_root"]})
+            self._db.commit()
+        return moved
+
     def user_counts(self, user_id: str) -> dict:
         """C7: how many jobs of one account are queued (triage, todo, ready) and running, every board."""
         uid = identity.creator(user_id)

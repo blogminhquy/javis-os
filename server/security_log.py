@@ -89,6 +89,10 @@ EVENTS: Dict[str, str] = {
     "agent_written_by_account": "info",
     "agent_deleted_by_account": "info",
     "bot_edited_by_account": "info",
+    # 2026-12-22 (handover.py, own_sub_brain.transfer): what an account owned was handed to someone else, and an own
+    # Sub Brain handed to another account.
+    "handover": "info",
+    "sub_brain_transfer": "alert",
 }
 
 _LOCK = threading.Lock()

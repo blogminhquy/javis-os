@@ -680,7 +680,8 @@ class PluginContext:
 
     def own_sub_brains(self):
         """Own Sub Brains of accounts (own_sub_brain.py, 2026-12-18), for the plugin that manages people: `create`,
-        `find`, `release`, `release_account`, `owner_of`, and `OwnSubBrainError`. An account opens and writes its own
+        `find`, `release`, `release_account`, `owner_of`, `transfer` (2026-12-22, handing one to another account), and
+        `OwnSubBrainError`. An account opens and writes its own
         Sub Brain without the permission provider being asked.
 
         Only for a plugin that ships with Javis or came in an installed pack, as `accounts`."""
@@ -722,6 +723,30 @@ class PluginContext:
         self._account_manager("list channel accounts")
         import channel_holder
         return channel_holder.names()
+
+    # ---- what an account owns, and handing it over when it is locked or leaves (2026-12-22, handover.py) ----
+
+    def owned_items(self, account_id: str) -> dict:
+        """What an account owns: {"agents": [{"brain", "slug"}], "workflows": [...], "loops": [{"brain", "path", "id",
+        "title", "enabled"}], "reminders": [{"brain", "path", "id", "title", "status"}], "tasks": [{"id", "title",
+        "status", "brain", "path"}], "unsupported": ["inbox_chats"], "errors": {kind: text}}. Damaged stores land in
+        `errors`. Raises handover.HandoverError (`code` unknown_account). Blocking: call it from a thread. Only for a
+        bundled plugin or a plugin of an installed pack."""
+        self._account_manager("list what an account owns")
+        import handover
+        return handover.owned(account_id)
+
+    def hand_over(self, account_id: str, to: str = "", kinds=None) -> dict:
+        """Hand what an account owns to `to` ("" for the owner, or another account): `kinds` is a list from
+        handover.KINDS ("agents", "workflows", "loops", "reminders", "tasks"), None for all. Loops are switched off and
+        reminders paused for the receiver to read first; queued jobs handed to the owner are blocked until the owner
+        reads them. Returns {"from", "to", "moved": {kind: [...]}, "errors": {kind: text}, "unsupported", "at"}; one
+        `handover` security log line. Raises handover.HandoverError (`code` unknown_account, bad_receiver, bad_kind).
+        Its own Sub Brain moves with `ctx.own_sub_brains().transfer(folder, to)`. Blocking: call it from a thread. Only
+        for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("hand over what an account owns")
+        import handover
+        return handover.hand_over(account_id, to, kinds, by=f"plugin {self.slug}")
 
     # ---- an account's way in (2026-12-20, Javis Business v4; invites.py) ----
     # The core owns the security-sensitive part: the token, its hash, expiry and one use, the temporary-password hold.

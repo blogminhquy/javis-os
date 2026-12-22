@@ -8718,6 +8718,8 @@
   "sec.ev.agent_written_by_account": "An account wrote a partner or workflow",
   "sec.ev.agent_deleted_by_account": "An account deleted a partner or workflow",
   "sec.ev.bot_edited_by_account": "An account changed the chatbot of a channel handed to it",
+  "sec.ev.handover": "An account's work handed over",
+  "sec.ev.sub_brain_transfer": "An own Sub Brain moved to another account",
   "sec.d_unknown_user": "unknown username",
   "sec.d_wrong_pw": "wrong password",
   "sec.d_pw": "with password",
