@@ -68,13 +68,56 @@ check("member routes", () => {
 });
 check("every screen word in both languages", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
-  const keys = new Set((read("member-agents.js").match(/t\("(mag\.[a-z_]+)"/g) || []).map(m => m.slice(3, -1)));
-  assert.ok(keys.size >= 8, String(keys.size));
+  // Every key the cards ask for, whatever its namespace (mag., macc., info.), and the owner's "Made by accounts" card.
+  const keys = new Set((read("member-agents.js").match(/\bt\("([a-z_]+\.[a-z_.]+)"/g) || []).map(m => m.slice(3, -1)));
+  assert.ok(keys.size >= 10, String(keys.size));
   keys.forEach((k) => { assert.ok(vi[k] && en[k], k); });
+  const ws = new Set((read("workspace.js").match(/\bt\("(wsacc\.[a-z_]+)"/g) || []).map(m => m.slice(3, -1)));
+  assert.ok(ws.size >= 8, String(ws.size));
+  ws.forEach((k) => { assert.ok(vi[k] && en[k], k); });
+  // A word added to one language only is caught too.
+  Object.keys(vi).filter(k => /^(mag|wsacc)\./.test(k)).forEach((k) => assert.ok(en[k], "en " + k));
+  Object.keys(en).filter(k => /^(mag|wsacc)\./.test(k)).forEach((k) => assert.ok(vi[k], "vi " + k));
 });
 check("no long dashes", () => {
   ["member-agents.js", "page-slots.js"].forEach((f) => assert.ok(!/[\u2013\u2014]/.test(read(f)), f));
 });
 
-if (failed) { console.error(`\n${failed} FAILED`); process.exit(1); }
-console.log("\nALL OK");
+// The partners card as the browser draws it, with the vi dictionary, then a language switch to en (2026-12-22: a
+// screenshot showed English words; the account itself was set to English, and this pins that the card follows the
+// dictionary in use and redraws on "javis:i18n").
+async function drawnCard() {
+  const vm = require("node:vm");
+  const dicts = { vi: JSON.parse(read("i18n/vi.json")), en: JSON.parse(read("i18n/en.json")) };
+  let lang = "vi";
+  const listeners = {};
+  const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));
+  const win = {
+    t: (k, v) => fill(dicts[lang][k] || k, v),
+    addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
+    fetch: async () => ({ ok: true, json: async () => ({ ok: true, brain_ui: "Shop", agents: [
+      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu" }] }) }),
+  };
+  win.window = win;
+  const ctx = vm.createContext({ window: win, document: {}, fetch: win.fetch, console });
+  vm.runInContext(read("member-agents.js"), ctx);
+  const el = { innerHTML: "", addEventListener() {}, contains: () => false };
+  win.JavisMemberAgents.mount(el);
+  await new Promise(r => setTimeout(r, 20));
+  const vi = el.innerHTML;
+  lang = "en";
+  (listeners["javis:i18n"] || []).forEach(f => f());
+  return { vi, en: el.innerHTML };
+}
+drawnCard().then(({ vi, en }) => {
+  check("the card speaks Vietnamese when vi is in use", () => {
+    ["Cộng sự", "Chờ chủ duyệt", "Trò chuyện"].forEach(w => assert.ok(vi.includes(w), w));
+    ["Partners", "Waiting for the owner", ">Chat<", "mag."].forEach(w => assert.ok(!vi.includes(w), w));
+  });
+  check("a language switch redraws it", () => {
+    ["Partners", "Waiting for the owner", ">Chat<"].forEach(w => assert.ok(en.includes(w), w));
+    assert.ok(read("member-account.js").includes('addEventListener("javis:i18n"'));
+  });
+  if (failed) { console.error(`\n${failed} FAILED`); process.exit(1); }
+  console.log("\nALL OK");
+});

@@ -11,7 +11,8 @@
 
    Routes: GET /me/agents, POST /me/agents/delete, POST /me/sessions/new, GET /me/channel-bots,
    POST /me/channel-bots/{bot_id}. member-account.js mounts both and keeps their hosts across its redraws. The pure
-   helpers are tested in node (tests/js/test_member_agents.js). No em dash here. */
+   helpers are tested in node (tests/js/test_member_agents.js), and so is the card drawn with the vi dictionary. Both
+   cards redraw on "javis:i18n". No em dash here. */
 (function (root) {
   "use strict";
 
@@ -83,7 +84,8 @@
         '</button><button type="button" class="ma-btn dan" data-ago="' + esc(k) + '"' + off + ">" +
         esc(t(r.what === "agent" ? "mag.del_agent" : "mag.del_workflow")) + "</button></div>" : "";
     var chat = r.what === "agent" && A.asking !== k
-      ? '<button type="button" class="ma-btn ghost sm" data-achat="' + esc(r.slug) + '"' + off + ">" + ic("message-circle") +
+      ? '<button type="button" class="ma-btn ghost sm" data-achat="' + esc(r.slug) + '" aria-label="' + esc(t("mag.chat")) +
+        '"' + off + ">" + ic("message-circle") +
         "<span>" + esc(t("mag.chat")) + "</span></button>" : "";
     var x = r.del && A.asking !== k
       ? '<button type="button" class="mb-x" aria-label="' + esc(t(r.what === "agent" ? "mag.del_agent" : "mag.del_workflow")) +
@@ -175,6 +177,9 @@
     var s = e.target.closest("select[data-bagent]");
     if (s && B.host.contains(s)) saveBot(s.dataset.bagent, { agent_slug: s.value });
   }
+
+  // A language switch redraws both cards from what they hold (member-account.js redraws the page around them).
+  if (root.addEventListener) root.addEventListener("javis:i18n", function () { drawAgents(); drawBots(); });
 
   root.JavisMemberAgents = {
     mount: function (el) {
