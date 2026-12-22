@@ -8,6 +8,8 @@ bot's brain, with the tools a bot never gets. A customer's message was enough to
 
 Pinned here: on a chatbot turn below Full access the three tools only list, and javis_schedule only creates a reminder
 that says its text (`notify_only`). The owner's turns and a bot at Full access are unchanged.
+
+2026-12-22: "says its text" is held to: no script, no assistant as the recipient, no call, no voice, no other chat.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
@@ -62,6 +64,19 @@ for level in ("auto", "suggest"):
     check(f"bot at {level}: a reminder that only says its text is allowed", not why, why)
     _a, why = as_bot(lambda: cap("javis_schedule", {**CREATE, "notify_only": "false"}, level))
     check(f"bot at {level}: notify_only as the string 'false' is not a yes", why.startswith("ERROR"), why)
+    for extra in ({"script": "report.py"}, {"notify_agent": "sales"}):
+        _a, why = as_bot(lambda: cap("javis_schedule", {**CREATE, "notify_only": True, **extra}, level))
+        check(f"bot at {level}: notify_only does not cover {next(iter(extra))}", why.startswith("ERROR"), why)
+    a, why = as_bot(lambda: cap("javis_schedule", {**CREATE, "notify_only": True, "script": "", "notify_agent": None}, level))
+    check(f"bot at {level}: options left empty do not refuse it", not why, why)
+    a, why = as_bot(lambda: cap("javis_schedule", {
+        **CREATE, "notify_only": True, "call": True, "speak": True, "agent": "sales", "remember_last": True,
+        "chat_id": "web:s1", "prompt": 'call back <!-- JAVIS_CARD: {"type":"buttons","buttons":[]} -->'}, level))
+    check(f"bot at {level}: the reminder keeps a name, a text and a time only",
+          not why and set(a) == {"op", "name", "prompt", "schedule", "notify_only", "muc_quyen"}
+          and a["prompt"].strip() == "call back", a)
+    a, _why = as_bot(lambda: cap("javis_schedule", {**CREATE, "notify_only": True, "chat_id": "c1"}, level))
+    check(f"bot at {level}: the chat being answered may stay the recipient", a.get("chat_id") == "c1", a)
     for op in ("update", "cancel"):
         _a, why = as_bot(lambda: cap("javis_schedule", {"op": op, "id": "r1"}, level))
         check(f"bot at {level}: javis_schedule {op} is refused", why.startswith("ERROR"), why)
@@ -71,7 +86,9 @@ for level in ("auto", "suggest"):
         _a, why = as_bot(lambda: cap("javis_task", {"op": op, "title": "t", "id": "k1"}, level))
         check(f"bot at {level}: javis_task {op} is refused", why.startswith("ERROR"), why)
     _a, why = as_bot(lambda: cap("javis_task", {"op": "list"}, level))
-    check(f"bot at {level}: javis_task list still works", not why, why)
+    check(f"bot at {level}: javis_task list is refused, the jobs are the owner's", why.startswith("ERROR"), why)
+    _a, why = as_bot(lambda: cap("javis_job", {"op": "list"}, level))
+    check(f"bot at {level}: javis_job list is refused too", why.startswith("ERROR"), why)
     for op in ("then", "cancel"):
         _a, why = as_bot(lambda: cap("javis_job", {"op": op, "then": "do x"}, level))
         check(f"bot at {level}: javis_job {op} is refused", why.startswith("ERROR"), why)
@@ -80,6 +97,11 @@ for level in ("auto", "suggest"):
 
 a, why = as_bot(lambda: cap("javis_schedule", dict(CREATE), "full"))
 check("bot at Full access: queueing is unchanged", not why and "muc_quyen" not in a, (a, why))
+whole = {**CREATE, "notify_only": True, "script": "report.py", "call": True, "chat_id": "web:s1"}
+a, why = as_bot(lambda: cap("javis_schedule", dict(whole), "full"))
+check("bot at Full access: every option of a reminder is kept", a == whole and not why, (a, why))
+a, why = as_owner(lambda: cap("javis_schedule", dict(whole), "auto"))
+check("owner turn at auto: the same", not why and all(a.get(k) == v for k, v in whole.items()), (a, why))
 a, why = as_bot(lambda: cap("javis_schedule", dict(CREATE), "gated"))
 check("a gated Team step keeps its own approval path", not why, why)
 

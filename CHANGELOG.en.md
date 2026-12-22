@@ -8,6 +8,18 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.786.4] - 2026-12-23
+### Security
+- **A bot that answers customers works only with the shop's documents and those of that conversation.** Memory, partners, workflows, your own tasks and appointments, and the files and pictures other customers sent stay yours. A bot at Full access is unchanged.
+- **A reminder a customer asks a bot to set is a name, a text and a time.** Who receives it, a call, a voice note and scripts are yours to choose.
+- **A pack in the Store must be readable code.** One that carries compiled files is refused at the preview, with the file's name.
+- **Signing in to a connection opens web addresses only.** If the server gives any other kind, Javis shows an error instead of opening it.
+- **Buttons in a card work only in an answer from Javis.** The same card in a file, a preview or a message is there to read.
+- **The tools that open apps on the computer are the owner's only, and open by path only files made for viewing**, such as documents, pictures, sound, video and archives.
+- **`javis_code` scripts run in a tighter sandbox**, and can now read dates with `strptime`.
+### Fixed
+- **`JAVIS_RESET_2FA` and `JAVIS_REQUIRE_SETUP_CODE` work on Docker Compose and Hostinger installs.** With an older compose file, add the line to the `environment` block, see Security and accounts.
+
 ## [0.786.3] - 2026-12-22
 ### Security
 - **The Admin channels on Slack, WhatsApp, Discord and Lark check the sender before anything else.** Someone not allowed yet only gets a pairing code, whether they send a message, a command or a file. People already allowed notice no change.

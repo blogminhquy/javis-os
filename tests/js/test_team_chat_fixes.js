@@ -59,10 +59,11 @@ const ctx = { window: { JavisSend: (t) => sentMain.push(t) }, document: { addEve
 vm.createContext(ctx);
 vm.runInContext(cardJs, ctx);
 const JC = ctx.window.JavisCard;
+const answer = { answer: true };      // the bubble of an answer from Javis (.msg-javis)
 function btn(reply, inside) {
   const row = { querySelectorAll: () => [] };
   const b = { disabled: false, parentNode: row, classList: { add() {} }, getAttribute: (k) => (k === "data-reply" ? reply : null),
-    closest: (s) => (s === ".jv-card-btn" ? b : null), _in: inside };
+    closest: (s) => (s === ".jv-card-btn" ? b : s === ".msg-javis" && inside === "main" ? answer : null), _in: inside };
   return b;
 }
 function press(b) { listeners.forEach((fn) => fn({ target: b, preventDefault() {} })); }
@@ -75,7 +76,9 @@ check("(c) a card button inside the Team page answers in the team", got.join("|"
 check("(c) a card button elsewhere still answers in the main chat", sentMain.join("|") === "Main chat answer", sentMain.join("|"));
 off();
 press(btn("After leave", "team"));
-check("(c) leaving the page removes the registration", sentMain.join("|") === "Main chat answer|After leave");
+press(btn("After leave, main chat", "main"));
+check("(c) leaving the page removes the registration, and a button outside an answer sends nothing",
+  got.length === 1 && sentMain.join("|") === "Main chat answer|After leave, main chat", got.join("|") + " / " + sentMain.join("|"));
 check("(c) Team registers its root, unregisters on leave, and sends the press as a reply quoting that message",
   /S\.uncard = JC\.onSend\(el, function \(text, btn\) \{ sendCardReply\(btn, text\); \}\);/.test(teamsJs)
   && /if \(S\.uncard\) \{ S\.uncard\(\); S\.uncard = null; \}/.test(teamsJs)

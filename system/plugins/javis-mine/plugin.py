@@ -531,6 +531,8 @@ NOT_OWNER = ("REFUSED: the Mine tab holds only the owner's own tasks, added when
              "run is not that (a background job, a reminder, a webhook event or a customer chatbot), so nothing was "
              "changed. To tell the owner about an event (a new order, a new customer), write it in your final answer: "
              "it reaches the owner's notifications by itself. Work for Javis to do goes to javis_task.")
+NOT_FOR_CUSTOMERS = ("REFUSED: the owner's own tasks and appointments are private, and this chat is with a customer. Do "
+                     "not tell the customer about them. For opening hours or booking, use the shop's documents.")
 
 
 def owner_turn_refusal() -> str:
@@ -552,6 +554,15 @@ def owner_turn_refusal() -> str:
     return NOT_OWNER
 
 
+def _customer_turn() -> bool:
+    """A customer bot's turn below Full access (`bot_paths.limited_turn`)."""
+    try:
+        import bot_paths
+    except ImportError:     # outside the server (tests of the plugin alone)
+        return False
+    return bot_paths.limited_turn()
+
+
 async def _chay(args, ctx) -> str:
     args = args or {}
     op = str(args.get("op") or "").strip().lower()
@@ -562,7 +573,7 @@ async def _chay(args, ctx) -> str:
     if op == "add":
         return _them(args, ctx)
     if op == "list":
-        return _liet_ke(args, ctx)
+        return NOT_FOR_CUSTOMERS if _customer_turn() else _liet_ke(args, ctx)
     if op == "update":
         return _sua(args, ctx)
     if op == "delete":

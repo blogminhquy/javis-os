@@ -9,7 +9,8 @@ Trang này liệt kê các biến môi trường mà Javis OS đọc lúc khởi
 Riêng khi cài bằng **Hostinger Docker Manager**, không cần nhìn thấy toàn bộ danh
 sách nâng cao bên dưới. Compose Hostinger chỉ đưa 3 trường người dùng lên ô
 Environment: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, cộng một
-trường tuỳ chọn `JAVIS_AUTO_UPDATE`. Các biến nội bộ về cổng, state, brain và thư
+trường tuỳ chọn `JAVIS_AUTO_UPDATE` và hai trường để trống, chỉ điền khi cần:
+`JAVIS_REQUIRE_SETUP_CODE`, `JAVIS_RESET_2FA` (xem bảng bên dưới). Các biến nội bộ về cổng, state, brain và thư
 mục làm việc nằm sẵn trong Docker image.
 
 ## Tính năng này là gì

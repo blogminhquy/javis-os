@@ -18,6 +18,9 @@ services:
       DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
       JAVIS_ADMIN_USER: ${JAVIS_ADMIN_USER:-admin}
       JAVIS_ADMIN_PASSWORD: ${JAVIS_ADMIN_PASSWORD:-}
+      # Leave both empty. 1 = ask for the code in the logs at first setup; 1 = remove 2FA once when locked out.
+      JAVIS_REQUIRE_SETUP_CODE: ${JAVIS_REQUIRE_SETUP_CODE:-}
+      JAVIS_RESET_2FA: ${JAVIS_RESET_2FA:-}
       WATCHTOWER_TOKEN: javis-update   # same as the watchtower service
     ports:
       # With DOMAIN_NAME set: 127.0.0.1 only. Locked out? Clear DOMAIN_NAME and Redeploy.
