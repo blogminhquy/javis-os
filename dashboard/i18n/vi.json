@@ -2385,6 +2385,7 @@
   "app.err_net": "Lỗi mạng",
   "app.err_net_low": "lỗi mạng",
   "app.graph_stats": "{n} Node · {l} Link",
+  "app.graph_stats_part": "{n} Node · {l} Link · đang vẽ {drawn}",
   "app.vault_ok_missing": "Vault chạy được, nhưng thiếu: {miss}.",
   "app.vault_bad": "Cấu trúc vault chưa chuẩn cho Javis - thiếu: {miss}.",
   "app.creating": "Đang tạo...",

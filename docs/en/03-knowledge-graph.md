@@ -135,15 +135,22 @@ If the watch connection drops, Javis reconnects. A periodic scan also catches an
 
 ## How the graph is built
 
-1. Javis scans up to 2,000 `.md` files in the selected source.
+1. Javis reads every `.md` file in the selected source (up to 50,000 files).
 2. Each file becomes a node; the node name is the filename without its extension.
 3. Javis finds `[[...]]` wikilinks; each link to another file becomes an edge.
 4. The `[[folder/Name|alias]]` form is supported; Javis takes the filename part to connect.
 5. Javis counts notes per parent folder and picks up to the 8 largest folders as labels.
 
+### A brain with more than 2,000 notes
+
+A brain is not limited to 2,000 notes. Every note is still stored, searched and counted. Only the picture is limited: it draws the 2,000 notes with the most links, because drawing more makes the screen stutter on weak machines and phones. The first notes left off the picture are the ones with no links yet.
+
+The statistics line then shows both numbers, for example `5025 Nodes · 14692 Links · drawing 2000`: the first two are for the whole brain, the last is how many notes are on the picture. The brain picker also shows each brain's real numbers.
+
 ## Common problems
 
 - **The graph is empty or has few nodes**: check which brain is selected and whether the source contains `.md` files.
+- **The statistics line says "drawing 2000"**: the brain is not full. The picture draws only the 2,000 notes with the most links, see "A brain with more than 2,000 notes" above.
 - **The graph library will not load**: reload the page. The library is served from the Javis server itself, so the error usually means a partial page load or static files not being served.
 - **The statistics line reads "Error"**: an external source may have moved or lost read permission.
 - **The graph is frozen**: check whether you are on another page, have the editor open, are on a narrow screen, or have disabled the graph in Settings.

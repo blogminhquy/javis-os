@@ -65,6 +65,18 @@ def _top_folder(rel_path: str) -> str:
 # `<JAVIS_STATE_DIR>/cache/graph/` nên khởi động lại server cũng không phải đọc lại; và cả kết quả được nhớ theo
 # chữ ký của vault (ETag), không đổi gì thì trình duyệt nhận 304 trống.
 _CACHE_VER = 1
+
+# ---- Two limits (2026-12-22) ----
+# Until this date one number, 2,000, cut the scan: a brain with more notes had the rest left off the graph (in folder
+# order, so whole folders went missing along with their links), and the brain picker said "2000+". It read as "the
+# brain is full", which it never was. Measured on generated brains, 4 cores:
+#   - the server is not what limits: 10,000 notes take 0.5 s the first time and 0.13 s afterwards, 50,000 take 3.2 s
+#     and 1 s;
+#   - the screen is: with every note drawn, a browser without a graphics card moves the pointer over the graph at 39
+#     frames a second for 2,000 notes, 21 for 5,000, 11 for 10,000 and 3 for 20,000.
+# So every note is read and counted, and the screen gets the DRAW_MAX best-connected ones when there are more.
+SCAN_MAX = 50_000    # notes read for one graph: only a guard against a folder that is not a brain at all
+DRAW_MAX = 2_000     # notes sent to the screen
 _locks_lock = threading.Lock()
 _root_locks: Dict[str, threading.Lock] = {}
 _file_cache: Dict[str, Dict[str, list]] = {}     # root -> {rel: [mtime_ns, size, born, [targets]]}
@@ -184,7 +196,8 @@ def _collect(root: str, budget: int):
         return out
 
 
-def graph_with_etag(roots: List[str], max_files: int = 2000, include_orphans: bool = False) -> Tuple[str, Dict]:
+def graph_with_etag(roots: List[str], max_files: int = SCAN_MAX, include_orphans: bool = False,
+                    max_nodes: int = DRAW_MAX) -> Tuple[str, Dict]:
     """Như `build_graph`, kèm ETag theo chữ ký nội dung vault: mọi file .md giữ nguyên mtime và kích thước thì ETag
     giữ nguyên, và kết quả được trả lại từ bộ nhớ mà không dựng lại."""
     per_root = []
@@ -195,17 +208,19 @@ def graph_with_etag(roots: List[str], max_files: int = 2000, include_orphans: bo
         files = _collect(root, left)
         left -= len(files)
         per_root.append((root, files))
-    h = hashlib.sha1(f"{_CACHE_VER}|{max_files}|{int(include_orphans)}".encode())
+    # `max_nodes` is part of the signature: the same notes under another draw limit are another answer, and a browser
+    # holding the answer of the old single limit must not be told "unchanged".
+    h = hashlib.sha1(f"{_CACHE_VER}|{max_files}|{int(include_orphans)}|{max_nodes}".encode())
     for root, files in per_root:
         h.update(b"\0R" + root.encode("utf-8", "surrogatepass"))
         for rel, _fp, mt, size, _b, _t in files:
             h.update(f"\0{rel}\1{mt}\1{size}".encode("utf-8", "surrogatepass"))
     etag = h.hexdigest()[:24]
-    key = (tuple(roots), bool(include_orphans), max_files)
+    key = (tuple(roots), bool(include_orphans), max_files, max_nodes)
     hit = _result_cache.get(key)
     if hit and hit[0] == etag:
         return hit
-    data = _build_from(per_root, include_orphans)
+    data = _build_from(per_root, include_orphans, max_nodes, scan_capped=left <= 0)
     if len(_result_cache) >= _RESULT_MAX:
         _result_cache.pop(next(iter(_result_cache)))
     _result_cache[key] = (etag, data)
@@ -216,13 +231,14 @@ _COUNTS: Dict[tuple, Tuple[float, dict]] = {}   # (roots, max_files) -> (when, c
 COUNTS_TTL_S = 60.0
 
 
-def graph_counts(roots: List[str], max_files: int = 2000) -> Dict:
-    """{nodes, links, capped}: the numbers the graph screen shows with orphans on (`stats.total_notes`,
-    `stats.total_links`), without building the graph (2026-11-09, the brain picker's counts).
+def graph_counts(roots: List[str], max_files: int = SCAN_MAX) -> Dict:
+    """{nodes, links, capped}: how many notes and links the brain holds (`stats.all_notes`, `stats.all_links` of the
+    graph), without building the graph (2026-11-09, the brain picker's counts).
 
     Reads the same per-file wikilink cache as `graph_with_etag` (only new or changed files are read), counts notes by
-    their lower-cased file name as the graph does, and links as unique pairs of existing notes. `capped`: the brain has
-    at least `max_files` notes, the graph's own limit, so the count is a floor. Kept COUNTS_TTL_S seconds: the picker
+    their lower-cased file name as the graph does, and links as unique pairs of existing notes. `capped`: the scan
+    stopped at `max_files` notes, so the count is a floor. Since 2026-12-22 that is SCAN_MAX, not the number of notes
+    the screen draws, so a brain of a few thousand notes shows its real count. Kept COUNTS_TTL_S seconds: the picker
     may open often, and a fresh count only needs to walk the folders again after that."""
     key = (tuple(roots), int(max_files))
     hit = _COUNTS.get(key)
@@ -252,16 +268,26 @@ def graph_counts(roots: List[str], max_files: int = 2000) -> Dict:
     return dict(out)
 
 
-def build_graph(roots: List[str], max_files: int = 2000, include_orphans: bool = False) -> Dict:
+def build_graph(roots: List[str], max_files: int = SCAN_MAX, include_orphans: bool = False,
+                max_nodes: int = DRAW_MAX) -> Dict:
     """
     Quét nhiều thư mục root, dựng graph.
     roots: list các đường dẫn thư mục chứa .md
     Trả về: {nodes: [...], edges: [...], stats: {...}}
     """
-    return graph_with_etag(roots, max_files=max_files, include_orphans=include_orphans)[1]
+    return graph_with_etag(roots, max_files=max_files, include_orphans=include_orphans, max_nodes=max_nodes)[1]
 
 
-def _build_from(per_root, include_orphans: bool) -> Dict:
+def _best_connected(nodes: Dict[str, dict], keep: set, max_nodes: int) -> set:
+    """The `max_nodes` notes of `keep` to draw when there are more: most links first, then the newest, then by name
+    so the same brain always gives the same picture. Notes without links are the first to stay off."""
+    if max_nodes <= 0 or len(keep) <= max_nodes:
+        return keep
+    ranked = sorted(keep, key=lambda nid: (-nodes[nid]["links"], -nodes[nid]["t"], nid))
+    return set(ranked[:max_nodes])
+
+
+def _build_from(per_root, include_orphans: bool, max_nodes: int = DRAW_MAX, scan_capped: bool = False) -> Dict:
     nodes = {}          # stem (lowercase) -> node dict
     edges = []
 
@@ -314,6 +340,8 @@ def _build_from(per_root, include_orphans: bool) -> Dict:
         keep = {nid for nid, n in nodes.items() if n["links"] > 0}
         if not keep:
             keep = set(nodes.keys())
+    wanted = len(keep)
+    keep = _best_connected(nodes, keep, max_nodes)
     node_list = [n for nid, n in nodes.items() if nid in keep]
     edge_list = [e for e in unique_edges if e["source"] in keep and e["target"] in keep]
 
@@ -332,10 +360,16 @@ def _build_from(per_root, include_orphans: bool) -> Dict:
         "nodes": node_list,
         "edges": edge_list,
         "categories": categories,
+        # `total_*`: what this answer draws. `all_*`: what the brain holds (2026-12-22). `trimmed`: notes left off only
+        # because of the draw limit. `scan_capped`: the scan itself stopped at its guard, so even `all_*` is a floor.
         "stats": {
             "total_notes": len(node_list),
             "total_links": len(edge_list),
             "orphans": orphan_count,
             "hidden": len(nodes) - len(node_list),
+            "all_notes": len(nodes),
+            "all_links": len(unique_edges),
+            "trimmed": wanted - len(node_list),
+            "scan_capped": bool(scan_capped),
         }
     }

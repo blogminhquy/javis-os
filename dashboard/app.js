@@ -3957,12 +3957,16 @@ const graphStats = document.getElementById("graphStats");
 // loads BEFORE the dictionary, t() then returns the bare key (`app.graph_stats`) and it would stay stuck there.
 // An error (models.err) is an already joined string, so it is not kept.
 let _graphStatsCuoi = null;
+// Notes and links the brain holds that the picture does not draw (2026-12-22): above the server's draw limit the
+// picture is the best-connected notes only, and the line then says the brain's real numbers plus how many are drawn.
+let _graphRest = { n: 0, l: 0 };
+function graphStatsText(v) { return window.t(v.drawn ? "app.graph_stats_part" : "app.graph_stats", v); }
 function veGraphStats(n, l) {
-  _graphStatsCuoi = { n: n, l: l };
-  graphStats.textContent = window.t("app.graph_stats", { n: n, l: l });
+  _graphStatsCuoi = { n: n + _graphRest.n, l: l + _graphRest.l, drawn: _graphRest.n ? n : 0 };
+  graphStats.textContent = graphStatsText(_graphStatsCuoi);
 }
 window.addEventListener("javis:i18n", () => {
-  if (_graphStatsCuoi) graphStats.textContent = window.t("app.graph_stats", _graphStatsCuoi);
+  if (_graphStatsCuoi) graphStats.textContent = graphStatsText(_graphStatsCuoi);
 });
 const graphSource = document.getElementById("graphSource");
 let javisGraph = null;
@@ -4104,6 +4108,7 @@ async function reloadGraph() {
   try {
     const data = await javisGraph.load(query);
     const stats = data.stats || {};
+    _graphRest = { n: Math.max(0, stats.trimmed || 0), l: Math.max(0, (stats.all_links || 0) - (stats.total_links || 0)) };
     veGraphStats(stats.total_notes, stats.total_links);
     renderConceptLabels(data.categories || [], stats.total_notes || 0);
   } catch (e) { _graphStatsCuoi = null; graphStats.textContent = window.t("models.err") + " " + e.message; }
@@ -4193,6 +4198,8 @@ function connectGraphWatch() {
     if (m.type !== "graph_add" || !javisGraph) return;
     const r = javisGraph.addOrUpdate(m.node, m.linkTargets, m.isNew);
     if (r && r.created) {
+      // A note that was already in the brain but not drawn joins the picture: it is no longer one of the rest.
+      if (!m.isNew && _graphRest.n > 0) _graphRest.n--;
       const s = javisGraph.nodeStats();
       veGraphStats(s.nodes, s.links);
       // Nháy nhẹ nhãn để báo có note mới sinh ra
