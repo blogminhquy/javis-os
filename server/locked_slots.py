@@ -11,7 +11,10 @@ few, never spread over the app.
 - The intro page has two states. `upgrade` when the Store catalog lists the slot's pack (read from the catalog cache
   the Store already keeps, packs_store._doc_cache: no network here), `soon` otherwise. The upgrade link is the
   entry's own `listing.purchase_url` or `homepage` when it is an https address on javisos.com, else
-  `DEFAULT_UPGRADE_URL` (the Store address is the owner's setting, so another store may list the pack). A pack that
+  `DEFAULT_UPGRADE_URL` (the Store address is the owner's setting, so another store may list the pack). When the
+  entry is a paid pack (`paid` in the catalog, 2026-12-22) the item carries `store: true` and "Upgrade" opens the
+  pack's own Store card instead: buying there carries the install id and the return address, and the code is saved
+  where the pack is installed and updated. A pack that
   is installed but whose plugin does not unlock the slot (turned off, failed to load) reads `installed`: the page
   points to the Packs page, never to buying it again.
 - "Tell me when it is out": a flag in the owner's settings (`locked_slots.notify.<slot>`). The Store update check
@@ -128,6 +131,10 @@ def locked(items: Iterable[dict], packs=None) -> List[dict]:
             "id": ID_PREFIX + slot, "slot": slot, "group": meta["group"], "after": meta["after"],
             "icon": meta["icon"], "state": state,
             "upgrade_url": upgrade_url(entry) if entry else "",
+            # 2026-12-22: the entry is a paid pack sold from its Store card (`paid`, packs_store._paid). "Upgrade" then
+            # opens that card, where Buy carries this install's id and Enter code saves the code the install needs.
+            "store": bool(entry and isinstance(entry.get("paid"), dict) and entry["paid"].get("product")),
+            "pack": meta["pack"],
             "notify": flags.get(slot) is True,
         })
     return out

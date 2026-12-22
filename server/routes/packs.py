@@ -413,6 +413,15 @@ def _make_router() -> APIRouter:
         # Chúng KHÔNG tải về từ đâu cả (`download.url` rỗng), và gỡ chúng đi qua `core_off`
         # chứ không qua trình gỡ gói - nên phải có `nguon` để giao diện biết bấm nút nào.
         (d.setdefault("packs", [])).extend(_connector_cua_app())
+        # Paid packs (2026-12-22): whether an activation code is saved (never the code itself), and, only when the
+        # catalog lists a paid pack, the install id the Buy link carries so the shop binds the licence to this install.
+        d["license"] = {"code_saved": bool(packs_fetch.cloud_code())}
+        if any((g.get("paid") or {}).get("product") for g in d["packs"]):
+            try:
+                import install_ping
+                d["install_id"] = install_ping.install_id()
+            except Exception as e:  # noqa: BLE001 - the card then offers Enter code only
+                print(f"[packs] install id: {type(e).__name__}", file=sys.stderr)
         return d
 
     @router.post("/packs/install-url")
@@ -441,7 +450,10 @@ def _make_router() -> APIRouter:
             except packs_fetch.LoiTai as e:
                 first_error = first_error or e
         if first_error is not None:
-            return JSONResponse({"ok": False, "stage": "download", "error": str(first_error)},
+            # `license` ("missing", "wrong", "expired"): the Javis cloud refused a paid pack, so the page offers the
+            # code form or the renewal page instead of a bare error.
+            return JSONResponse({"ok": False, "stage": "download", "error": str(first_error),
+                                 "license": getattr(first_error, "license", "")},
                                 status_code=400)
         r = pack_install.soi(du_lieu, url.rsplit("/", 1)[-1] or "goi.zip")
         # Kho khai sẵn dấu vân tay thì đối chiếu NGAY: một tệp khác cái kho nói là dấu hiệu
@@ -516,6 +528,24 @@ def _make_router() -> APIRouter:
         cfg.setdefault("packs", {})["tokens"] = kho
         cfgmod.write_settings(cfg)
         return {"ok": True, "hosts": sorted(kho)}
+
+    @router.post("/packs/license-code")
+    async def packs_license_code(request: Request):
+        """Save or clear the activation code of paid Store packs (2026-12-22). Owner only (route_access.json).
+
+        The code becomes the Store token of api.javisos.com and of no other host (packs_fetch.CLOUD_HOST). The answer
+        says only whether one is saved: the code never goes back to the browser, into a log or into a URL."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await request.json()
+        raw = str((d or {}).get("code") or "").strip()
+        code = packs_fetch.normalize_code(raw)
+        if raw and not code:
+            return JSONResponse({"ok": False, "error": localefmt.chu("Mã có dạng JB-XXXX-XXXX",
+                                                                    "The code looks like JB-XXXX-XXXX")},
+                                status_code=400)
+        packs_fetch.save_cloud_code(code)
+        return {"ok": True, "code_saved": bool(code)}
 
     @router.get("/packs/{pid}/asset/{duong:path}")
     async def packs_asset(pid: str, duong: str):

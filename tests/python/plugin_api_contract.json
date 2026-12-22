@@ -11,6 +11,7 @@
    "args=",
    "timeout="
   ],
+  "cloud_code": [],
   "connection_audit": [
    "user_ids=",
    "since=",

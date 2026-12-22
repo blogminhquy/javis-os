@@ -776,6 +776,7 @@
 "POST /packs/inspect": "owner",
 "POST /packs/install": "owner",
 "POST /packs/install-url": "owner",
+"POST /packs/license-code": "owner",
 "POST /packs/rollback": "owner",
 "POST /packs/toggle": "owner",
 "POST /packs/token": "owner",

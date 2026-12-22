@@ -2034,6 +2034,23 @@ label.acc-ck { cursor: pointer; }
 .kho-nut .kho-btn-lui { flex: 1; min-height: 48px; display: inline-flex; align-items: center;
   justify-content: center; gap: 8px; }
 .kho-nut .kho-btn-lui svg { width: 17px; height: 17px; }
+/* Paid packs (2026-12-22): Buy, Enter code, Change code and Remove code. Each 48px, 16px words, on one line. Two
+   classes so the phone rule `.kho-btn { min-height: 44px }` further down does not shrink them. */
+.kho-nut .kho-btn-ma { flex: 1; min-width: 0; min-height: 48px; font-size: 16px; display: inline-flex;
+  align-items: center; justify-content: center; gap: 8px; white-space: nowrap; text-decoration: none; }
+.kho-nut .kho-btn-ma svg { width: 18px; height: 18px; flex: none; }
+.kho-nut a.kho-btn-ma.kho-btn-chinh { color: #fff; }
+.kho-nut .kho-btn-ma-xoa { color: var(--danger-ink, #b3261e); }
+.kho-ma-dong { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600;
+  color: var(--ok-ink, #2f855a); }
+.kho-ma-dong svg { width: 18px; height: 18px; flex: none; }
+.kho-ma-form { gap: 10px; }
+.kho-ma-nhan { font-size: 16px; font-weight: 600; }
+.kho-ma-o { width: 100%; min-height: 48px; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }
+.kho-ma-loi { font-size: 16px; color: var(--danger-ink, #b3261e); }
+.pkm-canh.kho-ma-canh { font-size: 16px; }
+#pkMaHuy, #pkMaLuu, #pkNhapLai, #pkGiaHan { min-height: 48px; padding: 0 20px; }
+.pkm-chan a.mp-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* An empty search in one tab: the offer to run it on the All tab sits under the message, on the same left edge. */
 .kho-search-all { display: flex; margin-top: 12px; }
 

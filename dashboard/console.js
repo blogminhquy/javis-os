@@ -415,6 +415,11 @@
     window.JavisLockedPage.render(el, item, {
       back: () => Alpine.store("nav").go(_pagePrev && _pagePrev !== id && _pagePrev !== OWNER_ONLY_PAGE ? _pagePrev : "chat"),
       packs: () => Alpine.store("nav").go("packs"),
+      // A paid pack's own Store card, found by its id in the search box, with a way back to this page.
+      store: (pack, label) => {
+        const open = () => { if (window.JavisPacks && window.JavisPacks.moKho) window.JavisPacks.moKho("all", id, label || id, pack); };
+        if (window.JavisNapCham && !window.JavisPacks) window.JavisNapCham.goi("packs", open); else open();
+      },
     });
   }
   let _pagePrev = "";
@@ -6484,6 +6489,17 @@
       const h = location.hash || "";
       if (h === deepHashDone) return;
       deepHashDone = h;
+      // 2026-12-22: the shop's "back to Javis" button after a purchase, `#license-code=JB-...` (also after `#p=packs`).
+      // packs.js takes the code out of the address bar first, then asks the owner before it saves it.
+      if (/(?:^#|[#&])license-code=/.test(h)) {
+        if (isMember()) return;
+        try {
+          Alpine.store("nav").go("packs");
+          const accept = () => { if (window.JavisPacks && window.JavisPacks.acceptLicenseLink) window.JavisPacks.acceptLicenseLink(h); };
+          if (window.JavisNapCham && !window.JavisPacks) window.JavisNapCham.goi("packs", accept); else accept();
+        } catch (e) {}
+        return;
+      }
       // #open= goes through openVaultPath, NOT openFilesAt: an editable file opens straight in the editor, exactly like
       // a plain click on the link (before 0.30.2 the two paths gave two different results).
       try {

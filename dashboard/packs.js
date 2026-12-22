@@ -429,6 +429,7 @@
     // cùng một chốt dấu vân tay.
     dangCho(tw("store.downloading.title"), tw("store.downloading.body"));
     const d = await postJson("/packs/install-url", { url: url, expect_sha256: expect || "" });
+    if (d && !d.ok && d.license) return licenseError(tin, d);
     if (!d || !d.ok) {
       manHinhLoi(tw("store.install_from_store"),
         (d && d.error) || tw("store.download_failed"), d && d.stage);
@@ -841,6 +842,7 @@
   function theKho(g, showKind) {
     const lo = LOAI[g.kind] || LOAI.bundle;
     const n = nutThe(g);
+    const paid = paidRows(g);
     // Số hiệu KHÔNG nằm ở đây khi gói đã cài. Dòng meta lấy `g.version` (số của KHO), nên thẻ
     // của một gói đã cài bản cũ hiện "v1.0.1" ngay trên dòng "Đã cài trên máy" - tức là nói
     // với người dùng rằng họ đang chạy 1.0.1, đúng lúc họ chạy 1.0.0. Gói đã cài thì để dòng
@@ -873,7 +875,8 @@
       + '<div class="prov-meta">' + meta + '</div>'
       + dongGoc(g)
       + dongDaCai(g)
-      + '<div class="kho-nut">'
+      + paid.code
+      + (paid.locked ? paid.main : '<div class="kho-nut">'
       // No on/off switch (owner, 2026-12-20): installed means on, and a pack nobody wants is uninstalled.
       // Only a pack that is off anyway (switched off before this change, an update that replaced a pack
       // from another store, a Javis version the pack does not support) gets a Turn on button, so it is
@@ -883,7 +886,7 @@
             + '">' + tw("cb.bat") + '</button>'
           : "")
       + '<button class="' + n.lop + '" data-kho-act="' + n.act + '" data-kho-id="' + esc(g.id) + '">'
-      + n.nhan + '</button></div>'
+      + n.nhan + '</button></div>')
       + rollbackButton(g)
       + '</div>';
   }
@@ -910,6 +913,179 @@
     if (!yes) return { ok: false, huy: true };
     const r = await (post || postJson)("/packs/rollback", { id: g.replaces_installed || g.id });
     return r && r.ok ? r : { ok: false, error: (r && r.error) || tw("store.rollback_failed") };
+  }
+
+  // ---- Paid packs (2026-12-22) ----
+  //
+  // A pack the catalog marks `paid` (server: packs_store._paid) is sold by the Javis cloud. Until an activation code is
+  // saved its card offers "Buy" (the shop, with this install's id and the way back here) and "Enter code" instead of
+  // "Install". The code is saved once, as the Store token of api.javisos.com only (POST /packs/license-code); from then
+  // "Install" and every update go the usual way and the server sends the code with each download. The page never gets
+  // the code back: the catalog only says `license.code_saved`.
+  const CODE_RE = /^JB-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+  const RENEW_URL = "https://my.javisos.com/";
+  const isPaid = g => !!(g && g.nguon !== "app" && g.paid && g.paid.product);
+
+  // The code in its one written form (upper case, no spaces), or "" when it is not one.
+  function licenseCode(raw) {
+    const s = String(raw == null ? "" : raw).replace(/\s+/g, "").toUpperCase();
+    return CODE_RE.test(s) ? s : "";
+  }
+
+  // The code in a page address fragment: `#license-code=JB-...`, alone or after another part (`#p=packs#license-code=`).
+  function licenseFromHash(hash) {
+    const m = /(?:^#|[#&])license-code=([^&#]*)/.exec(String(hash == null ? "" : hash));
+    if (!m) return "";
+    let v = m[1];
+    try { v = decodeURIComponent(v); } catch (e) { return ""; }
+    return licenseCode(v);
+  }
+
+  // This Javis's Store page, where the shop's "back to Javis" button lands.
+  function storeReturnUrl() {
+    try { return location.origin + location.pathname + "#p=packs"; } catch (e) { return ""; }
+  }
+
+  // The Buy link: the catalog's shop address plus this install's id and the way back. "" when either is missing.
+  function buyHref(buyUrl, installId, returnUrl) {
+    const u = String(buyUrl || "");
+    if (!/^https:\/\/my\.javisos\.com\/[^\s"'<>\\`#]*$/.test(u) || !/^[0-9a-f]{32}$/.test(String(installId || ""))) return "";
+    return u + (u.indexOf("?") >= 0 ? "&" : "?") + "install=" + encodeURIComponent(installId)
+      + (returnUrl ? "&return=" + encodeURIComponent(returnUrl) : "");
+  }
+
+  // The card's rows for a paid pack. `main`: the Buy / Enter code row, drawn in place of Install while no code is saved.
+  // `code`: the "Code saved" line with Change and Remove, or an Enter code row for an installed pack with no code.
+  function paidRows(g) {
+    if (!isPaid(g)) return { locked: false, main: "", code: "" };
+    const id = esc(g.id);
+    const enterBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="nhapma" data-kho-id="' + id + '">'
+      + ic("key-round") + '<span>' + esc(tw("store.paid.enter")) + '</span></button>';
+    if (g.code_saved) {
+      return { locked: false, main: "",
+        code: '<div class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></div>'
+          + '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-ma" data-kho-act="doima" data-kho-id="' + id + '">'
+          + esc(tw("store.paid.change")) + '</button>'
+          + '<button class="kho-btn kho-btn-phu kho-btn-ma kho-btn-ma-xoa" data-kho-act="xoama" data-kho-id="' + id + '">'
+          + esc(tw("store.paid.remove")) + '</button></div>' };
+    }
+    if (g.installed) return { locked: false, main: "", code: '<div class="kho-nut">' + enterBtn("kho-btn-phu") + '</div>' };
+    const href = buyHref(g.paid.buy_url, g.install_id, storeReturnUrl());
+    return { locked: true, code: "",
+      main: '<div class="kho-nut">'
+        + (href ? '<a class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy="' + id + '" href="' + esc(href)
+            + '" target="_blank" rel="noopener noreferrer">' + ic("external-link") + '<span>' + esc(tw("store.paid.buy"))
+            + '</span></a>' : "")
+        + enterBtn(href ? "kho-btn-phu" : "kho-btn-chinh") + '</div>' };
+  }
+
+  // Save (or, with "", remove) the code. Checks the form first, so a mistyped code never leaves the page.
+  async function saveLicenseCode(raw, post) {
+    const s = String(raw == null ? "" : raw).trim();
+    const code = licenseCode(s);
+    if (s && !code) return { ok: false, error: tw("store.paid.format") };
+    const r = await (post || postJson)("/packs/license-code", { code: code });
+    return r && r.ok ? r : { ok: false, error: (r && r.error) || tw("store.paid.save_failed") };
+  }
+
+  // The Store grid on screen, so a code saved from a dialog or a link redraws the cards.
+  let _storeView = null;
+  function redrawStore() {
+    if (_storeView && _storeView.host && _storeView.host.isConnected !== false) {
+      veKho(_storeView.el, _storeView.host, false, _kho.loai);
+    } else if (window.Alpine && Alpine.store("nav")) {
+      Alpine.store("nav").go("packs");
+    }
+  }
+
+  // The Enter code dialog: one field, the format checked as typed, what the code is for behind the (i).
+  // Resolves true once a code is saved, false when closed.
+  function codeForm(g, post) {
+    return new Promise(resolve => {
+      let done = false;
+      const end = (v) => { if (!done) { done = true; resolve(v); } };
+      const name = g ? nn(g.name, g.id) : "";
+      const m = modal(pkmDau(g || null, esc(tw("store.paid.form_title")) + infoBtn(), name ? esc(name) : "")
+        + infoBody(esc(tw("store.paid.form_info")))
+        + '<div class="pkm-than kho-ma-form">'
+        + '<label class="kho-ma-nhan" for="pkMa">' + esc(tw("store.paid.form_label")) + '</label>'
+        + '<input class="js-input kho-ma-o" id="pkMa" placeholder="JB-XXXX-XXXX" autocomplete="off" autocapitalize="characters"'
+        + ' spellcheck="false" maxlength="24" enterkeyhint="done">'
+        + '<div class="kho-ma-loi" id="pkMaLoi" role="alert" hidden></div>'
+        + '</div>'
+        + '<div class="pkm-chan"><button class="mp-btn" id="pkMaHuy">' + esc(tw("common.cancel")) + '</button>'
+        + '<button class="mp-btn primary" id="pkMaLuu">' + esc(tw("store.paid.save")) + '</button></div>', true);
+      const inp = document.getElementById("pkMa");
+      const err = document.getElementById("pkMaLoi");
+      const save = document.getElementById("pkMaLuu");
+      const close = () => { dong(); end(false); };
+      document.getElementById("pkMaHuy").onclick = close;
+      m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
+      m.onclick = (e) => { if (e.target === m) close(); };
+      const go = async () => {
+        err.hidden = true;
+        save.disabled = true;
+        const r = await saveLicenseCode(inp.value, post);
+        save.disabled = false;
+        if (!r.ok) { err.textContent = r.error; err.hidden = false; inp.focus(); return; }
+        dong();
+        end(true);
+      };
+      save.onclick = go;
+      inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+      inp.oninput = () => { err.hidden = true; };
+      try { inp.focus(); } catch (e) { /* no focus on some phones */ }
+    });
+  }
+
+  // The cloud refused a paid pack: say why, and offer the one way forward (enter the code again, or renew).
+  function licenseError(g, d) {
+    const kind = d.license;
+    const renew = kind === "expired";
+    const href = renew ? (isPaid(g) && buyHref(g.paid.buy_url, g.install_id, storeReturnUrl())) || RENEW_URL : "";
+    modal(pkmDau(g || null, esc(tw(renew ? "store.paid.expired_title" : "store.paid.wrong_title")), "")
+      + '<div class="pkm-than"><div class="pkm-canh do kho-ma-canh"><div class="pkm-canh-tieu">' + ic("triangle-alert")
+      + esc(tw("store.err.title")) + '</div><div>' + esc(d.error || "") + '</div></div></div>'
+      + '<div class="pkm-chan"><button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>'
+      + (renew
+          ? '<a class="mp-btn primary" id="pkGiaHan" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">'
+            + esc(tw("store.paid.renew")) + '</a>'
+          : '<button class="mp-btn primary" id="pkNhapLai">' + esc(tw(kind === "missing" ? "store.paid.enter" : "store.paid.change"))
+            + '</button>')
+      + '</div>', true);
+    const b = document.getElementById("pkNhapLai");
+    if (b) b.onclick = () => codeForm(g).then(ok => { if (ok) redrawStore(); });
+  }
+
+  // The shop sent the owner back with `#license-code=...` (console.js routes it here). The fragment leaves the address
+  // bar and this history entry before anything else, so the code is not left in the URL; then the owner is asked once
+  // and it is saved. `ask` and `post` let a test stand in for the dialog and the server. Returns what happened.
+  function dropLicenseFragment() {
+    try {
+      if (/(?:^#|[#&])license-code=/.test(location.hash || "")) {
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+    } catch (e) { /* no history API (tests): nothing to clear */ }
+  }
+
+  async function acceptLicenseLink(hash, deps) {
+    deps = deps || {};
+    dropLicenseFragment();
+    const code = licenseFromHash(hash);
+    if (!code) return "none";
+    const yes = await (deps.ask || hoi)({
+      tieu: tw("store.paid.link_title"), canhTieu: tw("store.paid.link_q"),
+      than: esc(tw("store.paid.link_body", { code: code.slice(0, 8) + "****" })),
+      co: tw("store.paid.save"),
+    });
+    if (!yes) return "declined";
+    const r = await saveLicenseCode(code, deps.post);
+    if (!r.ok) {
+      if (!deps.post) manHinhLoi(tw("store.paid.form_title"), r.error);
+      return "failed";
+    }
+    if (!deps.post) redrawStore();
+    return "saved";
   }
 
   // Trạng thái lưới kho. Để ở module vì mọi lần bấm tab, bấm nhóm hay đổi trang đều chỉ VẼ LẠI
@@ -944,6 +1120,13 @@
   // Danh mục cũ hơn ngần này (giây) thì trang Kho tự lấy lại một lần ở nền. Xem `veKho`.
   const CU_QUA = 30 * 60;
 
+  // Each paid pack of a catalog answer learns whether a code is saved and this install's id (for its Buy link).
+  function markPaid(d) {
+    const saved = !!(d && d.license && d.license.code_saved);
+    ((d && d.packs) || []).forEach(g => { if (isPaid(g)) { g.code_saved = saved; g.install_id = String(d.install_id || ""); } });
+    return d;
+  }
+
   async function veKho(el, host, lamMoi, loaiDau, timDau, onlyUpdates) {
     host.innerHTML = '<div class="mp-empty">' + tw("store.catalog_loading") + '</div>';
     let d;
@@ -961,7 +1144,9 @@
         + '<br>' + tw("store.catalog_failed_hint") + '</div>';
       return;
     }
+    markPaid(d);
     _kho.dl = d;
+    _storeView = { el: el, host: host };
     _kho.trang = 1;
     _kho.tim = timDau || "";
     if (loaiDau && LOAI[loaiDau]) _kho.loai = loaiDau;
@@ -982,7 +1167,7 @@
       fetch("/packs/store?refresh=1" + brainQuery("&"))
         .then(r => r.json())
         .then(d2 => {
-          if (d2 && d2.ok && _kho.dl === d) { _kho.dl = d2; veLuoi(el, host); }
+          if (d2 && d2.ok && _kho.dl === d) { markPaid(d2); _kho.dl = d2; veLuoi(el, host); }
         })
         .catch(() => {});
     }
@@ -1296,6 +1481,18 @@
       const g = theo[b.dataset.khoId];
       if (!g) return;
       const act = b.dataset.khoAct;
+      if (act === "nhapma" || act === "doima") return codeForm(g).then(ok => { if (ok) veKho(el, host, false, _kho.loai); });
+      if (act === "xoama") {
+        return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),
+                     canhTieu: tw("store.paid.remove"), than: esc(tw("store.paid.remove_body")), mau: "do",
+                     co: tw("store.paid.remove") }).then(yes => {
+          if (!yes) return;
+          return saveLicenseCode("").then(r => {
+            if (r.ok) veKho(el, host, false, _kho.loai);
+            else alert(r.error);
+          });
+        });
+      }
       if (act === "cai") return tuUrl(el, g.download.url, g.download.sha256, g);
       if (act === "go") return hopGo(el, g.id);
       if (act === "lui") {
@@ -1751,5 +1948,8 @@
                         showNeedPassword: showNeedPassword,
                         pluginZipView: pluginZipView,
                         updatePlan: updatePlan, updateGuard: updateGuard, runUpdateAll: runUpdateAll,
-                        showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll };
+                        showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll,
+                        licenseCode: licenseCode, licenseFromHash: licenseFromHash, buyHref: buyHref,
+                        paidRows: paidRows, markPaid: markPaid, saveLicenseCode: saveLicenseCode,
+                        acceptLicenseLink: acceptLicenseLink, codeForm: codeForm, licenseError: licenseError };
 })();

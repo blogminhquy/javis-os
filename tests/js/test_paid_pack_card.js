@@ -1,0 +1,156 @@
+// Paid Store packs on the dashboard (2026-12-22).
+//
+//     node tests/js/test_paid_pack_card.js
+//
+// Calls the real functions of packs.js: the card of a paid pack offers Buy (the shop link with this install's id and
+// the way back) and Enter code instead of Install until a code is saved, then Install with Change and Remove code; the
+// code form refuses a mistyped code before it reaches the server; the shop's `#license-code=` link is asked about once
+// and saved only on yes. Plus the console.js hook that clears the fragment, the locked "Staff" page handing over to
+// the Store card, the strings in both dictionaries and the 48px buttons.
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const fails = [];
+function check(name, cond, detail) {
+  console.log((cond ? "ok   " : "FAIL ") + name + (cond || detail === undefined ? "" : "  -> " + JSON.stringify(detail)));
+  if (!cond) fails.push(name);
+}
+
+const win = { ic: (n) => "<svg data-i=\"" + n + "\"></svg>", Alpine: { store: () => ({ go() {} }) } };
+const doc = {
+  getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+  createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, querySelectorAll: () => [], appendChild() {} }),
+  body: { appendChild() {} },
+};
+const oldAlpine = globalThis.Alpine;
+globalThis.Alpine = win.Alpine;
+globalThis.location = { origin: "https://javis.example.vn", pathname: "/", search: "", hash: "" };
+const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "packs.js"), "utf8");
+new Function("window", "document", "fetch", SRC)(win, doc, () => Promise.resolve({}));
+const P = win.JavisPacks || {};
+const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
+const EN = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
+const IID = "0123456789abcdef0123456789abcdef";
+
+// ---- the code and the link ----
+check("a code is upper-cased and stripped", P.licenseCode(" jb-ab12-cd34 ") === "JB-AB12-CD34");
+["JB-AB12", "XX-AB12-CD34", "JB-AB12-CD345", "", null].forEach(x =>
+  check("not a code: " + JSON.stringify(x), P.licenseCode(x) === ""));
+check("fragment alone", P.licenseFromHash("#license-code=JB-AB12-CD34") === "JB-AB12-CD34");
+check("fragment after the Store page link", P.licenseFromHash("#p=packs#license-code=jb-ab12-cd34") === "JB-AB12-CD34");
+check("fragment as a second part", P.licenseFromHash("#p=packs&license-code=JB-AB12-CD34") === "JB-AB12-CD34");
+check("a broken fragment is ignored", P.licenseFromHash("#license-code=%E0%A4%A") === ""
+  && P.licenseFromHash("#license-code=<script>") === "" && P.licenseFromHash("#p=packs") === "");
+
+const href = P.buyHref("https://my.javisos.com/buy?product=javis.business", IID, "https://javis.example.vn/#p=packs");
+check("Buy carries the install id and the way back",
+  href === "https://my.javisos.com/buy?product=javis.business&install=" + IID
+    + "&return=" + encodeURIComponent("https://javis.example.vn/#p=packs"), href);
+check("Buy never leaves the shop host", P.buyHref("https://evil.example/buy", IID, "") === ""
+  && P.buyHref("https://my.javisos.com.evil.example/buy", IID, "") === "" && P.buyHref("javascript:x", IID, "") === "");
+check("Buy needs a real install id", P.buyHref("https://my.javisos.com/buy", "nope", "") === "");
+
+// ---- the card ----
+const pack = (o) => Object.assign({ id: "javis.business", kind: "bundle", name: { vi: "Javis Business" },
+  description: { vi: "d" }, tier: "code", verified: true, nguon: "kho", author: { name: "Javis" }, version: "1.0.0",
+  download: { url: "https://api.javisos.com/api/packs/javis.business/1.0.0.zip", sha256: "a".repeat(64) },
+  paid: { product: "javis.business", buy_url: "https://my.javisos.com/buy?product=javis.business" } }, o);
+const d = P.markPaid({ license: { code_saved: false }, install_id: IID, packs: [pack({})] });
+const before = P.theKho(d.packs[0]);
+check("no code yet: Buy is the main button, with the install id", /class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy/.test(before)
+  && before.indexOf("install=" + IID) >= 0 && before.indexOf('target="_blank"') >= 0
+  && before.indexOf(VI["store.paid.buy"]) >= 0, before);
+check("no code yet: Enter code beside it", /data-kho-act="nhapma"/.test(before) && before.indexOf(VI["store.paid.enter"]) >= 0);
+check("no code yet: no Install button", before.indexOf('data-kho-act="cai"') < 0);
+const noLink = P.theKho(Object.assign(pack({ paid: { product: "javis.business", buy_url: "" } }), { install_id: IID }));
+check("no shop link: Enter code becomes the main button", noLink.indexOf("data-kho-buy") < 0
+  && /kho-btn kho-btn-chinh kho-btn-ma" data-kho-act="nhapma"/.test(noLink), noLink);
+
+const saved = P.markPaid({ license: { code_saved: true }, install_id: IID, packs: [pack({})] }).packs[0];
+const after = P.theKho(saved);
+check("code saved: Install is back, through the usual path", after.indexOf('data-kho-act="cai"') >= 0);
+check("code saved: says so, with Change and Remove", after.indexOf(VI["store.paid.saved"]) >= 0
+  && /data-kho-act="doima"/.test(after) && /data-kho-act="xoama"/.test(after));
+check("code saved: no Buy and no code in the page", after.indexOf("data-kho-buy") < 0 && after.indexOf("JB-") < 0);
+const inst = P.theKho(Object.assign(pack({ installed: true, installed_version: "1.0.0" }), { code_saved: false }));
+check("installed with no code: an Enter code row", /data-kho-act="nhapma"/.test(inst) && inst.indexOf("data-kho-buy") < 0);
+const free = P.theKho({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" });
+check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf('data-kho-act="cai"') >= 0);
+
+(async () => {
+  // ---- saving ----
+  const posts = [];
+  const post = (url, body) => { posts.push([url, body]); return Promise.resolve({ ok: true, code_saved: !!body.code }); };
+  let r = await P.saveLicenseCode("JB-12", post);
+  check("a mistyped code never reaches the server", !r.ok && r.error === VI["store.paid.format"] && posts.length === 0);
+  r = await P.saveLicenseCode("jb-ab12-cd34", post);
+  check("a good code is posted in its one form", r.ok && posts[0][0] === "/packs/license-code" && posts[0][1].code === "JB-AB12-CD34");
+  r = await P.saveLicenseCode("", post);
+  check("an empty code clears", r.ok && posts[1][1].code === "");
+
+  // ---- the shop's way back ----
+  posts.length = 0;
+  let asked = 0;
+  let res = await P.acceptLicenseLink("#p=packs", { ask: () => { asked++; return Promise.resolve(true); }, post });
+  check("no code in the link: nothing asked", res === "none" && asked === 0 && posts.length === 0);
+  let shown = null;
+  res = await P.acceptLicenseLink("#license-code=JB-AB12-CD34", { ask: (o) => { shown = o; return Promise.resolve(false); }, post });
+  check("the owner is asked first, and no means nothing saved", res === "declined" && posts.length === 0);
+  check("the question shows only part of the code", shown && shown.than.indexOf("JB-AB12-") >= 0 && shown.than.indexOf("CD34") < 0, shown);
+  res = await P.acceptLicenseLink("#p=packs#license-code=JB-AB12-CD34", { ask: () => Promise.resolve(true), post });
+  check("yes saves it once", res === "saved" && posts.length === 1 && posts[0][1].code === "JB-AB12-CD34");
+
+  // ---- the fragment leaves the address bar first ----
+  const replaced = [];
+  globalThis.history = { replaceState: (a, b, url) => { replaced.push(url); globalThis.location.hash = ""; } };
+  globalThis.location.hash = "#p=packs#license-code=JB-AB12-CD34";
+  let urlWhenAsked = null;
+  await P.acceptLicenseLink(globalThis.location.hash, { ask: () => { urlWhenAsked = globalThis.location.hash; return Promise.resolve(false); }, post });
+  check("the code is out of the URL before the owner is asked", replaced.length === 1 && replaced[0] === "/" && urlWhenAsked === "", replaced);
+  delete globalThis.history;
+
+  // ---- console.js hook ----
+  const CON = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+  const at = CON.indexOf("license-code=/.test(h)");
+  const block = CON.slice(at, at + 700);
+  check("console.js routes the link to the Store", at > 0 && block.indexOf("acceptLicenseLink(h)") >= 0
+    && block.indexOf('go("packs")') >= 0);
+  check("console.js never runs it for a member", block.indexOf("if (isMember()) return;") >= 0
+    && block.indexOf("if (isMember()) return;") < block.indexOf("acceptLicenseLink"));
+
+  // ---- the locked Staff page hands over to the Store card ----
+  const node = () => ({ innerHTML: "", hidden: false, _c: {}, querySelector(sel) { return this._c[sel] || (this._c[sel] = node()); } });
+  const lwin = { t: (k) => k, ic: () => "" };
+  new Function("window", fs.readFileSync(path.join(ROOT, "dashboard", "locked-page.js"), "utf8"))(lwin);
+  let opened = null;
+  const el = node();
+  lwin.JavisLockedPage.render(el, { slot: "staff", state: "upgrade", upgradeUrl: "https://javisos.com/business",
+    store: true, pack: "javis.business" }, { store: (p) => { opened = p; }, back() {} });
+  const acts = el._c[".lockpg-actions"];
+  check("the locked page draws Upgrade as a button to the Store card", acts.innerHTML.indexOf("lockpg-store") >= 0
+    && acts.innerHTML.indexOf("<a ") < 0, acts.innerHTML);
+  acts._c[".lockpg-store"].onclick();
+  check("...which opens that pack's card", opened === "javis.business");
+  const el2 = node();
+  lwin.JavisLockedPage.render(el2, { slot: "staff", state: "upgrade", upgradeUrl: "https://javisos.com/business" }, {});
+  check("a pack not sold from the Store keeps the outside link", el2._c[".lockpg-actions"].innerHTML.indexOf("<a ") >= 0);
+  const RAIL = fs.readFileSync(path.join(ROOT, "dashboard", "rail-layout.js"), "utf8");
+  check("rail-layout.js passes store and pack on", /store: x\.store === true/.test(RAIL) && /pack: \/\^\[a-z0-9\]/.test(RAIL));
+
+  // ---- strings and style ----
+  const keys = Object.keys(VI).filter(k => k.indexOf("store.paid.") === 0);
+  check("every new string is in vi and en", keys.length >= 15 && keys.every(k => VI[k] && EN[k]), keys.filter(k => !EN[k]));
+  check("no long dash in the new strings", keys.every(k => !/[\u2013\u2014]/.test(VI[k] + EN[k])));
+  check("the form explanation sits behind the (i)", /infoBody\(esc\(tw\("store\.paid\.form_info"\)\)\)/.test(SRC));
+  const CSS = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
+  check("the paid buttons are 48px with 16px words", /\.kho-nut \.kho-btn-ma \{[^}]*min-height: 48px[^}]*font-size: 16px/.test(CSS));
+
+  globalThis.Alpine = oldAlpine;
+  console.log("");
+  if (fails.length) {
+    console.log("FAIL - test_paid_pack_card: " + fails.length + ": " + fails.join("; "));
+    process.exit(1);
+  }
+  console.log("OK - test_paid_pack_card");
+})();

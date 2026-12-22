@@ -73,6 +73,9 @@
         icon: ICON_RE.test(String(x.icon || "")) ? String(x.icon) : "lock",
         state: x.state === "upgrade" ? "upgrade" : "soon",
         upgradeUrl: /^https:\/\/[^\s"'<>\\`]+$/.test(String(x.upgrade_url || "")) ? String(x.upgrade_url) : "",
+        // 2026-12-22: Upgrade opens this pack's Store card (a paid pack sold there) instead of the outside link.
+        store: x.store === true,
+        pack: /^[a-z0-9][a-z0-9._-]{0,63}$/.test(String(x.pack || "")) ? String(x.pack) : "",
         notify: x.notify === true,
       });
     });
