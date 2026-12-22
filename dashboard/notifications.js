@@ -231,6 +231,14 @@
       if (window.JavisNapCham) window.JavisNapCham.goi("packs", moStore); else moStore();
       return;
     }
+    // 2026-12-21: "Javis Business is out" (server/locked_slots.py) opens the locked item's page, now in its Upgrade
+    // state; once the pack is installed that page hands over to the plugin's own.
+    var mLock = /^locked:([a-z][a-z0-9_]{0,31})$/.exec(String(item.channel || ""));
+    if (mLock && window.Alpine) {
+      closePanel();
+      try { Alpine.store("nav").go("lock:" + mLock[1]); } catch (e) {}
+      return;
+    }
     // #1864: a bot's "needs a human" opens that customer chat.
     var mChat = /^chatbot-chat:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
     if (mChat && window.JavisOpenConv) { closePanel(); window.JavisOpenConv(+mChat[1]); return; }

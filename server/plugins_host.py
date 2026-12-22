@@ -803,6 +803,12 @@ class LoadedPlugin:
         self.menu, why = plugin_menu.menu_of(manifest)
         if why:
             print(f"[plugins] '{ctx.slug}' menu left out: {why}", file=sys.stderr)
+        # 2026-12-21 (locked_slots.py): only a bundled plugin or a plugin of an installed pack may unlock a locked menu
+        # item, the same gate as the other privileged ctx calls. Any other plugin keeps its item, not the unlock.
+        if self.menu and self.menu.get("unlocks") and ctx.source not in ("bundled", "pack"):
+            print(f"[plugins] '{ctx.slug}' menu.unlocks ignored: only a bundled or pack plugin may unlock",
+                  file=sys.stderr)
+            self.menu = {k: v for k, v in self.menu.items() if k != "unlocks"}
         try:
             import lang_registry
             languages = lang_registry.ma_list()

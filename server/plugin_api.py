@@ -85,6 +85,7 @@ def contract() -> dict:
     import accounts
     import own_sub_brain
     import identity
+    import locked_slots
     import plugins_host
     ctx = plugins_host.PluginContext
     methods = {name: _parameters(fn) for name, fn in vars(ctx).items()
@@ -99,6 +100,10 @@ def contract() -> dict:
         # E2 (2026-12-17): `menu` (one dashboard menu item opening the plugin's page) and `strings` (vi/en words for it),
         # checked by plugin_menu.py.
         "manifest_keys": ["requires_api", "menu", "strings"],
+        # 2026-12-21: the keys of `menu`, and the locked slots a bundled or pack plugin may name in `menu.unlocks`
+        # (locked_slots.py). A plugin that unlocks a slot needs a Javis whose list holds that slot.
+        "menu_keys": ["label", "icon", "group", "page", "unlocks"],
+        "menu_unlocks": sorted(locked_slots.SLOTS),
         "tool_levels": list(plugins_host.VALID_MIN_MODE),
         "access": {
             "question_version": access.QUESTION_VERSION,

@@ -13,6 +13,7 @@ In `plugin.yaml`:
       icon: users            # a name from dashboard/icons.manifest.json (Lucide)
       group: he_thong        # viec, bo_nao, nang_luc, ket_noi or he_thong; left out: he_thong
       page: ""               # optional: another page of the same plugin; left out: the `page` above
+      unlocks: staff         # optional: the locked item this one replaces (locked_slots.SLOTS)
     strings:
       vi: {members: "Thành viên"}
       en: {members: "Members"}
@@ -23,6 +24,12 @@ never opens someone else's page or a page that answers 404). Strings go in only 
 60 short ones per language, and the dashboard files them under `plugin.<slug>.`, so a plugin can never replace a word
 of the app itself.
 
+`unlocks` (2026-12-21, locked_slots.py): the free core shows a few locked items for paid features. An item that names
+one of those slots takes its place: same group (the slot's group, whatever `group` says), same spot, and the locked
+item is gone. Only a known slot id is taken; anything else leaves the item out, like any other wrong field. Only a
+bundled plugin or a plugin of an installed pack may unlock (plugins_host.LoadedPlugin): a user plugin keeps its item
+but not the unlock.
+
 Who sees the item is decided by main.py (`GET /ui/plugin-menu`): the owner always; another account only when the page
 is public or the permission provider lets that account open that exact path, the same question the auth guard asks
 when the page is loaded.
@@ -32,8 +39,11 @@ from __future__ import annotations
 import functools
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Iterable, Optional, Tuple
+
+from locked_slots import SLOTS as LOCKED_SLOTS
 
 GROUPS = ("viec", "bo_nao", "nang_luc", "ket_noi", "he_thong")
 DEFAULT_GROUP = "he_thong"
@@ -92,7 +102,7 @@ def menu_of(manifest) -> Tuple[Optional[dict], str]:
     if raw is None:
         return None, ""
     if not isinstance(raw, dict):
-        return None, "menu: one item, written as a mapping (label, icon, group, page)"
+        return None, "menu: one item, written as a mapping (label, icon, group, page, unlocks)"
     label = _plain(raw.get("label"))
     if not label or len(label) > LABEL_MAX:
         return None, f"menu.label: plain text or a key of strings, at most {LABEL_MAX} characters"
@@ -109,7 +119,16 @@ def menu_of(manifest) -> Tuple[Optional[dict], str]:
     page = _page(raw["page"] if "page" in raw else manifest.get("page", ""))
     if page is None:
         return None, "menu.page: a path of the plugin's own pages, like \"\" or \"settings\""
-    return {"label": label, "icon": icon, "group": group, "page": page}, ""
+    out = {"label": label, "icon": icon, "group": group, "page": page}
+    unlocks = raw.get("unlocks")
+    if unlocks not in (None, ""):
+        if isinstance(unlocks, str) and unlocks.strip() in LOCKED_SLOTS:
+            out["unlocks"] = unlocks.strip()
+        else:
+            # A slot this core does not know (a newer plugin): keep the item as an ordinary one, as a core without
+            # slots would, so a paid plugin never loses its menu entry on an older core.
+            print(f"[plugins] menu.unlocks {unlocks!r} ignored: not one of " + ", ".join(LOCKED_SLOTS), file=sys.stderr)
+    return out, ""
 
 
 def strings_of(manifest, languages: Iterable[str]) -> dict:
@@ -146,13 +165,17 @@ def item(slug: str, menu: Optional[dict], strings: dict, routes) -> Optional[dic
              for lang, table in (strings or {}).items()}
     label = menu["label"]
     has_key = any(label in table for table in (strings or {}).values())
+    # An item that unlocks a slot stands in the slot's group and spot, whatever `group` says.
+    slot = LOCKED_SLOTS.get(menu.get("unlocks") or "")
+    unlock = {"unlocks": menu["unlocks"], "after": slot["after"]} if slot else {}
     return {
         "id": ID_PREFIX + slug,
         "slug": slug,
-        "group": menu["group"],
+        "group": slot["group"] if slot else menu["group"],
         "icon": menu["icon"],
         "path": f"/ext/{slug}/" + page,
         "label": label,
         "label_key": STRING_PREFIX + slug + "." + label if has_key else "",
         "strings": words,
+        **unlock,
     }

@@ -119,6 +119,16 @@
   "menu",
   "strings"
  ],
+ "menu_keys": [
+  "label",
+  "icon",
+  "group",
+  "page",
+  "unlocks"
+ ],
+ "menu_unlocks": [
+  "staff"
+ ],
  "tool_levels": [
   "readonly",
   "safe",

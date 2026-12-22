@@ -5,8 +5,11 @@
    lose an item, never break the menu:
    - pluginItems(raw): the items worth drawing: an id "ext:<slug>", one of the five groups (else System), a page under
      /ext/<slug>/, an icon name, a label; at most one per plugin.
-   - groupIds(groups, plugins): each group's ids, the app's own first and then its plugins' items by slug. With no
-     plugin the menu is exactly what it was.
+   - groupIds(groups, plugins, locked): each group's ids, the app's own first and then its plugins' items by slug. With
+     no plugin the menu is exactly what it was. A locked item (lockedItems) sits right after the app page it follows;
+     a plugin item that unlocks that slot takes the very same spot.
+   - lockedItems(raw, plugins): the owner's locked items (server/locked_slots.py): "lock:<slot>", known group, not
+     unlocked by any plugin item. Never drawn for a member (memberPage).
    - applyOrder(groups, order) and orderToSave(groups, defaults): an account's own order inside each group (D7).
    - MEMBER_PAGES, memberPage(id), memberGroups(groups): what an account that is not the owner sees and may open.
      setMemberExtra(ids): pages the server opened for it (C6 inbox).
@@ -20,6 +23,9 @@
   var ID_RE = /^ext:([a-z0-9][a-z0-9._-]{0,63})$/;
   var ICON_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
   var PAGE_RE = /^[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*$/;
+  var LOCK_RE = /^lock:([a-z][a-z0-9_]{0,31})$/;
+  var SLOT_RE = /^[a-z][a-z0-9_]{0,31}$/;
+  var AFTER_RE = /^[a-z][a-z0-9_-]{0,39}$/;
 
   function pluginItems(raw) {
     var out = [], seen = {};
@@ -34,22 +40,61 @@
       var label = String(x.label || "").trim();
       if (!label || label.length > 40) return;
       seen[x.id] = true;
-      out.push({
+      var item = {
         id: x.id, slug: slug, path: path, label: label,
         labelKey: /^plugin\.[a-z0-9._-]+$/.test(String(x.label_key || "")) ? String(x.label_key) : "",
         icon: ICON_RE.test(String(x.icon || "")) ? String(x.icon) : "puzzle",
         group: GROUPS.indexOf(x.group) >= 0 ? x.group : DEFAULT_GROUP,
         strings: x.strings && typeof x.strings === "object" ? x.strings : {},
-      });
+      };
+      // 2026-12-21: the item takes the place of a locked one (server checked the slot and the plugin's source).
+      if (SLOT_RE.test(String(x.unlocks || ""))) {
+        item.unlocks = String(x.unlocks);
+        item.after = AFTER_RE.test(String(x.after || "")) ? String(x.after) : "";
+      }
+      out.push(item);
     });
     return out.sort(function (a, b) { return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0; });
   }
 
-  // groups: [{id, ids}] (console.js RAIL_GROUPS); plugins: pluginItems(). Returns [{id, ids}] in the same group order.
-  function groupIds(groups, plugins) {
+  // 2026-12-21: the owner's locked items (GET /ui/plugin-menu `locked`, server/locked_slots.py), checked again like
+  // plugin items. A slot some plugin item unlocks is left out, so the two never show side by side.
+  function lockedItems(raw, plugins) {
+    var out = [], seen = {}, done = {};
+    (plugins || []).forEach(function (p) { if (p && p.unlocks) done[p.unlocks] = true; });
+    (Array.isArray(raw) ? raw : []).forEach(function (x) {
+      if (!x || typeof x !== "object") return;
+      var m = LOCK_RE.exec(String(x.id || ""));
+      if (!m || seen[x.id] || done[m[1]] || GROUPS.indexOf(x.group) < 0) return;
+      seen[x.id] = true;
+      out.push({
+        id: x.id, slot: m[1], group: x.group,
+        after: AFTER_RE.test(String(x.after || "")) ? String(x.after) : "",
+        icon: ICON_RE.test(String(x.icon || "")) ? String(x.icon) : "lock",
+        state: x.state === "upgrade" ? "upgrade" : "soon",
+        upgradeUrl: /^https:\/\/[^\s"'<>\\`]+$/.test(String(x.upgrade_url || "")) ? String(x.upgrade_url) : "",
+        notify: x.notify === true,
+      });
+    });
+    return out;
+  }
+
+  // Put `id` right after `after` in `ids` (at the end when `after` is not there).
+  function placeAfter(ids, id, after) {
+    var at = after ? ids.indexOf(after) : -1;
+    if (at < 0) ids.push(id); else ids.splice(at + 1, 0, id);
+  }
+
+  // groups: [{id, ids}] (console.js RAIL_GROUPS); plugins: pluginItems(); locked: lockedItems(). Returns [{id, ids}] in
+  // the same group order. A locked item, or the plugin item that unlocks its slot, sits right after its `after` page.
+  function groupIds(groups, plugins, locked) {
     return (groups || []).map(function (g) {
       var ids = (g.ids || []).slice();
-      (plugins || []).forEach(function (p) { if (p.group === g.id && ids.indexOf(p.id) < 0) ids.push(p.id); });
+      (locked || []).forEach(function (l) { if (l.group === g.id && ids.indexOf(l.id) < 0) placeAfter(ids, l.id, l.after); });
+      (plugins || []).forEach(function (p) {
+        if (p.group !== g.id || ids.indexOf(p.id) >= 0) return;
+        if (p.unlocks) placeAfter(ids, p.id, p.after); else ids.push(p.id);
+      });
       return { id: g.id, ids: ids };
     });
   }
@@ -104,7 +149,7 @@
     return (groups || []).map(function (g) { return { id: g.id, ids: (g.ids || []).filter(memberPage) }; });
   }
 
-  var api = { GROUPS: GROUPS, pluginItems: pluginItems, groupIds: groupIds, applyOrder: applyOrder, orderToSave: orderToSave,
+  var api = { GROUPS: GROUPS, pluginItems: pluginItems, lockedItems: lockedItems, groupIds: groupIds, applyOrder: applyOrder, orderToSave: orderToSave,
     MEMBER_PAGES: MEMBER_PAGES, memberPage: memberPage, memberGroups: memberGroups, setMemberExtra: setMemberExtra };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.JavisRailLayout = api;

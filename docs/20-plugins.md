@@ -356,6 +356,26 @@ strings:
 - Tài khoản không phải chủ chỉ thấy mục khi nó mở được đúng trang đó (trang công khai, hoặc nhà cấp quyền trả lời có
   cho đường `/ext/<slug>/...`).
 
+**Mở khoá một mục có ổ khoá (từ 2026-12-21).** Bản lõi hiện vài mục có ổ khoá cho tính năng trả phí
+(`server/locked_slots.py`), hiện giờ chỉ có `staff` (Nhân viên, nhóm Hệ thống, ngay dưới Cài đặt). Chỉ chủ máy thấy.
+Bấm vào mở trang giới thiệu: chưa có gói trên Store thì nút "Báo tôi khi ra mắt" (Javis báo một lần vào chuông khi Store
+liệt kê gói), có rồi thì nút "Nâng cấp" mở `listing.purchase_url` hay `homepage` của mục đó trong danh mục.
+
+```yaml
+menu:
+  label: staff
+  icon: users
+  unlocks: staff        # mục có ổ khoá mà mục này thay chỗ
+```
+
+- Chỉ plugin đi kèm app hoặc plugin của gói đã cài mới mở khoá được. Plugin toàn cục vẫn có mục của nó, nhưng ổ khoá ở yên.
+- Mục mở khoá đứng đúng chỗ mục có ổ khoá (cùng nhóm, cùng vị trí), nhóm khai trong `group` bị bỏ qua. Tên khác danh
+  sách `menu_unlocks` của `plugin_api.contract()` thì khoá này bị bỏ qua (có dòng báo lý do), mục vẫn hiện như mục
+  thường.
+- Nút nâng cấp chỉ trỏ tới javisos.com hoặc tên miền con của nó. Gói đã cài nhưng đang tắt thì trang hiện "đã cài",
+  kèm nút mở trang Gói.
+- Cần bản Javis có `unlocks` (bản phát hành sau 0.785.0); bản cũ hơn bỏ qua khoá này và vẫn hiện mục như mục thường.
+
 ## Javis Gate: AI bên ngoài nhắn vào khung chat (từ 0.440.0)
 
 Gói **Javis Gate** (`javis.gate`) mở cửa MCP có OAuth cho ChatGPT, Claude và AI khác. Ngoài bộ công

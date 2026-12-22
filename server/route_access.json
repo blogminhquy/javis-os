@@ -930,6 +930,7 @@
 "POST /threads/webhook": "public",
 "POST /tools/optional/install": "owner",
 "POST /tools/optional/remove": "owner",
+"POST /ui/locked-slots/notify": "owner",
 "POST /ui/order": "owner",
 "POST /update": "owner",
 "POST /upload": "member",
