@@ -27,8 +27,10 @@ const names = (block.match(/^ "[\w-]+": \[/gm) || []).map((x) => x.trim());
 check("no lazy group is named twice", names.length === Object.keys(lazy).length && new Set(names).size === names.length,
   names.filter((n, i) => names.indexOf(n) !== i).join(", "));
 const group = (g) => (lazy[g] || []).map((u) => u.slice(8).split("?")[0]);
-check("console-models.js loads with the lazy group \"models\", after the two helper files of that page",
-  group("models").join() === "provider-presets.js,cli-updates.js,console-models.js", group("models").join());
+// 2026-12-22: and after the place a plugin draws AI accounts for staff on a card (ai-share-slot.css/js).
+check("console-models.js loads with the lazy group \"models\", after the helper files of that page",
+  group("models").join() === "provider-presets.js,cli-updates.js,ai-share-slot.css,ai-share-slot.js,console-models.js",
+  group("models").join());
 check("console-apps.js is the lazy group \"apps\"", group("apps").join() === "console-apps.js", group("apps").join());
 check("neither loads when the app opens", !/<script[^>]*console-(models|apps)\.js/.test(html));
 const map = (con.match(/const NHOM_TRANG = \{([\s\S]*?)\};/) || [])[1] || "";

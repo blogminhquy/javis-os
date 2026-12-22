@@ -1026,6 +1026,9 @@
     bindOrderCards(el, { order, connList, offList, prof, accts, bgCfg, effName, multiKey, multiPlan, limited: limitedAt,
                          fast: m.fast === true, kindTag,
                          again: () => renderModelsCloudTab(el) });
+    // AI accounts for staff (2026-12-22): a plugin that runs it draws who may use each account at the end of the card
+    // (ai-share-slot.js). Nothing is drawn without one.
+    if (window.JavisAiSlot) window.JavisAiSlot.mountCards(el);
     // Nguồn xác thực của gói Claude Code. Vẽ lại cả trang sau khi lưu vì cảnh báo phụ thuộc
     // cả lựa chọn này LẪN model việc nền - chỉ server mới ghép được hai thứ đó.
     el.querySelectorAll('input[name="claudeAuth"]').forEach((r) => {

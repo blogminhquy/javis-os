@@ -368,7 +368,11 @@
       el.innerHTML = '<div class="plugin-gone">' + esc(window.t("rail.plugin_gone")) + "</div>";
       return;
     }
-    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + '" title="' + esc(item.label) + '"></iframe>';
+    // A bell notice may name a part of the page (2026-12-22, ctx.notify_owner): its #fragment, once.
+    const want = window.JavisExtHash && window.JavisExtHash.id === id ? String(window.JavisExtHash.hash || "") : "";
+    window.JavisExtHash = null;
+    const src = String(item.path || "").split("#")[0] + (/^#[^\s"'<>]{0,300}$/.test(want) ? want : "");
+    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(src) + '" title="' + esc(item.label) + '"></iframe>';
     const frame = el.querySelector("iframe");
     const passTheme = () => {
       try {
