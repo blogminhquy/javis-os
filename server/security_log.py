@@ -84,6 +84,11 @@ EVENTS: Dict[str, str] = {
     # 2026-12-20 (T9, view_as.py): the owner read an account's chat list or one of its chats. Every read is a line; the
     # account is told in its own bell (at most once an hour).
     "viewed_as": "info",
+    # 2026-12-22 (account_agents.py, main.py): an account wrote or deleted an agent or workflow file, or changed a
+    # chatbot of a channel handed to it.
+    "agent_written_by_account": "info",
+    "agent_deleted_by_account": "info",
+    "bot_edited_by_account": "info",
 }
 
 _LOCK = threading.Lock()
