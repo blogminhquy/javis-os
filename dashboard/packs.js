@@ -963,13 +963,14 @@
     return url.toString();
   }
 
-  // The card's rows for a paid pack. `main`: the Buy / Enter code row, drawn in place of Install while no code is saved.
-  // `code`: the "Code saved" line with Change and Remove, or an Enter code row for an installed pack with no code.
+  // The card's rows for a paid pack. `main`: the Buy / "I have bought it" rows, drawn in place of Install while no code
+  // is saved. `code`: the "Code saved" line with Change and Remove, or an "I have bought it" row for an installed pack
+  // with no code. "I have bought it" opens the email sign-in (signIn), which also leads to the key form.
   function paidRows(g) {
     if (!isPaid(g)) return { locked: false, main: "", line: "", code: "" };
     const id = esc(g.id);
-    const enterBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="nhapma" data-kho-id="' + id + '">'
-      + ic("key-round") + '<span>' + esc(tw("store.paid.enter")) + '</span></button>';
+    const signinBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="dangnhap" data-kho-id="' + id + '">'
+      + ic("mail") + '<span>' + esc(tw("store.signin.have_bought")) + '</span></button>';
     if (g.code_saved) {
       return { locked: false, main: "",
         line: '<div class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></div>',
@@ -978,14 +979,14 @@
           + '<button class="kho-btn kho-btn-phu kho-btn-ma kho-btn-ma-xoa" data-kho-act="xoama" data-kho-id="' + id + '">'
           + esc(tw("store.paid.remove")) + '</button></div>' };
     }
-    if (g.installed) return { locked: false, main: "", line: "", code: '<div class="kho-nut">' + enterBtn("kho-btn-phu") + '</div>' };
+    if (g.installed) return { locked: false, main: "", line: "", code: '<div class="kho-nut">' + signinBtn("kho-btn-phu") + '</div>' };
     const href = buyHref(g.paid.buy_url, g.install_id, storeReturnUrl());
     return { locked: true, line: "", code: "",
-      main: '<div class="kho-nut">'
+      main: '<div class="kho-nut kho-nut-paid">'
         + (href ? '<a class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy="' + id + '" href="' + esc(href)
-            + '" target="_blank" rel="noopener noreferrer">' + ic("external-link") + '<span>' + esc(tw("store.paid.buy"))
-            + '</span></a>' : "")
-        + enterBtn(href ? "kho-btn-phu" : "kho-btn-chinh") + '</div>' };
+            + '" target="_blank" rel="noopener noreferrer">' + ic("external-link") + '<span>'
+            + esc(tw("store.signin.buy_named", { name: nn(g.name, g.id) })) + '</span></a>' : "")
+        + signinBtn(href ? "kho-btn-phu" : "kho-btn-chinh") + '</div>' };
   }
 
   // Save (or, with "", remove) the code. Checks the form first, so a mistyped code never leaves the page.
@@ -1072,7 +1073,7 @@
   // is asked once, and the code is saved. `ask` and `post` let a test stand in for the dialog and the server. Returns what happened.
   function dropLicenseFragment() {
     try {
-      if (/(?:^#|[#&])license-code=/.test(location.hash || "")) {
+      if (/(?:^#|[#&])license-(?:code|handoff)=/.test(location.hash || "")) {
         history.replaceState(null, "", location.pathname + location.search);
       }
     } catch (e) { /* no history API (tests): nothing to clear */ }
@@ -1107,6 +1108,443 @@
     }
     if (!deps.post) redrawStore();
     return "saved";
+  }
+
+  // ---- Sign in with the purchase email (2026-12-22) ----
+  //
+  // "I have bought it" on a paid pack's card, or on the locked page of the feature the pack opens: the owner types the
+  // email they bought with, the Javis cloud mails a 6-digit code, the owner types it. This Javis server makes those
+  // calls (POST /packs/license-signin/start|verify|move|handoff, server/license_signin.py) and keeps the token it gets
+  // back where a key goes; the page only ever sees a `kind` and, on success, the plan (product, seats, paid_until).
+  // Then the pack is installed the usual way, with a short checklist: the catalog read again, download and inspect
+  // (/packs/install-url, fingerprint from the catalog), the same consent screen as any Store install, /packs/install.
+  // The shop's way back, `#license-handoff=<nonce>`, joins the same flow after one question.
+  const SIGNIN = "/packs/license-signin/";
+  // Each answer kind and its sentence (i18n store.signin.err.<kind>).
+  const SIGNIN_ERR = {
+    bad_email: "store.signin.err.bad_email", bad_code: "store.signin.err.bad_code", bad_token: "store.signin.err.bad_token",
+    bad_request: "store.signin.err.bad_request", wrong_code: "store.signin.err.wrong_code",
+    code_expired: "store.signin.err.code_expired", too_many_tries: "store.signin.err.too_many_tries",
+    no_plan: "store.signin.err.no_plan", ended: "store.signin.err.ended", locked: "store.signin.err.locked",
+    move_limit: "store.signin.err.move_limit", link_expired: "store.signin.err.link_expired",
+    throttled: "store.signin.err.throttled", network: "store.signin.err.network", failed: "store.signin.err.failed",
+    not_listed: "store.signin.err.not_listed",
+  };
+  const SIGNIN_KINDS = Object.keys(SIGNIN_ERR);
+  // Errors the owner fixes on the same screen: the code boxes stay, with the sentence under them.
+  const CODE_KINDS = ["bad_code", "wrong_code", "code_expired", "too_many_tries", "throttled", "network"];
+  const SHOP_KINDS = ["no_plan", "ended", "locked"];
+  const RESEND_WAIT = 60;
+  const STEPS = ["account", "download", "open"];
+  const STEP_WORDS = { account: "store.signin.step.account", download: "store.signin.step.download", open: "store.signin.step.open" };
+  const EMAIL_RE = /^[A-Za-z0-9.!#$%&*+\/=?^_{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+  const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+
+  // The email in one form (trimmed, lower case), or "" when it does not look like one. Same rule as the server.
+  function emailShape(raw) {
+    const s = String(raw == null ? "" : raw).trim().toLowerCase();
+    return s.length <= 254 && EMAIL_RE.test(s) ? s : "";
+  }
+
+  // The nonce in `#license-handoff=<nonce>`, alone or after another part, or "".
+  function handoffFromHash(hash) {
+    const m = /(?:^#|[#&])license-handoff=([^&#]*)/.exec(String(hash == null ? "" : hash));
+    return m && NONCE_RE.test(m[1]) ? m[1] : "";
+  }
+
+  function uiLang() {
+    try { return (window.JavisI18n && JavisI18n.lang()) || "vi"; } catch (e) { return "vi"; }
+  }
+  function fmtDate(ts, withTime) {
+    const n = Number(ts || 0);
+    if (!n) return "";
+    const o = { day: "2-digit", month: "2-digit", year: "numeric" };
+    if (withTime) { o.hour = "2-digit"; o.minute = "2-digit"; }
+    try { return new Date(n * 1000).toLocaleString(uiLang() === "vi" ? "vi-VN" : "en-GB", o); } catch (e) { return ""; }
+  }
+
+  // One plain sentence for an answer that is not a success.
+  function signinError(r) {
+    r = r || {};
+    if (SIGNIN_KINDS.indexOf(r.kind) < 0) {
+      // No `kind`: the session check of the route (its own words), or no answer at all.
+      return r.need_password !== undefined && r.error ? String(r.error) : tw("store.signin.err.network");
+    }
+    if (r.kind === "move_limit") {
+      const date = fmtDate(r.next_move_at);
+      return date ? tw("store.signin.err.move_limit", { date: date }) : tw("store.signin.err.move_limit_nodate");
+    }
+    return tw(SIGNIN_ERR[r.kind]);
+  }
+
+  async function getJson(url) {
+    try { return await (await fetch(url, { credentials: "same-origin" })).json(); } catch (e) { return null; }
+  }
+
+  // The one sign-in on screen. `deps` lets a test stand in for the server, the clock and the consent screen.
+  let S = null;
+  function newSignin(g, deps) {
+    if (S) stopResendTimer(S);
+    deps = deps || {};
+    S = { g: g || null, email: "", sentAt: 0, timer: null, closed: false, busy: false, plan: null, slot: "", menuId: "",
+          deps: { post: deps.post || postJson, get: deps.get || getJson, now: deps.now || (() => Date.now()),
+                  consent: deps.consent || manHinhDongY, wait: deps.wait || (ms => new Promise(r => setTimeout(r, ms))),
+                  tries: deps.tries === undefined ? 20 : deps.tries } };
+    return S;
+  }
+  const byId = (id) => document.getElementById(id);
+  const gone = (s) => s !== S || s.closed;
+  function focusEl(el) { try { if (el && el.focus) el.focus(); } catch (e) { /* phones without focus */ } }
+  function stopResendTimer(s) { if (s && s.timer) { clearInterval(s.timer); s.timer = null; } }
+  function signinName() { return S && S.g ? nn(S.g.name, S.g.id) : "Javis Business"; }
+  function signinClose() {
+    if (S) { S.closed = true; stopResendTimer(S); }
+    dong();
+  }
+  const sgnBtn = (id, label, primary) => '<button type="button" class="mp-btn sgn-btn' + (primary ? " primary" : "") + '" id="' + id + '">'
+    + esc(label) + '</button>';
+  const sgnErrBox = (err) => '<div class="sgn-loi" id="sgnLoi" role="alert"' + (err ? "" : " hidden") + '>' + esc(err || "") + '</div>';
+
+  // The frame every step draws in: the pack, a title (with an (i) when there is more to say: `infoHtml`, the block made
+  // by infoBody), one column, the buttons.
+  function sgnFrame(title, body, foot, infoHtml) {
+    const m = modal(pkmDau(S.g, esc(title) + (infoHtml ? infoBtn() : ""), "")
+      + (infoHtml || "")
+      + '<div class="pkm-than sgn">' + body + '</div>'
+      + (foot ? '<div class="pkm-chan sgn-chan">' + foot + '</div>' : ""), true);
+    if (m) {
+      if (m.querySelectorAll) m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = signinClose);
+      m.onclick = (e) => { if (e.target === m) signinClose(); };
+    }
+  }
+  function sgnShowErr(text) {
+    const e = byId("sgnLoi");
+    if (e) { e.textContent = text; e.hidden = false; }
+  }
+  function sgnHideErr() { const e = byId("sgnLoi"); if (e) e.hidden = true; }
+
+  // Step 1: the purchase email.
+  function sgnEmail(err) {
+    stopResendTimer(S);
+    S.step = "email";
+    sgnFrame(tw("store.signin.title", { name: signinName() }),
+      '<label class="sgn-nhan" for="sgnEmail">' + esc(tw("store.signin.email_label")) + '</label>'
+      + '<input class="js-input sgn-o" id="sgnEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off"'
+      + ' spellcheck="false" maxlength="254" enterkeyhint="send" placeholder="' + esc(tw("store.signin.email_ph"))
+      + '" value="' + esc(S.email) + '">'
+      + sgnErrBox(err)
+      + '<button type="button" class="sgn-link" id="sgnKey">' + ic("key-round") + '<span>' + esc(tw("store.signin.use_key"))
+      + '</span></button>',
+      sgnBtn("sgnHuy", tw("common.cancel")) + sgnBtn("sgnGui", tw("store.signin.send"), true),
+      infoBody(esc(tw("store.signin.email_info"))));
+    const mine = S;
+    const inp = byId("sgnEmail");
+    const send = byId("sgnGui");
+    byId("sgnHuy").onclick = signinClose;
+    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); codeForm(g).then(ok => { if (ok) refreshCards(); }); };
+    const go = async () => {
+      if (mine.busy) return;
+      const email = emailShape(inp.value);
+      if (!email) { sgnShowErr(tw("store.signin.err.bad_email")); focusEl(inp); return; }
+      mine.busy = true;
+      send.disabled = true;
+      const r = await mine.deps.post(SIGNIN + "start", { email: email });
+      mine.busy = false;
+      if (gone(mine)) return;
+      send.disabled = false;
+      if (!r || !r.ok) { sgnShowErr(signinError(r)); return; }
+      mine.email = email;
+      mine.sentAt = mine.deps.now();
+      sgnCode();
+    };
+    send.onclick = go;
+    inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    inp.oninput = sgnHideErr;
+    focusEl(inp);
+    return mine;
+  }
+
+  // Step 2: six boxes. Typing, pasting or the phone's one-time-code fill all land here; six digits send by themselves.
+  function sgnCode(err) {
+    S.step = "code";
+    const mine = S;
+    let boxes = "";
+    for (let i = 0; i < 6; i++) {
+      boxes += '<input class="sgn-so" id="sgnC' + i + '" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"'
+        + ' autocomplete="' + (i ? "off" : "one-time-code") + '" aria-label="' + esc(tw("store.signin.digit", { n: i + 1 })) + '">';
+    }
+    sgnFrame(tw("store.signin.code_title"),
+      '<div class="sgn-gui"><span>' + esc(tw("store.signin.sent_to", { email: mine.email })) + '</span></div>'
+      + '<div class="sgn-ma">' + boxes + '</div>'
+      + sgnErrBox(err)
+      + '<button type="button" class="sgn-link" id="sgnDoi">' + ic("mail") + '<span>' + esc(tw("store.signin.change_email"))
+      + '</span></button>',
+      sgnBtn("sgnHuy", tw("common.cancel")) + sgnBtn("sgnLai", tw("store.signin.resend")));
+    byId("sgnHuy").onclick = signinClose;
+    byId("sgnDoi").onclick = () => { if (!mine.busy) sgnEmail(); };
+    const box = (i) => byId("sgnC" + i);
+    const read = () => { let s = ""; for (let i = 0; i < 6; i++) s += String(box(i).value || ""); return s; };
+    const put = (from, digits) => {
+      for (let k = 0; k < digits.length && from + k < 6; k++) box(from + k).value = digits[k];
+      focusEl(box(Math.min(5, from + digits.length)));
+    };
+    const submit = async () => {
+      const code = read();
+      if (mine.busy || !/^[0-9]{6}$/.test(code)) return;
+      mine.busy = true;
+      for (let i = 0; i < 6; i++) box(i).disabled = true;
+      const r = await mine.deps.post(SIGNIN + "verify", { email: mine.email, code: code });
+      mine.busy = false;
+      if (gone(mine)) return;
+      if (r && !r.ok && CODE_KINDS.indexOf(r.kind) >= 0) { sgnCode(signinError(r)); return; }
+      await sgnResult(r);
+    };
+    for (let i = 0; i < 6; i++) {
+      const b = box(i);
+      b.oninput = () => {
+        const digits = String(b.value || "").replace(/[^0-9]/g, "");
+        sgnHideErr();
+        if (digits.length > 1) { b.value = ""; put(i, digits.slice(0, 6 - i)); }
+        else { b.value = digits; if (digits && i < 5) focusEl(box(i + 1)); }
+        submit();
+      };
+      b.onpaste = (e) => {
+        const text = e && e.clipboardData ? e.clipboardData.getData("text") : "";
+        const digits = String(text || "").replace(/[^0-9]/g, "").slice(0, 6 - i);
+        if (!digits) return;
+        if (e.preventDefault) e.preventDefault();
+        put(i, digits);
+        submit();
+      };
+      b.onkeydown = (e) => {
+        if (e.key === "Backspace" && !b.value && i > 0) { box(i - 1).value = ""; focusEl(box(i - 1)); }
+      };
+    }
+    const again = byId("sgnLai");
+    const tick = () => {
+      const left = Math.ceil((mine.sentAt + RESEND_WAIT * 1000 - mine.deps.now()) / 1000);
+      again.disabled = left > 0;
+      again.textContent = left > 0 ? tw("store.signin.resend_in", { s: left }) : tw("store.signin.resend");
+      if (left <= 0) stopResendTimer(mine);
+    };
+    mine.tick = tick;
+    again.onclick = async () => {
+      if (again.disabled || mine.busy) return;
+      mine.busy = true;
+      again.disabled = true;
+      const r = await mine.deps.post(SIGNIN + "start", { email: mine.email });
+      mine.busy = false;
+      if (gone(mine)) return;
+      if (!r || !r.ok) { again.disabled = false; sgnShowErr(signinError(r)); return; }
+      mine.sentAt = mine.deps.now();
+      sgnCode();
+    };
+    stopResendTimer(mine);
+    tick();
+    if (again.disabled && typeof setInterval === "function") mine.timer = setInterval(tick, 1000);
+    focusEl(box(0));
+    return mine;
+  }
+
+  // Where an answer of verify, move or handoff leads.
+  async function sgnResult(r) {
+    if (r && r.ok) {
+      S.plan = { product: String(r.product || ""), seats: Number(r.seats) || 0, paid_until: Number(r.paid_until) || 0 };
+      return sgnInstall();
+    }
+    if (r && r.kind === "other_machine") return sgnMove(r);
+    return sgnFail(r);
+  }
+
+  // The plan runs on another install: move it here, or leave it.
+  function sgnMove(r, err) {
+    stopResendTimer(S);
+    S.step = "move";
+    const mine = S;
+    const when = fmtDate(r.last_seen, true);
+    sgnFrame(tw("store.signin.move_title"),
+      '<p class="sgn-chu">' + esc(when ? tw("store.signin.move_body", { when: when }) : tw("store.signin.move_body_nodate")) + '</p>'
+      + '<p class="sgn-chu sgn-nhe">' + esc(tw("store.signin.moves_left", { n: Number(r.moves_left) || 0 })) + '</p>'
+      + sgnErrBox(err),
+      sgnBtn("sgnHuy", tw("common.cancel")) + sgnBtn("sgnChuyen", tw("store.signin.move_yes"), true));
+    byId("sgnHuy").onclick = signinClose;
+    const yes = byId("sgnChuyen");
+    yes.onclick = async () => {
+      if (mine.busy) return;
+      mine.busy = true;
+      yes.disabled = true;
+      const a = await mine.deps.post(SIGNIN + "move", { move_token: String(r.move_token || "") });
+      mine.busy = false;
+      if (gone(mine)) return;
+      if (a && !a.ok && (a.kind === "network" || a.kind === "throttled")) { sgnMove(r, signinError(a)); return; }
+      await sgnResult(a && a.kind === "other_machine" ? { ok: false, kind: "failed" } : a);
+    };
+    return mine;
+  }
+
+  // A dead end: one sentence, and the one way on (the shop for a plan matter, try again for the rest).
+  function sgnFail(r) {
+    stopResendTimer(S);
+    S.step = "fail";
+    const kind = (r && r.kind) || "";
+    const shop = SHOP_KINDS.indexOf(kind) >= 0;
+    const again = !shop && kind !== "move_limit";
+    sgnFrame(tw("store.signin.title", { name: signinName() }),
+      '<div class="pkm-canh do sgn-canh"><div class="sgn-canh-chu">' + ic("triangle-alert") + '<span>' + esc(signinError(r))
+      + '</span></div></div>',
+      sgnBtn("sgnDong", tw("common.close"))
+      + (shop ? '<a class="mp-btn sgn-btn primary" id="sgnShop" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
+          + esc(tw("store.paid.open_shop")) + '</a>' : "")
+      + (again ? sgnBtn("sgnLaiTu", tw("store.signin.start_over"), true) : ""));
+    byId("sgnDong").onclick = signinClose;
+    const b = byId("sgnLaiTu");
+    if (b) b.onclick = () => sgnEmail();
+    return S;
+  }
+
+  // The checklist. `st` maps each step to done, doing, todo or fail; `err` is the sentence of a failed step.
+  function sgnSteps(st, err) {
+    S.step = "steps";
+    const mark = { done: ic("circle-check"), doing: '<span class="pkm-quay"></span>', todo: ic("circle"), fail: ic("triangle-alert") };
+    const rows = STEPS.map(k => {
+      const s = st[k] || "todo";
+      return '<li class="sgn-buoc ' + s + '" data-sgn-step="' + k + '" data-sgn-state="' + s + '"><span class="sgn-dau">' + mark[s]
+        + '</span><span>' + esc(tw(STEP_WORDS[k], { name: signinName() })) + '</span></li>';
+    }).join("");
+    sgnFrame(tw("store.signin.title", { name: signinName() }),
+      '<ul class="sgn-ds">' + rows + '</ul>'
+      + (err ? '<div class="pkm-canh do sgn-canh"><div class="sgn-canh-chu">' + ic("triangle-alert") + '<span>' + esc(err)
+          + '</span></div></div>' : ""),
+      err ? sgnBtn("sgnDong", tw("common.close"), true) : "");
+    const b = byId("sgnDong");
+    if (b) b.onclick = signinClose;
+  }
+
+  // The Store grid under the dialog learns that a code is saved now (only when it is on screen).
+  function refreshCards() {
+    if (_storeView && _storeView.host && _storeView.host.isConnected === true) {
+      veKho(_storeView.el, _storeView.host, false, _kho.loai);
+    }
+  }
+
+  // The locked feature this pack opens (server/locked_slots.py), read before it is installed.
+  async function lockedSlotOf(packId) {
+    const d = await S.deps.get("/ui/plugin-menu");
+    const hit = ((d && d.locked) || []).find(x => x && x.pack === packId);
+    return hit ? String(hit.slot || "") : "";
+  }
+
+  // Signed in: the token is saved. Install the pack the usual way, then wait for its page.
+  async function sgnInstall() {
+    const mine = S;
+    sgnSteps({ account: "done", download: "doing", open: "todo" });
+    refreshCards();
+    const cat = await mine.deps.get("/packs/store?refresh=1" + brainQuery("&"));
+    if (gone(mine)) return mine;
+    if (cat) markPaid(cat);
+    const packs = (cat && cat.packs) || [];
+    const g = packs.find(x => isPaid(x) && x.paid.product === mine.plan.product)
+      || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : null);
+    if (!g || !g.download || !g.download.url) {
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.not_listed"));
+      return mine;
+    }
+    mine.g = g;
+    mine.slot = await lockedSlotOf(g.id);
+    if (gone(mine)) return mine;
+    if (g.installed) return sgnOpen(mine);
+    const d = await mine.deps.post("/packs/install-url", { url: g.download.url, expect_sha256: g.download.sha256 || "" });
+    if (gone(mine)) return mine;
+    if (!d || !d.ok) {
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, (d && d.error) || tw("store.download_failed"));
+      return mine;
+    }
+    d._tin = g;
+    // The same consent screen as every Store install; the checklist comes back once the owner presses Install.
+    mine.step = "consent";
+    mine.deps.consent(d, document.createElement("div"), null, { sauKhiCai: () => sgnOpen(mine) });
+    return mine;
+  }
+
+  // Installed: wait (up to ~20 s) until the menu has the page the pack opens, then say it is open.
+  async function sgnOpen(mine) {
+    if (gone(mine)) return mine;
+    sgnSteps({ account: "done", download: "done", open: "doing" });
+    if (mine.slot) {
+      for (let i = 0; i < mine.deps.tries; i++) {
+        const d = await mine.deps.get("/ui/plugin-menu");
+        if (gone(mine)) return mine;
+        const hit = ((d && d.items) || []).find(x => x && x.unlocks === mine.slot);
+        if (hit) { mine.menuId = String(hit.id || ""); break; }
+        await mine.deps.wait(1000);
+      }
+    }
+    try { if (window.JavisReloadPluginMenu) window.JavisReloadPluginMenu(); } catch (e) { /* the menu catches up on reload */ }
+    refreshCards();
+    if (gone(mine)) return mine;
+    return sgnDone(mine);
+  }
+
+  function sgnDone(mine) {
+    mine.step = "done";
+    const p = mine.plan || {};
+    const date = fmtDate(p.paid_until);
+    const line = p.seats && date ? tw("store.signin.plan", { seats: p.seats, date: date })
+      : (date ? tw("store.signin.plan_until", { date: date }) : "");
+    const page = mine.slot ? tw(`lock.${mine.slot}.label`) : "";
+    sgnFrame(tw("store.signin.done_title", { name: signinName() }),
+      '<div class="sgn-xong">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>',
+      page ? sgnBtn("sgnMoTrang", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnDong", tw("common.close"), true));
+    const go = byId("sgnMoTrang");
+    if (go) {
+      go.onclick = () => {
+        const target = mine.menuId || ("lock:" + mine.slot);
+        signinClose();
+        try { if (window.JavisNav) window.JavisNav.go(target); else Alpine.store("nav").go(target); } catch (e) { /* stays here */ }
+      };
+    }
+    const c = byId("sgnDong");
+    if (c) c.onclick = signinClose;
+    return mine;
+  }
+
+  // "I have bought it". `g` is the pack's card entry (null: the first paid pack the catalog lists, read here).
+  function signIn(g, deps) {
+    newSignin(g, deps);
+    return sgnEmail();
+  }
+
+  // From the locked page of a feature: the pack's entry read from the catalog first.
+  async function signInPack(packId, deps) {
+    const d = await ((deps && deps.get) || getJson)("/packs/store" + brainQuery("?"));
+    if (d) markPaid(d);
+    const g = ((d && d.packs) || []).find(x => isPaid(x) && x.id === packId) || null;
+    return signIn(g, deps);
+  }
+
+  // The shop's way back: `#license-handoff=<nonce>` (console.js routes it here after clearing the address bar; cleared
+  // here too for any other caller). The owner is asked once; on yes the nonce goes to the server, which trades it for
+  // the token, and the checklist follows. Returns what happened.
+  async function acceptHandoffLink(hash, deps) {
+    deps = deps || {};
+    dropLicenseFragment();
+    const nonce = handoffFromHash(hash);
+    if (!nonce) return "none";
+    const cat = await (deps.get || getJson)("/packs/store" + brainQuery("?"));
+    if (cat) markPaid(cat);
+    const g = ((cat && cat.packs) || []).find(isPaid) || null;
+    const name = g ? nn(g.name, g.id) : "Javis Business";
+    const yes = await (deps.ask || hoi)({
+      tieu: tw("store.signin.title", { name: name }), canhTieu: tw("store.signin.handoff_q", { name: name }),
+      than: esc(tw("store.signin.handoff_body")), co: tw("store.signin.handoff_yes"),
+    });
+    if (!yes) return "declined";
+    const mine = newSignin(g, deps);
+    sgnSteps({ account: "doing", download: "todo", open: "todo" });
+    const r = await mine.deps.post(SIGNIN + "handoff", { nonce: nonce });
+    if (gone(mine)) return "closed";
+    await sgnResult(r && !r.ok && r.kind === "failed" ? { ok: false, kind: "link_expired" } : r);
+    return r && r.ok ? "signed_in" : String((r && r.kind) || "failed");
   }
 
   // Trạng thái lưới kho. Để ở module vì mọi lần bấm tab, bấm nhóm hay đổi trang đều chỉ VẼ LẠI
@@ -1503,6 +1941,7 @@
       if (!g) return;
       const act = b.dataset.khoAct;
       if (act === "nhapma" || act === "doima") return codeForm(g).then(ok => { if (ok) veKho(el, host, false, _kho.loai); });
+      if (act === "dangnhap") return signIn(g);
       if (act === "xoama") {
         return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),
                      canhTieu: tw("store.paid.remove"), than: esc(tw("store.paid.remove_body")), mau: "do",
@@ -1972,5 +2411,8 @@
                         showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll,
                         licenseCode: licenseCode, licenseFromHash: licenseFromHash, buyHref: buyHref,
                         paidRows: paidRows, markPaid: markPaid, saveLicenseCode: saveLicenseCode,
-                        acceptLicenseLink: acceptLicenseLink, codeForm: codeForm, licenseError: licenseError };
+                        acceptLicenseLink: acceptLicenseLink, codeForm: codeForm, licenseError: licenseError,
+                        emailShape: emailShape, handoffFromHash: handoffFromHash, signinError: signinError,
+                        signIn: signIn, signInPack: signInPack, acceptHandoffLink: acceptHandoffLink,
+                        signinState: () => S };
 })();

@@ -623,7 +623,8 @@ class PluginContext:
 
     def cloud_code(self) -> str:
         """The activation code the owner saved on the Javis Store for paid packs (the token of api.javisos.com), or "".
-        A paid pack's plugin activates itself with it instead of asking again. Never log it or put it in a URL.
+        A paid pack's plugin activates itself with it instead of asking again. Never log it or put it in a URL. After a
+        purchase email sign-in (license_signin.py) it is the machine token `JM-...` instead of a `JB-` key.
         Only for a bundled plugin or a plugin of an installed pack."""
         if self.source not in ("bundled", "pack"):
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may read the activation code")

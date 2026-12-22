@@ -71,12 +71,14 @@ const d = P.markPaid({ license: { code_saved: false }, install_id: IID, packs: [
 const before = P.theKho(d.packs[0]);
 check("no code yet: Buy is the main button, with the install id", /class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy/.test(before)
   && before.indexOf("install=" + IID) >= 0 && before.indexOf('target="_blank"') >= 0
-  && before.indexOf(VI["store.paid.buy"]) >= 0, before);
-check("no code yet: Enter code beside it", /data-kho-act="nhapma"/.test(before) && before.indexOf(VI["store.paid.enter"]) >= 0);
+  && before.indexOf(VI["store.signin.buy_named"].replace("{name}", "Javis Business")) >= 0, before);
+check("no code yet: \"I have bought it\" under it (the key form is one step further)", /data-kho-act="dangnhap"/.test(before)
+  && before.indexOf(VI["store.signin.have_bought"]) >= 0 && before.indexOf("Buy") < 0
+  && before.indexOf("data-kho-buy") < before.indexOf('data-kho-act="dangnhap"'));
 check("no code yet: no Install button", before.indexOf('data-kho-act="cai"') < 0);
 const noLink = P.theKho(Object.assign(pack({ paid: { product: "javis.business", buy_url: "" } }), { install_id: IID }));
-check("no shop link: Enter code becomes the main button", noLink.indexOf("data-kho-buy") < 0
-  && /kho-btn kho-btn-chinh kho-btn-ma" data-kho-act="nhapma"/.test(noLink), noLink);
+check("no shop link: \"I have bought it\" becomes the main button", noLink.indexOf("data-kho-buy") < 0
+  && /kho-btn kho-btn-chinh kho-btn-ma" data-kho-act="dangnhap"/.test(noLink), noLink);
 
 const saved = P.markPaid({ license: { code_saved: true }, install_id: IID, packs: [pack({})] }).packs[0];
 const after = P.theKho(saved);
@@ -86,7 +88,7 @@ check("code saved: says so, with Change and Remove", after.indexOf(VI["store.pai
 check("code saved: Install comes before Change and Remove", after.indexOf('data-kho-act="cai"') < after.indexOf('data-kho-act="doima"'));
 check("code saved: no Buy and no code in the page", after.indexOf("data-kho-buy") < 0 && after.indexOf("JB-") < 0);
 const inst = P.theKho(Object.assign(pack({ installed: true, installed_version: "1.0.0" }), { code_saved: false }));
-check("installed with no code: an Enter code row", /data-kho-act="nhapma"/.test(inst) && inst.indexOf("data-kho-buy") < 0);
+check("installed with no code: an \"I have bought it\" row", /data-kho-act="dangnhap"/.test(inst) && inst.indexOf("data-kho-buy") < 0);
 const free = P.theKho({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" });
 check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf('data-kho-act="cai"') >= 0);
 
@@ -151,8 +153,8 @@ check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf
 
   // ---- console.js hook ----
   const CON = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
-  const at = CON.indexOf("license-code=/.test(h)");
-  const block = CON.slice(at, at + 700);
+  const at = CON.indexOf("license-(?:code|handoff)=/.test(h)");
+  const block = CON.slice(at, at + 900);
   check("console.js routes the link to the Store", at > 0 && block.indexOf("acceptLicenseLink(h)") >= 0
     && block.indexOf('go("packs")') >= 0);
   check("console.js never runs it for a member", block.indexOf("if (isMember()) return;") >= 0
@@ -163,7 +165,7 @@ check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf
   const helperAt = CON.indexOf("function dropLicenseFragment()");
   const helper = CON.slice(helperAt, helperAt + 300);
   check("...with replaceState, only for a licence fragment", helperAt > 0 && helper.indexOf("history.replaceState(") > 0
-    && helper.indexOf("license-code=") > 0);
+    && helper.indexOf("LICENSE_FRAGMENT.test(") > 0 && /const LICENSE_FRAGMENT = \/\(\?:\^#\|\[#&\]\)license-\(\?:code\|handoff\)=\//.test(CON));
   check("...and the comment does not promise the browser history is clean",
     /browser's own list of visited addresses may\s+(?:\/\/\s*)?still hold/.test(CON) && /browser's own list of visited addresses may\s+(?:\/\/\s*)?still hold/.test(SRC));
 

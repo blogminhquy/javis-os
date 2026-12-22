@@ -35,6 +35,7 @@ import pack_signing
 import packs
 import packs_fetch
 import packs_store
+import license_signin
 import localefmt
 import config as cfgmod
 
@@ -552,6 +553,80 @@ def _make_router() -> APIRouter:
                                 status_code=400)
         packs_fetch.save_cloud_code(code)
         return {"ok": True, "code_saved": bool(code)}
+
+    # ---- Sign in with the purchase email (2026-12-22, server/license_signin.py) ----
+    # Four owner-only steps (route_access.json). The page sends what the owner typed; this server checks its shape,
+    # calls api.javisos.com itself and keeps the token it gets back. Replies carry `kind`, never the token.
+    async def _signin_body(request: Request):
+        try:
+            d = await request.json()
+        except ValueError:
+            d = None
+        return d if isinstance(d, dict) else None
+
+    def _signin_reply(r: dict):
+        if r.get("ok"):
+            return r
+        status = {"throttled": 429, "network": 502}.get(r.get("kind"), 200)
+        return JSONResponse(r, status_code=status)
+
+    def _signin_bad(kind: str):
+        return JSONResponse({"ok": False, "kind": kind}, status_code=400)
+
+    @router.post("/packs/license-signin/start")
+    async def packs_license_signin_start(request: Request):
+        """Ask the Javis cloud to mail a 6-digit code to the purchase email."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        email = license_signin.normalize_email(d.get("email"))
+        if not email:
+            return _signin_bad("bad_email")
+        return _signin_reply(await license_signin.call("start", {"email": email}))
+
+    @router.post("/packs/license-signin/verify")
+    async def packs_license_signin_verify(request: Request):
+        """The email and the 6-digit code: on success the machine token is saved here and never sent back."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        email = license_signin.normalize_email(d.get("email"))
+        if not email:
+            return _signin_bad("bad_email")
+        code = license_signin.normalize_code(d.get("code"))
+        if not code:
+            return _signin_bad("bad_code")
+        return _signin_reply(await license_signin.call("verify", {"email": email, "code": code}))
+
+    @router.post("/packs/license-signin/move")
+    async def packs_license_signin_move(request: Request):
+        """Move the plan from the install it runs on to this one, after the owner said yes."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        token = license_signin.normalize_nonce(d.get("move_token"))
+        if not token:
+            return _signin_bad("bad_token")
+        return _signin_reply(await license_signin.call("move", {"move_token": token}))
+
+    @router.post("/packs/license-signin/handoff")
+    async def packs_license_signin_handoff(request: Request):
+        """The shop's way back (`#license-handoff=<nonce>`): the nonce for a token, after the owner said yes."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        nonce = license_signin.normalize_nonce(d.get("nonce"))
+        if not nonce:
+            return _signin_bad("bad_token")
+        return _signin_reply(await license_signin.call("handoff", {"nonce": nonce}))
 
     @router.get("/packs/{pid}/asset/{duong:path}")
     async def packs_asset(pid: str, duong: str):
