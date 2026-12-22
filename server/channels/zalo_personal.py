@@ -953,7 +953,7 @@ class Transport:
             return text, [], False
         ddir = self.download_dir(thread) if callable(self.download_dir) else self.download_dir
         inbox = Path(ddir) if ddir else None
-        # `inbox/khach`, or the chat's own folder under it (2026-12-17, `chatbot_runtime.chat_folder`).
+        # `inbox/khach`, or the chat's own folder under it (2026-12-17, `bot_paths.chat_folder`).
         if inbox is None or ("inbox", "khach") not in (inbox.parts[-2:], inbox.parts[-3:-1]):
             raise ValueError("thiếu thư mục inbox/khach của brain bot")
         da_tai = []

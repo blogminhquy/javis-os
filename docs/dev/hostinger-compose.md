@@ -40,6 +40,10 @@ form, and nobody needs to change this token: Watchtower's port 8080 is not publi
 containers of the same stack can reach it. An installer who wants their own token uses
 `docker-compose.yml`, which reads `WATCHTOWER_TOKEN` from the environment.
 
+**Two fields to leave empty.** `JAVIS_REQUIRE_SETUP_CODE` and `JAVIS_RESET_2FA` earn their place in
+the form because the docs send a locked-out owner to this form, and a container only sees the
+variables its compose file names. Empty means off.
+
 **The published port (security incident 2026-11-09).** `7777` is the fallback entry: hPanel's Open
 button and `http://<ip>:7777`. Once `DOMAIN_NAME` is set, the port listens on `127.0.0.1` only.
 Traefik reaches Javis over the Docker network and the Caddy gateway over `127.0.0.1`, so HTTPS

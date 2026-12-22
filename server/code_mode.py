@@ -15,7 +15,9 @@ Hard rules, enforced here and not by the prompt:
     the connection's permission level (a write needs Full access), the loop's mode, rate limit and audit still apply.
   - Isolated. The script runs in a separate Python process with an empty environment (no keys), a temporary
     working directory, CPU, memory, file-size and process limits, and an audit hook that refuses files, sockets,
-    subprocesses and any module outside a small allowlist. The parent never runs the script's code.
+    subprocesses and any module outside a small allowlist. The parent never runs the script's code. A script can reach
+    every name of that process, so nothing the hook decides with is a name it could change (2026-12-22): see `_audit`
+    in CHILD. The call cap is counted again in the parent for the same reason.
   - Bounded. A cap on calls per run, on each call's result size, on wall-clock time, on runs at once, and on the
     answer's size (a long answer is stored whole and shown as a view with a reference).
   - Never worse than before. Switched off, busy or broken: one line telling the model to call the tools itself, and
@@ -81,10 +83,20 @@ ALLOWED_MODULES = (
     "urllib.parse",
 )
 
+# Audit events the child refuses, by prefix. Files, network, processes; then what could switch the hook off or run code
+# it never sees: the garbage collector (finds the hook), crafted bytecode, tracing, a second interpreter.
+BLOCKED_EVENTS = (
+    "open", "os.", "socket.", "subprocess.", "shutil.", "ctypes.", "_posixsubprocess", "pty.", "fcntl.",
+    "mmap.", "sqlite3.", "urllib.Request", "http.", "ftplib.", "smtplib.", "glob.", "webbrowser.",
+    "tempfile.", "resource.", "signal.", "builtins.input", "cpython.", "sys.monitoring", "pdb",
+    "winreg.", "_winapi.", "msvcrt.", "gc.", "code.__new__", "marshal.", "sys.settrace", "sys.setprofile",
+    "_thread.",
+)
+
 # The child. Runs with `python -I -S -c`, reads one JSON line (code + limits) from stdin, then speaks JSON lines:
 # {"op": "call", "tool", "args"} out, {"ok", "text"} back, and finally {"op": "done", "output", "error"}.
 CHILD = r'''
-import sys, json, io, traceback, linecache, builtins
+import sys, os, json, io, traceback, linecache, builtins, _imp, _strptime
 _boot = json.loads(sys.stdin.buffer.readline())
 try:
     import resource         # absent on Windows: the audit hook below still applies there
@@ -115,20 +127,28 @@ except Exception:
 _rpc_in, _rpc_out = sys.stdin.buffer, sys.stdout.buffer
 _out = io.StringIO()
 _cap = _boot["output_max"]
-_BLOCK = ("open", "os.", "socket.", "subprocess.", "shutil.", "ctypes.", "_posixsubprocess", "pty.", "fcntl.",
-          "mmap.", "sqlite3.", "urllib.Request", "http.", "ftplib.", "smtplib.", "glob.", "webbrowser.",
-          "tempfile.", "resource.", "signal.", "builtins.input", "cpython.run_", "sys.monitoring", "pdb")
-def _audit(event, args):
+# Loading a built-in or frozen module from here raises no audit event, and everything the script may import is loaded.
+for _n in dir(_imp):
+    if _n.startswith(("create_", "exec_", "get_frozen", "init_")):
+        delattr(_imp, _n)
+def _audit(event, args, _exit=os._exit):
+    # Every decision below uses literals and the methods of `str`, never a global, a builtin or a closure: those are
+    # objects the script can reach and change. The function itself is out of its reach (no name left, gc refused).
     if event == "import":
-        name = str(args[0] or "")
-        if not any(name == m or name.startswith(m + ".") for m in _ALLOWED):
-            raise ImportError("module '%s' is not available in javis_code" % name)
-        return
-    if event.startswith(_BLOCK):
-        raise PermissionError("javis_code is read-only and isolated: '%s' is not allowed" % event)
+        # args[1] is set only when a compiled extension is loaded by path; the name says nothing about the file then.
+        if args[1] is None and "".__class__.__add__(args[0], ".").startswith(@MODULES@):
+            return
+        raise ImportError("module '%s' is not available in javis_code" % (args[0],))
+    if event == "cpython.PyInterpreterState_Clear":
+        _exit(0)            # the interpreter is about to drop this hook: nothing may run after that
+    if event.startswith(@BLOCKED@):
+        raise PermissionError("javis_code is read-only and isolated: '%s' is not allowed" % (event,))
 sys.addaudithook(_audit)
+del _audit
 _real_import = builtins.__import__
 def _gated_import(name, globals=None, locals=None, fromlist=(), level=0):
+    if name == "_strptime":
+        return _strptime        # what datetime.strptime asks for by itself; loaded above
     if level or not any(name == m or name.startswith(m + ".") for m in _ALLOWED):
         raise ImportError("module '%s' is not available in javis_code" % name)
     return _real_import(name, globals, locals, fromlist, level)
@@ -190,7 +210,8 @@ if len(_text) > _cap:
     _text = _text[:_cap] + "\n[output cut at the limit]"
 _rpc_out.write((json.dumps({"op": "done", "output": _text, "error": _err[-4000:], "calls": _calls[0]}) + "\n").encode())
 _rpc_out.flush()
-'''
+os._exit(0)
+'''.replace("@MODULES@", repr(tuple(m + "." for m in ALLOWED_MODULES))).replace("@BLOCKED@", repr(BLOCKED_EVENTS))
 
 _active = 0
 
@@ -454,8 +475,11 @@ async def run(route: dict, code: str, scope: str = "", mode: str = "") -> str:
                     return
                 if msg.get("op") == "call":
                     name = str(msg.get("tool") or "")
-                    ok, text = await _dispatch(route, name, msg.get("args"), scope, mode=mode, state=state)
-                    used[name] = used.get(name, 0) + 1
+                    if sum(used.values()) >= max_calls:     # the child counts too; this is the count that holds
+                        ok, text = False, f"call limit reached ({max_calls} calls per run)"
+                    else:
+                        ok, text = await _dispatch(route, name, msg.get("args"), scope, mode=mode, state=state)
+                        used[name] = used.get(name, 0) + 1
                     proc.stdin.write((json.dumps({"ok": ok, "text": text}) + "\n").encode())
                     await proc.stdin.drain()
 
@@ -495,7 +519,7 @@ async def run(route: dict, code: str, scope: str = "", mode: str = "") -> str:
         head += f" writes: {_grouped(state.done)}."
     if state.failed:
         head += f" writes refused or failed: {_grouped(state.failed)}."
-    output = str(done.get("output") or "")
+    output = str(done.get("output") or "")[:OUTPUT_CHARS_MAX + 100]
     error = str(done.get("error") or "").strip()
     if error:
         body = "ERROR in the script:\n" + error

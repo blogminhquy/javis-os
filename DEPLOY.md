@@ -101,6 +101,8 @@ link riêng chạy HTTPS mà không cần mua tên miền. **Lưu ý (đã kiể
    - `JAVIS_AUTO_UPDATE` (tuỳ chọn): đặt `true` thì Javis TỰ cập nhật mỗi ngày. Bỏ trống thì
      vẫn cập nhật được bằng nút **⬆ Cập nhật ngay** trong app - từ 0.55.56 stack Hostinger đã
      kèm sẵn Watchtower nên nút đó có ngay từ lần cài đầu.
+   - `JAVIS_REQUIRE_SETUP_CODE` và `JAVIS_RESET_2FA`: để trống. Chỉ điền khi cần: bắt buộc mã lúc tạo tài khoản
+     đầu tiên, hoặc gỡ 2FA một lần khi bị khoá (xem `docs/14-bao-mat-tai-khoan.md`).
 
    Các trường kỹ thuật cũ như `JAVIS_HOST`, `JAVIS_PORT`, đường dẫn state/brain và
    `CLAUDE_CWD` đã được dọn khỏi form; Docker image vẫn tự dùng đúng giá trị mặc định.

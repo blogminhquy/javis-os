@@ -179,6 +179,22 @@ for duoi in (".bat", ".cmd", ".ps1", ".exe", ".vbs", ".lnk", ".sh", ".command"):
     out = m._open({"name": str(f)}, ctx)
     check(f"CANARY: file chạy được {duoi} trong brain KHÔNG được mở (lượt auto có thể vừa ghi nó)",
           out.startswith("ERROR") and len(calls["launch"]) == n_truoc)
+# 2026-12-22: only viewer types open by path, so a type nobody listed, or no type at all, never opens.
+for ten in ("run.pyz", "run.scpt", "run.workflow", "run.action", "run.docm", "run.unknown", "run", "a.pdf.exe", "run.SH"):
+    f = Path(ctx.vault_root) / ten
+    f.write_text("echo x", encoding="utf-8")
+    out = m._open({"name": str(f)}, ctx)
+    check(f"{ten} does not open by path", out.startswith("ERROR") and len(calls["launch"]) == n_truoc)
+bundle = Path(ctx.vault_root) / "Tool.app"
+bundle.mkdir()
+check("an .app folder does not open by path", m._open({"name": str(bundle)}, ctx).startswith("ERROR"))
+for ten in ("report.pdf", "report.HTML", "sheet.xlsx", "photo.JPG", "voice.mp3", "all.zip"):
+    f = Path(ctx.vault_root) / ten
+    f.write_text("x", encoding="utf-8")
+    m._open({"name": str(f)}, ctx)
+    check(f"{ten} opens", calls["launch"][-1][1] == "path" and str(calls["launch"][-1][0]).endswith(ten))
+m._open({"name": str(ctx.vault_root)}, ctx)
+check("a folder opens", calls["launch"][-1][1] == "path")
 out = m._open({"name": ""}, ctx)
 check("mở thiếu name: ERROR", out.startswith("ERROR"))
 

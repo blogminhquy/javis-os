@@ -36,9 +36,13 @@ services:
       # Tài khoản quản trị đặt SẴN lúc deploy. Điền hai dòng này vào file `.env` nằm cạnh
       # compose là xong: server boot lên đã có admin, không còn khoảng trống nào.
       # Bỏ trống thì mở link Javis và tạo tài khoản NGAY sau khi cài, không cần mã: ai mở link trước
-      # sẽ thành chủ. Muốn bắt buộc mã kích hoạt thì thêm vào khối này dòng JAVIS_REQUIRE_SETUP_CODE: "1".
+      # sẽ thành chủ. Muốn bắt buộc mã kích hoạt thì đặt JAVIS_REQUIRE_SETUP_CODE=1 trong `.env`.
+      # JAVIS_RESET_2FA=1 gỡ xác thực 2 lớp một lần khi bị khoá (docs/14-bao-mat-tai-khoan.md). Bỏ trống = không làm gì.
+      # Container chỉ thấy biến có tên ở đây, nên hai dòng này phải có mặt thì `.env` mới có tác dụng.
       JAVIS_ADMIN_USER: ${JAVIS_ADMIN_USER:-}
       JAVIS_ADMIN_PASSWORD: ${JAVIS_ADMIN_PASSWORD:-}
+      JAVIS_REQUIRE_SETUP_CODE: ${JAVIS_REQUIRE_SETUP_CODE:-}
+      JAVIS_RESET_2FA: ${JAVIS_RESET_2FA:-}
     ports:
       # Cổng MÁY CHỦ lấy từ biến (trong container vẫn luôn là 7777). Bản thứ hai đặt
       # JAVIS_HOST_PORT=7778 là hết đụng cổng.

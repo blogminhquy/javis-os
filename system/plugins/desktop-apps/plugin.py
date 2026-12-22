@@ -380,27 +380,41 @@ def check_ready() -> Optional[str]:
     return None
 
 
-# Extensions the OS RUNS instead of opening in a viewer. This tool is `safe` (it works at auto), and
-# javis_write_file can write any extension into the brain, so without this an auto-level turn could
-# write a .bat and launch it. Apps are opened by NAME (installed scan, kind "lnk"/"app"), not by
-# path, so blocking these paths costs nothing legitimate.
-_DUOI_CHAY_DUOC = frozenset({
-    ".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
-    ".msi", ".msc", ".msp", ".scr", ".cpl", ".pif", ".hta", ".reg", ".lnk", ".url", ".appref-ms",
-    ".jar", ".sh", ".bash", ".command", ".tool", ".app", ".desktop", ".run", ".bin", ".appimage",
-    ".py", ".pyw", ".rb", ".pl",
+# What may be opened by path: files the OS shows in a viewer or an editor. This tool is `safe` (it works at auto), and
+# javis_write_file can write any extension into the brain, so a file the OS would RUN must never open from here. A list of
+# what is allowed, not of what is refused (2026-12-22): every OS has more runnable types than a list can name. Apps are
+# opened by NAME (installed scan, kind "lnk"/"app"), not by path. The Office types made to carry macros (.docm, .xlsm,
+# .pptm) are left out; the old .doc, .xls and .ppt stay, and Office asks before it runs a macro in one.
+_DUOI_MO_DUOC = frozenset({
+    # text and data
+    ".txt", ".md", ".markdown", ".log", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".html", ".htm", ".css",
+    ".srt", ".vtt", ".ics", ".vcf",
+    # documents
+    ".pdf", ".rtf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".pages", ".numbers",
+    ".key", ".epub", ".mobi",
+    # pictures and design
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".ico", ".svg",
+    ".psd", ".ai", ".eps", ".fig", ".sketch", ".xd", ".canvas", ".excalidraw", ".drawio",
+    # sound and video
+    ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v",
+    # archives
+    ".zip", ".rar", ".7z", ".tar", ".gz",
 })
 
 
 def _la_file_chay_duoc(p: Path) -> bool:
-    if p.suffix.lower() in _DUOI_CHAY_DUOC:
-        return True
-    if not IS_WIN:
-        try:
-            return p.is_file() and os.access(p, os.X_OK)
-        except OSError:
+    """True for a path that is not a plain folder or a file of a known viewer type. A macOS `.app` is a folder with an
+    extension, so a folder is judged by its name too."""
+    try:
+        that = p.resolve()                     # a link is judged by the file it opens
+        duoi = that.suffix.lower()
+        if that.is_dir():
+            return duoi in (".app", ".workflow", ".action", ".bundle", ".pkg", ".mpkg", ".prefpane", ".saver", ".scptd")
+        if duoi not in _DUOI_MO_DUOC:
             return True
-    return False
+        return not IS_WIN and os.access(that, os.X_OK)
+    except (OSError, RuntimeError):
+        return True
 
 
 def _duong_dan_cho_phep(p: Path, vault_root: Optional[str]) -> bool:
@@ -469,9 +483,10 @@ def resolve_open(name: str, vault_root: Optional[str]) -> Tuple[str, str, str]:
             return "", "", ("đường dẫn nằm ngoài thư mục người dùng và ngoài brain, tool không mở "
                             "để tránh chạy nhầm file hệ thống.")
         if _la_file_chay_duoc(p):
-            return "", "", ("đây là file CHẠY ĐƯỢC (script, chương trình, lối tắt), tool không mở "
-                            "để không chạy mã vừa được ghi trong lượt chat. Mở app thì dùng tên app; "
-                            "muốn chạy file này thì người dùng tự mở.")
+            return "", "", ("tool chỉ mở thư mục, tài liệu, ảnh, âm thanh, video và file nén. File này CHẠY "
+                            "ĐƯỢC (script, chương trình, lối tắt) hoặc là loại không rõ, nên không mở để không "
+                            "chạy mã vừa được ghi trong lượt chat. Mở app thì dùng tên app; muốn mở file này "
+                            "thì người dùng tự mở.")
         return str(p), "path", str(p)
     installed = _installed()
     ten = [a["name"] for a in installed]
