@@ -10118,6 +10118,10 @@ def settings_get():
     safe["voice"]["elevenlabs_key_set"] = bool(vk)
     # The tunnel token never leaves the server; Settings reads /remote-access/status instead.
     safe.pop("remote_tunnel", None)
+    # Store tokens (private stores, the paid-pack activation code of api.javisos.com) never leave either; the Store
+    # reads the host names from GET /packs/token and `license.code_saved` from GET /packs/store (2026-12-22).
+    if isinstance(safe.get("packs"), dict):
+        safe["packs"].pop("tokens", None)
     bt = (cfg.get("backup", {}) or {}).get("token", "")
     safe.setdefault("backup", {})
     safe["backup"]["token"] = ("••••" + bt[-4:]) if bt else ""

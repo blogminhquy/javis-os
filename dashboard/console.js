@@ -602,6 +602,14 @@
     const m = /^#ht=([1-9][0-9]{0,11})$/.exec(String(hash == null ? "" : hash));
     return m ? parseInt(m[1], 10) : 0;
   }
+  // `#license-code=` (a paid pack's activation code, 2026-12-22) out of the address bar: replaceState rewrites only the
+  // current history entry and fires no hashchange, so nothing loops. The browser's own list of visited addresses may
+  // still hold the full address; that is outside what a page can clear. Only ever called for a licence fragment.
+  function dropLicenseFragment() {
+    try {
+      if (/(?:^#|[#&])license-code=/.test(location.hash || "")) history.replaceState(null, "", location.pathname + location.search);
+    } catch (e) {}
+  }
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
@@ -6490,8 +6498,10 @@
       if (h === deepHashDone) return;
       deepHashDone = h;
       // 2026-12-22: the shop's "back to Javis" button after a purchase, `#license-code=JB-...` (also after `#p=packs`).
-      // packs.js takes the code out of the address bar first, then asks the owner before it saves it.
+      // The code leaves the address bar first, for everyone and before any module loads; then the Store asks the owner
+      // before it saves it. A member's tab only drops it.
       if (/(?:^#|[#&])license-code=/.test(h)) {
+        dropLicenseFragment();
         if (isMember()) return;
         try {
           Alpine.store("nav").go("packs");

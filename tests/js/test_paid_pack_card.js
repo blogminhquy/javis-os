@@ -18,10 +18,11 @@ function check(name, cond, detail) {
 }
 
 const win = { ic: (n) => "<svg data-i=\"" + n + "\"></svg>", Alpine: { store: () => ({ go() {} }) } };
+const MODAL = { el: null };
 const doc = {
-  getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+  getElementById: (id) => (id === "packModal" ? MODAL.el : null), querySelector: () => null, querySelectorAll: () => [],
   createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, querySelectorAll: () => [], appendChild() {} }),
-  body: { appendChild() {} },
+  body: { appendChild(el) { if (el && el.id === "packModal") MODAL.el = el; } },
 };
 const oldAlpine = globalThis.Alpine;
 globalThis.Alpine = win.Alpine;
@@ -50,6 +51,16 @@ check("Buy carries the install id and the way back",
 check("Buy never leaves the shop host", P.buyHref("https://evil.example/buy", IID, "") === ""
   && P.buyHref("https://my.javisos.com.evil.example/buy", IID, "") === "" && P.buyHref("javascript:x", IID, "") === "");
 check("Buy needs a real install id", P.buyHref("https://my.javisos.com/buy", "nope", "") === "");
+const hijack = P.buyHref("https://my.javisos.com/buy?product=x&install=ffffffffffffffffffffffffffffffff&return=https://evil.example/&install=1",
+  IID, "https://javis.example.vn/#p=packs");
+const hq = new URL(hijack).searchParams;
+check("Buy drops an install or return the catalog link already had", hq.getAll("install").length === 1
+  && hq.get("install") === IID && hq.getAll("return").length === 1 && hq.get("return") === "https://javis.example.vn/#p=packs"
+  && hq.get("product") === "x" && hijack.indexOf("evil") < 0, hijack);
+check("Buy takes the shop host in any letter case", P.buyHref("https://MY.JavisOS.com/buy", IID, "").indexOf("install=" + IID) > 0);
+check("Buy refuses another port, a login or a fragment", P.buyHref("https://my.javisos.com:8443/buy", IID, "") === ""
+  && P.buyHref("https://a:b@my.javisos.com/buy", IID, "") === "" && P.buyHref("https://my.javisos.com/buy#x", IID, "") === ""
+  && P.buyHref("http://my.javisos.com/buy", IID, "") === "");
 
 // ---- the card ----
 const pack = (o) => Object.assign({ id: "javis.business", kind: "bundle", name: { vi: "Javis Business" },
@@ -72,6 +83,7 @@ const after = P.theKho(saved);
 check("code saved: Install is back, through the usual path", after.indexOf('data-kho-act="cai"') >= 0);
 check("code saved: says so, with Change and Remove", after.indexOf(VI["store.paid.saved"]) >= 0
   && /data-kho-act="doima"/.test(after) && /data-kho-act="xoama"/.test(after));
+check("code saved: Install comes before Change and Remove", after.indexOf('data-kho-act="cai"') < after.indexOf('data-kho-act="doima"'));
 check("code saved: no Buy and no code in the page", after.indexOf("data-kho-buy") < 0 && after.indexOf("JB-") < 0);
 const inst = P.theKho(Object.assign(pack({ installed: true, installed_version: "1.0.0" }), { code_saved: false }));
 check("installed with no code: an Enter code row", /data-kho-act="nhapma"/.test(inst) && inst.indexOf("data-kho-buy") < 0);
@@ -101,6 +113,33 @@ check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf
   res = await P.acceptLicenseLink("#p=packs#license-code=JB-AB12-CD34", { ask: () => Promise.resolve(true), post });
   check("yes saves it once", res === "saved" && posts.length === 1 && posts[0][1].code === "JB-AB12-CD34");
 
+  let replaceShown = null;
+  await P.acceptLicenseLink("#license-code=JB-AB12-CD34", { saved: true, ask: (o) => { replaceShown = o; return Promise.resolve(false); }, post });
+  check("a code already saved: the question says the new one replaces it", replaceShown
+    && replaceShown.than.indexOf(VI["store.paid.link_replace"]) >= 0 && shown.than.indexOf(VI["store.paid.link_replace"]) < 0);
+  check("the question does not claim where the link came from", [shown.tieu, shown.canhTieu, shown.than,
+    VI["store.paid.link_title"], VI["store.paid.link_q"], VI["store.paid.link_body"], EN["store.paid.link_title"],
+    EN["store.paid.link_q"], EN["store.paid.link_body"]].every(t => String(t).indexOf("my.javisos.com") < 0));
+
+  // ---- licence errors: one heading, neutral words ----
+  P.licenseError(pack({}), { ok: false, license: "refused", error: "Mã không dùng được cho gói này nữa, xem ở my.javisos.com" });
+  const refusedHtml = MODAL.el ? MODAL.el.innerHTML : "";
+  check("403: the shop link, no Enter code, the server's words once", refusedHtml.indexOf('id="pkGiaHan"') >= 0
+    && refusedHtml.indexOf("pkNhapLai") < 0 && refusedHtml.split("xem ở my.javisos.com").length === 2
+    && refusedHtml.indexOf(VI["store.paid.open_shop"]) >= 0, refusedHtml);
+  check("no repeated heading in the error", refusedHtml.indexOf("pkm-canh-tieu") < 0
+    && refusedHtml.indexOf(VI["store.err.title"]) < 0 && !/hết hạn|expired/i.test(refusedHtml));
+  P.licenseError(pack({}), { ok: false, license: "wrong", error: "Mã chưa đúng." });
+  check("401: a button to type the code again", MODAL.el.innerHTML.indexOf('id="pkNhapLai"') >= 0
+    && MODAL.el.innerHTML.indexOf("pkGiaHan") < 0);
+
+  // ---- the update-all path marks paid packs too ----
+  const fetched = { ok: true, license: { code_saved: true }, install_id: IID, packs: [pack({ installed: true })] };
+  const win2 = { ic: () => "", Alpine: win.Alpine };
+  new Function("window", "document", "fetch", SRC)(win2, doc, () => Promise.resolve({ json: () => Promise.resolve(fetched) }));
+  const list = await win2.JavisPacks.freshForUpdateAll([{ id: "javis.business" }]);
+  check("freshForUpdateAll marks the paid pack", fetched.packs[0].code_saved === true && fetched.packs[0].install_id === IID, list);
+
   // ---- the fragment leaves the address bar first ----
   const replaced = [];
   globalThis.history = { replaceState: (a, b, url) => { replaced.push(url); globalThis.location.hash = ""; } };
@@ -118,6 +157,15 @@ check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf
     && block.indexOf('go("packs")') >= 0);
   check("console.js never runs it for a member", block.indexOf("if (isMember()) return;") >= 0
     && block.indexOf("if (isMember()) return;") < block.indexOf("acceptLicenseLink"));
+  check("console.js clears the code from the address bar before the member check and the lazy load",
+    block.indexOf("dropLicenseFragment();") >= 0 && block.indexOf("dropLicenseFragment();") < block.indexOf("isMember()")
+    && block.indexOf("dropLicenseFragment();") < block.indexOf("JavisNapCham"));
+  const helperAt = CON.indexOf("function dropLicenseFragment()");
+  const helper = CON.slice(helperAt, helperAt + 300);
+  check("...with replaceState, only for a licence fragment", helperAt > 0 && helper.indexOf("history.replaceState(") > 0
+    && helper.indexOf("license-code=") > 0);
+  check("...and the comment does not promise the browser history is clean",
+    /browser's own list of visited addresses may\s+(?:\/\/\s*)?still hold/.test(CON) && /browser's own list of visited addresses may\s+(?:\/\/\s*)?still hold/.test(SRC));
 
   // ---- the locked Staff page hands over to the Store card ----
   const node = () => ({ innerHTML: "", hidden: false, _c: {}, querySelector(sel) { return this._c[sel] || (this._c[sel] = node()); } });
@@ -145,6 +193,7 @@ check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf
   check("the form explanation sits behind the (i)", /infoBody\(esc\(tw\("store\.paid\.form_info"\)\)\)/.test(SRC));
   const CSS = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
   check("the paid buttons are 48px with 16px words", /\.kho-nut \.kho-btn-ma \{[^}]*min-height: 48px[^}]*font-size: 16px/.test(CSS));
+  check("the licence error text is 17px", /\.pkm-canh\.kho-ma-canh \{ font-size: 17px; \}/.test(CSS));
 
   globalThis.Alpine = oldAlpine;
   console.log("");

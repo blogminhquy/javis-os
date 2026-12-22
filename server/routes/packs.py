@@ -450,7 +450,7 @@ def _make_router() -> APIRouter:
             except packs_fetch.LoiTai as e:
                 first_error = first_error or e
         if first_error is not None:
-            # `license` ("missing", "wrong", "expired"): the Javis cloud refused a paid pack, so the page offers the
+            # `license` ("missing", "wrong", "refused"): the Javis cloud refused a paid pack, so the page offers the
             # code form or the renewal page instead of a bare error.
             return JSONResponse({"ok": False, "stage": "download", "error": str(first_error),
                                  "license": getattr(first_error, "license", "")},
@@ -537,8 +537,14 @@ def _make_router() -> APIRouter:
         says only whether one is saved: the code never goes back to the browser, into a log or into a URL."""
         if not _DEPS.co_phien(request):
             return _tu_choi()
-        d = await request.json()
-        raw = str((d or {}).get("code") or "").strip()
+        try:
+            d = await request.json()
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            return JSONResponse({"ok": False, "error": localefmt.chu("Yêu cầu không hợp lệ", "Invalid request")},
+                                status_code=400)
+        raw = str(d.get("code") or "").strip()
         code = packs_fetch.normalize_code(raw)
         if raw and not code:
             return JSONResponse({"ok": False, "error": localefmt.chu("Mã có dạng JB-XXXX-XXXX",

@@ -4,13 +4,16 @@
 
 No network, no real settings (a temp STATE_DIR). Contract (2026-12-22):
 1. Sanitizer: `paid` keeps `product` and a Buy link that is https on my.javisos.com exactly; any other link is dropped
-   (the card keeps Enter code), a bad product drops `paid`, unknown keys never pass, a free pack has `paid: {}`.
+   (the card keeps Enter code), so is one that already carries `install`, `return` or a key twice; a bad product
+   drops `paid`, unknown keys never pass, a free pack has `paid: {}`.
 2. Saving the code: owner session only, the code in the form JB-XXXX-XXXX, stored as the token of api.javisos.com and
    of no other host, never sent back to the browser (not by the save route, not by the token list, not by the Store
-   list, which only says `license.code_saved`); "" clears it. The route is declared "owner".
+   list, which only says `license.code_saved`, not by GET /settings); "" clears it; a body that is not an object is a
+   400. The route is declared "owner".
 3. The fetcher sends `Authorization: Bearer <code>` to api.javisos.com only, and drops it on a redirect to another host.
-4. A 401 or 403 from api.javisos.com reads "missing", "wrong" or "expired" with words the owner can act on, is not asked
-   again without the code, and the install route passes `license` on to the page.
+4. A 401 or 403 from api.javisos.com reads "missing", "wrong" or "refused" with words the owner can act on, is not asked
+   again without the code, and the install route passes `license` on to the page. No answer from api.javisos.com is ever
+   asked again without the code; a 404 there says the version is not on the server.
 5. `ctx.cloud_code()` gives the saved code to a bundled or pack plugin, "" once cleared, and refuses a brain plugin.
 6. The locked "Staff" item says `store: true` when the catalog sells the pack from its card.
 """
@@ -54,6 +57,13 @@ for bad in ("http://my.javisos.com/buy", "https://evil.example/buy", "https://my
             "https://my.javisos.com/buy\"onclick", "https://my.javisos.com/buy#x", "javascript:alert(1)", 7):
     got = packs_store._lam_sach(dict(base, paid={"product": "javis.business", "buy_url": bad}))["paid"]
     check(f"1. a bad Buy link is dropped: {bad!r}", got == {"product": "javis.business", "buy_url": ""}, got)
+for hijack in ("https://my.javisos.com/buy?install=0123456789abcdef0123456789abcdef",
+               "https://my.javisos.com/buy?product=a&return=https://evil.example/",
+               "https://my.javisos.com/buy?product=a&product=b", "https://MY.javisos.com/buy?Return=x&return=y"):
+    got = packs_store._lam_sach(dict(base, paid={"product": "javis.business", "buy_url": hijack}))["paid"]
+    check(f"1. a link carrying install/return or a repeated key is dropped: {hijack}", got["buy_url"] == "", got)
+check("1. an upper-case shop host is still the shop",
+      packs_store._buy_url("https://MY.JAVISOS.COM/buy?product=x") == "https://MY.JAVISOS.COM/buy?product=x")
 check("1. a bad product drops paid", packs_store._lam_sach(dict(base, paid={"product": "Bad Name!"}))["paid"] == {})
 check("1. a free pack has paid {}", packs_store._lam_sach(base)["paid"] == {})
 check("1. paid that is not an object is {}", packs_store._lam_sach(dict(base, paid="yes"))["paid"] == {})
@@ -85,6 +95,9 @@ SESSION["ok"] = False
 r = client.post("/packs/license-code", json={"code": CODE})
 check("2. no owner session: refused", r.status_code == 401 and not packs_fetch.cloud_code(), r.text)
 SESSION["ok"] = True
+for bad_body in ("not json", "[1, 2]", "\"JB-AB12-CD34\""):
+    r = client.post("/packs/license-code", content=bad_body, headers={"Content-Type": "application/json"})
+    check(f"2. a body that is not an object is a 400: {bad_body}", r.status_code == 400, (r.status_code, r.text))
 r = client.post("/packs/license-code", json={"code": "JB-12"})
 check("2. a wrong form is refused before saving", r.status_code == 400 and not packs_fetch.cloud_code())
 r = client.post("/packs/license-code", json={"code": CODE.lower()})
@@ -183,8 +196,17 @@ check("4. 401 with a code: wrong", err is not None and err.license == "wrong" an
       (err, _Client.seen))
 _Client.rule = lambda url, h: _Resp(403)
 got, err = fetch(ZIP)
-check("4. 403: expired, renew at my.javisos.com", err is not None and err.license == "expired"
-      and "my.javisos.com" in str(err) and len(_Client.seen) == 1, (err, _Client.seen))
+check("4. 403: refused, in neutral words, see my.javisos.com", err is not None and err.license == "refused"
+      and "my.javisos.com" in str(err) and "hết hạn" not in str(err) and "expired" not in str(err)
+      and len(_Client.seen) == 1, (err, _Client.seen))
+_Client.rule = lambda url, h: _Resp(404)
+got, err = fetch(ZIP)
+check("4. 404 from the cloud: asked once, with the code, says the version is not there", err is not None
+      and len(_Client.seen) == 1 and "Authorization" in _Client.seen[0][1]
+      and ("Phiên bản" in str(err) or "version" in str(err)), (err, _Client.seen))
+_Client.rule = lambda url, h: _Resp(500)
+got, err = fetch(ZIP)
+check("4. any other error from the cloud is not asked again without the code", err is not None and len(_Client.seen) == 1)
 packs_fetch.save_cloud_code("")
 _Client.rule = lambda url, h: _Resp(401)
 got, err = fetch(ZIP)
@@ -198,6 +220,17 @@ check("4. the install route passes `license` to the page", r.status_code == 400
       and r.json().get("license") == "missing" and r.json().get("stage") == "download", r.text)
 httpx.AsyncClient = _real_client
 packs_fetch.kiem_dia_chi = _check_addr
+
+# ---- GET /settings never carries the Store tokens ----
+packs_fetch.save_cloud_code(CODE)
+import main  # noqa: E402
+got = main.settings_get()
+check("GET /settings carries no Store token", "tokens" not in (got.get("packs") or {})
+      and CODE not in json.dumps(got, ensure_ascii=False, default=str), got.get("packs"))
+check("...and the saved code is still there afterwards", packs_fetch.cloud_code() == CODE)
+dash = "".join(p.read_text(encoding="utf-8", errors="ignore") for p in (ROOT / "dashboard").glob("*.js"))
+check("no dashboard file reads packs.tokens from the settings", "packs.tokens" not in dash and ".packs.tokens" not in dash)
+packs_fetch.save_cloud_code("")
 
 # ---- 5. ctx.cloud_code() ----
 packs_fetch.save_cloud_code(CODE)

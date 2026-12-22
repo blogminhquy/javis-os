@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urljoin, urlparse
 
 from config import STATE_DIR
 import localefmt
@@ -141,6 +141,12 @@ def _buy_url(v) -> str:
     except ValueError:
         return ""
     if p.username or p.password or port not in (None, 443) or (p.hostname or "").lower() != PAID_BUY_HOST:
+        return ""
+    # The page adds `install` and `return` itself. A link that already carries one of them, or any key twice, could
+    # make the shop read another install id or send the code to another page: dropped.
+    pairs = parse_qsl(p.query, keep_blank_values=True)
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)) or {"install", "return"} & set(keys):
         return ""
     return url
 

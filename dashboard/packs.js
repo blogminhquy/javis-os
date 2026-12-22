@@ -525,7 +525,7 @@
     if ((packs || []).every(g => Array.isArray((g.provides || {}).channels))) return packs;
     try {
       const d = await (await fetch("/packs/store?refresh=1" + brainQuery("&"))).json();
-      if (d && d.ok) { _kho.dl = d; return (d.packs || []).filter(coBanMoi); }
+      if (d && d.ok) { markPaid(d); _kho.dl = d; return (d.packs || []).filter(coBanMoi); }
     } catch (e) { /* no fresh catalog: the list is drawn from what is in hand, the guard stays strict */ }
     return packs;
   }
@@ -875,7 +875,7 @@
       + '<div class="prov-meta">' + meta + '</div>'
       + dongGoc(g)
       + dongDaCai(g)
-      + paid.code
+      + paid.line
       + (paid.locked ? paid.main : '<div class="kho-nut">'
       // No on/off switch (owner, 2026-12-20): installed means on, and a pack nobody wants is uninstalled.
       // Only a pack that is off anyway (switched off before this change, an update that replaced a pack
@@ -887,6 +887,7 @@
           : "")
       + '<button class="' + n.lop + '" data-kho-act="' + n.act + '" data-kho-id="' + esc(g.id) + '">'
       + n.nhan + '</button></div>')
+      + paid.code
       + rollbackButton(g)
       + '</div>';
   }
@@ -947,31 +948,39 @@
   }
 
   // The Buy link: the catalog's shop address plus this install's id and the way back. "" when either is missing.
+  // Parsed, not glued: any `install` or `return` the catalog link already carries is removed before ours are set, so a
+  // link cannot point the shop at another install or send the code back to another page.
   function buyHref(buyUrl, installId, returnUrl) {
-    const u = String(buyUrl || "");
-    if (!/^https:\/\/my\.javisos\.com\/[^\s"'<>\\`#]*$/.test(u) || !/^[0-9a-f]{32}$/.test(String(installId || ""))) return "";
-    return u + (u.indexOf("?") >= 0 ? "&" : "?") + "install=" + encodeURIComponent(installId)
-      + (returnUrl ? "&return=" + encodeURIComponent(returnUrl) : "");
+    if (!/^[0-9a-f]{32}$/.test(String(installId || ""))) return "";
+    let url;
+    try { url = new URL(String(buyUrl || "")); } catch (e) { return ""; }
+    if (url.protocol !== "https:" || String(url.hostname).toLowerCase() !== "my.javisos.com" || url.username
+        || url.password || (url.port && url.port !== "443") || url.hash) return "";
+    url.searchParams.delete("install");
+    url.searchParams.delete("return");
+    url.searchParams.set("install", String(installId));
+    if (returnUrl) url.searchParams.set("return", String(returnUrl));
+    return url.toString();
   }
 
   // The card's rows for a paid pack. `main`: the Buy / Enter code row, drawn in place of Install while no code is saved.
   // `code`: the "Code saved" line with Change and Remove, or an Enter code row for an installed pack with no code.
   function paidRows(g) {
-    if (!isPaid(g)) return { locked: false, main: "", code: "" };
+    if (!isPaid(g)) return { locked: false, main: "", line: "", code: "" };
     const id = esc(g.id);
     const enterBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="nhapma" data-kho-id="' + id + '">'
       + ic("key-round") + '<span>' + esc(tw("store.paid.enter")) + '</span></button>';
     if (g.code_saved) {
       return { locked: false, main: "",
-        code: '<div class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></div>'
-          + '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-ma" data-kho-act="doima" data-kho-id="' + id + '">'
+        line: '<div class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></div>',
+        code: '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-ma" data-kho-act="doima" data-kho-id="' + id + '">'
           + esc(tw("store.paid.change")) + '</button>'
           + '<button class="kho-btn kho-btn-phu kho-btn-ma kho-btn-ma-xoa" data-kho-act="xoama" data-kho-id="' + id + '">'
           + esc(tw("store.paid.remove")) + '</button></div>' };
     }
-    if (g.installed) return { locked: false, main: "", code: '<div class="kho-nut">' + enterBtn("kho-btn-phu") + '</div>' };
+    if (g.installed) return { locked: false, main: "", line: "", code: '<div class="kho-nut">' + enterBtn("kho-btn-phu") + '</div>' };
     const href = buyHref(g.paid.buy_url, g.install_id, storeReturnUrl());
-    return { locked: true, code: "",
+    return { locked: true, line: "", code: "",
       main: '<div class="kho-nut">'
         + (href ? '<a class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy="' + id + '" href="' + esc(href)
             + '" target="_blank" rel="noopener noreferrer">' + ic("external-link") + '<span>' + esc(tw("store.paid.buy"))
@@ -1039,17 +1048,17 @@
   }
 
   // The cloud refused a paid pack: say why, and offer the one way forward (enter the code again, or renew).
+  // One heading (the pack), the server's sentence in the red block, one button forward.
   function licenseError(g, d) {
     const kind = d.license;
-    const renew = kind === "expired";
-    const href = renew ? (isPaid(g) && buyHref(g.paid.buy_url, g.install_id, storeReturnUrl())) || RENEW_URL : "";
-    modal(pkmDau(g || null, esc(tw(renew ? "store.paid.expired_title" : "store.paid.wrong_title")), "")
-      + '<div class="pkm-than"><div class="pkm-canh do kho-ma-canh"><div class="pkm-canh-tieu">' + ic("triangle-alert")
-      + esc(tw("store.err.title")) + '</div><div>' + esc(d.error || "") + '</div></div></div>'
+    const refused = kind === "refused";
+    modal(pkmDau(g || null, esc(g ? nn(g.name, g.id) : tw("store.install_from_store")), "")
+      + '<div class="pkm-than"><div class="pkm-canh do kho-ma-canh"><div class="kho-ma-canh-chu">' + ic("triangle-alert")
+      + '<span>' + esc(d.error || "") + '</span></div></div></div>'
       + '<div class="pkm-chan"><button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>'
-      + (renew
-          ? '<a class="mp-btn primary" id="pkGiaHan" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">'
-            + esc(tw("store.paid.renew")) + '</a>'
+      + (refused
+          ? '<a class="mp-btn primary" id="pkGiaHan" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
+            + esc(tw("store.paid.open_shop")) + '</a>'
           : '<button class="mp-btn primary" id="pkNhapLai">' + esc(tw(kind === "missing" ? "store.paid.enter" : "store.paid.change"))
             + '</button>')
       + '</div>', true);
@@ -1057,9 +1066,10 @@
     if (b) b.onclick = () => codeForm(g).then(ok => { if (ok) redrawStore(); });
   }
 
-  // The shop sent the owner back with `#license-code=...` (console.js routes it here). The fragment leaves the address
-  // bar and this history entry before anything else, so the code is not left in the URL; then the owner is asked once
-  // and it is saved. `ask` and `post` let a test stand in for the dialog and the server. Returns what happened.
+  // A link opened with `#license-code=...` (the shop's way back; console.js routes it here, after taking it out of the
+  // address bar itself). The fragment is cleared here too, for a call that did not come through console.js. This only
+  // rewrites the current history entry: the browser's own list of visited addresses may still hold it. Then the owner
+  // is asked once, and the code is saved. `ask` and `post` let a test stand in for the dialog and the server. Returns what happened.
   function dropLicenseFragment() {
     try {
       if (/(?:^#|[#&])license-code=/.test(location.hash || "")) {
@@ -1068,14 +1078,25 @@
     } catch (e) { /* no history API (tests): nothing to clear */ }
   }
 
+  // Whether a code is saved now: from the catalog on screen, else asked once (the server answers from its cache).
+  async function codeSavedNow() {
+    if (_kho.dl && _kho.dl.license) return !!_kho.dl.license.code_saved;
+    try {
+      const d = await (await fetch("/packs/store" + brainQuery("?"))).json();
+      return !!(d && d.license && d.license.code_saved);
+    } catch (e) { return false; }
+  }
+
   async function acceptLicenseLink(hash, deps) {
     deps = deps || {};
     dropLicenseFragment();
     const code = licenseFromHash(hash);
     if (!code) return "none";
+    const saved = deps.saved !== undefined ? !!deps.saved : await codeSavedNow();
     const yes = await (deps.ask || hoi)({
       tieu: tw("store.paid.link_title"), canhTieu: tw("store.paid.link_q"),
-      than: esc(tw("store.paid.link_body", { code: code.slice(0, 8) + "****" })),
+      than: esc(tw("store.paid.link_body", { code: code.slice(0, 8) + "****" }))
+        + (saved ? "<br>" + esc(tw("store.paid.link_replace")) : ""),
       co: tw("store.paid.save"),
     });
     if (!yes) return "declined";

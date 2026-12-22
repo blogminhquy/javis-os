@@ -2048,7 +2048,9 @@ label.acc-ck { cursor: pointer; }
 .kho-ma-nhan { font-size: 16px; font-weight: 600; }
 .kho-ma-o { width: 100%; min-height: 48px; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }
 .kho-ma-loi { font-size: 16px; color: var(--danger-ink, #b3261e); }
-.pkm-canh.kho-ma-canh { font-size: 16px; }
+.pkm-canh.kho-ma-canh { font-size: 17px; }
+.kho-ma-canh-chu { display: flex; align-items: flex-start; gap: 10px; }
+.kho-ma-canh-chu svg { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--danger-ink, #b3261e); }
 #pkMaHuy, #pkMaLuu, #pkNhapLai, #pkGiaHan { min-height: 48px; padding: 0 20px; }
 .pkm-chan a.mp-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* An empty search in one tab: the offer to run it on the All tab sits under the message, on the same left edge. */

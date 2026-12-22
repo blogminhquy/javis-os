@@ -150,11 +150,12 @@ def save_cloud_code(code: str) -> None:
 
 def _license_error(status: int, had_token: bool) -> LoiTai:
     """A 401 or 403 from the Javis cloud, in words the owner can act on. `license` tells the Store page which button
-    to offer: "missing" and "wrong" open the code form, "expired" points to my.javisos.com."""
+    to offer: "missing" and "wrong" open the code form, "refused" points to my.javisos.com."""
     if status == 403:
-        kind = "expired"
-        e = LoiTai(localefmt.chu("Gói đã hết hạn, gia hạn ở my.javisos.com",
-                                 "The pack has expired, renew it at my.javisos.com"))
+        # The cloud answers 403 for an expired, cancelled or revoked licence alike: the words do not guess which.
+        kind = "refused"
+        e = LoiTai(localefmt.chu("Mã không dùng được cho gói này nữa, xem ở my.javisos.com",
+                                 "The code no longer works for this pack, see my.javisos.com"))
     elif had_token:
         kind = "wrong"
         e = LoiTai(localefmt.chu("Mã chưa đúng. Kiểm lại mã rồi nhập lại.",
@@ -172,8 +173,9 @@ async def tai(url: str, *, header: dict = None, tran: int = MAX_TAI) -> bytes:
     try:
         return await _fetch_once(url, header=header, tran=tran, token=True)
     except LoiTai as e:
-        # The Javis cloud never serves a paid pack without its code, so asking again without it only hides the reason.
-        if getattr(e, "license", ""):
+        # The Javis cloud never serves a paid pack without its code, so asking it again without the code only hides
+        # the reason, whatever the status.
+        if (urlparse(str(url or "").strip()).hostname or "").lower() == CLOUD_HOST:
             raise
         if getattr(e, "status", None) in _RETRY_WITHOUT_TOKEN and getattr(e, "had_token", False):
             return await _fetch_once(url, header=header, tran=tran, token=False)
@@ -216,6 +218,11 @@ async def _fetch_once(url: str, *, header: dict = None, tran: int = MAX_TAI, tok
                                 hd.update(header_xac_thuc(hien))
                         continue
                     had_token = any(k in hd for k in _AUTH_HEADERS)
+                    if r.status_code == 404 and httpx.URL(hien).host == CLOUD_HOST:
+                        raise _with_status(LoiTai(localefmt.chu(
+                            "Phiên bản này của gói chưa có hoặc không còn trên máy chủ. Làm mới Javis Store rồi thử lại.",
+                            "This version of the pack is not available on the server. Refresh the Javis Store and try again.")),
+                            404, had_token)
                     if r.status_code == 404:
                         raise _with_status(LoiTai(localefmt.chu("Không tìm thấy tệp ở địa chỉ này (404)",
                                                            "No file found at this address (404)")), 404, had_token)
