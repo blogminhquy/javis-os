@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.787.0] - 2026-12-23
+### Added
+- **Accounts can use partners and workflows.** When the Javis Business pack allows it, people chat with a partner, give it a task, read workflow history, and create, edit or delete partners of their own. Without the pack nothing changes.
+- **The owner approves partners others write.** A partner someone on the team writes is a draft that nothing of the owner's runs. The Partners page has an Approve button to read it and put it into the brain, and a Restore button for what they deleted.
+- **Hand a channel to one person.** The person looking after it edits that channel's bot from their Account page and gets a bell notice when a customer needs a person, as the owner does. Tapping the notice opens that chat.
+- **A place for packs on the Chatbot page.** The Channels tab has a spot where an installed pack can show who looks after a channel.
+
 ## [0.786.4] - 2026-12-23
 ### Security
 - **A bot that answers customers works only with the shop's documents and those of that conversation.** Memory, partners, workflows, your own tasks and appointments, and the files and pictures other customers sent stay yours. A bot at Full access is unchanged.
