@@ -45,7 +45,8 @@ check("CANARY: hàm đó được truyền vào bộ máy nút bấm",
   /wireUpdateManager\(el, napTimeline\)/.test(CON));
 check("CANARY: bấm 'Kiểm tra lại' gọi CẢ loadVersion LẪN nạp danh sách",
   /check\.onclick = async \(\) => \{[\s\S]{0,700}await loadVersion\(\);[\s\S]{0,200}await napLai\(\);/.test(CON));
-// Từ 0.61.4 server giữ bản GitHub 10 phút, nên nút phải dọn cache trang VÀ gửi refresh=1 -
+// The server only reads its kept copy of the release files unless refresh=1 is sent (since 2026-12-22 that asks the
+// release address at once), nên nút phải dọn cache trang VÀ gửi refresh=1 -
 // thiếu một trong hai là bấm nút lại ra đúng dữ liệu cũ, tức lỗi 2026-08-12 quay lại y nguyên.
 check("CANARY: nút dọn cache trang trước khi nạp lại",
   /check\.onclick = async \(\) => \{[\s\S]{0,400}_clReset\(\);/.test(CON));

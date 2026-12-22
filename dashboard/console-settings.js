@@ -447,9 +447,9 @@
     // đúng triệu chứng đó (2026-08-12): "trên bản update anh chưa thấy bản 28".
     const check = q("updVerCheck");
     if (check) check.onclick = async () => {
-      // Dọn cache trang RỒI mới lấy lại trang 0 kèm refresh=1 (ép server bỏ cả bản GitHub nó
-      // đang giữ 10 phút). Phải đi TRƯỚC loadVersion, không thì loadChanges kịp nạp lại bản cũ
-      // vào cache và nút bấm bao nhiêu lần cũng ra y như cũ.
+      // Empty the page cache, THEN fetch page 0 with refresh=1, which makes the server ask the release address now
+      // (2026-12-22; before that a press within ten minutes of any earlier check asked nothing). This must come
+      // BEFORE loadVersion, or loadChanges puts the old page back in the cache and the button shows the same again.
       _clReset();
       try { await _clFetchPage(0, true); } catch (e) {}
       await loadVersion();
