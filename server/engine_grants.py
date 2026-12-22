@@ -41,6 +41,8 @@ import threading
 import time
 from pathlib import Path
 
+import grok_cli
+
 GROK = "grok-cli"
 ANTIGRAVITY = "antigravity-cli"
 ENGINES = (GROK, ANTIGRAVITY)
@@ -58,7 +60,7 @@ GROK_READ_TOOLS = frozenset({"read_file", "list_dir", "grep", "glob", "read", "l
 # the turn. The account has the hub's web tools instead (javis_web_fetch, javis_web_search), which guard against that.
 # Not measured: whether Grok's --deny matches its web tools under these names. If not, the tripwire still ends the turn
 # at the step and drops its text, but the request itself has gone out by then.
-GROK_WEB_DENY = ("WebFetch(*)", "WebSearch(*)")
+GROK_WEB_DENY = grok_cli.WEB_DENY
 
 # The name of the account's hub server in a granted Grok turn. Not "javis": the owner's own Grok config may hold a
 # "javis" (Javis's own endpoint, with the owner's rights), and whether the folder's server of the same name replaces it

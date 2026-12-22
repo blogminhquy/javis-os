@@ -18,6 +18,7 @@ the install. Another account's turn must not, so `main._chat_socket` sends such 
 Every refusal is a sentence for the page in the server's language (localefmt.chu), "" when allowed.
 """
 import os
+import re
 from pathlib import Path
 
 import access
@@ -156,6 +157,13 @@ def session_refusal(owner_of_session, user_id, exists) -> str:
         return ""
     return localefmt.chu("Cuộc trò chuyện này không phải của tài khoản bạn. Mở một cuộc trò chuyện mới.",
                          "This chat does not belong to your account. Start a new chat.")
+
+
+def new_chat_id(sent) -> str:
+    """The id the page proposes for a chat that does not exist yet, "" when it is not a plain id: the store then makes
+    one. The id later names folders and records of the chat, so only letters, digits, "-" and "_" pass."""
+    sid = str(sent or "")
+    return sid if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid) else ""
 
 
 def history(messages) -> list:

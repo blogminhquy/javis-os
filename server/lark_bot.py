@@ -492,12 +492,14 @@ class LarkBot(HangLuot):
             return
         if self.giau_trang_thai:
             await self._fill_names(client, meta)
+        self._reply_to[chat] = meta["message_id"] if meta["chat_type"] != "private" else None
+        if await self._refused(client, chat, meta):
+            return
         text = await self.message_text(client, msg, meta)
         if text.startswith("!") and len(text) > 1 and text[1].isalpha():
             text = "/" + text[1:]
         if not text:
             return
-        self._reply_to[chat] = meta["message_id"] if meta["chat_type"] != "private" else None
         await self._dispatch(client, chat, text, meta)
 
     # ---- One turn ---------------------------------------------------------------------

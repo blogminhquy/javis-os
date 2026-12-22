@@ -309,6 +309,31 @@ def permission_no_tools() -> list:
 NO_PERMISSION_FLAG_CAP = 900.0
 
 
+# Grok's own web tools, refused on top of the read-only level in a turn that may not reach the web.
+WEB_DENY = ("WebFetch(*)", "WebSearch(*)")
+
+
+# Event types that mean a tool ran or is about to. The lists a CLI prints at start (`available_commands`, `tools`) are not.
+_TOOL_EVENT_RE = re.compile(r"^tool(?!s)|tool.?(call|use|result|output|start|exec)|(function|mcp).?call|command.?exec", re.I)
+# Told to the model of a background turn that `aux_engine.strip_tools` makes text-only.
+NO_TOOLS_RULE = "\n\nYou have no tools in this turn. Do not call anything: answer with text only."
+
+
+def text_only(g):
+    """Put a GrokCLI in text-only mode: the read-only deny list, its web tools refused, and the tripwire of
+    `GrokCLI.query`. For a turn that carries a stranger's words (a customer bot, another account, the judge of a group).
+    Grok has no measured switch that takes ALL its tools away: a read may still run before the tripwire stops the turn,
+    but nothing the turn wrote is kept."""
+    g.mode = "suggest"
+    g.no_tools = True
+    g.extra_deny = tuple(dict.fromkeys(tuple(getattr(g, "extra_deny", ()) or ()) + WEB_DENY))
+    return g
+
+
+def tripped_error(tool: str) -> str:
+    return f"Grok Build reached for a tool ({str(tool)[:60]}); the turn was stopped."
+
+
 def turn_cap_seconds() -> float:
     """JAVIS_GROK_TIMEOUT in seconds; unset, 0, negative or garbage = no cap (the default since 2026-11-07)."""
     try:
@@ -523,6 +548,17 @@ def write_member_config(folder, hub: Optional[dict], server: str, home: Optional
     except Exception as e:  # noqa: BLE001
         print(f"[grok member config] {e}", file=sys.stderr)
         return None
+
+
+def mask_home_servers(folder) -> Optional[str]:
+    """For a text-only turn (`text_only`): name every MCP server of the owner's own Grok config again in the turn's
+    folder, as a server with no tools. The tripwire stops a call to one too, but only once it has begun. None when the
+    owner has no such server, or when that config cannot be read: then the tripwire is all there is."""
+    names = _home_server_names()
+    if not names:
+        return None
+    from engine_grants import GROK_HUB_SERVER
+    return write_member_config(folder, None, GROK_HUB_SERVER, names)
 
 
 def trang_thai_mcp(vault_root) -> dict:
@@ -1158,6 +1194,8 @@ class GrokCLI:
         self._stopped = False
         # True = the turn runs no native tool at all (`permission_no_tools`), whatever `mode` says.
         self.no_tools = False
+        # The tool a `no_tools` turn reached for, "" when it reached for none (`query`).
+        self.tripped = ""
         # More `--deny` rules on top of the mode's own (a granted member turn adds the web tools, engine_grants.py).
         self.extra_deny = ()
 
@@ -1165,6 +1203,10 @@ class GrokCLI:
         """End this turn's `grok` process (and its children) now. A turn stopped before it started never starts.
         Used by the tripwire of a turn that must not use Grok's own tools (main._grok_member_stream)."""
         self._stopped = True
+        self._kill()
+
+    def _kill(self) -> None:
+        """End the running process, if any; the next `query` still runs."""
         proc = self._proc
         if proc is None or proc.poll() is not None:
             return
@@ -1228,6 +1270,36 @@ class GrokCLI:
         return args
 
     async def query(self, prompt: str) -> AsyncIterator[dict]:
+        """One turn, as events {delta, tool_call, usage, final, error}.
+
+        A `no_tools` turn is held until it ends. The first event about a tool (`_TOOL_EVENT_RE`) ends the process and
+        drops what the turn wrote, so nothing a native tool read reaches the answer: only an error comes out, and
+        `tripped` names the tool. For the same reason its answer is only ever the text events: a plain line, or text
+        found in events Javis does not know, is not used, and the second try keeps the stream, where a tool can be
+        seen. Not measured on a real CLI: whether Grok reports a native read before it runs it."""
+        self.tripped = ""
+        held = []
+        stream = self._query(prompt)
+        try:
+            async for ev in stream:
+                if not self.no_tools:
+                    yield ev
+                    continue
+                if ev.get("type") == "tool_call":
+                    self.tripped = str(ev.get("name") or "tool")
+                    break
+                held.append(ev)
+        finally:
+            if self.tripped:
+                self._kill()
+            await stream.aclose()
+        if self.tripped:
+            yield {"type": "error", "content": tripped_error(self.tripped)}
+            return
+        for ev in held:
+            yield ev
+
+    async def _query(self, prompt: str) -> AsyncIterator[dict]:
         if not self.cli_path:
             yield {"type": "error",
                    "content": localefmt.chu(f"Không tìm thấy Grok CLI. Cài bằng `{lenh_cai()}` rồi chạy "
@@ -1271,7 +1343,7 @@ class GrokCLI:
         #      cờ BẬT chế độ headless, còn `--prompt-file` chỉ là chỗ lấy nội dung - thiếu `-p`
         #      thì nó vào chế độ tương tác, gặp stdin rỗng, thoát ngay không nói gì. Chữa:
         #      thử lại đúng một lần với prompt đưa thẳng qua argv.
-        if not text and not da_loi:
+        if not text and not da_loi and not self.no_tools:
             text = self._vot_chu(chan)
         if not text and not da_loi:
             # Lượt hai: prompt qua argv VÀ `--output-format json`.
@@ -1283,7 +1355,9 @@ class GrokCLI:
             # Đổi sang `json` chứ không lặp lại `streaming-json`: nó trả về MỘT cục kết quả
             # thay vì một luồng sự kiện, nên phần vớt chỉ phải hiểu một hình dạng duy nhất.
             # Đây cũng đúng định dạng `kiem_tra_nhanh` vẫn dùng để trả lời "chat được chưa".
-            args2 = self._build_args(prompt_file=None, prompt_argv=full, dinh_dang="json")
+            # A `no_tools` turn keeps `streaming-json`: one lump of result says nothing about the tools behind it.
+            args2 = self._build_args(prompt_file=None, prompt_argv=full,
+                                     dinh_dang="streaming-json" if self.no_tools else "json")
             chan2 = _chan_moi()
             chan2["lan_hai"] = True
             manh2: list = []
@@ -1291,13 +1365,13 @@ class GrokCLI:
                 if ra.get("type") == "error":
                     da_loi = True
                 yield ra
-            text = "".join(manh2).strip() or self._vot_chu(chan2)
-            if text:
+            text = "".join(manh2).strip() or ("" if self.no_tools else self._vot_chu(chan2))
+            if text and not self.no_tools:
                 # Ghi lại để còn biết mà đổi hẳn định dạng mặc định nếu đường kia luôn hụt.
                 print("[grok] `--output-format streaming-json` không ra nội dung, `json` qua "
                       "argv thì được. Sơ đồ sự kiện của bản CLI này khác bảng Javis đang đoán.",
                       file=sys.stderr)
-            else:
+            elif not text:
                 # Giữ cả hai để câu lỗi kể được cả hai lần, không chỉ lần sau.
                 chan2["loai"] |= set(chan.get("loai") or ())
             chan = chan2
@@ -1561,7 +1635,8 @@ class GrokCLI:
     def _doi_su_kien(self, ev: dict, cac_manh: list, chan: Optional[dict] = None) -> list:
         """Một dòng NDJSON của Grok -> 0..n sự kiện theo hợp đồng của Javis."""
         if "_raw" in ev:
-            cac_manh.append(str(ev["_raw"]))
+            if not self.no_tools:       # a plain line does not say whether a tool wrote it
+                cac_manh.append(str(ev["_raw"]))
             return []
         if "_exit" in ev:
             loi = str(ev.get("_err") or "").strip()
@@ -1595,6 +1670,10 @@ class GrokCLI:
         if sid:
             self.session_id = sid
 
+        # An update with no call before it, or a tool event under a name Javis does not know, counts as a call.
+        if self.no_tools and _TOOL_EVENT_RE.search(t):
+            return [{"type": "tool_call", "id": "", "input": {},
+                     "name": str(self._lay(ev, "name", "tool_name", "tool") or t)}]
         if t == "text":
             # `data` ĐỨNG ĐẦU vì đó là khoá THẬT, đo trên máy người dùng ngày 29/08:
             #

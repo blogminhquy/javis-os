@@ -13,6 +13,9 @@
      document: images as data: URLs, stylesheets and scripts as inline text. Absolute URLs (https://,
      data:, //cdn) are left alone. A runtime fetch("./data.json") inside the page still cannot reach the
      brain; "Open in new tab" or a share link covers that case.
+   - What inline() writes into the page, the page's own scripts can read and send anywhere, and the page may
+     come from someone else. So every asset is asked for with `page=<this file>`, and the server only hands
+     over what that page may take in (`_page_asset_allowed` in main.py). A refused one is left as it was.
    - The preview draws from the code currently in the editor, so an edit shows up on the next switch to
      Preview without saving first.
 
@@ -75,7 +78,7 @@
       var key = (asText ? "t:" : "b:") + url;
       if (cache[key]) return cache[key];
       var path = resolveRel(dir, url);
-      cache[key] = fetch(rawUrl(path), { credentials: "same-origin" }).then(function (r) {
+      cache[key] = fetch(rawUrl(path) + "&page=" + encodeURIComponent(filePath), { credentials: "same-origin" }).then(function (r) {
         if (!r.ok) return null;
         return asText ? r.text() : r.blob();
       }).then(function (v) {

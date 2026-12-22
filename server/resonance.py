@@ -188,8 +188,8 @@ def pick_text_only_link(engine: Any, base: Any, requested: dict, chain_type: typ
     - Mắt đầu không phải provider đã chọn: swap/strip_tools đã lặng lẽ lùi về Claude (provider chưa sẵn
       sàng, hoặc không tắt được công cụ, như Antigravity). Không chạy thay, vì như thế là tự đổi provider.
     - Mắt Claude nhưng không có `allowed_tools`: thiếu cổng `can_use_tool` thì không có gì chặn công cụ.
-    - Mắt khác Claude chưa được tắt công cụ thật: Grok còn công cụ NATIVE (đọc file, chạy lệnh) mà `strip_tools` chỉ
-      gỡ được MCP. Đếm tool_call sau lượt chạy không phải là chặn: công cụ native có thể đã tác động trước khi
+    - Mắt khác Claude chưa được tắt công cụ thật: Grok còn công cụ NATIVE đọc file, `strip_tools` chỉ chặn được ghi,
+      lệnh, web và bỏ lượt khi thấy gọi công cụ (`no_tools` của nó không phải là không có công cụ). Đếm tool_call sau lượt chạy không phải là chặn: công cụ native có thể đã tác động trước khi
       receipt được trả.
     Ba cơ chế chỉ chữ được nhận: Claude với cổng `can_use_tool` (allowed_tools không khớp công cụ nào), engine API với
     `no_tools` (không hỏi hub, model không được đưa công cụ nào), và Codex qua `claude_cli.codex_text_only` (từ
@@ -227,7 +227,8 @@ def pick_text_only_link(engine: Any, base: Any, requested: dict, chain_type: typ
         if not getattr(first, "allowed_tools", None):
             info["blocked"] = "engine Claude không có cổng chặn công cụ (allowed_tools trống), không bảo đảm chỉ chữ"
             return None, info
-    elif getattr(first, "no_tools", False) is not True and not _codex_text_only(first):
+    elif type(first).__name__ == "GrokCLI" or (
+            getattr(first, "no_tools", False) is not True and not _codex_text_only(first)):
         info["blocked"] = (f"engine {actual_prov} còn công cụ native, chưa có cơ chế chỉ chữ được kiểm; "
                            "Resonance chỉ nhận Claude (cổng can_use_tool), ChatGPT/Codex (chế độ chỉ chữ) "
                            "và engine API (no_tools)")

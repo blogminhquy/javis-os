@@ -1331,7 +1331,9 @@ def strip_tools(engine, base):
     - Codex: `claude_cli.codex_text_only` (2026-11-30): no `-p` profile (that is where the hub entry lives),
       `mcp_servers={}`, its native shell, web and file tools switched off, and a read-only sandbox. Before, only the
       MCP was wiped, so a judge turn on Codex still had a shell.
-    - Grok: its MCP file lives in the working directory (the empty sandbox folder), so the hub entry is removed.
+    - Grok: its MCP file lives in the working directory (the empty sandbox folder), so the hub entry is removed and the
+      servers of the owner's own Grok config are named there again with no tools. `grok_cli.text_only` refuses its own
+      write, shell and web tools and drops the turn at the first tool call.
     - Antigravity (`agy`) and anything unknown: dropped. `agy` reads MCP servers from the shared HOME file, which
       also serves the owner's own chats, so there is no way to take the hub away for one turn.
 
@@ -1361,6 +1363,9 @@ def strip_tools(engine, base):
             import grok_cli
             if isinstance(e, grok_cli.GrokCLI):
                 grok_cli.ghi_mcp_settings(e.cwd, None)
+                grok_cli.mask_home_servers(e.cwd)
+                grok_cli.text_only(e)
+                e.instructions = str(e.instructions or "") + grok_cli.NO_TOOLS_RULE
                 keep.append(e)
                 continue
         except Exception as ex:      # noqa: BLE001 - cannot prove it is tool-free: drop it
