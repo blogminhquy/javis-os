@@ -2,7 +2,7 @@
    server/ai_accounts.py).
 
    The core keeps who holds each AI account and asks the permission provider who may use it. A plugin that runs AI
-   accounts for staff (Javis Business 0.10.0+) draws who may use each account with its own script, `/ext/<slug>/ai.js`,
+   accounts for staff (a Javis Business version that supports it) draws who may use each account with its own script, `/ext/<slug>/ai.js`,
    which defines window.JBAI. This file only finds that script (GET /me/ai-accounts) and gives it a place:
 
    - the owner's Models page: one part at the end of every card that holds AI accounts (`mountCards`). The card's
@@ -166,10 +166,10 @@
             return (data.accounts || []).concat(data.usable || []).some(function (a) { return a.provider === pid; });
           };
           var cards = (d.cards || []).filter(function (c) { return has(c.id) || (c.signin && mayAdd.indexOf(c.id) >= 0); });
-          var I = root.JavisInfo;
+          var JI = root.JavisInfo;
           host.innerHTML = '<section class="ma-card ais-m"><div class="ma-card-h"><div class="ma-nm">' +
-            esc(t("aislot.title")) + "</div>" + (I ? I.btn(t("info.more")) : "") + "</div>" +
-            (I ? I.body(esc(t("aislot.info"))) : "") +
+            esc(t("aislot.title")) + "</div>" + (JI ? JI.btn(t("info.more")) : "") + "</div>" +
+            (JI ? JI.body(esc(t("aislot.info"))) : "") +
             (cards.length ? "" : '<p class="ais-none">' + esc(t("aislot.none")) + "</p>") +
             '<div class="ais-cards"></div></section>';
           var list = host.querySelector(".ais-cards");

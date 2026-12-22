@@ -1295,6 +1295,7 @@
   "models.pacct_note": "Tài khoản 1 là đăng nhập sẵn có ở phần trên của thẻ. Mỗi tài khoản thêm vào có thư mục đăng nhập riêng trên máy. Javis dùng lần lượt từ trên xuống: tài khoản hết lượt thì sang tài khoản kế, hồi lượt thì quay lại tài khoản trên. Dùng hết các tài khoản của gói rồi mới sang nhà dự phòng. Đổi tài khoản giữa cuộc trò chuyện thì lượt đó mở mạch mới, Javis tự nạp lại lịch sử. Đồng hồ hạn mức, tạo ảnh và giọng nói vẫn dùng tài khoản 1.",
   "models.pacct_add": "Thêm tài khoản",
   "models.pacct_main": "Tài khoản 1 (đăng nhập ở trên)",
+  "models.pacct_held": "Tài khoản của người trong nhóm",
   "models.pacct_n": "Tài khoản {n}",
   "models.pacct_ok": "Đã đăng nhập",
   "models.pacct_out": "Chưa đăng nhập",
