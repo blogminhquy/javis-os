@@ -5143,6 +5143,7 @@
   "resonance.t0_settings_summary": "{n} assistants have Auto on.",
   "resonance.t0_settings_manage": "Manage on the Collaborators page",
   "resonance.t0_failed": "Could not change it: {error}. The real state was reloaded.",
+  "resonance.t0_confirm_blocked": "The browser did not show the confirmation question, so Auto was not changed. Reload the page and try again.",
   "resonance.pack_confirm_text": "{n} assistants of the pack {pack} need Auto confirmation.",
   "resonance.pack_confirm_btn": "Same assistants, confirm all",
   "resonance.pack_confirm_info": "The files of these assistants went missing and came back, so Javis asks before Auto carries on. Confirming keeps each assistant's Auto switch, goals and conversations. To treat one of them as a new assistant, open its own card.",

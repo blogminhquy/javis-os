@@ -5143,6 +5143,7 @@
   "resonance.t0_settings_summary": "{n} trợ lý đang bật Auto.",
   "resonance.t0_settings_manage": "Quản lý ở trang Cộng sự",
   "resonance.t0_failed": "Không đổi được: {error}. Đã tải lại trạng thái thật.",
+  "resonance.t0_confirm_blocked": "Trình duyệt không hiện câu hỏi xác nhận nên Auto chưa đổi. Tải lại trang rồi thử lại.",
   "resonance.pack_confirm_text": "{n} trợ lý của gói {pack} cần xác nhận Auto.",
   "resonance.pack_confirm_btn": "Đúng trợ lý cũ, xác nhận tất cả",
   "resonance.pack_confirm_info": "File của các trợ lý này từng mất rồi có lại, nên Javis hỏi trước khi cho Auto chạy tiếp. Xác nhận thì công tắc Auto, mục tiêu và cuộc trò chuyện cũ của từng trợ lý được giữ nguyên. Muốn coi một trợ lý là trợ lý mới thì mở thẻ của riêng nó.",

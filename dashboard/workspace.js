@@ -332,10 +332,16 @@
   // vài chục trợ lý, vẽ hết một lượt là một cột cuộn dài dằng dặc mà chín phần mười số hàng
   // chẳng ai nhìn tới.
   var TRANG = 20;
+  // A confirm() answered faster than this was answered by the browser, not by a person (see doiAuto). Measured on
+  // the clock that never steps back, so a time sync while the question is open does not read as "at once".
+  var CONFIRM_SHOWN_MS = 100;
+  function steadyNow() { var p = window.performance; return p && p.now ? p.now() : Date.now(); }
   var S = { loai: "agent", q: "", nhom: "", thu: docThu(), agents: [], workflows: [], chon: { agent: null, workflow: null },
             el: null, tienDo: {}, sessionCuaPhien: {}, tabPhai: "lichsu",
             // T0 nhóm chat team: trạng thái Cộng hưởng theo slug, và các dòng đang chờ server trả lời.
             rs: {}, rsSaving: {}, packSaving: {},
+            // 2026-12-22: reads of that state asked so far, the one on screen, and switches just saved (takeResonance).
+            rsAsked: 0, rsShown: 0, rsKept: {},
             // Huy hiệu việc theo slug (Đang làm, Cần bạn), tách khỏi công tắc Auto: Auto tắt vẫn có thể có việc Đang làm.
             jc: {},
             // 0.205.0: unread count, newest message time and mute per partner (GET /agents/unread).
@@ -413,10 +419,31 @@
   // Đọc trạng thái Cộng hưởng RIÊNG, sau khi danh sách đã hiện: chậm hay lỗi không làm cột trái trống (review cuối T0,
   // Important 2). Bỏ kết quả của brain cũ hay của lần dựng trang cũ.
   async function loadResonance() {
-    var round = lanDung, b0 = brain();
+    var round = lanDung, b0 = brain(), seq = ++S.rsAsked;
     var j = await api("/resonance/agents?brain=" + encodeURIComponent(b0)).catch(function () { return null; });
     if (round !== lanDung || b0 !== brain()) return false;
-    S.rs = resonanceMap(j, S.rs);
+    return takeResonance(seq, j);
+  }
+  // 2026-12-22: several of these reads can be out at once (one per change, one per page build), and they do not
+  // always come back in the order they left. Two rules keep an old answer from undoing what the page shows:
+  // an answer older than the one on screen is dropped, and a switch the server has just confirmed (`S.rsKept`,
+  // see afterToggle) is put back over any answer that was asked no later than that confirmation. The read that the
+  // save itself starts counts as "no later": it can be answered from a copy taken before the save. The server raises
+  // `config_version` on every change of an assistant, so a read holding a higher one than the save answered has seen
+  // something newer than that save, and is believed.
+  function readIsNewer(read, saved) {
+    return !!saved.agent_key && read.agent_key === saved.agent_key && Number(read.config_version) > Number(saved.config_version);
+  }
+  function takeResonance(seq, j) {
+    if (seq < S.rsShown) return false;
+    var next = resonanceMap(j, S.rs);
+    if (next === S.rs) return true;   // the read failed: the copy on screen stays
+    Object.keys(S.rsKept).forEach(function (slug) {
+      var kept = S.rsKept[slug];
+      if (seq > kept.asked) delete S.rsKept[slug];
+      else if (next[slug] && !readIsNewer(next[slug], kept.row)) next[slug] = Object.assign({}, next[slug], kept.row);
+    });
+    S.rsShown = seq; S.rs = next;
     return true;
   }
   // Huy hiệu việc trên thẻ trợ lý (0.142.0): GET /agents/jobs/counts, một request cho cả brain. Đọc hỏng thì giữ bản cũ;
@@ -583,20 +610,48 @@
     if (!RA || !row || S.rsSaving[slug]) return false;
     // Turning Auto on gives full access (2026-11-14), so it is confirmed like turning off with open goals.
     var question = wantOn ? (RA.onConfirmText ? RA.onConfirmText(row) : "") : RA.offConfirmText(row);
-    if (question && !window.confirm(question)) { veDanhSach(); return false; }
+    var askedAt = steadyNow();
+    if (question && !window.confirm(question)) {
+      // 2026-12-22: a browser that no longer shows this page's dialogs answers "no" by itself, at once. Nobody
+      // answers a question that fast, so this says why nothing changed. Before, the switch just stayed put.
+      if (steadyNow() - askedAt < CONFIRM_SHOWN_MS) S.tagNote = { loi: true, msg: t("resonance.t0_confirm_blocked") };
+      drawAutoState();
+      return false;
+    }
     S.rsSaving[slug] = true; veDanhSach();
+    var round = lanDung, b0 = brain();
     RA.toggleAgent(slug, wantOn).then(function (result) {
-      afterToggle(slug, result);
-      if (active) veTrai();
+      // The rows of another brain, or of a later build of this page, are not what this answer speaks of.
+      afterToggle(slug, result, round === lanDung && b0 === brain());
+      if (!active) return;
+      veTrai();
+      if (S.loai === "agent") veAuto(dangChon());
     });
     return true;
   }
   // Một lượt bật, tắt vừa có kết quả: gỡ cờ "đang lưu" của ĐÚNG trợ lý đó (lượt khác đang chờ vẫn khoá), kể cả khi
   // người dùng đã rời trang; lỗi thì giữ lý do dưới thanh lọc, thành công thì gỡ câu báo lỗi cũ (review cuối T0).
-  function afterToggle(slug, result) {
+  // 2026-12-22: the save answers with the assistant as it now is, and the switch shows that at once. Before, the
+  // card was redrawn from the copy read earlier and only changed when the whole list had been read again: late
+  // on a slow server, and never when that read failed, although the save had gone through.
+  function afterToggle(slug, result, sameList) {
     delete S.rsSaving[slug];
+    var saved = sameList === false ? null : savedAutoState(result);
+    if (saved && S.rs[slug]) {
+      S.rs[slug] = Object.assign({}, S.rs[slug], saved);
+      // Kept over older reads only when something was saved: a refusal changed nothing a read could have missed.
+      if (result.ok) S.rsKept[slug] = { asked: S.rsAsked, row: saved };
+    }
     S.tagNote = result && result.ok ? null
       : { loi: true, msg: t("resonance.t0_failed", { error: (result && result.error) || "" }) };
+  }
+  // What one save tells about the assistant, as fields of its `S.rs` row; null when it tells nothing (the request
+  // never arrived). An accepted save that names no assistant is a turn-off of one that was never registered.
+  function savedAutoState(result) {
+    var a = result && result.agent;
+    if (a) return { registered: true, agent_key: a.agent_key, enabled: !!a.enabled, status: a.status || "unregistered",
+                    config_version: a.config_version };
+    return result && result.ok ? { enabled: false } : null;
   }
   // The Auto state of the brain just arrived: the cards, and the line under the filter bar that asks about a whole
   // pack (it appears and goes with that state, so it is redrawn with the cards).
@@ -2550,7 +2605,7 @@
     dangChay: dangChay, tabPhai: chonTabPhai, gomNhom: gomNhom, nhomHtml: nhomHtml, chonNhom: chonNhom, state: function () { return S; },
     tagsCua: tagsCua, tagCap: tagCap, laKhoa: laKhoa, demTag: demTag, coTag: coTag, khoaTag: khoaTag,
     dongChonTag: dongChonTag, TAG_NONE: TAG_NONE, TAG_AUTO: TAG_AUTO, laLocGia: laLocGia, autoBat: autoBat, autoBlocked: autoBlocked,
-    resonanceMap: resonanceMap, afterToggle: afterToggle, tinHtml: tinHtml, soTinHtml: soTinHtml, tatDen: tatDen };
+    resonanceMap: resonanceMap, afterToggle: afterToggle, takeResonance: takeResonance, loadResonance: loadResonance, setAuto: doiAuto, tinHtml: tinHtml, soTinHtml: soTinHtml, tatDen: tatDen };
   // Sidebar lịch sử mở phiên trực tiếp qua JavisSessions.open, ngoài đường moPhien ở trên.
   // Ghi lại sau khi nó mở xong để lần dựng trang sau vẫn ở đúng cuộc đã chọn.
   window.addEventListener("javis:sessions-changed", function () {
