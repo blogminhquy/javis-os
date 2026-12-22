@@ -1,0 +1,74 @@
+/* 2026-12-22: partners and handed channels on the Account page of an account that is not the owner, and the page
+   slots a pack draws into (page-slots.js).
+
+       node tests/js/test_member_agents.js
+
+   - partner rows come before workflow rows, each with its delete right;
+   - a bot's nicks read as one line, and its current partner stays in the list (not offered) when it may not use it;
+   - a page slot script is only a .js under /ext/<plugin>/;
+   - member-agents.js loads in the lazy group "account" before member-account.js, page-slots.js before
+     inbox-channels.js, the routes are member routes, and every screen word is in vi.json and en.json. */
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const A = require("../../dashboard/member-agents.js");
+const P = require("../../dashboard/page-slots.js");
+const read = (f) => fs.readFileSync(path.resolve(__dirname, "../../dashboard", f), "utf8");
+
+let failed = 0;
+function check(name, fn) {
+  try { fn(); console.log("ok   " + name); }
+  catch (e) { console.error("FAIL " + name + ": " + e.message); failed++; }
+}
+
+check("partners first, then workflows", () => {
+  const rows = A.rowsOf({ agents: [{ slug: "ban-hang", name: "Ban hang", role: "Tu van", delete: true }],
+                          workflows: [{ slug: "chot-don", name: "", delete: false }] });
+  assert.deepEqual(rows.map(r => [r.what, r.slug, r.name, r.del]),
+    [["agent", "ban-hang", "Ban hang", true], ["workflow", "chot-don", "chot-don", false]]);
+  assert.deepEqual(A.rowsOf(null), []);
+});
+check("a bot's nicks on one line", () => {
+  assert.equal(A.accountsLine({ accounts: [{ id: "1", label: "@shop" }, { id: "2", label: "" }] }), "@shop, 2");
+  assert.equal(A.accountsLine({}), "");
+});
+check("the current partner stays, not offered, when it may not use it", () => {
+  const ch = A.agentChoices({ agent_slug: "ke-toan", agents: [{ slug: "ban-hang", name: "Ban hang" }] });
+  assert.deepEqual(ch, [{ slug: "ke-toan", name: "ke-toan", locked: true }, { slug: "ban-hang", name: "Ban hang" }]);
+  assert.deepEqual(A.agentChoices({ agent_slug: "ban-hang", agents: [{ slug: "ban-hang" }] }),
+    [{ slug: "ban-hang", name: "ban-hang" }]);
+});
+check("page slot scripts only under /ext/<plugin>/", () => {
+  assert.ok(P.safeSrc("/ext/javis.business/kenh.js"));
+  ["/ext/x/../y.js", "/ext/x//y.js", "/ext/x/y.css", "https://e.com/x.js", "/static/x.js", "", null].forEach((s) =>
+    assert.ok(!P.safeSrc(s), String(s)));
+});
+check("loaded where they are drawn", () => {
+  const html = read("index.html");
+  const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const acc = lazy.account.map(u => u.split("?")[0]);
+  assert.ok(acc.indexOf("/static/member-agents.js") >= 0 && acc.indexOf("/static/member-agents.js") <
+    acc.indexOf("/static/member-account.js"));
+  const ht = lazy.hoithoai.map(u => u.split("?")[0]);
+  assert.ok(ht.indexOf("/static/page-slots.js") >= 0 && ht.indexOf("/static/page-slots.js") <
+    ht.indexOf("/static/inbox-channels.js"));
+  assert.ok(read("inbox-channels.js").includes('JavisPageSlots.fill("chatbot.channel_account"'));
+});
+check("member routes", () => {
+  const src = read("account-mode.js");
+  ["GET /me/agents", "POST /me/agents/delete", "GET /me/channel-bots", "POST /me/channel-bots/{bot_id}"].forEach((r) =>
+    assert.ok(src.includes('"' + r + '"'), r));
+});
+check("every screen word in both languages", () => {
+  const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
+  const keys = new Set((read("member-agents.js").match(/t\("(mag\.[a-z_]+)"/g) || []).map(m => m.slice(3, -1)));
+  assert.ok(keys.size >= 8, String(keys.size));
+  keys.forEach((k) => { assert.ok(vi[k] && en[k], k); });
+});
+check("no long dashes", () => {
+  ["member-agents.js", "page-slots.js"].forEach((f) => assert.ok(!/[\u2013\u2014]/.test(read(f)), f));
+});
+
+if (failed) { console.error(`\n${failed} FAILED`); process.exit(1); }
+console.log("\nALL OK");

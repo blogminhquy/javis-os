@@ -878,6 +878,41 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   tên.
 - Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.
 
+## Cộng sự, quy trình và kênh giao cho một người (từ 2026-12-22)
+
+Phần lõi mà Javis Business 0.10.0 chờ. Lõi không giữ quyền nào: nó hỏi nhà cấp quyền và mở vài lời gọi. Không có
+plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như trước.
+
+- Hai loại câu hỏi phải khai mới trong `access.DECLARED_KINDS`: `agent` và `channel_account` (giá trị dự phòng đều là
+  `False`). Lời hỏi `agent`: `{"kind": "agent", "what": "agent" | "workflow", "action": "use" | "edit" | "delete" |
+  "share", "brain": <tên brain trong danh sách>, "brain_kind": "main" | "sub", "item": <slug hoặc "">}`, qua
+  `access.agent_allowed`. Brain riêng của chính tài khoản: `use`, `edit`, `delete` có ngay, `share` vẫn hỏi; brain
+  riêng của người khác: không, không hỏi. Brain khác thì phải mở được (`brain_allowed`) rồi mới hỏi. Lời hỏi
+  `channel_account`: `{"kind": "channel_account", "channel_account": "<kênh>:<id>", "action": "manage"}`, qua
+  `access.channel_account_allowed`. Chủ luôn có; nhà cấp quyền lỗi thì không.
+- Một chỗ cho cộng sự: `server/account_agents.py`. Hub cho tài khoản ghi đúng `agents/<slug>.md` và
+  `workflows/<slug>.md` (phẳng, của brain đang chat) khi được `edit`, không cần `brain_write`; tên file chỉ dẫn
+  (`AGENTS.md`...) và mọi thư mục khác giữ luật chỉ đọc cũ. Người tạo ghi ngoài brain, ở
+  `STATE_DIR/.agent_authors.json`, mỗi lần ghi có một dòng nhật ký bảo mật.
+- `javis_workflow` vào lượt của tài khoản chỉ khi được `use` quy trình của brain đang chat
+  (`account_agents.workflow_tool_open`, hỏi ở hub và ở `plugins_host._make_call`); plugin hỏi lại `use` trên brain của
+  từng lần chạy. Chạy quy trình (`wf:`) vẫn chỉ của chủ: các bước chạy bằng engine của chủ.
+- Việc Kanban của tài khoản giao cho cộng sự chạy với tên, vai và nội dung cộng sự (không trí nhớ, không bài học) khi
+  được `use` (`tasks._account_persona`). Chat với cộng sự: `POST /me/sessions/new {"agent"}` tạo phiên kênh
+  `agent:<slug>`; mỗi lượt hỏi lại `use`, bị lấy lại thì lượt không chạy.
+- Route member: `GET /me/agents`, `POST /me/agents/delete` (cần `delete`), `GET /me/channel-bots`,
+  `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
+  `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
+  sự đó. Trang Tài khoản của người đó có hai thẻ: Cộng sự và Kênh bạn phụ trách (`dashboard/member-agents.js`).
+- Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp
+  quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
+  (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;
+  slot đầu tiên là `chatbot.channel_account` ở thẻ Kênh của trang Chatbot, `dashboard/page-slots.js`). Báo của bot cho
+  chủ (khách cần người, ngoài giờ, chuyển người) cũng vào chuông người giữ kênh, tối đa một lần mỗi phút mỗi kênh.
+- Chưa làm: chủ của cộng sự theo team ("Của team", "Chia sẻ cho team") và chỗ dùng `share` (chưa có route nào cho tài
+  khoản đưa cộng sự vào team); câu hỏi đã sẵn. Test: `tests/python/test_account_agents.py`,
+  `tests/python/test_business_pack_agents.py` (chạy với gói thật khi repo gói nằm cạnh), `tests/js/test_member_agents.js`.
+
 ## Nhật ký thao tác, mức dùng theo người và chủ xem như một người (C10, T9, từ 2026-12-20)
 
 Chat và Sub Brain là của riêng từng người: quản lý và Admin thấy mức dùng và nhật ký thao tác, không thấy nội dung.
