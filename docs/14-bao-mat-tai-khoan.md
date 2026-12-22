@@ -57,7 +57,7 @@ Nguyên tắc an toàn (fail-closed): nếu server nghe địa chỉ **không ph
 
 ### A. Tạo tài khoản admin lần đầu trên VPS/public
 
-Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Người đó đã có toàn quyền trên Javis, nên máy mới cài, chưa có dữ liệu gì thì chắc nhất là xoá cả dữ liệu (volume) rồi cài lại; máy đã có dữ liệu thì xem lại danh sách tài khoản, kết nối, plugin và việc hẹn giờ.
 
 **Cách 1 - Đặt sẵn admin bằng biến môi trường (khuyến nghị):**
 
@@ -174,7 +174,7 @@ Lớp này chặn yêu cầu thẳng, không phải bức tường: mã chạy c
 Dấu hiệu: tên đăng nhập lạ, mật khẩu đúng mà báo sai, mã 2FA của bạn không còn đúng, báo động "file cài đặt bị sửa từ ngoài", hoặc thiết bị lạ trong tab Bảo mật. Làm theo thứ tự:
 
 1. **Lấy lại tài khoản.** Trên Hostinger: thêm `JAVIS_ADMIN_USER` và `JAVIS_ADMIN_PASSWORD` (mật khẩu MỚI) vào ô Environment rồi Redeploy. Javis đặt lại tài khoản, giữ 2FA và đăng xuất mọi phiên cũ.
-2. **2FA không phải của bạn?** Thêm `JAVIS_RESET_2FA=1` cùng lúc ở bước 1. Javis gỡ 2FA đúng một lần khi khởi động. Biến chỉ có tác dụng một lần cho mỗi giá trị; lần sau cần lại thì đặt giá trị khác, ví dụ ngày hôm đó (`JAVIS_RESET_2FA=2026-11-09`).
+2. **2FA không phải của bạn?** Thêm `JAVIS_RESET_2FA=1` cùng lúc ở bước 1. Javis gỡ 2FA đúng một lần khi khởi động. Biến chỉ có tác dụng một lần cho mỗi giá trị; lần sau cần lại thì đặt giá trị khác, ví dụ ngày hôm đó (`JAVIS_RESET_2FA=2026-11-09`). File compose cũ chưa có ô này: thêm dòng `JAVIS_RESET_2FA: "1"` ngay dưới `JAVIS_ADMIN_PASSWORD` trong khối `environment` rồi Redeploy.
 3. **Đăng nhập, mở Tài khoản > Bảo mật.** Xem lịch sử đăng nhập (IP, thiết bị, giờ) và bấm **Đăng xuất mọi thiết bị khác**.
 4. **Bật lại 2FA** bằng điện thoại của bạn, cất 8 mã khôi phục vào nơi an toàn.
 5. **Xoá `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA` khỏi ô Environment** rồi Redeploy. Tài khoản không bị ảnh hưởng. Mật khẩu nằm ở ô đó dạng chữ thường nên đừng để lâu.

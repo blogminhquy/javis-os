@@ -249,6 +249,21 @@ def _same_resource(a, b):
             == (y.scheme.lower(), y.netloc.lower(), bare(y.path), y.query))
 
 
+def usable_endpoint(endpoint, mcp_url) -> bool:
+    """An address from OAuth metadata that Javis may open in the owner's browser or send the grant to: https with a host.
+    Plain http only when the endpoint is on this machine or the MCP url itself is plain http (a LAN server the owner
+    typed that way). The metadata comes from the MCP server, so any other scheme (`javascript:`, `data:`, `file:`) is
+    refused here: the dashboard would open it (2026-12-22)."""
+    try:
+        e = urllib.parse.urlsplit(str(endpoint or "").strip())
+        if not e.hostname or e.scheme not in ("http", "https"):
+            return False
+        return (e.scheme == "https" or is_loopback(endpoint)
+                or urllib.parse.urlsplit(str(mcp_url or "")).scheme == "http")
+    except ValueError:
+        return False
+
+
 async def _discover(url):
     """Tìm authorization server metadata cho 1 MCP url. Trả dict metadata hoặc None."""
     async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
@@ -335,7 +350,10 @@ async def _discover(url):
                 r = await client.get(c)
                 if r.status_code == 200:
                     md = r.json()
-                    if md.get("authorization_endpoint") and md.get("token_endpoint"):
+                    if (usable_endpoint(md.get("authorization_endpoint"), url)
+                            and usable_endpoint(md.get("token_endpoint"), url)):
+                        if not usable_endpoint(md.get("registration_endpoint"), url):
+                            md.pop("registration_endpoint", None)
                         md["_www_scope"], md["_prm_scopes"] = www_scope, prm_scopes
                         md["_prm_resource"] = prm_resource
                         return md

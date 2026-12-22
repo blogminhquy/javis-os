@@ -161,8 +161,8 @@ def file_block(who: str, name: str, ok: bool, content: str) -> str:
 
 async def inline_documents(text: str, root, describe: Optional[DescribeFn] = None, chat_id: str = "") -> str:
     """The customer's download lines for DOCUMENTS (PDF, Word, Excel, text) replaced by what the file says. Photos are left
-    to `vision_input` (the bot's own model looks first). Only files inside the bot's brain `root`; the server path never
-    reaches the model."""
+    to `vision_input` (the bot's own model looks first). Only files inside `root`, the chat's own inbox
+    (`bot_paths.chat_inbox`); the server path never reaches the model."""
     base = Path(str(root)).resolve() if root else None
     found = []
     for m in vision_input._MARKER.finditer(str(text or "")):

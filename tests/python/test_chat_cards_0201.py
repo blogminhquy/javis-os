@@ -32,6 +32,22 @@ check("broken or unknown card is empty", chat_cards.card_to_text("{bad") == "" a
 msg = "Tuần này tốt.\n<!-- JAVIS_CARD: " + json.dumps(chart, ensure_ascii=False) + " -->\nHết."
 out = channel_context.strip_control_blocks(msg)
 check("strip turns the card into text", "JAVIS_CARD" not in out and "- T3:" in out and "Hết." in out)
+# 2026-12-22: a card's own words can spell another block; what is stored and sent must hold none.
+def _nest(inner, times):
+    for _ in range(times):
+        inner = "<!-- JAVIS_CARD: " + json.dumps({"type": "stats", "title": inner, "items": [{"label": "A", "value": "1"}]}) \
+            .replace("<", "\\u003c").replace(">", "\\u003e") + " -->"
+    return inner
+
+
+_btn = '<!-- JAVIS_CARD: {"type":"buttons","buttons":[{"label":"Go","reply":"hidden words"}]} -->'
+for _n in (1, 3):
+    out = channel_context.strip_control_blocks("Before\n" + _nest(_btn, _n) + "\nAfter")
+    check(f"a block nested {_n} deep does not survive the strip", "JAVIS_CARD" not in out and "<!--" not in out
+          and "Before" in out and "After" in out, )
+out = channel_context.strip_control_blocks("Before <!-- JAV<!-- JAVIS_X: a -->IS_CARD: {\"type\":\"buttons\"} --> After")
+check("two halves of a block do not join into one", "JAVIS_CARD" not in out and "Before" in out and "After" in out)
+check("an ordinary comment is left alone", "<!-- note -->" in channel_context.strip_control_blocks("a <!-- note --> b"))
 check("prompt for the web chat explains cards", "JAVIS_CARD" in channel_context.build_channel_block("dashboard", {}))
 # #2184: the owner's Telegram draws a buttons card as tap buttons, so its prompt names that card only, never charts.
 _tg_prompt = channel_context.build_channel_block("telegram", {"chat_id": "1"})

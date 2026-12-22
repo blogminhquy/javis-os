@@ -82,7 +82,7 @@ async def fetch_file(info: dict, inbox: Path, max_bytes: int = 0) -> tuple:
             return None, "MCP không cung cấp link tải file; hãy gửi lại file mới"
         dest_dir = Path(inbox).absolute()
         # Reject a redirected inbox: `inbox`, `inbox/khach` or the chat's own folder under it (2026-12-17,
-        # `chatbot_runtime.chat_folder`) must not be a symlink out of the brain.
+        # `bot_paths.chat_folder`) must not be a symlink out of the brain.
         chain = [dest_dir, dest_dir.parent]
         if dest_dir.parent.parent.name == "inbox":
             chain.append(dest_dir.parent.parent)

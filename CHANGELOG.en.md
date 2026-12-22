@@ -8,6 +8,33 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.787.0] - 2026-12-23
+### Added
+- **Accounts can use partners and workflows.** When the Javis Business pack allows it, people chat with a partner, give it a task, read workflow history, and create, edit or delete partners of their own. Without the pack nothing changes.
+- **The owner approves partners others write.** A partner someone on the team writes is a draft that nothing of the owner's runs. The Partners page has an Approve button to read it and put it into the brain, and a Restore button for what they deleted.
+- **Hand a channel to one person.** The person looking after it edits that channel's bot from their Account page and gets a bell notice when a customer needs a person, as the owner does. Tapping the notice opens that chat.
+- **A place for packs on the Chatbot page.** The Channels tab has a spot where an installed pack can show who looks after a channel.
+
+## [0.786.4] - 2026-12-23
+### Security
+- **A bot that answers customers works only with the shop's documents and those of that conversation.** Memory, partners, workflows, your own tasks and appointments, and the files and pictures other customers sent stay yours. A bot at Full access is unchanged.
+- **A reminder a customer asks a bot to set is a name, a text and a time.** Who receives it, a call, a voice note and scripts are yours to choose.
+- **A pack in the Store must be readable code.** One that carries compiled files is refused at the preview, with the file's name.
+- **Signing in to a connection opens web addresses only.** If the server gives any other kind, Javis shows an error instead of opening it.
+- **Buttons in a card work only in an answer from Javis.** The same card in a file, a preview or a message is there to read.
+- **The tools that open apps on the computer are the owner's only, and open by path only files made for viewing**, such as documents, pictures, sound, video and archives.
+- **`javis_code` scripts run in a tighter sandbox**, and can now read dates with `strptime`.
+### Fixed
+- **`JAVIS_RESET_2FA` and `JAVIS_REQUIRE_SETUP_CODE` work on Docker Compose and Hostinger installs.** With an older compose file, add the line to the `environment` block, see Security and accounts.
+
+## [0.786.3] - 2026-12-22
+### Security
+- **The Admin channels on Slack, WhatsApp, Discord and Lark check the sender before anything else.** Someone not allowed yet only gets a pairing code, whether they send a message, a command or a file. People already allowed notice no change.
+- **Customer bots and the group judge on Grok Build no longer use Grok's own tools.** The bot still answers on the model you picked. If a bot's model reaches for a tool twice in a row, you get a notice with what to change.
+- **The HTML preview only takes in the page's own images, fonts, styles and scripts from the brain.** A page someone sent into inbox is shown without any other file, and a page outside the brain only takes in files from its own folder.
+- **Deleting a chat only clears that chat's own folder.**
+- **The Docker install notes now say how to keep the owner account yours.** Set the admin password in advance, or create the account right after installing.
+
 ## [0.786.2] - 2026-12-22
 ### Fixed
 - **A brain with more than 2,000 notes no longer looks full.** The graph used to stop reading at note 2,000, so the brain picker said "2000+" and the statistics line stayed at 2000. Javis now reads and counts every note, and the numbers shown are the real ones.

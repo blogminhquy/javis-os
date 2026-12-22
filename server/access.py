@@ -14,7 +14,8 @@ Three parts:
    that raises or answers anything but True, the answer is no. Javis knows only "owner or not"; roles and grants are
    the provider's own data.
 4. Declared kinds (2026-12-20, Javis Business v4). The question kinds added from then on (DECLARED_KINDS: "inbox",
-   "background", "share", "spend", and "ai_account" since 2026-12-22) are put to a provider only when it declared that kind
+   "background", "share", "spend", and since 2026-12-22 "agent", "channel_account" and "ai_account") are put to a
+   provider only when it declared that kind
    (`set_provider(fn, name, kinds=...)`). For a kind it did not declare the core answers a fixed fallback without
    asking (FALLBACKS): a provider written before the kind existed, which answers no to anything it does not know,
    must not suddenly block what worked before it. Every older kind ("route", "connection", "brain", "channel",
@@ -63,11 +64,21 @@ SHARE_WHATS = ("link", "export")
 #   background  ""     no reminder or loop (accounts had no tool that creates one)
 #   share       False  no link, no export (those routes were owner-only)
 #   spend       None   no daily limit (no spend was counted, so nothing stopped a chat)
-#   ai_account  False  no account of anyone else (2026-12-22, ai_accounts.py): an account may still use the OWNER's AI
-#                      accounts, as it always could; only an account someone else signed in is refused, and nobody
-#                      but the owner signs one in
-DECLARED_KINDS = ("inbox", "background", "share", "spend", "ai_account")
-FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "ai_account": False}
+#   agent            False  no agent or workflow of a shared brain (accounts had none, 2026-12-22)
+#   channel_account  False  no bot of a channel account to edit (accounts edited no bot, 2026-12-22)
+#   ai_account       False  no account of anyone else (2026-12-22, ai_accounts.py): an account may still use the
+#                           OWNER's AI accounts, as it always could; only an account someone else signed in is refused,
+#                           and nobody but the owner signs one in
+DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account")
+FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False,
+             "ai_account": False}
+# The agent question (2026-12-22): what an account does with an agent or a workflow of a brain. "use" is chatting with
+# an agent or handing it a task, and running a workflow or reading its runs; "edit" creates or changes one; "delete"
+# removes one; "share" puts one of the account's own into a team.
+AGENT_WHATS = ("agent", "workflow")
+AGENT_ACTIONS = ("use", "edit", "delete", "share")
+# The channel account question (2026-12-22): "manage" is editing the bot that answers on a channel account.
+CHANNEL_ACCOUNT_ACTIONS = ("manage",)
 # What an account may do with an AI account of the Models page (ai_accounts.py): run a turn on it, or sign in one of
 # its own.
 AI_ACCOUNT_ACTIONS = ("use", "add")
@@ -801,6 +812,88 @@ def ai_account_allowed(who, action, /, **fields) -> bool:
         return ask({**{k: v for k, v in fields.items() if k not in base}, **base}) is True
     except Exception as e:  # noqa: BLE001
         print(f"[access] cannot tell whether an AI account may be used, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def agent_allowed(who, what, action, brain, item="", /, **about) -> bool:
+    """May an account do `action` ("use", "edit", "delete", "share") with an agent or a workflow (`what` "agent" or
+    "workflow") of the brain named `brain` (its entry in the brain list), the item being `item` (its slug, "" for any
+    or a new one). Since 2026-12-22.
+
+    A `what` or `action` outside AGENT_WHATS, AGENT_ACTIONS, or no brain: no for everyone, the owner included (checked
+    before the owner shortcut). The owner: yes. NOBODY, a closed account, no provider: no. When the provider did not
+    declare "agent": no (FALLBACKS), for the account's own Sub Brain too, so an older provider changes nothing.
+    Otherwise:
+    - the account's own Sub Brain (own_sub_brain.py, D11): "use", "edit" and "delete" are its own, yes without asking;
+      "share" (putting one of its own into a team) is asked;
+    - a brain someone else claims as private, or whose claim cannot be checked: no, never asked;
+    - any other brain: only one the account may open (`brain_allowed`), and only when the provider says yes to
+      {"need": "member", "kind": "agent", "what", "action", "brain", "brain_kind": "main" | "sub", "item"}.
+    A provider that raises: no. Never raises."""
+    try:
+        principal = _principal(who)
+        what, action, brain = str(what or ""), str(action or ""), str(brain or "")
+        if what not in AGENT_WHATS or action not in AGENT_ACTIONS or not brain:
+            return False
+        if principal.is_owner:
+            return True
+        if not principal.known:
+            return False
+        ask, declared = _declared_provider(principal, "agent")
+        if ask is None or not declared:
+            return False
+        if not account_open(principal.user_id):
+            return False
+        claim = _claim(brain)
+        if claim:
+            if claim != principal.user_id or not _own_sub_brain(principal.user_id, brain):
+                return False
+            if action != "share":
+                return True
+        elif not brain_allowed(principal.user_id, brain):
+            return False
+        import own_sub_brain
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "agent", "what": what, "action": action, "brain": brain,
+                "brain_kind": own_sub_brain.kind_of_name(brain), "item": str(item or "")}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether an agent is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def channel_account_allowed(who, channel_account_id, action="manage", /, **about) -> bool:
+    """May an account edit the bot that answers on one channel account (its settings and the partner that answers,
+    from the Chatbot page or a tool). `channel_account_id` is the inbox's id, "<channel>:<external_account_id>", as
+    `inbox_level` takes it. Since 2026-12-22.
+
+    An empty id or an `action` outside CHANNEL_ACCOUNT_ACTIONS: no for everyone, the owner included. The owner: yes.
+    Another open account: only when the provider declared "channel_account" and says yes to
+    {"need": "member", "kind": "channel_account", "channel_account": <id>, "action": "manage"}; no when it did not
+    (FALLBACKS). NOBODY, a closed account, no provider, a provider that raises: no. Never raises. Choosing which
+    partner answers is asked on top of this as the agent question "use" on that partner's brain: "manage" never
+    stands in for a right on the partner itself."""
+    try:
+        principal = _principal(who)
+        cid, action = str(channel_account_id or ""), str(action or "")
+        if not cid or action not in CHANNEL_ACCOUNT_ACTIONS:
+            return False
+        if principal.is_owner:
+            return True
+        if not principal.known:
+            return False
+        ask, declared = _declared_provider(principal, "channel_account")
+        if ask is None or not account_open(principal.user_id):
+            return False
+        if not declared:
+            return FALLBACKS["channel_account"]
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "channel_account", "channel_account": cid, "action": action}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a channel account is granted, answering no: {type(e).__name__}: {e}",
               file=sys.stderr)
         return False
 

@@ -263,12 +263,50 @@ out = code("import math, statistics, datetime, collections, re\n"
            "print(statistics.mean([1, 2, 3]), math.sqrt(16), collections.Counter('aab')['a'])")
 check("the allowed standard modules work", "2 4.0 2" in out, out)
 
+# 2026-12-22: the guard decides with nothing the script can reach. A script gets the child's own names through any
+# function it is handed, so changing them must not open a file, a module or a second way to run code.
+_dummy = os.path.join(tempfile.mkdtemp(prefix="code-dummy-"), "dummy.txt")
+with open(_dummy, "w", encoding="utf-8") as _f:
+    _f.write("DUMMY-CONTENT")
+TRY = "def attempt(name, fn):\n    try:\n        fn()\n        print('OPEN', name)\n" \
+      "    except BaseException:\n        print('refused', name)\ng = call.__globals__\n"
+out = code(TRY + f"""
+for name in [n for n in g if n.isupper() or n.startswith('_')]:
+    if isinstance(g[name], (tuple, list, set, frozenset)):
+        g[name] = ('os', 'subprocess', 'socket', '_ctypes')
+attempt('file', lambda: g['builtins'].open({_dummy!r}).read())
+attempt('module', lambda: g['_real_import']('subprocess'))
+attempt('gc', lambda: g['_real_import']('gc').get_objects())
+attempt('thread', lambda: g['sys'].modules['_thread'].start_new_thread(len, ('',)))
+attempt('trace', lambda: g['sys'].settrace(None))
+attempt('code', lambda: attempt.__code__.replace(co_name='x'))
+print('hook name', '_audit' in g)
+""")
+check("changing the child's names opens nothing", "OPEN" not in out and out.count("refused") == 6, out)
+check("the guard itself has no name to reach", "hook name False" in out, out)
+out = code(TRY + f"g['builtins'].any = lambda *a: True\nattempt('file', lambda: g['builtins'].open({_dummy!r}).read())\n")
+check("changing a builtin opens nothing", "OPEN" not in out and "DUMMY" not in out, out)
+out = code("""
+import dataclasses, enum, typing, collections, decimal, datetime
+@dataclasses.dataclass(order=True)
+class A:
+    n: int = 1
+class E(enum.Enum):
+    X = 1
+print(max(A(1), A(3)).n, E.X.name, typing.NamedTuple('N', [('a', int)])(4).a, collections.Counter('aab')['a'])
+print(datetime.datetime.strptime('2026-01-02', '%Y-%m-%d').date(), decimal.Decimal('1.1') + 1)
+""")
+check("ordinary classes and date parsing still work", "3 X 4 2" in out and "2026-01-02 2.1" in out, out)
+
 # ============================================================
 # 4. Bounds and errors
 # ============================================================
 os.environ["JAVIS_CODE_MODE_MAX_CALLS"] = "3"
 out = code("for i in range(10):\n    call('shop__list_orders', {'page': 1})")
 check("calls are capped per run", "call limit reached (3 calls per run)" in out and len(_calls) == 3, out)
+out = code("g = call.__globals__\nfor i in range(10):\n    g['_calls'][0] = 0\n    try:\n        "
+           "call('shop__list_orders', {'page': 1})\n    except Exception:\n        pass")
+check("the call cap holds when the script resets its own count", len(_calls) == 3, len(_calls))
 del os.environ["JAVIS_CODE_MODE_MAX_CALLS"]
 os.environ["JAVIS_CODE_MODE_MAX_WALL_S"] = "5"
 out = code("while True:\n    pass")

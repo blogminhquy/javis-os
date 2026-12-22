@@ -12,6 +12,7 @@
    "args=",
    "timeout="
   ],
+  "channel_accounts": [],
   "connection_audit": [
    "user_ids=",
    "since=",
@@ -47,6 +48,9 @@
    "fn"
   ],
   "own_sub_brains": [],
+  "register_channel_holder": [
+   "holder"
+  ],
   "register_event_handler": [
    "name",
    "handler",
@@ -66,6 +70,10 @@
    "methods=",
    "public=",
    "no_cookie="
+  ],
+  "register_page_slot": [
+   "slot",
+   "script"
   ],
   "register_permission_provider": [
    "provider",
@@ -204,6 +212,8 @@
    "background",
    "share",
    "spend",
+   "agent",
+   "channel_account",
    "ai_account"
   ],
   "inbox_question_keys": [
@@ -233,6 +243,32 @@
   ],
   "spend_question_keys": [
    "kind"
+  ],
+  "agent_question_keys": [
+   "action",
+   "brain",
+   "brain_kind",
+   "item",
+   "kind",
+   "what"
+  ],
+  "agent_whats": [
+   "agent",
+   "workflow"
+  ],
+  "agent_actions": [
+   "use",
+   "edit",
+   "delete",
+   "share"
+  ],
+  "channel_account_question_keys": [
+   "action",
+   "channel_account",
+   "kind"
+  ],
+  "channel_account_actions": [
+   "manage"
   ]
  },
  "principal_fields": [

@@ -41,6 +41,7 @@
     "GET /me/customer-inbox", "GET /me/customer-inbox/{conv_id}/messages", "POST /me/customer-inbox/{conv_id}/reply",
     "GET /me/ai-accounts", "GET /plan-accounts/login-poll", "POST /plan-accounts/login-cancel",
     "POST /plan-accounts/login-code", "POST /plan-accounts/login-start",
+    "GET /me/agents", "POST /me/agents/delete", "GET /me/channel-bots", "POST /me/channel-bots/{bot_id}",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",

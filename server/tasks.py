@@ -1168,6 +1168,21 @@ class TasksFeature:
         except Exception:
             return ""
 
+    def _account_persona(self, task: dict, root: str, uid: str) -> str:
+        """The partner block of an account's job given to an agent (2026-12-22), asked as the agent question "use" on
+        the job's brain at every run (account_agents.py): only the agent's name, role and text, never its memory or
+        lessons. Not allowed, or no such agent: "" and the job runs as a plain job."""
+        slug, _key = self._assigned_agent(task)
+        if not slug:
+            return ""
+        try:
+            import account_agents
+            if not account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, slug):
+                return ""
+            return account_agents.persona_block(root, slug, uid)
+        except Exception:  # noqa: BLE001 - in doubt, a plain job
+            return ""
+
     def _base_cli(
         self,
         task: dict,
@@ -1180,8 +1195,9 @@ class TasksFeature:
             # C7: every engine run of an account's job (specifier, worker, checker) runs in the account's confined lane:
             # hub tools only, its model, its connection levels, at this step's level. Never the owner's engine.
             import account_background
-            return account_background.AccountEngine(identity.created_by(task.get("user_id")), root, mode,
-                                                    f"dispatch:{task['id']}:{tag_suffix}")
+            uid = identity.created_by(task.get("user_id"))
+            return account_background.AccountEngine(uid, root, mode, f"dispatch:{task['id']}:{tag_suffix}",
+                                                    role=self._account_persona(task, root, uid))
         system_prompt = self.deps.build_system_prompt(root)
         persona = self._persona(task, root)
         if persona:

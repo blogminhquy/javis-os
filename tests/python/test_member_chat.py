@@ -670,6 +670,16 @@ async def socket_scenarios():
     check("5. a chat another account made meanwhile is refused", ws.of("error") and len(RUNS) == n
           and store.get_messages("race-1") == [], ws.sent)
 
+    # an id that is not a plain one never becomes a chat's id: the store makes one
+    for bad in ("..", "a/../b", "a.b", "a b", "x:y"):
+        ws.sent.clear()
+        await ws.inbox.put({"message": "hi", "session_id": bad, "brain": str(work), "client_msg_id": "bad-" + bad})
+        await until(lambda: ws.of("turn_done"))
+        sid = (ws.of("chat_ack") or [{}])[0].get("session_id") or ""
+        check(f"5. a new chat asked for as {bad!r} gets an id of the server's own",
+              sid.isalnum() and sid != bad and store.get_session(bad) is None and store.session_user(sid) == "lan",
+              ws.sent)
+
     # the engine's own error never reaches the page
     ENGINE["events"] = [{"type": "error", "content": "HTTP 401 invalid key sk-owner-secret-123"}]
     ws.sent.clear()

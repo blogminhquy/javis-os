@@ -6,6 +6,33 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.787.0] - 2026-12-23
+### Thêm mới
+- **Tài khoản dùng được cộng sự và quy trình.** Khi gói Javis Business cho phép, người trong nhóm trò chuyện với cộng sự, giao việc cho cộng sự, xem lịch sử quy trình, và tạo, sửa, xoá cộng sự của chính mình. Không có gói, mọi thứ như cũ.
+- **Chủ duyệt cộng sự do người khác viết.** Cộng sự người trong nhóm viết là bản nháp, chưa chạy ở đâu của chủ. Trang Cộng sự có nút Duyệt để đọc rồi đưa vào brain, và nút Khôi phục cho mục họ đã xoá.
+- **Giao một kênh cho một người.** Người phụ trách sửa được bot của kênh đó ngay ở trang Tài khoản và nhận báo khi khách cần người, cùng lúc với chủ máy. Bấm vào báo là mở đúng cuộc chat.
+- **Chỗ cho gói vẽ trên trang Chatbot.** Thẻ Kênh có một ô để gói cài thêm hiện người phụ trách.
+
+## [0.786.4] - 2026-12-23
+### Bảo mật
+- **Bot trả lời khách chỉ làm việc với tài liệu của cửa hàng và của đúng cuộc trò chuyện đó.** Trí nhớ, cộng sự, quy trình, việc và lịch hẹn của bạn, cùng file và ảnh khách khác gửi đều là của riêng bạn. Bot ở mức Toàn quyền giữ nguyên như cũ.
+- **Lời nhắc do khách nhờ bot đặt chỉ gồm tên, nội dung và giờ.** Nơi nhận, cuộc gọi, tin thoại và script là của riêng bạn chọn.
+- **Gói trong Kho cài đặt phải là mã đọc được.** Gói có kèm file đã biên dịch sẽ bị từ chối ngay ở bước xem trước, kèm tên file.
+- **Đăng nhập kết nối chỉ mở địa chỉ web.** Máy chủ kết nối đưa địa chỉ kiểu khác thì Javis báo lỗi thay vì mở.
+- **Nút trong thẻ chỉ bấm được ở câu trả lời của Javis.** Cùng thẻ đó nằm trong file, bản xem trước hay tin nhắn thì chỉ để đọc.
+- **Công cụ mở app trên máy chỉ dành cho chủ, và chỉ mở theo đường dẫn những loại file để xem** như tài liệu, ảnh, âm thanh, video, file nén.
+- **Script của `javis_code` chạy trong khung riêng chặt hơn**, đồng thời đọc được ngày tháng bằng `strptime`.
+### Sửa lỗi
+- **`JAVIS_RESET_2FA` và `JAVIS_REQUIRE_SETUP_CODE` có tác dụng khi cài bằng Docker Compose và Hostinger.** File compose cũ thì thêm dòng đó vào khối `environment`, xem trang Bảo mật và tài khoản.
+
+## [0.786.3] - 2026-12-22
+### Bảo mật
+- **Kênh Admin trên Slack, WhatsApp, Discord và Lark kiểm người gửi trước mọi thứ khác.** Người chưa được cho phép chỉ nhận mã ghép nối, dù họ gửi tin nhắn, lệnh hay file. Ai đã được phép thì dùng như cũ.
+- **Bot chăm khách và người phán xử nhóm chạy bằng Grok Build không dùng công cụ riêng của Grok nữa.** Bot vẫn trả lời bằng đúng model bạn chọn. Nếu model của bot cố dùng công cụ hai lần liền, bạn nhận thông báo kèm cách sửa.
+- **Bản xem trước file HTML chỉ lấy ảnh, kiểu chữ, kiểu dáng và mã của chính trang đó trong brain.** Trang người khác gửi vào mục inbox được xem không kèm file nào khác, trang nằm ngoài brain chỉ lấy file trong thư mục của nó.
+- **Mỗi cuộc trò chuyện chỉ dọn đúng thư mục của nó khi bị xoá.**
+- **Hướng dẫn cài bằng Docker nói đúng cách giữ quyền chủ.** Hãy đặt sẵn mật khẩu quản trị, hoặc tạo tài khoản ngay sau khi cài.
+
 ## [0.786.2] - 2026-12-22
 ### Sửa lỗi
 - **Bộ não trên 2.000 note không còn bị hiểu nhầm là đã đầy.** Trước đây đồ thị dừng đọc ở note thứ 2.000 nên ô chọn bộ não ghi "2000+" và dòng thống kê đứng mãi ở 2000. Giờ Javis đọc và đếm đủ mọi note, con số hiện ra là số thật.

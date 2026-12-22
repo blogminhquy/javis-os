@@ -351,6 +351,9 @@ class DiscordBot(HangLuot):
             await self._send(client, chat, localefmt.chu(
                 "Bạn không có quyền dùng bot Javis này.", "You are not allowed to use this Javis bot."))
             return
+        self._reply_to[chat] = meta["message_id"] if meta["chat_type"] != "private" else None
+        if await self._refused(client, chat, meta):
+            return
         text = self._strip_mention(m.get("content"))
         # Discord owns "/" for registered slash commands, so "!stop", "!new"... stand in for the
         # bot commands the other channels type with a slash (same rule as Slack).
@@ -361,7 +364,6 @@ class DiscordBot(HangLuot):
             text = (text + "\n" + extra).strip() if extra else text
         if not text:
             return
-        self._reply_to[chat] = meta["message_id"] if meta["chat_type"] != "private" else None
         await self._dispatch(client, chat, text, meta)
 
     # ---- One turn ---------------------------------------------------------------------
