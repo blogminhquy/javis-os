@@ -175,10 +175,16 @@ def commit(box) -> None:
     for provider, account, added_at in gone:
         call_removed(provider, account, added_at)
     _tell_added(added)
+    flush()      # anything a save without a box queued (each logged a warning when it did) goes out with this write
+
+
+def _outside_box(what: str, provider, account) -> None:
+    print(f"[ai accounts] {what} {provider}|{account} outside a save box: the plugin hears of it at the next commit",
+          file=sys.stderr)
 
 
 def drop(m: dict, provider, account) -> Optional[dict]:
-    """Take one account's entry out of `m` (the caller saves settings). The plugin is told it was removed at `flush`,
+    """Take one account's entry out of `m` (the caller saves settings). The plugin is told it was removed at `commit`,
     once the save is written and no settings lock is held (its hook may read `listing`, which takes that lock, while
     the plugin holds its own). Returns the entry it had (None when it had none: the plugin is still told, with no
     `added_at`)."""
@@ -189,6 +195,7 @@ def drop(m: dict, provider, account) -> Optional[dict]:
     if box is not None:
         box["removed"].append(item)
     else:
+        _outside_box("dropped", provider, account)
         with _lock:
             _PENDING_REMOVED.append(item)
     return got
@@ -239,6 +246,7 @@ def stamp_new(m: dict, provider, account) -> None:
     if box is not None:
         box["added"].append((str(provider), str(account)))
         return
+    _outside_box("added", provider, account)
     with _lock:
         _PENDING.append((str(provider), str(account)))
 
