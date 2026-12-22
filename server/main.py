@@ -8681,7 +8681,7 @@ def _plan_login_kill(p: dict, aid: str) -> bool:
 
 
 # A team member's sign-in the owner's own sign-in took over (2026-12-22): account id -> (holder, time). Its poll is
-# told why it stopped, once.
+# told why it stopped, once, within PLAN_LOGIN_MAX_S; older words are dropped.
 _PLAN_LOGIN_BUMPED: dict = {}
 
 
@@ -8691,22 +8691,59 @@ def _member_signin(aid) -> bool:
     return bool(p) and p.get("holder") != identity.OWNER_ID
 
 
-def _plan_login_bump(kind: str) -> None:
-    """Before the owner's sign-in on a card whose process is one per machine: cancel a team member's sign-in that
-    holds it, and keep a word for that person's next poll."""
-    holders = {"grok": [grok_cli.login_holder()],
-               "claude": [claude_setup_token.holder(), claude_cli.login_holder()]}.get(kind, [])
-    for h in holders:
-        if h and _member_signin(h):
-            p = _PLAN_LOGIN.pop(h, None)
-            if p is not None:
-                _plan_login_kill(p, h)
-                _plan_login_drop_folder(p, h)
-                _PLAN_LOGIN_BUMPED[h] = (p.get("holder"), time.time())
+# The one-per-machine sign-in processes (2026-12-22): "grok" (`grok login`), "setup" (`claude setup-token`), "ui"
+# (`claude auth login`). Each start uses exactly one of them.
+def _slot_holder(slot: str):
+    """`who` of the LIVE sign-in in `slot`, None when it is free."""
+    try:
+        if slot == "grok":
+            return grok_cli.login_live_holder()
+        if slot == "setup":
+            return claude_setup_token.live_holder()
+        if slot == "ui":
+            return claude_cli.login_holder()
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _slot_busy(slot: str, who: str, owner: bool) -> bool:
+    """Would a start of the sign-in `who` in `slot` be refused: a live sign-in of someone else holds it, and it is not
+    one the owner's start takes over (a team member's)."""
+    h = _slot_holder(slot)
+    return h is not None and h != str(who or "") and not (owner and _member_signin(h))
+
+
+def _extra_slot(kind: str):
+    """The slot an extra account's sign-in on a card of `kind` uses (None: no one-per-machine process)."""
+    if kind == "grok":
+        return "grok"
+    if kind == "claude":
+        return "setup" if claude_setup_token.supported() else "ui"
+    return None
+
+
+def _plan_login_bump(slot: str) -> None:
+    """Right before the owner's sign-in starts in `slot` (its checks passed): cancel a team member's sign-in that holds
+    that one slot, and keep a word for that person's next poll. Other slots are left alone."""
+    h = _slot_holder(slot)
+    if h and _member_signin(h):
+        p = _PLAN_LOGIN.pop(h, None)
+        if p is not None:
+            _plan_login_kill(p, h)
+            _plan_login_drop_folder(p, h)
+            _PLAN_LOGIN_BUMPED[h] = (p.get("holder"), time.time())
+    now = time.time()
+    for k, v in list(_PLAN_LOGIN_BUMPED.items()):
+        if now - float(v[1] or 0) > PLAN_LOGIN_MAX_S:
+            _PLAN_LOGIN_BUMPED.pop(k, None)
 
 
 def _bumped_word(aid: str, uid: str):
     got = _PLAN_LOGIN_BUMPED.get(aid)
+    if got and time.time() - float(got[1] or 0) > PLAN_LOGIN_MAX_S:
+        _PLAN_LOGIN_BUMPED.pop(aid, None)
+        return None
     if not got or got[0] != uid:
         return None
     _PLAN_LOGIN_BUMPED.pop(aid, None)
@@ -8718,7 +8755,12 @@ def _bumped_word(aid: str, uid: str):
 def _signin_env(prov: str, folder) -> dict:
     """Variables of an extra account's sign-in process: its own folder, and no browser opened on the machine running
     Javis (2026-12-22). That browser is the owner's: a team member's consent page must never open there, where the
-    owner might approve it and hand that person a sign-in. The link shows on the page of the one who asked."""
+    owner might approve it and hand that person a sign-in. The link shows on the page of the one who asked.
+
+    Covered on Linux only: there `xdg-open` reads BROWSER and finds no display. On macOS (`open`) and Windows
+    (`start`) the CLIs ignore these variables and may still open a browser on that machine. Neither `claude
+    setup-token` nor `claude auth login` has a flag against it (checked on Claude Code 2.1.355); `grok login` gets
+    `--device-auth` whenever the CLI lists it, which prints a link and a code instead of opening a browser."""
     env = dict(plan_accounts.env_for(prov, folder) or {})
     env["BROWSER"] = "true" if os.name != "nt" else "rem"
     if sys.platform.startswith("linux"):
@@ -8929,13 +8971,12 @@ async def plan_account_login_start(request: Request):
     if no is not None:
         return no
     kind = plan_accounts.KIND[prov]
-    # 2026-12-22: the owner's sign-in takes the card's one process from a team member's, which is cancelled and told.
-    preempt = False
-    if holder == identity.OWNER_ID:
-        _plan_login_bump(kind)
-        preempt = _member_signin
-    if (kind == "claude" and (claude_setup_token.busy_for(aid) or _claude_ui_busy(aid))) \
-            or (kind == "grok" and grok_cli.login_busy_for(aid)):
+    # 2026-12-22: the owner's sign-in takes the card's one process from a team member's, which is cancelled and told
+    # (right before the start, once every check passed, and only in the slot this start uses).
+    owner = holder == identity.OWNER_ID
+    slot = _extra_slot(kind)
+    preempt = _member_signin if owner else False
+    if slot and _slot_busy(slot, aid, owner):
         return _signin_busy()
     choice = body.get("choice") if isinstance(body.get("choice"), dict) else {}
     ready = {}
@@ -8982,6 +9023,8 @@ async def plan_account_login_start(request: Request):
             return failed({"ok": False, "error": str(e)})
         return {"ok": True, "account_id": aid, "url": d.get("verification_uri", ""), "code": d.get("user_code", ""),
                 "needs_code": False}
+    if owner and slot:
+        _plan_login_bump(slot)
     if kind == "grok":
         d = await asyncio.to_thread(grok_cli.login_start, 30.0, folder, aid, preempt, _signin_env(prov, folder))
         if not d.get("ok"):
@@ -8993,7 +9036,7 @@ async def plan_account_login_start(request: Request):
     # signed out midway. The command runs with the account's folder; the token is kept in that folder.
     # 2026-11-30: where `setup-token` cannot run from here (Windows: no pseudo-terminal) the account signs in with
     # `claude auth login` into its folder, as before 2026-11-22, instead of failing.
-    if claude_setup_token.supported():
+    if slot == "setup":
         d = await asyncio.to_thread(claude_setup_token.start, find_claude_cli(), _signin_env(prov, folder), aid,
                                     preempt)
     else:
@@ -9038,9 +9081,10 @@ async def plan_account_login_code(request: Request):
     if prov != "anthropic-cli" or entry is None or entry.get("provider") != prov or not _plan_login_mine(request, aid):
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
     if entry.get("via") == "login":
-        if claude_cli.login_holder() != aid:
+        # 2026-12-22: whose the slot's state is, not whether its process still runs (it exits once signed in).
+        if claude_cli.login_owner() != aid:
             return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
-        d = await asyncio.to_thread(auth_login_ui_code, str(body.get("code") or ""))
+        d = await asyncio.to_thread(auth_login_ui_code, str(body.get("code") or ""), aid)
         if d.get("ok") and _plan_login_fresh(prov, aid, plan_accounts.home(prov, aid)):
             return _plan_login_ok(prov, aid, entry)
         return {"ok": False, "error": d.get("error") or localefmt.chu("Đăng nhập chưa xong.", "Sign-in not finished.")}
@@ -9070,9 +9114,14 @@ async def plan_account_login_poll(request: Request, provider: str = "", account_
             return _plan_login_ok(provider, account_id, entry)
         return {"ok": d.get("status") != "error", "connected": False, "error": d.get("error", "")}
     if kind == "grok":
-        if grok_cli.login_holder() != account_id:
+        # 2026-12-22: whose the slot's state is, not whether `grok login` still runs: it exits once xAI approves.
+        if grok_cli.login_owner() != account_id:
+            # Another sign-in took the slot meanwhile: this account's own folder still says whether it signed in.
+            st = await asyncio.to_thread(grok_cli.auth_status, folder)
+            if st.get("connected") and _plan_login_fresh(provider, account_id, folder):
+                return _plan_login_ok(provider, account_id, entry)
             return {"ok": True, "connected": False}
-        d = await asyncio.to_thread(grok_cli.login_trang_thai, folder)
+        d = await asyncio.to_thread(grok_cli.login_trang_thai, folder, account_id)
         if d.get("connected") and _plan_login_fresh(provider, account_id, folder):
             return _plan_login_ok(provider, account_id, entry)
         return {"ok": True, "connected": False, "error": "" if d.get("dang_cho") else d.get("error", "")}
@@ -9082,9 +9131,15 @@ async def plan_account_login_poll(request: Request, provider: str = "", account_
         return {"ok": True, "connected": False}
     if entry.get("via") == "login":
         # `claude auth login` into the account's folder (Windows): a browser on this machine finishes it without a code.
-        if claude_cli.login_holder() != account_id:
+        # 2026-12-22: whose the slot's state is, not whether the process still runs (it exits once signed in).
+        if claude_cli.login_owner() != account_id:
+            # Another sign-in took the slot meanwhile: this account's own folder still says whether it signed in.
+            if _plan_login_fresh(provider, account_id, folder):
+                st = await asyncio.to_thread(claude_cli.auth_status_folder, str(folder))
+                if st.get("connected"):
+                    return _plan_login_ok(provider, account_id, entry)
             return {"ok": True, "connected": False}
-        d = await asyncio.to_thread(claude_cli.auth_login_ui_poll)
+        d = await asyncio.to_thread(claude_cli.auth_login_ui_poll, account_id)
         if d.get("connected") and _plan_login_fresh(provider, account_id, folder):
             return _plan_login_ok(provider, account_id, entry)
         if d.get("ended"):
@@ -9129,7 +9184,9 @@ async def grok_login_start():
     """
     global _GROK_MAIN_LOGIN_PENDING
     _GROK_MAIN_LOGIN_PENDING = True
-    _plan_login_bump("grok")         # 2026-12-22: the owner's sign-in takes the place of a team member's
+    # 2026-12-22: the owner's sign-in takes the place of a team member's. Only a member's sign-in is cancelled, and
+    # the owner's start may always take that one, so this start is never refused after it.
+    _plan_login_bump("grok")
     return await asyncio.to_thread(grok_cli.login_start, 30.0, None, "", _member_signin)
 
 
@@ -9141,9 +9198,9 @@ _GROK_MAIN_LOGIN_PENDING = False
 def grok_login_poll():
     """Bước 2: vòng đăng nhập tới đâu rồi. Giao diện hỏi lặp lại cái này sau login-start."""
     global _GROK_MAIN_LOGIN_PENDING
-    if grok_cli.login_holder():
-        # 2026-12-22: the `grok login` running is an extra account's (maybe a member's): its link and code are not
-        # this card's to show.
+    if grok_cli.login_owner() not in (None, ""):
+        # 2026-12-22: the `grok login` in the slot (running or ended) is an extra account's, maybe a member's: its
+        # link, code and log are not this card's to show.
         return {"connected": bool(grok_cli.auth_status().get("connected")), "dang_cho": False, "url": "", "code": "",
                 "error": ""}
     d = grok_cli.login_trang_thai()
@@ -9310,18 +9367,16 @@ def claude_login_start():
     ready = _claude_signin_ready(strict=True)
     if not ready.get("ok"):
         return ready
-    _plan_login_bump("claude")       # 2026-12-22: the owner's sign-in takes the place of a team member's
-    if _claude_ui_busy(""):
-        return _signin_busy()
+    _plan_login_bump("ui")           # 2026-12-22: a team member's `claude auth login` only (see grok_login_start)
     return _claude_signin_started(auth_login_ui_start(None, "", _member_signin), ready)
 
 
 @app.post("/claude/login-code")
 def claude_login_code(code: str = Form("")):
     """Nhận code user dán sau khi mở link đăng nhập."""
-    if claude_cli.login_holder() not in (None, ""):
+    if claude_cli.login_owner() not in (None, ""):   # 2026-12-22: an extra account's sign-in, running or ended
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
-    d = auth_login_ui_code(code)
+    d = auth_login_ui_code(code, "")
     if d.get("ok"):
         _claude_main_signed_in()
     return d
@@ -9350,7 +9405,7 @@ def claude_login_poll():
     no code to paste (owner report 02/11/2026). The card asks here every few seconds while it shows the code box."""
     if (claude_cli._LOGIN.get("env") or {}).get("CLAUDE_CONFIG_DIR") or claude_cli._LOGIN.get("who", ""):
         return {"ok": True, "waiting": False, "connected": False}   # an extra account's sign-in, polled elsewhere
-    d = claude_cli.auth_login_ui_poll()
+    d = claude_cli.auth_login_ui_poll("")
     if d.get("connected") and not claude_cli._LOGIN.get("finalized"):
         _claude_main_signed_in()
     return d
@@ -9512,7 +9567,8 @@ def claude_token_start():
     ready = _claude_signin_ready(strict=False)
     if not ready.get("ok"):
         return ready
-    _plan_login_bump("claude")       # 2026-12-22: the owner's sign-in takes the place of a team member's
+    if claude_setup_token.supported() and find_claude_cli():
+        _plan_login_bump("setup")    # 2026-12-22: a team member's `setup-token` only (see grok_login_start)
     return _claude_signin_started(claude_setup_token.start(find_claude_cli(), preempt=_member_signin), ready)
 
 

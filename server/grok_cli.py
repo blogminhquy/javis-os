@@ -796,8 +796,25 @@ def login_busy_for(who: str = "") -> bool:
 
 
 def login_holder() -> str:
+    """`who` of the LIVE `grok login` ("" when none): for starting, busy checks and taking the slot over."""
     with _LOGIN_LOCK:
         return _LOGIN.get("who", "") if _login_live() else ""
+
+
+def login_live_holder():
+    """`who` of the LIVE `grok login`, None when none runs (so "" means account 1's)."""
+    with _LOGIN_LOCK:
+        return _LOGIN.get("who", "") if _login_live() else None
+
+
+def login_owner():
+    """Whose sign-in the slot's state (link, code, log, exit) belongs to: `who` while a process or a launch is in the
+    slot, running or not; None when the slot is empty. A `grok login` exits once xAI approves, and its sign-in must
+    still finish then, so polls and the card's view ask this, not `login_holder` (2026-12-22)."""
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is None and _LOGIN.get("claim") is None:
+            return None
+        return _LOGIN.get("who", "")
 _URL_RE = None
 _BIMAT_RE = None
 NHAT_KY_TOI_DA = 60      # số dòng CLI giữ lại; đủ để đọc hiểu, không thành bãi rác trong RAM
@@ -944,22 +961,30 @@ def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool 
         _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=time.time(), log=deque(maxlen=NHAT_KY_TOI_DA),
                       ma_thoat=None, who=who, claim=claim, born=born)
     _giet(old)
-    args = [cli, "login"]
-    if co_co("--device-auth", "--device-code"):
-        args.append("--device-auth")
-    penv = _grok_env(home)
-    if env:
-        penv = {**(penv if penv is not None else os.environ), **env}
+    # Everything from here to the process running releases the slot if it fails, so a failed start never leaves it
+    # held (2026-12-22). `--device-auth` (when this CLI lists it) also keeps `grok login` from opening a browser on
+    # the machine running Javis: it prints a link and a code instead.
+    proc, err = None, None
     try:
+        args = [cli, "login"]
+        if co_co("--device-auth", "--device-code"):
+            args.append("--device-auth")
+        penv = _grok_env(home)
+        if env:
+            penv = {**(penv if penv is not None else os.environ), **env}
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                 errors="replace", bufsize=1, creationflags=_no_window(),
                                 env=penv, start_new_session=(os.name != "nt"))
-    except Exception as e:
-        with _LOGIN_LOCK:
-            if _LOGIN.get("claim") is claim:
-                _LOGIN.update(claim=None, who="", born=0.0)
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    except Exception as e:  # noqa: BLE001
+        err = e
+    finally:
+        if proc is None:
+            with _LOGIN_LOCK:
+                if _LOGIN.get("claim") is claim:
+                    _LOGIN.update(claim=None, who="", born=0.0)
+    if proc is None:
+        return {"ok": False, "error": f"{type(err).__name__}: {err}"}
     with _LOGIN_LOCK:
         raced = _LOGIN.get("claim") is not claim
         if not raced:
@@ -997,14 +1022,23 @@ def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool 
             "nhat_ky": nhat_ky_dang_nhap()}
 
 
-def login_trang_thai(home=None) -> dict:
+def login_trang_thai(home=None, who=None) -> dict:
     """Vòng đăng nhập đang tới đâu. Giao diện gọi lặp lại cái này sau `login_start`.
 
     Kèm `nhat_ky` - những dòng CLI vừa in ra. Đây là điểm khác bản 0.50.0 và là lý do bản đó
     không chẩn được lỗi người dùng gặp: vòng quay chỉ biết "xong / chưa xong", nên khi CLI
     đứng im hay chết lặng thì màn hình chỉ có một dòng "đang chờ" quay mãi.
     """
-    proc = _LOGIN.get("proc")
+    with _LOGIN_LOCK:
+        proc = _LOGIN.get("proc")
+        other = who is not None and (proc is None or _LOGIN.get("who", "") != str(who or ""))
+    if other:
+        # 2026-12-22: the slot holds another sign-in's `grok login` (or none): only the folder's own state, nothing of
+        # that sign-in's link, code or log.
+        d = auth_status(home)
+        return {"connected": bool(d.get("connected")), "dang_cho": False, "url": "", "code": "",
+                "account": d.get("account", ""), "plan": d.get("plan", ""), "ma_thoat": None, "nhat_ky": [],
+                "error": ""}
     d = auth_status(home)
     dang_chay = bool(proc and proc.poll() is None)
     if not d.get("connected") and proc is not None and not dang_chay:
@@ -1021,11 +1055,14 @@ def login_trang_thai(home=None) -> dict:
             loi = localefmt.chu(f"`grok login` thoát với mã {ma}. ", f"`grok login` exited with code {ma}. ") + loi
         if cuoi:
             loi += localefmt.chu(" CLI nói: ", " CLI says: ") + cuoi[-1][:200]
-    return {"connected": bool(d.get("connected")), "dang_cho": dang_chay,
-            "url": _LOGIN.get("url", ""), "code": _LOGIN.get("code", ""),
-            "account": d.get("account", ""), "plan": d.get("plan", ""),
-            "ma_thoat": _LOGIN.get("ma_thoat"), "nhat_ky": nhat_ky_dang_nhap(),
-            "error": loi}
+    out = {"connected": bool(d.get("connected")), "dang_cho": dang_chay,
+           "url": _LOGIN.get("url", ""), "code": _LOGIN.get("code", ""),
+           "account": d.get("account", ""), "plan": d.get("plan", ""),
+           "ma_thoat": _LOGIN.get("ma_thoat"), "nhat_ky": nhat_ky_dang_nhap(),
+           "error": loi}
+    if who is not None and _LOGIN.get("proc") is not proc:
+        out.update(dang_cho=False, url="", code="", ma_thoat=None, nhat_ky=[], error="")   # taken over meanwhile
+    return out
 
 
 def logout_huy_tien_trinh(who=None) -> None:
@@ -1035,7 +1072,9 @@ def logout_huy_tien_trinh(who=None) -> None:
                 and _LOGIN.get("who", "") != str(who or ""):
             return
         proc = _LOGIN.get("proc")
-        _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="", claim=None, born=0.0)
+        # The log and exit code go too: they are that sign-in's, and the card shows them to whoever asks next.
+        _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="", claim=None, born=0.0, log=None,
+                      ma_thoat=None)
     _giet(proc)
 
 

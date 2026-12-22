@@ -358,7 +358,7 @@ try:
     check("its version check is strict (it is `claude auth login`)", strict_seen == [True], strict_seen)
 
     got = {}
-    main.auth_login_ui_code = lambda code: got.setdefault("code", code) and {"ok": True}
+    main.auth_login_ui_code = lambda code, who=None: got.setdefault("code", code) and {"ok": True}
     (Path(folder) / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "a"}}', encoding="utf-8")
     d = c.post("/plan-accounts/login-code", json={"provider": CLAUDE, "account_id": aid, "code": "abc#1"}).json()
     ids = [a["id"] for a in plan_accounts.accounts(cfgmod.read_settings()["model"], CLAUDE)]
@@ -367,10 +367,10 @@ try:
 
     r = c.post("/plan-accounts/login-start", json={"provider": CLAUDE, "label": "Win2"}).json()
     aid2 = r.get("account_id")
-    claude_cli.auth_login_ui_poll = lambda: {"ok": True, "waiting": True, "connected": False}
+    claude_cli.auth_login_ui_poll = lambda who=None: {"ok": True, "waiting": True, "connected": False}
     p1 = c.get(f"/plan-accounts/login-poll?provider={CLAUDE}&account_id={aid2}").json()
     (Path(plan_accounts.home(CLAUDE, aid2)) / ".credentials.json").write_text("{}", encoding="utf-8")
-    claude_cli.auth_login_ui_poll = lambda: {"ok": True, "connected": True}
+    claude_cli.auth_login_ui_poll = lambda who=None: {"ok": True, "connected": True}
     p2 = c.get(f"/plan-accounts/login-poll?provider={CLAUDE}&account_id={aid2}").json()
     check("a sign-in finished in the browser is caught by the poll", p1.get("connected") is False
           and p2.get("connected") is True, (p1, p2))

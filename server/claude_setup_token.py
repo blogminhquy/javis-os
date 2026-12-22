@@ -66,6 +66,12 @@ def holder() -> str:
         return _S["who"] if _live() else ""
 
 
+def live_holder():
+    """`who` of the live command, None when none runs (so "" means account 1's)."""
+    with _lock:
+        return _S["who"] if _live() else None
+
+
 def busy_for(who: str = "") -> bool:
     """Is a command of ANOTHER sign-in running now (a new start for `who` is then refused)."""
     with _lock:
@@ -245,32 +251,45 @@ def start(cli: str, env: dict = None, who: str = "", preempt: bool = False) -> d
         _S.update(proc=None, fd=None, raw="", url="", token="", error="", started=time.time(), code_sent=False,
                   who=who, claim=claim, born=born)
     _end(old_proc, old_fd)
-    import fcntl
-    import pty
-    import struct
-    import termios
-    master, slave = pty.openpty()
+    # Everything from here to the command running releases the slot if it fails (a pseudo-terminal that cannot be
+    # opened, an environment that cannot be built), so a failed start never leaves it held (2026-12-22). There is no
+    # flag to keep `setup-token` from opening a browser on this machine; an extra account's caller passes an
+    # environment that stops it on Linux only (main._signin_env).
+    proc, master, slave, err = None, None, None, None
     try:
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
-    except OSError:
-        pass
-    e = dict(os.environ)
-    e.update(env or {})
-    # The command makes a token for the plan it signs in to, never with one already in the environment.
-    for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"):
-        e.pop(k, None)
-    e.update(TERM="xterm-256color", COLUMNS=str(COLUMNS), LINES=str(ROWS))
-    try:
+        import fcntl
+        import pty
+        import struct
+        import termios
+        master, slave = pty.openpty()
+        try:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
+        except OSError:
+            pass
+        e = dict(os.environ)
+        e.update(env or {})
+        # The command makes a token for the plan it signs in to, never with one already in the environment.
+        for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"):
+            e.pop(k, None)
+        e.update(TERM="xterm-256color", COLUMNS=str(COLUMNS), LINES=str(ROWS))
         proc = subprocess.Popen([cli, "setup-token"], stdin=slave, stdout=slave, stderr=slave, env=e,
                                 start_new_session=True, close_fds=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     except Exception as ex:  # noqa: BLE001
-        os.close(master)
-        os.close(slave)
-        with _lock:
-            if _S["claim"] is claim:
-                _S.update(claim=None, who="", born=0.0)
-        return {"ok": False, "error": f"{type(ex).__name__}: {ex}"}
+        err = ex
+    finally:
+        if proc is None:
+            for fd in (master, slave):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+            with _lock:
+                if _S["claim"] is claim:
+                    _S.update(claim=None, who="", born=0.0)
+    if proc is None:
+        return {"ok": False, "error": f"{type(err).__name__}: {err}"}
     os.close(slave)
     with _lock:
         raced = _S["claim"] is not claim          # stopped or taken over while launching: this one gives way
