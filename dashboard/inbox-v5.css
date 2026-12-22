@@ -576,6 +576,9 @@
 .kn-ph { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--hairline); }
 .kn-ph h3 { margin: 0; font-size: 20px; flex: 1 1 200px; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .kn-ph h3 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A pack's part for the nick or Page (page-slots.js, 2026-12-22): no box at all while empty. */
+.kn-slot:empty { display: none; }
+.kn-slot { padding: 12px 16px; border-bottom: 1px solid var(--hairline); }
 .kn-back { display: none; }
 .kn-assign { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .kn-assign label { color: var(--text2); }

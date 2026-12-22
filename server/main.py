@@ -204,6 +204,8 @@ import invites           # one-time links for an account to set its own password
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
+import account_agents       # 2026-12-22: agents and workflows of an account (the agent question)
+import channel_holder       # 2026-12-22: a channel account handed to one person (the plugin's holder call)
 import account_background   # C7: background work of an account, run in its own confined lane
 import user_prefs        # each account's own menu order, voice, default brain and main model (2026-12-15)
 import channel_links     # D6: an account's own private Telegram or Zalo chat with the owner's bots
@@ -25801,6 +25803,14 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
         writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
         sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
             build_system_prompt, root, lang=lang, session_id=conv_sid, personal=False)
+        # 2026-12-22: a chat opened with a partner (session channel `member-agent:<slug>`) answers as that partner while the
+        # account may "use" it (account_agents.py, asked at every turn); refused, the turn does not run.
+        partner = await asyncio.to_thread(_member_partner, uid, conv_sid, root)
+        if partner is None:
+            text_out = member_chat.partner_refused()
+            return text_out, text_out, "", []
+        if partner:
+            sysprompt += "\n\n" + partner
         msgs = await asyncio.to_thread(store.get_messages, conv_sid)
         if msgs and msgs[-1].get("id") == user_mid:
             msgs = msgs[:-1]
@@ -25843,6 +25853,26 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
             except Exception:  # noqa: BLE001
                 pass
         turn_context.reset(token)
+
+
+def _member_partner(uid, conv_sid, root):
+    """The partner block of an account's chat: "" for a plain chat, None when the chat is a partner's that the account
+    may no longer use (or that is gone). Asked at every turn (account_agents.py, 2026-12-22)."""
+    try:
+        row = get_store().get_session(conv_sid) or {}
+        persona = workflow_chat.persona_cua_phien(row)
+        if not persona:
+            return ""
+        # Only the account's own partner channel (workflow_chat.MEMBER_AGENT_PREFIX): a chat on the owner's
+        # `agent:<slug>` or a workflow's channel never runs as a partner for an account.
+        if persona[0] != workflow_chat.MEMBER_AGENT:
+            return None
+        if not account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, persona[1]):
+            return None
+        return account_agents.persona_block(root, persona[1], uid) or None
+    except Exception as e:  # noqa: BLE001 - in doubt, the turn does not run as the partner
+        print(f"[member partner] {type(e).__name__}: {e}", file=sys.stderr)
+        return None
 
 
 async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg) -> None:
@@ -25954,6 +25984,14 @@ async def _member_message(principal, payload, reply) -> None:
                                               api_model, mcfg))
     _MEMBER_RUNNING[conv_sid]["task"] = task
     task.add_done_callback(lambda _t, sid=conv_sid: _MEMBER_RUNNING.pop(sid, None))
+
+
+@app.get("/ui/page-slots")
+def ui_page_slots():
+    """The pack scripts that draw a part of a core page (page_slots.py, 2026-12-22): [{"slot", "plugin", "src"}]. An
+    owner route: the slots so far are on the owner's pages."""
+    import page_slots
+    return {"ok": True, "slots": page_slots.listing()}
 
 
 @app.get("/ui/plugin-menu")
@@ -26187,19 +26225,208 @@ async def me_sessions_new(request: Request):
     root, why = await asyncio.to_thread(_member_brain, uid, want)
     if why:
         return JSONResponse({"ok": False, "error": why}, status_code=403)
+    # 2026-12-22: {"agent": <slug>} opens a chat with that partner, while the account may "use" it (account_agents.py).
+    agent = body.get("agent")
+    if agent not in (None, ""):
+        if not (isinstance(agent, str) and account_agents.slug_ok(agent)):
+            return JSONResponse({"ok": False, "error": "bad agent"}, status_code=400)
+        ok = await asyncio.to_thread(
+            lambda: account_agents.agent_file(root, agent, uid) is not None
+            and account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, agent))
+        if not ok:
+            return _member_not_found()
+    channel = f"{workflow_chat.MEMBER_AGENT_PREFIX}{agent}" if agent else "web"
 
     def _make():
         store = get_store()
         key = _brain_key(root)
-        page = store.user_sessions_page(uid, brain=[key], limit=20)
-        for s in page["sessions"]:
-            if not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING:
-                return s["id"], True
-        return store.create_session(brain=key, engine="", channel="web", user_id=uid), False
+        if not agent:
+            page = store.user_sessions_page(uid, brain=[key], limit=20)
+            for s in page["sessions"]:
+                if (not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING
+                        and not workflow_chat.persona_cua_phien(s)):
+                    return s["id"], True
+        return store.create_session(brain=key, engine="", channel=channel, user_id=uid), False
 
     sid, reused = await asyncio.to_thread(_make)
     view = await asyncio.to_thread(_member_brain_view, uid, _brain_key(root))
     return {"ok": True, "id": sid, "reused": reused, **view}
+
+
+@app.get("/me/agents")
+def me_agents(request: Request, brain: str = Query("")):
+    """The partners and workflows of one brain the signed-in account may use (the agent question "use",
+    account_agents.py, 2026-12-22): {"brain", "brain_ui", "agents": [{slug, name, role, edit, delete}], "workflows":
+    [...]}. `brain` left out: its own default. A brain it may not open answers 403; the owner gets 400."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid = who.user_id
+    want = str(brain or "").strip()[:400] or _member_default_brain(uid)
+    root, why = _member_brain(uid, want)
+    if why:
+        return JSONResponse({"ok": False, "error": why}, status_code=403)
+    out = account_agents.items(uid, root)
+    return {"ok": True, **out, **_member_brain_view(uid, _brain_key(root))}
+
+
+@app.post("/me/agents/delete")
+async def me_agents_delete(request: Request):
+    """Delete one partner or workflow of a brain (JSON {"brain", "what": "agent" | "workflow", "slug"}), when the
+    agent question says "delete" (account_agents.delete_item). Not allowed or not there: 404."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    body = await _small_json(request)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    uid = who.user_id
+    want = str(body.get("brain") or "").strip()[:400] or await asyncio.to_thread(_member_default_brain, uid)
+    root, why = await asyncio.to_thread(_member_brain, uid, want)
+    if why:
+        return _member_not_found()
+    code = await asyncio.to_thread(account_agents.delete_item, uid, root, str(body.get("what") or ""),
+                                   str(body.get("slug") or ""))
+    if code == "bad_request":
+        return JSONResponse({"ok": False, "error": "bad request"}, status_code=400)
+    if code:
+        return _member_not_found()
+    return {"ok": True}
+
+
+@app.get("/me/channel-bots")
+def me_channel_bots(request: Request):
+    """The bots of the channel accounts handed to the signed-in account (channel_holder.py, 2026-12-22): each with
+    only the settings it may change, plus the partners of the bot's brain it may pick (`agents`)."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid = who.user_id
+    # One request asks the provider each question once (account_agents.Asker): a bot list of many bots on one brain
+    # reads its partner list once, and each channel account is asked once.
+    asker = account_agents.Asker(uid)
+    bots = channel_holder.bots_of(uid)
+    lists: dict = {}
+    for b in bots:
+        try:
+            root = str(_brain_root(b.get("brain") or "brain"))
+            if root not in lists:
+                # Only partners in the brain itself (approved or the owner's): a draft never answers customers.
+                lists[root] = [{"slug": a["slug"], "name": a["name"]}
+                               for a in account_agents.items(uid, root, drafts=False, asker=asker)["agents"]]
+            b["agents"] = list(lists[root])
+        except Exception:  # noqa: BLE001 - no partner list: the current one stays
+            b["agents"] = []
+        b.pop("brain", None)
+    return {"ok": True, "bots": bots}
+
+
+# ---- what accounts made: drafts the owner approves, and what they deleted (account_agents.py, 2026-12-22) ----
+
+@app.get("/account-items")
+def account_items_view(brain: str = Query("brain")):
+    """The owner's view of one brain's partners and workflows made by accounts: {"pending": drafts waiting for the
+    owner, each with its text and hash, "trash": what accounts deleted, kept TRASH_DAYS days}."""
+    root = _brain_root(brain)
+    name = account_agents.brain_name(root)
+    if not name:
+        return {"ok": True, "pending": [], "trash": []}
+    return {"ok": True, "pending": account_agents.pending(name, root), "trash": account_agents.trash_list(name)}
+
+
+@app.post("/account-items/approve")
+async def account_items_approve(request: Request):
+    """Approve one draft (JSON {"brain", "what", "slug", "hash"}): the draft whose hash the owner saw goes into the
+    brain. A draft changed meanwhile is refused (409), so the owner approves exactly what it read."""
+    body = await _small_json(request, limit=4096)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    root = _brain_root(str(body.get("brain") or "brain"))
+    name = await asyncio.to_thread(account_agents.brain_name, root)
+    code = await asyncio.to_thread(account_agents.approve, name, root, str(body.get("what") or ""),
+                                   str(body.get("slug") or ""), str(body.get("hash") or ""))
+    if code:
+        text = {"changed": ("Bản nháp vừa đổi. Xem lại rồi duyệt.", "The draft just changed. Read it again, then "
+                            "approve."),
+                "taken": ("Brain đã có một mục cùng tên của bạn.", "The brain already has your own item of this name."),
+                "shadow": ("Brain chính đã có mục cùng tên.", "The main brain already has an item of this name.")
+                }.get(code, ("Không còn bản nháp này.", "This draft is gone."))
+        return JSONResponse({"ok": False, "code": code, "error": localefmt.chu(*text)},
+                            status_code=404 if code == "not_found" else 409)
+    return {"ok": True}
+
+
+@app.post("/account-items/restore")
+async def account_items_restore(request: Request):
+    """Put back an item an account deleted (JSON {"brain", "id"})."""
+    body = await _small_json(request)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    root = _brain_root(str(body.get("brain") or "brain"))
+    name = await asyncio.to_thread(account_agents.brain_name, root)
+    code = await asyncio.to_thread(account_agents.restore, name, root, str(body.get("id") or ""))
+    if code:
+        text = ("Đã có một mục cùng tên.", "An item of this name is there already.") if code == "taken" else \
+            ("Không còn mục này.", "This item is gone.")
+        return JSONResponse({"ok": False, "code": code, "error": localefmt.chu(*text)},
+                            status_code=404 if code == "not_found" else 409)
+    return {"ok": True}
+
+
+@app.post("/me/channel-bots/{bot_id}")
+async def me_channel_bot_update(bot_id: str, request: Request):
+    """Change a bot of a channel account handed to the signed-in account: JSON with only channel_holder.MEMBER_FIELDS
+    (anything else refuses the whole patch). Every channel account of the bot must be handed to it (the
+    channel_account question "manage"); a new partner must be one of the bot's brain it may "use". Not its bot: 404."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    body = await _small_json(request)
+    patch = channel_holder.clean_patch(body)
+    if patch is None:
+        return JSONResponse({"ok": False, "error": "bad request"}, status_code=400)
+    uid = who.user_id
+    bot = await asyncio.to_thread(chatbot_store.get_bot, bot_id)
+    if not bot or not await asyncio.to_thread(channel_holder.may_edit, uid, bot):
+        return _member_not_found()
+    if "agent_slug" in patch:
+        slug = patch["agent_slug"]
+        root = _brain_root(str((bot.get("agent") or {}).get("brain") or bot.get("brain") or "brain"))
+        # A partner in the brain only (approved or the owner's), never a draft, read as this account reads it.
+        ok = isinstance(slug, str) and account_agents.slug_ok(slug) and await asyncio.to_thread(
+            lambda: account_agents.agent_file(root, slug, uid, drafts=False) is not None
+            and account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, slug))
+        if not ok:
+            return JSONResponse({"ok": False, "error": localefmt.chu("Bạn chưa dùng được cộng sự này.",
+                                                                    "You cannot use this partner.")}, status_code=403)
+    enabled = patch.pop("enabled", None)
+    if patch:
+        ok, err = await asyncio.to_thread(chatbot_store.update_bot, bot_id, patch)
+        if not ok:
+            return JSONResponse({"ok": False, "error": err}, status_code=400)
+    if enabled is not None:
+        on = enabled is True or str(enabled).strip().lower() in ("1", "true", "on")
+        ok, err = await asyncio.to_thread(chatbot_store.set_enabled, bot_id, on)
+        if not ok:
+            return JSONResponse({"ok": False, "error": err}, status_code=400)
+        if on:
+            started, why = chatbot_runtime.start_bot(bot_id)
+            if not started:
+                await asyncio.to_thread(chatbot_store.set_enabled, bot_id, False)
+                return JSONResponse({"ok": False, "error": why}, status_code=400)
+        else:
+            chatbot_runtime.stop_bot(bot_id)
+            chatbot_runtime.start_filing(bot_id)
+    elif bot_id in chatbot_runtime._RUNNING:
+        chatbot_runtime.start_bot(bot_id)
+    try:
+        import security_log
+        security_log.record("bot_edited_by_account", user=uid,
+                            detail=f"{bot_id}: {', '.join(sorted(list(patch) + (['enabled'] if enabled is not None else [])))}",
+                            source="me/channel-bots")
+    except Exception as e:  # noqa: BLE001
+        print(f"[me/channel-bots] log: {type(e).__name__}: {e}", file=sys.stderr)
+    return {"ok": True}
 
 
 @app.get("/me/sessions/{session_id}")

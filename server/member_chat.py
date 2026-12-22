@@ -141,6 +141,12 @@ def closed() -> str:
                          "This account cannot chat right now. Ask the owner to check your access.")
 
 
+def partner_refused() -> str:
+    """The answer of a chat with a partner the account may no longer use, or that is gone (2026-12-22)."""
+    return localefmt.chu("Bạn không còn dùng được cộng sự này. Mở cuộc chat mới, hoặc nhờ chủ máy cấp lại quyền.",
+                         "You can no longer use this partner. Start a new chat, or ask the owner for access again.")
+
+
 def failed() -> str:
     """What the account reads when the engine gave no answer. The engine's own error goes to the server log only: it
     can name the owner's keys, plans and settings."""

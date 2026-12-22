@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.787.0] - 2026-12-23
+### Thêm mới
+- **Tài khoản dùng được cộng sự và quy trình.** Khi gói Javis Business cho phép, người trong nhóm trò chuyện với cộng sự, giao việc cho cộng sự, xem lịch sử quy trình, và tạo, sửa, xoá cộng sự của chính mình. Không có gói, mọi thứ như cũ.
+- **Chủ duyệt cộng sự do người khác viết.** Cộng sự người trong nhóm viết là bản nháp, chưa chạy ở đâu của chủ. Trang Cộng sự có nút Duyệt để đọc rồi đưa vào brain, và nút Khôi phục cho mục họ đã xoá.
+- **Giao một kênh cho một người.** Người phụ trách sửa được bot của kênh đó ngay ở trang Tài khoản và nhận báo khi khách cần người, cùng lúc với chủ máy. Bấm vào báo là mở đúng cuộc chat.
+- **Chỗ cho gói vẽ trên trang Chatbot.** Thẻ Kênh có một ô để gói cài thêm hiện người phụ trách.
+
 ## [0.786.4] - 2026-12-23
 ### Bảo mật
 - **Bot trả lời khách chỉ làm việc với tài liệu của cửa hàng và của đúng cuộc trò chuyện đó.** Trí nhớ, cộng sự, quy trình, việc và lịch hẹn của bạn, cùng file và ảnh khách khác gửi đều là của riêng bạn. Bot ở mức Toàn quyền giữ nguyên như cũ.
