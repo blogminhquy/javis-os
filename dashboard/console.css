@@ -5720,6 +5720,47 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   body:not(.kb-open) .chat-hello::before, body:not(.kb-open) .chat-hello::after, body:not(.kb-open) .chat-hello img { display: none; }
 }
 
+/* What accounts made (workspace.js, 2026-12-22): drafts the owner approves and items to restore. docs/dev/design-style.md:
+   body 17px, nothing under 16px, buttons 48px on one line, a popup centered on a wide screen and a sheet on a phone. */
+.ws-acc { margin: 6px 0 10px; padding: 12px; border: 1px solid var(--accent-line); background: var(--accent-wash);
+  border-radius: 16px; display: flex; flex-direction: column; gap: 8px; font-size: 17px; }
+.ws-acc[hidden] { display: none; }
+.ws-acc-h { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
+.ws-acc-h span { flex: 1; min-width: 0; }
+.ws-acc-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ws-acc-ic { flex: none; display: inline-flex; color: var(--accent-ink); }
+.ws-acc-ic svg { width: 20px; height: 20px; }
+.ws-acc-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ws-acc-tx b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-acc-tx small, .ws-acc-who { font-size: 16px; color: var(--text2); overflow-wrap: anywhere; }
+.ws-acc-btn { flex: none; min-height: 48px; padding: 0 16px; border-radius: 14px; font: inherit; font-size: 17px;
+  font-weight: 600; white-space: nowrap; cursor: pointer; background: var(--btn-fill); color: var(--text);
+  border: 1px solid var(--btn-line); }
+.ws-acc-btn.pri { background: var(--accent-solid); color: var(--on-accent); border-color: transparent; }
+.ws-acc-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ws-acc-btn:focus-visible, .ws-acc-x:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ws-acc-bg { position: fixed; inset: 0; z-index: 1200; background: rgba(0, 0, 0, .4); display: flex;
+  align-items: center; justify-content: center; padding: 16px; }
+.ws-acc-pop { width: min(560px, 100%); max-height: min(80vh, 720px); display: flex; flex-direction: column; gap: 10px;
+  background: var(--bg2); color: var(--text); border-radius: 20px; padding: 16px; font-size: 17px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+.ws-acc-pop-h { display: flex; align-items: center; gap: 10px; }
+.ws-acc-pop-h b { flex: 1; min-width: 0; font-size: 18px; overflow-wrap: anywhere; }
+.ws-acc-x { flex: none; width: 48px; height: 48px; border-radius: 14px; border: 0; background: transparent;
+  color: var(--text2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.ws-acc-text { flex: 1; min-height: 120px; overflow: auto; margin: 0; padding: 12px; border-radius: 12px;
+  background: var(--bg); border: 1px solid var(--border); font: inherit; font-size: 16px; white-space: pre-wrap;
+  overflow-wrap: anywhere; }
+.ws-acc-err { color: var(--danger-ink); font-size: 16px; }
+.ws-acc-err:empty { display: none; }
+.ws-acc-pair { display: flex; gap: 10px; }
+.ws-acc-pair .ws-acc-btn { flex: 1; }
+@media (max-width: 600px) {
+  .ws-acc-bg { align-items: flex-end; padding: 0; }
+  .ws-acc-pop { width: 100%; max-height: 88vh; border-radius: 20px 20px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
+.wspage.ws-mini .ws-acc { display: none; }
+
 /* ===== The same scene behind the other empty starting screens (2026-12-13) =====
    Owner: every empty starting screen gets the backdrop, not only a new chat. Where:
    - Partners: the chat with a partner or a workflow before its first message;
@@ -5761,3 +5802,4 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
   .ht-wrap .ht-thread:has(> .ht-thread-empty) { background: none; }
 }
+

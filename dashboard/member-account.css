@@ -127,3 +127,4 @@
 .mg-pick select { min-height: 48px; width: 100%; font: inherit; font-size: 17px; color: var(--text); background: var(--btn-fill);
   border: 1px solid var(--btn-line); border-radius: 12px; padding: 0 12px; }
 .mg-pick select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mg-wait { color: var(--accent-ink); font-weight: 600; }
