@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.786.2] - 2026-12-22
+### Sửa lỗi
+- **Bộ não trên 2.000 note không còn bị hiểu nhầm là đã đầy.** Trước đây đồ thị dừng đọc ở note thứ 2.000 nên ô chọn bộ não ghi "2000+" và dòng thống kê đứng mãi ở 2000. Giờ Javis đọc và đếm đủ mọi note, con số hiện ra là số thật.
+- **Note nằm sau mốc 2.000 không còn mất khỏi đồ thị cùng các liên kết của nó.** Khi bộ não có hơn 2.000 note, hình vẽ lấy 2.000 note nhiều liên kết nhất thay vì 2.000 note đầu theo thứ tự thư mục, và dòng thống kê ghi rõ, ví dụ "5025 Node · 14692 Link · đang vẽ 2000".
+
 ## [0.786.1] - 2026-12-22
 ### Sửa lỗi
 - **Công tắc Auto ở trang Cộng sự đổi ngay khi lưu xong.** Trước đây máy chủ đã lưu nhưng công tắc vẫn hiện trạng thái cũ, chờ tải lại cả danh sách mới đổi. Máy chủ chậm thì chờ vài giây, lượt tải lại hỏng thì công tắc đứng yên như chưa bấm.
