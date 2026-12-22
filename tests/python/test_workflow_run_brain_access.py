@@ -10,7 +10,10 @@ Contract (system/plugins/javis-workflow/plugin.py):
 3. No provider installed (D12): an account reads nothing, its own Sub Brain included. A turn stamped with nobody reads
    nothing.
 4. The owner (and a turn that names no account) is unchanged: every run by id, every brain's list.
-5. The outer wall stays: plugins_host refuses the tool to an account at the call.
+5. The outer wall stays: plugins_host refuses the tool to an account at the call unless its turn may use the
+   workflows of the turn's brain (account_agents.workflow_tool_open, 2026-12-22).
+6. Since 2026-12-22 a run is shown to an account only when it may also "use" workflows of the run's brain (the agent
+   question, account_agents.py): a provider that did not declare "agent" shows it nothing.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -58,7 +61,12 @@ LANB = Path(own_sub_brain.create("lan", "Shop")["path"])
 GRANT = {("minh", "Shop")}
 
 
+WF_USE = {("minh", "Shop")}
+
+
 def provider(q):
+    if q.get("kind") == "agent":
+        return q.get("what") == "workflow" and q.get("action") == "use" and (q.get("user_id"), q.get("brain")) in WF_USE
     if q.get("kind") in ("brain", "brain_write"):
         return (q.get("user_id"), q.get("brain")) in GRANT
     return q.get("kind") in ("route", "socket", "channel")
@@ -129,7 +137,7 @@ def not_found_like(out, rid):
     return out.startswith("ERROR") and out.replace(rid, missing) == ref and not any(m in out for m in MARKS)
 
 
-access.set_provider(provider, "test-wfrun")
+access.set_provider(provider, "test-wfrun", kinds=["agent"])
 
 # ---- 1. an account and a brain it may not open ----
 out = show("minh", SHOP, R_OTHER)
@@ -162,6 +170,18 @@ check("2. the grant taken back: the next show reads as not found", not_found_lik
 out = runs("minh", SHOP)
 check("2. ... and the list is empty", R_SHOP not in out, out)
 GRANT.add(("minh", "Shop"))
+WF_USE.discard(("minh", "Shop"))
+out = show("minh", SHOP, R_SHOP)
+check("2. the brain open but workflow use taken back: not found", not_found_like(out, R_SHOP), out)
+WF_USE.add(("minh", "Shop"))
+access.clear_provider("test-wfrun")
+access.set_provider(provider, "test-wfrun")
+out = show("minh", SHOP, R_SHOP)
+check("2. a provider that did not declare the agent question: not found", not_found_like(out, R_SHOP), out)
+out = show("lan", LANB, R_LAN)
+check("2. ... its own Sub Brain included", not_found_like(out, R_LAN), out)
+access.clear_provider("test-wfrun")
+access.set_provider(provider, "test-wfrun", kinds=["agent"])
 
 # ---- 3. no provider, a turn stamped with nobody ----
 access.clear_provider("test-wfrun")
@@ -171,7 +191,7 @@ out = show("lan", LANB, R_LAN)
 check("3. ... its own Sub Brain included", not_found_like(out, R_LAN), out)
 out = show(identity.OWNER_ID, SHOP, R_OTHER)
 check("3. ... the owner still reads every run", "RESULT MARK-OTHER" in out, out)
-access.set_provider(provider, "test-wfrun")
+access.set_provider(provider, "test-wfrun", kinds=["agent"])
 nobody = identity.stamp_turn(turn_context.make("dashboard", session_id="s-x"), identity.NOBODY, str(SHOP))
 out = run_as(nobody, SHOP, {"op": "show", "id": R_SHOP})
 check("3. a turn stamped with nobody reads nothing", not_found_like(out, R_SHOP), out)
@@ -211,7 +231,9 @@ check("5. control: the owner's call goes through", "RESULT MARK-SHOP" in out, ou
 import mcp_hub  # noqa: E402
 check("6. javis_workflow is owner-only: hidden from a customer bot", "javis_workflow" in mcp_hub.OWNER_ONLY_TOOLS
       and "javis_workflow" in mcp_hub.hidden_tools(""))
-check("6. ... and from an account's turn", "javis_workflow" in mcp_hub.hidden_tools("lan"))
+import account_agents  # noqa: E402
+check("6. an account's turn gets it only under workflow use of the turn's brain (2026-12-22)",
+      "javis_workflow" in account_agents.TOOLS and not account_agents.workflow_tool_open("lan"))
 
 print("\nFAIL:" if _fails else "\nOK - workflow_run_brain_access", _fails or "")
 raise SystemExit(1 if _fails else 0)

@@ -53,11 +53,16 @@
     fresh.forEach(function (c) { seen[c.id] = true; });
     return fresh.concat(items.slice(fresh.length).filter(function (c) { return !seen[c.id]; }));
   }
+  // The conversation id of a holder's bell link ("me-inbox:<id>", channel_holder.LINK_PREFIX), 0 for anything else.
+  function linkConv(channel) {
+    var m = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(channel == null ? "" : channel));
+    return m ? parseInt(m[1], 10) : 0;
+  }
   // Does the answer of GET /me/customer-inbox give this account any inbox at all.
   function hasInbox(answer) { return !!(answer && answer.ok && answer.accounts && answer.accounts.length); }
 
   var api = { canReply: canReply, sideOf: sideOf, listUrl: listUrl, messagesUrl: messagesUrl, hasInbox: hasInbox,
-    senderLabel: senderLabel, mergeQuiet: mergeQuiet, POLL_MS: POLL_MS };
+    senderLabel: senderLabel, mergeQuiet: mergeQuiet, linkConv: linkConv, POLL_MS: POLL_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
@@ -128,6 +133,16 @@
     };
     loadList(false);
     S.timer = setInterval(tick, POLL_MS);
+    if (wantOpen) { var w = wantOpen; wantOpen = 0; openConv(w); }
+  }
+
+  // A bell notice opens one chat (notifications.js): on the page now, at once; else once the page is drawn.
+  var wantOpen = 0;
+  function openId(id) {
+    id = Number(id) || 0;
+    if (id <= 0) return;
+    if (alive()) { openConv(id); return; }
+    wantOpen = id;
   }
 
   function alive() { return !!(S && S.host && document.body.contains(S.host)); }
@@ -209,7 +224,7 @@
   }
 
   function openConv(id) {
-    S.open = id; S.conv = S.items.filter(function (c) { return c.id === id; })[0] || null;
+    S.open = id; S.conv = S.items.filter(function (c) { return c.id === id; })[0] || { id: id, name: "" };
     S.msgs = []; S.sendErr = "";
     var wrap = S.host.querySelector(".ht-wrap");
     if (wrap) wrap.classList.add("thread-on");
@@ -334,5 +349,5 @@
     loadList(true);
   }
 
-  root.JavisMemberInbox = Object.assign(api, { render: render });
+  root.JavisMemberInbox = Object.assign(api, { render: render, openId: openId });
 })(typeof window !== "undefined" ? window : null);
