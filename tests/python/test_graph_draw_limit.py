@@ -39,10 +39,11 @@ def test_a_brain_above_the_draw_limit_is_counted_whole_and_drawn_by_links(monkey
     # Folder order would put "a-logs" first: twelve notes without links. The linked notes sit in the last folder.
     for i in range(12):
         _note(b / "a-logs" / f"log-{i:02d}.md", "nothing linked", age_days=30 - i)   # log-11 is the newest
-    _note(b / "z-wiki" / "Hub.md", "[[One]] [[Two]] [[Three]]")
-    _note(b / "z-wiki" / "One.md", "[[Two]]")
-    _note(b / "z-wiki" / "Two.md", "text")
-    _note(b / "z-wiki" / "Three.md", "text")
+    # The linked notes are the OLDEST files, so only their links can put them on the picture.
+    _note(b / "z-wiki" / "Hub.md", "[[One]] [[Two]] [[Three]]", age_days=400)
+    _note(b / "z-wiki" / "One.md", "[[Two]]", age_days=401)
+    _note(b / "z-wiki" / "Two.md", "text", age_days=402)
+    _note(b / "z-wiki" / "Three.md", "text", age_days=403)
     data = G.build_graph([str(b)], include_orphans=True, max_nodes=6)
     ids = [n["id"] for n in data["nodes"]]
     assert set(ids) >= {"hub", "one", "two", "three"}            # every linked note is on the picture
@@ -57,6 +58,29 @@ def test_a_brain_above_the_draw_limit_is_counted_whole_and_drawn_by_links(monkey
     # The same brain gives the same picture every time.
     G._result_cache.clear()
     assert [n["id"] for n in G.build_graph([str(b)], include_orphans=True, max_nodes=6)["nodes"]] == ids
+
+
+def test_more_links_win_over_newer_and_equal_notes_go_by_name(monkeypatch, tmp_path):
+    _fresh(monkeypatch, tmp_path)
+    b = tmp_path / "brain"
+    # Three links, two links, one link: the limit cuts through them by links alone, newest file last in line.
+    _note(b / "Three.md", "[[P]] [[Q]] [[R]]", age_days=900)
+    _note(b / "Two.md", "[[P]] [[Q]]", age_days=800)
+    _note(b / "P.md", "x", age_days=700)          # linked from Three and Two
+    _note(b / "Q.md", "x", age_days=600)          # linked from Three and Two
+    _note(b / "R.md", "x", age_days=1)            # one link, and the newest of them all
+    got = [n["id"] for n in G.build_graph([str(b)], include_orphans=True, max_nodes=1)["nodes"]]
+    assert got == ["three"]
+    G._result_cache.clear()
+    assert {n["id"] for n in G.build_graph([str(b)], include_orphans=True, max_nodes=4)["nodes"]} == {"three", "two", "p", "q"}
+    # Same links, same second: the name decides, whatever order the folders are walked in.
+    c = tmp_path / "same"
+    at = time.time() - 5 * 86400
+    for folder, name in (("z", "alpha"), ("a", "delta"), ("m", "beta"), ("b", "gamma")):
+        _note(c / folder / f"{name}.md", "x")
+        os.utime(c / folder / f"{name}.md", (at, at))
+    G._result_cache.clear()
+    assert {n["id"] for n in G.build_graph([str(c)], include_orphans=True, max_nodes=2)["nodes"]} == {"alpha", "beta"}
 
 
 def test_links_to_notes_left_off_the_picture_are_still_counted(monkeypatch, tmp_path):
@@ -97,10 +121,10 @@ def test_more_than_two_thousand_notes_with_the_real_limits(monkeypatch, tmp_path
     total = G.DRAW_MAX + 300
     for i in range(total - 3):
         _note(b / "a-first" / f"n{i:05d}.md", "x")
-    # The folder the old cut never reached.
-    _note(b / "z-last" / "Late hub.md", "[[Late one]] [[Late two]]")
-    _note(b / "z-last" / "Late one.md", "x")
-    _note(b / "z-last" / "Late two.md", "x")
+    # The folder the old cut never reached, holding the oldest files of the brain.
+    _note(b / "z-last" / "Late hub.md", "[[Late one]] [[Late two]]", age_days=50)
+    _note(b / "z-last" / "Late one.md", "x", age_days=51)
+    _note(b / "z-last" / "Late two.md", "x", age_days=52)
     counts = G.graph_counts([str(b)])
     assert counts == {"nodes": total, "links": 2, "capped": False}
     etag, data = G.graph_with_etag([str(b)], include_orphans=True)
