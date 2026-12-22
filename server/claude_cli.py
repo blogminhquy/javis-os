@@ -1410,12 +1410,23 @@ def auth_login_ui_start(env: Optional[dict] = None, who: str = "", preempt: bool
         if _LOGIN["url"] or _LOGIN["done"] or _LOGIN["error"]:
             break
         time.sleep(0.2)
-    if _LOGIN.get("proc") is not proc:
-        return busy
-    if not (_LOGIN["url"] or _LOGIN["done"] or _LOGIN["error"]):
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is not proc:
+            return busy
+        got = {"ok": True, "url": _LOGIN["url"], "done": _LOGIN["done"], "error": _LOGIN["error"]}
+        failed = not (got["url"] or got["done"] or got["error"])
+        if failed:
+            # 2026-12-22: a start that failed stops its own process and frees the slot, so it never holds the slot
+            # for LOGIN_MAX_S with no one able to use or take it.
+            _LOGIN.update(proc=None, claim=None, who="", born=0.0, url="", done=False, error="", lines=[])
+    if failed:
+        try:
+            _kill_tree(proc)
+        except Exception:  # noqa: BLE001
+            pass
         return {"ok": False, "error": localefmt.chu("Không lấy được link đăng nhập (claude CLI không in URL).",
                                                     "Could not get the sign-in link (the claude CLI printed no URL).")}
-    return {"ok": True, "url": _LOGIN["url"], "done": _LOGIN["done"], "error": _LOGIN["error"]}
+    return got
 
 
 def auth_login_ui_poll(who=None) -> dict:

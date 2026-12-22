@@ -9006,6 +9006,7 @@ async def plan_account_login_start(request: Request):
     def failed(d):
         if _PLAN_LOGIN.get(aid) is entry:
             _PLAN_LOGIN.pop(aid, None)
+            _plan_login_kill(entry, aid)     # 2026-12-22: a process it launched never keeps the slot (only its own)
             _plan_login_drop_folder(entry, aid)
         return d
 
@@ -9203,7 +9204,7 @@ def grok_login_poll():
         # link, code and log are not this card's to show.
         return {"connected": bool(grok_cli.auth_status().get("connected")), "dang_cho": False, "url": "", "code": "",
                 "error": ""}
-    d = grok_cli.login_trang_thai()
+    d = grok_cli.login_trang_thai(None, "")    # "" = account 1's: checked again inside, under the slot lock
     if d.get("connected") and _GROK_MAIN_LOGIN_PENDING:
         _GROK_MAIN_LOGIN_PENDING = False
         _plan_main_signed_in("grok-cli")

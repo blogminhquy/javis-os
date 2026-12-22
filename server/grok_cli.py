@@ -724,7 +724,7 @@ def chan_doan() -> dict:
     ra = {"cli_path": find_grok_cli() or "", "home": str(home), "home_ton_tai": False,
           "files": [], "file_phien": "", "khoa_cap_cao": [], "co_token": False,
           "khoa_token": "", "xai_api_key": bool((os.environ.get("XAI_API_KEY") or "").strip()),
-          "nhat_ky": nhat_ky_dang_nhap()}
+          "nhat_ky": nhat_ky_cua("")}
     try:
         ra["home_ton_tai"] = home.is_dir()
     except Exception:
@@ -857,6 +857,18 @@ def nhat_ky_dang_nhap() -> list:
     return list(log) if log else []
 
 
+def nhat_ky_cua(who: str) -> list:
+    """The log of the sign-in `who` ("" for account 1 on the card): [] while the slot holds another sign-in's
+    `grok login`, running or ended, so a team member's link and code never show on someone else's screen
+    (2026-12-22)."""
+    with _LOGIN_LOCK:
+        if (_LOGIN.get("proc") is not None or _LOGIN.get("claim") is not None) \
+                and _LOGIN.get("who", "") != str(who or ""):
+            return []
+        log = _LOGIN.get("log")
+        return list(log) if log else []
+
+
 def _bat_url_code(dong: str) -> None:
     """Bóc link và mã từ một dòng CLI in ra. Cả hai đều 'thấy thì lấy', không đoán vị trí."""
     global _URL_RE
@@ -883,13 +895,25 @@ def _doc_luong(proc) -> None:
         return _LOGIN.get("proc") is proc
 
     def take(dong):
-        if mine():
-            _bat_url_code(dong)
-            _ghi_nhat_ky(dong)
-    _read_login_output(proc, mine, take)
+        with _LOGIN_LOCK:          # checked and written together: a sign-in that took the slot gets none of it
+            if mine():
+                _bat_url_code(dong)
+                _ghi_nhat_ky(dong)
+
+    def finish(ma):
+        with _LOGIN_LOCK:
+            if mine():
+                _LOGIN["ma_thoat"] = ma
+                _ghi_nhat_ky(f"[grok login kết thúc, mã thoát {ma}]")
+
+    def broke(e):
+        with _LOGIN_LOCK:
+            if mine():
+                _ghi_nhat_ky(f"[Javis đọc output lỗi] {type(e).__name__}: {e}")
+    _read_login_output(proc, mine, take, finish, broke)
 
 
-def _read_login_output(proc, mine, take) -> None:
+def _read_login_output(proc, mine, take, finish=None, broke=None) -> None:
     """Đọc stdout của tiến trình login, cắt dòng theo CẢ `\n` LẪN `\r`.
 
     Đọc từng ký tự chứ không `readline`: CLI loại này hay vẽ spinner bằng `\r` không xuống
@@ -912,13 +936,17 @@ def _read_login_output(proc, mine, take) -> None:
                     take(buf)
                     buf = ""
     except Exception as e:
-        if mine():
+        if broke is not None:
+            broke(e)
+        elif mine():
             _ghi_nhat_ky(f"[Javis đọc output lỗi] {type(e).__name__}: {e}")
     if buf.strip():
         take(buf)
     try:
         ma = proc.wait(timeout=5)
-        if mine():
+        if finish is not None:
+            finish(ma)
+        elif mine():
             _LOGIN["ma_thoat"] = ma
             _ghi_nhat_ky(f"[grok login kết thúc, mã thoát {ma}]")
     except Exception:
@@ -994,7 +1022,9 @@ def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool 
         return busy
     # Ghi luôn lệnh đã chạy: bản CLI không khai `--device-auth` thì Javis chạy `grok login`
     # trần, và hai đường đó hỏng theo hai kiểu khác nhau. Không ghi lại thì đoán mò.
-    _ghi_nhat_ky("[Javis chạy] " + " ".join(args[1:]))
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is proc:
+            _ghi_nhat_ky("[Javis chạy] " + " ".join(args[1:]))
     threading.Thread(target=_doc_luong, args=(proc,), name="javis-grok-login",
                      daemon=True).start()
     han = time.time() + cho_giay
@@ -1011,15 +1041,28 @@ def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool 
     if not _LOGIN["url"]:
         if proc.poll() is not None and auth_status(home).get("connected"):
             return {"ok": True, "xong": True, "url": "", "code": ""}
+        log = nhat_ky_cua(who)
+        # 2026-12-22: a start that failed stops its own process and frees the slot, so it never holds the slot for
+        # LOGIN_MAX_S with no one able to use or take it.
+        with _LOGIN_LOCK:
+            mine = _LOGIN.get("proc") is proc
+            if mine:
+                _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="", claim=None, born=0.0,
+                              log=None, ma_thoat=None)
+        if mine:
+            _giet(proc)
         return {"ok": False,
                 "error": localefmt.chu(
                     "Grok CLI không in ra link đăng nhập trong " f"{int(cho_giay)}s. "
                     "Thử chạy `grok login --device-auth` trong terminal của máy chủ.",
                     f"Grok CLI printed no sign-in link within {int(cho_giay)}s. "
                     "Try running `grok login --device-auth` in the server's terminal."),
-                "nhat_ky": nhat_ky_dang_nhap()}
-    return {"ok": True, "xong": False, "url": _LOGIN["url"], "code": _LOGIN["code"],
-            "nhat_ky": nhat_ky_dang_nhap()}
+                "nhat_ky": log}
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is not proc:
+            return busy
+        return {"ok": True, "xong": False, "url": _LOGIN["url"], "code": _LOGIN["code"],
+                "nhat_ky": list(_LOGIN.get("log") or [])}
 
 
 def login_trang_thai(home=None, who=None) -> dict:
@@ -1031,10 +1074,11 @@ def login_trang_thai(home=None, who=None) -> dict:
     """
     with _LOGIN_LOCK:
         proc = _LOGIN.get("proc")
-        other = who is not None and (proc is None or _LOGIN.get("who", "") != str(who or ""))
+        held = proc is not None or _LOGIN.get("claim") is not None
+        other = who is not None and held and _LOGIN.get("who", "") != str(who or "")
     if other:
-        # 2026-12-22: the slot holds another sign-in's `grok login` (or none): only the folder's own state, nothing of
-        # that sign-in's link, code or log.
+        # 2026-12-22: the slot holds another sign-in's `grok login`: only the folder's own state, nothing of that
+        # sign-in's link, code or log.
         d = auth_status(home)
         return {"connected": bool(d.get("connected")), "dang_cho": False, "url": "", "code": "",
                 "account": d.get("account", ""), "plan": d.get("plan", ""), "ma_thoat": None, "nhat_ky": [],
@@ -1055,13 +1099,14 @@ def login_trang_thai(home=None, who=None) -> dict:
             loi = localefmt.chu(f"`grok login` thoát với mã {ma}. ", f"`grok login` exited with code {ma}. ") + loi
         if cuoi:
             loi += localefmt.chu(" CLI nói: ", " CLI says: ") + cuoi[-1][:200]
-    out = {"connected": bool(d.get("connected")), "dang_cho": dang_chay,
-           "url": _LOGIN.get("url", ""), "code": _LOGIN.get("code", ""),
-           "account": d.get("account", ""), "plan": d.get("plan", ""),
-           "ma_thoat": _LOGIN.get("ma_thoat"), "nhat_ky": nhat_ky_dang_nhap(),
-           "error": loi}
-    if who is not None and _LOGIN.get("proc") is not proc:
-        out.update(dang_cho=False, url="", code="", ma_thoat=None, nhat_ky=[], error="")   # taken over meanwhile
+    with _LOGIN_LOCK:
+        out = {"connected": bool(d.get("connected")), "dang_cho": dang_chay,
+               "url": _LOGIN.get("url", ""), "code": _LOGIN.get("code", ""),
+               "account": d.get("account", ""), "plan": d.get("plan", ""),
+               "ma_thoat": _LOGIN.get("ma_thoat"), "nhat_ky": nhat_ky_dang_nhap(),
+               "error": loi}
+        if who is not None and _LOGIN.get("proc") is not proc:
+            out.update(dang_cho=False, url="", code="", ma_thoat=None, nhat_ky=[], error="")   # taken over meanwhile
     return out
 
 
