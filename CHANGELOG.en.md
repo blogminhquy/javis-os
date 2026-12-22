@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.788.0] - 2026-12-23
+### Added
+- **Hand over when a person leaves.** The Javis Business pack can see what that person holds (partners, workflows, loops, reminders, board jobs) and move it to someone else or to the owner. Loops are switched off, reminders paused, and board jobs wait for the receiver to read them before they run. An own Sub Brain can move to another person too.
+
 ## [0.787.0] - 2026-12-23
 ### Added
 - **Accounts can use partners and workflows.** When the Javis Business pack allows it, people chat with a partner, give it a task, read workflow history, and create, edit or delete partners of their own. Without the pack nothing changes.
