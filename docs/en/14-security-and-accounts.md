@@ -57,7 +57,7 @@ The safety principle is fail-closed: if the server listens on an address that is
 
 ### A. Creating the first admin account on a VPS or public server
 
-From this version a first install needs no activation code: whoever opens the Javis link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `JAVIS_ADMIN_PASSWORD`). If a stranger got there first, set `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; Javis resets the account to your password and signs every session out. A plain restart is not enough.
+From this version a first install needs no activation code: whoever opens the Javis link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `JAVIS_ADMIN_PASSWORD`). If a stranger got there first, set `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; Javis resets the account to your password and signs every session out. A plain restart is not enough. That person had full control of Javis, so on a fresh machine with no data yet the safest way is to delete its data (the volumes) and install again; on a machine that already holds data, go through the accounts, connections, plugins and scheduled work.
 
 **Way 1 - Set the admin through environment variables (recommended):**
 

@@ -515,6 +515,15 @@ class SlackBot(HangLuot):
             await self._send(client, chat, localefmt.chu(
                 "Bạn không có quyền dùng bot Javis này.", "You are not allowed to use this Javis bot."))
             return
+        thread = str(ev.get("thread_ts") or "")
+        if meta["chat_type"] != "private":
+            thread = thread or str(ev.get("ts") or "")
+        self._thread[chat] = thread or None
+        # The turn keeps ITS thread: `_thread[chat]` moves on as soon as someone writes in
+        # another thread of the same channel, and the answer must not follow it there.
+        meta["thread_ts"] = thread
+        if await self._refused(client, chat, meta):
+            return
         text = await self._inbound(client, self._strip_mention(ev.get("text")))
         # Slack claims every message that starts with "/" as a slash command and refuses it
         # ("not a valid command") before Javis ever sees it. So "!stop", "!new"... stand in for
@@ -526,13 +535,6 @@ class SlackBot(HangLuot):
             text = (text + "\n" + extra).strip() if extra else text
         if not text:
             return
-        thread = str(ev.get("thread_ts") or "")
-        if meta["chat_type"] != "private":
-            thread = thread or str(ev.get("ts") or "")
-        self._thread[chat] = thread or None
-        # The turn keeps ITS thread: `_thread[chat]` moves on as soon as someone writes in
-        # another thread of the same channel, and the answer must not follow it there.
-        meta["thread_ts"] = thread
         await self._dispatch(client, chat, text, meta)
 
     async def _report_group(self, meta, kind="thay_nhom"):

@@ -116,6 +116,24 @@ else:
     ra = ct.chay("printf 'a\\nb\\n' | wc -l", "s2", G)
     check("phiên khác có cwd riêng, pipe chạy được", ra.rstrip().endswith("2"))
 
+# ---- 2b. A session id is only ever the name of ONE folder of the terminal ----
+import coding_terminal as _ct  # noqa: E402
+_keep = Path(_TMP) / "keep.json"
+_keep.write_text("{}", encoding="utf-8")
+_other = _ct.thu_muc_phien("another-session")
+(_other / "env").write_text("x", encoding="utf-8")
+for _sid in ("..", ".", "...", "../..", "../keep.json", "a/../..", "/", "\\..", "", None, "x" * 200, _TMP):
+    _folder = _ct.THU_MUC / _ct._session_folder(_sid)
+    check(f"session id {str(_sid)[:20]!r}: a folder right under the terminal's own",
+          _folder.resolve().parent == _ct.THU_MUC.resolve() and _folder.resolve() != _ct.THU_MUC.resolve())
+    _ct.don_phien(_sid)
+check("deleting such a session removes nothing else", _keep.exists() and (_other / "env").exists())
+check("two real ids keep two folders", _ct._session_folder("a1b2-c3_d4") == "a1b2-c3_d4")
+check("no session id can name the folder of the turns with no session",
+      _ct._session_folder("") not in {_ct._session_folder(x) for x in ("no.session", "no_session", "no-session")})
+_ct.don_phien("another-session")
+check("a real session still loses its own folder", not _other.exists())
+
 # ---- 3. Ranh giới mã nguồn ----
 _src = (SERVER / "coding_terminal.py").read_text(encoding="utf-8")
 check("không thừa kế nguyên env máy chủ", "os.environ.copy()" not in _src and "env=os.environ" not in _src)
