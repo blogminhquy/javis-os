@@ -106,7 +106,7 @@ auth_json = plan_accounts.home("openai-oauth", OWNER_ACC) / "auth.json"
 auth_json.write_text('{"tokens": {"access_token": "owner-secret"}}', encoding="utf-8")
 
 _real_grok_start = grok_cli.login_start
-grok_cli.login_start = lambda cho_giay=30.0, home=None, who="": {"ok": True, "xong": False, "url": "u", "code": "c"}
+grok_cli.login_start = lambda cho_giay=30.0, home=None, who="", preempt=False, env=None: {"ok": True, "xong": False, "url": "u", "code": "c"}
 
 
 def pending_of(uid):
@@ -133,13 +133,13 @@ if not auth_json.exists():      # a core without the fix removed it: put it back
     auth_json.write_text('{"tokens": {"access_token": "owner-secret"}}', encoding="utf-8")
 
 # A start that fails leaves no pending sign-in and no folder behind.
-grok_cli.login_start = lambda cho_giay=30.0, home=None, who="": {"ok": False, "error": "no link"}
+grok_cli.login_start = lambda cho_giay=30.0, home=None, who="", preempt=False, env=None: {"ok": False, "error": "no link"}
 before = set(p.name for p in plan_accounts.root().iterdir())
 r = lan_c.post("/plan-accounts/login-start", json={"provider": "grok-cli"}).json()
 check("a failed start says so", r.get("ok") is False, r)
 check("a failed start leaves no pending sign-in", pending_of("lan") == [], pending_of("lan"))
 check("nor a folder", set(p.name for p in plan_accounts.root().iterdir()) == before)
-grok_cli.login_start = lambda cho_giay=30.0, home=None, who="": {"ok": True, "xong": False, "url": "u", "code": "c"}
+grok_cli.login_start = lambda cho_giay=30.0, home=None, who="", preempt=False, env=None: {"ok": True, "xong": False, "url": "u", "code": "c"}
 
 # ============================================================
 # Finding 8 (low): one live sign-in per person; old ones expire with their folder.

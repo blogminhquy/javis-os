@@ -308,8 +308,14 @@ try:
             return dict(answer)
         return f
     cu.ensure_for_signin = ensure({"ok": True, "updated": True, "from": "2.1.40", "to": "2.1.332"})
-    main.auth_login_ui_start = lambda env=None: calls.append(("login", env)) or {"ok": True, "url": "https://x/oauth/authorize?a"}
-    claude_setup_token.start = lambda cli, env=None, who="": calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
+    class _Alive:
+        def poll(self):
+            return None
+
+    # Like the real one, the fake takes the `claude auth login` slot for the sign-in `who` (2026-12-22).
+    main.auth_login_ui_start = lambda env=None, who="", preempt=False: calls.append(("login", env)) or claude_cli._LOGIN.update(
+        who=who, proc=_Alive(), claim=None, born=time.time()) or {"ok": True, "url": "https://x/oauth/authorize?a"}
+    claude_setup_token.start = lambda cli, env=None, who="", preempt=False: calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
     main._PROV_MODELS_CACHE["anthropic-cli"] = {"ids": ["old"]}
     d = main.claude_login_start()
     check("CANARY: the sign-in starts after the update and says it ran",
@@ -334,7 +340,8 @@ try:
     cu.ensure_for_signin = ensure({"ok": True, "version": "2.1.332"})
     check("an up-to-date CLI: no update note", "cli_updated" not in main.claude_login_start())
 
-    # Extra Claude accounts
+    # Extra Claude accounts. The card's own sign-in above is over: its process slot is free again.
+    claude_cli._LOGIN.update(proc=None, who="", claim=None, born=0.0)
     from fastapi.testclient import TestClient
     c = TestClient(main.app, base_url="http://127.0.0.1:8080")
     CLAUDE = "anthropic-cli"
