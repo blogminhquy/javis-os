@@ -57,10 +57,16 @@
       return { ok: r.ok && d && d.ok !== false, data: d || {} };
     } catch (e) { return { ok: false, data: {} }; }
   }
-  function cardHead(icon, title, info) {
+  // The explanation behind the closed (i): callers pass infoBody(t(key)) so the (i) rule test sees it wrapped.
+  function infoBody(text) {
+    var I = root.JavisInfo;
+    return I ? I.body(esc(text)) : "";
+  }
+
+  function cardHead(icon, title, body) {
     var I = root.JavisInfo;
     return '<div class="ma-card-h">' + ic(icon) + '<div class="ma-nm">' + esc(title) + "</div>" +
-      (I ? I.btn(t("info.more")) : "") + "</div>" + (I ? I.body(esc(info)) : "");
+      (I ? I.btn(t("info.more")) : "") + "</div>" + body;
   }
 
   // ---- partners ----
@@ -85,7 +91,7 @@
   function drawAgents() {
     if (!A.host) return;
     if (!A.rows.length) { A.host.innerHTML = ""; return; }
-    A.host.innerHTML = '<section class="ma-card mb-card mg-card">' + cardHead("users", t("mag.title"), t("mag.info")) +
+    A.host.innerHTML = '<section class="ma-card mb-card mg-card">' + cardHead("users", t("mag.title"), infoBody(t("mag.info"))) +
       '<div class="ma-rows">' + A.rows.map(agentRow).join("") + "</div></section>";
   }
   async function loadAgents() {
@@ -139,7 +145,7 @@
   function drawBots() {
     if (!B.host) return;
     if (!B.bots.length) { B.host.innerHTML = ""; return; }
-    B.host.innerHTML = '<section class="ma-card mb-card mg-card">' + cardHead("messages-square", t("mag.bots_title"), t("mag.bots_info")) +
+    B.host.innerHTML = '<section class="ma-card mb-card mg-card">' + cardHead("messages-square", t("mag.bots_title"), infoBody(t("mag.bots_info"))) +
       '<div class="ma-rows">' + B.bots.map(botRow).join("") + "</div></section>";
   }
   async function loadBots() {
