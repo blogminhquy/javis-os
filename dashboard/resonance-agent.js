@@ -301,7 +301,9 @@
 
   /* T0: bật hay tắt MỘT trợ lý từ dòng ở cột trái (hay danh sách thành viên nhóm). Không gửi session_id: trạng thái
      của phiên đang mở do bảng bên phải hỏi lại host. Chỉ trả ok khi server xác nhận; luôn phát sự kiện để mọi chỗ tải
-     lại TRẠNG THÁI THẬT, kể cả khi lỗi (409 agent cần xác nhận, rớt mạng). */
+     lại TRẠNG THÁI THẬT, kể cả khi lỗi (409 agent cần xác nhận, rớt mạng).
+     2026-12-22: `agent` is the assistant as the server answered it (also beside a refusal), so the caller can show
+     the saved state at once and need not wait for that reload. */
   function toggleAgent(slug, enabled) {
     function done(out) {
       try { window.dispatchEvent(new CustomEvent("javis:resonance-agents-changed")); } catch (e) {}
@@ -309,8 +311,9 @@
     }
     return postJson("/resonance/agents/toggle?brain=" + q(brain()), { slug: slug, enabled: !!enabled })
       .then(function (res) {
-        if (res.code === 200 && res.j && res.j.ok) return done({ ok: true, error: "" });
-        return done({ ok: false, error: String((res.j && res.j.error) || tw("resonance.failed")) });
+        var agent = (res.j && res.j.agent) || null;
+        if (res.code === 200 && res.j && res.j.ok) return done({ ok: true, error: "", agent: agent });
+        return done({ ok: false, error: String((res.j && res.j.error) || tw("resonance.failed")), agent: agent });
       }, function () { return done({ ok: false, error: tw("resonance.failed") }); });
   }
 
