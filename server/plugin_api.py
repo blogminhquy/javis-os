@@ -30,7 +30,7 @@ OLDEST = 1
 ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove",
                      "set_temporary_password", "must_change_password")
 # What a plugin may call on `ctx.own_sub_brains()` (own_sub_brain.py).
-OWN_SUB_BRAIN_FUNCTIONS = ("create", "find", "release", "release_account", "owner_of")
+OWN_SUB_BRAIN_FUNCTIONS = ("create", "find", "release", "release_account", "owner_of", "transfer")
 
 
 def required_api(manifest) -> int:

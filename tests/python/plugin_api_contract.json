@@ -22,6 +22,11 @@
    "reset=",
    "deliver="
   ],
+  "hand_over": [
+   "account_id",
+   "to=",
+   "kinds="
+  ],
   "invite_status": [
    "account_id"
   ],
@@ -38,6 +43,9 @@
    "fn"
   ],
   "own_sub_brains": [],
+  "owned_items": [
+   "account_id"
+  ],
   "register_channel_holder": [
    "holder"
   ],
@@ -317,6 +325,13 @@
   ],
   "owner_of": [
    "root"
+  ],
+  "transfer": [
+   "folder",
+   "to_user",
+   "brains_dir=",
+   "expected_from=",
+   "by="
   ]
  },
  "activity": {

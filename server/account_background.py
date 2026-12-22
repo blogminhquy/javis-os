@@ -481,7 +481,9 @@ def own_items(uid) -> dict:
         try:
             for t in tf.store.user_tasks(uid):
                 out["tasks"].append({"id": t["id"], "brain": t["brain_root"], "brain_name": _brain_label(t["brain_root"]),
-                                     "title": str(t.get("title") or "")[:160], "status": t.get("status") or ""})
+                                     "title": str(t.get("title") or "")[:160], "status": t.get("status") or "",
+                                     # handed over from someone who left (handover.py): it waits to be read
+                                     "handover": t.get("status") == "blocked" and t.get("block_kind") == "handover"})
         except Exception as e:  # noqa: BLE001
             print(f"[account_background] jobs of {uid}: {type(e).__name__}: {e}", file=sys.stderr)
     return out
@@ -601,6 +603,30 @@ async def switch_loop(uid, brain, slug, on: bool) -> dict:
             lf._update_state(root, lp["slug"], auto_paused_reason="", fail_streak=0)
         return {"ok": True, "enabled": bool(on)}
     return await asyncio.to_thread(go)
+
+
+async def release_task(uid, brain, tid) -> dict:
+    """A job handed to this account from someone who left (handover.py) was read: it goes back to what it was before,
+    once the hold check allows it. Only a handed-over job of this account."""
+    import asyncio
+    uid = identity.clean_user_id(uid)
+    tf = _FEATURES.get("tasks")
+    missing = {"ok": False, "code": "not_found", "error": localefmt.chu("Không thấy việc này.", "No such item.")}
+    if not uid or uid == identity.OWNER_ID or tf is None:
+        return missing
+    task = await asyncio.to_thread(tf.store.get_task, str(tid or ""))
+    if (not task or task.get("user_id") != uid or task.get("status") != "blocked"
+            or task.get("block_kind") != "handover" or _brain_label(task.get("brain_root") or "") != str(brain or "")):
+        return missing
+    why = await asyncio.to_thread(hold_reason, uid, "task", task.get("brain_root") or "")
+    if why:
+        return {"ok": False, "code": "held", "error": why}
+    status = await asyncio.to_thread(tf.store.release_handover, task["id"], uid)
+    if status is None:
+        return missing
+    if hasattr(tf, "wake"):
+        tf.wake()
+    return {"ok": True, "status": status}
 
 
 async def switch_reminder(uid, brain, rid, on: bool) -> dict:

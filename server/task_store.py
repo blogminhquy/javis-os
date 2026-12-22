@@ -38,6 +38,9 @@ TERMINAL_STATUS = {"done", "cancelled", "archived"}
 ACCEPTANCE_FAILED = "acceptance_failed"
 # How many times a failed check sends the job straight back to its worker before the owner sees it.
 ACCEPTANCE_AUTO_FIXES = 1
+# A job handed over from an account that was locked or left (handover.py, 2026-12-22): it waits for its receiver to
+# read it before it runs, whatever it was doing before (kept in `metadata.handover`).
+HANDOVER = "handover"
 ACTIVE_STATUS = {"triage", "todo", "ready", "running", "review", "blocked"}
 # Trạng thái của làn `team` (nhóm chat). Cố ý KHÔNG nằm trong VALID_STATUS: lệnh kéo thả
 # của bảng Việc (`move`) không thể đặt một việc Kanban vào làn nhóm hay ngược lại.
@@ -57,6 +60,9 @@ _TEAM_COLUMNS = (
     # The account a job belongs to when it is not the owner's (identity.py). Not `created_by`: that column says
     # whether a person or an agent queued the job. Empty is the owner, which is every job made before this column.
     ("user_id", "TEXT NOT NULL DEFAULT ''"),
+    # 2026-12-22 (handover.py): a running job of an account that was handed over moves when it stops, to this
+    # receiver ("owner" for the owner); empty when nothing waits.
+    ("handover_to", "TEXT NOT NULL DEFAULT ''"),
 )
 _TEAM_ORDER = "(team_prio IS NULL), team_prio, team_seq"
 
@@ -580,16 +586,162 @@ class TaskStore:
 
     def user_tasks(self, user_id: str, limit: int = 50) -> list[dict]:
         """C7: the latest jobs of one account (its `user_id`, never the owner's ""), not archived nor team jobs, newest
-        first: id, title, status, brain_root, created_at."""
+        first: id, title, status, brain_root, created_at, block_kind."""
         uid = identity.creator(user_id)
         if not uid:
             return []
         with self._lock:
             rows = self._db.execute(
-                """SELECT id, title, status, brain_root, created_at FROM tasks
+                """SELECT id, title, status, brain_root, created_at, block_kind FROM tasks
                    WHERE user_id=? AND lane<>'team' AND status<>'archived' ORDER BY created_at DESC LIMIT ?""",
                 (uid, max(1, min(200, int(limit))))).fetchall()
         return [dict(r) for r in rows]
+
+    # Jobs a handover moves (2026-12-22, handover.py): every unfinished job of the account. A running job moves when it
+    # stops (`handover_to`, settled by `_settle_handover`). Team jobs stay with their team.
+    HANDOVER_STATUSES = ("triage", "todo", "ready", "review", "blocked")
+    HANDOVER_REASON = "handed over: read it, then let it run"
+
+    def owned_tasks(self, user_id: str) -> list[dict]:
+        """Every unfinished job of one account, no limit, oldest first: {"id", "title", "status", "brain_root",
+        "pending"}. `pending` is True for a running job (it moves when it stops) and for one already marked to move."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return []
+        marks = ",".join("?" * len(self.HANDOVER_STATUSES))
+        with self._lock:
+            rows = self._db.execute(
+                f"""SELECT id, title, status, brain_root, handover_to FROM tasks
+                    WHERE user_id=? AND lane<>'team' AND status IN ({marks}, 'running') ORDER BY created_at""",
+                (uid, *self.HANDOVER_STATUSES)).fetchall()
+        return [{"id": r["id"], "title": r["title"], "status": r["status"], "brain_root": r["brain_root"],
+                 "pending": r["status"] == "running" or bool(r["handover_to"])} for r in rows]
+
+    def _move_row(self, row, dest: str, ts: float) -> str:
+        """Hand one job (a row with id, status, user_id, block_kind, block_reason, metadata_json) to `dest` ("" for
+        the owner) inside the caller's transaction. A job in review keeps its status (the receiver approves it);
+        every other one waits as blocked `handover` with what it was before kept in `metadata.handover`, so nothing
+        the account wrote runs with the receiver's rights unread. Its report chat is cleared. Returns the new status,
+        "" when the row changed under us."""
+        meta = _loads(row["metadata_json"], {})
+        meta = meta if isinstance(meta, dict) else {}
+        status = str(row["status"])
+        marks = ",".join("?" * len(self.HANDOVER_STATUSES))
+        if status == "review":
+            cur = self._db.execute(
+                f"""UPDATE tasks SET user_id=?, chat_id='', handover_to='', updated_at=?
+                    WHERE id=? AND user_id=? AND status IN ({marks})""",
+                (dest, ts, row["id"], row["user_id"], *self.HANDOVER_STATUSES))
+            new = "review"
+        else:
+            meta["handover"] = {"from": str(row["user_id"]), "to": dest or identity.OWNER_ID, "at": ts,
+                                "status": status, "block_kind": str(row["block_kind"] or ""),
+                                "block_reason": str(row["block_reason"] or "")[:2000]}
+            cur = self._db.execute(
+                f"""UPDATE tasks SET user_id=?, chat_id='', handover_to='', status='blocked', block_kind=?,
+                    block_reason=?, metadata_json=?, claimed_by='', claim_expires_at=0, updated_at=?
+                    WHERE id=? AND user_id=? AND status IN ({marks})""",
+                (dest, HANDOVER, self.HANDOVER_REASON, _json(meta), ts, row["id"], row["user_id"],
+                 *self.HANDOVER_STATUSES))
+            new = "blocked"
+        if not cur.rowcount:
+            return ""
+        self._event(row["id"], "handover", f"{row['user_id']} -> {dest or identity.OWNER_ID}",
+                    metadata={"from": str(row["user_id"]), "to": dest or identity.OWNER_ID, "was": status})
+        return new
+
+    def hand_over_user(self, user_id: str, to: str, ids=None) -> list[dict]:
+        """Move the unfinished jobs of one account (not team jobs) to `to`: another account, or "" for the owner. With
+        `ids`, only those. A running job is marked and moves when it stops (`pending`). Returns
+        [{"id", "title", "status", "brain_root", "pending"}]."""
+        uid = identity.creator(user_id)
+        dest = identity.creator(to) if to else ""
+        if not uid or uid == dest:
+            return []
+        want = None if ids is None else {str(x) for x in ids if isinstance(x, str) and x}
+        marks = ",".join("?" * len(self.HANDOVER_STATUSES))
+        moved = []
+        with self._lock:
+            self._tx()
+            try:
+                rows = self._db.execute(
+                    f"""SELECT id, title, status, brain_root, user_id, block_kind, block_reason, metadata_json
+                        FROM tasks WHERE user_id=? AND lane<>'team' AND status IN ({marks}, 'running')
+                        ORDER BY created_at""",
+                    (uid, *self.HANDOVER_STATUSES)).fetchall()
+                ts = now()
+                for r in rows:
+                    if want is not None and r["id"] not in want:
+                        continue
+                    if r["status"] == "running":
+                        cur = self._db.execute(
+                            """UPDATE tasks SET handover_to=?, chat_id='', updated_at=?
+                               WHERE id=? AND user_id=? AND status='running'""",
+                            (dest or identity.OWNER_ID, ts, r["id"], uid))
+                        if cur.rowcount:
+                            self._event(r["id"], "handover_pending", f"{uid} -> {dest or identity.OWNER_ID}",
+                                        metadata={"from": uid, "to": dest or identity.OWNER_ID})
+                            moved.append({"id": r["id"], "title": r["title"], "status": "running",
+                                          "brain_root": r["brain_root"], "pending": True})
+                        continue
+                    status = self._move_row(r, dest, ts)
+                    if status:
+                        moved.append({"id": r["id"], "title": r["title"], "status": status,
+                                      "brain_root": r["brain_root"], "pending": False})
+                self._db.commit()
+            except Exception:
+                self._db.rollback()
+                raise
+        return moved
+
+    def _settle_handover(self, task_id: str) -> None:
+        """Inside the caller's transaction, after a running job stopped: a job marked to move goes to its receiver
+        now (blocked `handover`, or kept in review). A finished one stays where it is; the mark is dropped."""
+        row = self._db.execute(
+            """SELECT id, status, user_id, handover_to, block_kind, block_reason, metadata_json FROM tasks
+               WHERE id=? AND handover_to<>''""", (task_id,)).fetchone()
+        if not row or row["status"] == "running":
+            return
+        if row["status"] not in self.HANDOVER_STATUSES:
+            self._db.execute("UPDATE tasks SET handover_to='' WHERE id=?", (task_id,))
+            return
+        to = str(row["handover_to"])
+        self._move_row(row, "" if to == identity.OWNER_ID else to, now())
+
+    def release_handover(self, task_id: str, user_id: str) -> Optional[str]:
+        """The receiver read a handed-over job and lets it go on: it returns to what it was before the handover (a
+        queued job queued again, a question waiting again). `user_id` must be the job's account ("" or "owner" for
+        the owner). Returns the new status, None when the job is not a handed-over job of that account."""
+        uid = identity.creator(user_id) if user_id else ""
+        with self._lock:
+            self._tx()
+            try:
+                row = self._db.execute(
+                    """SELECT metadata_json FROM tasks WHERE id=? AND user_id=? AND lane<>'team'
+                       AND status='blocked' AND block_kind=?""", (task_id, uid, HANDOVER)).fetchone()
+                if not row:
+                    self._db.rollback()
+                    return None
+                meta = _loads(row["metadata_json"], {})
+                meta = meta if isinstance(meta, dict) else {}
+                was = meta.pop("handover", None)
+                was = was if isinstance(was, dict) else {}
+                status = str(was.get("status") or "ready")
+                kind, reason = "", ""
+                if status == "blocked":
+                    kind, reason = str(was.get("block_kind") or ""), str(was.get("block_reason") or "")
+                if status not in ("triage", "todo", "ready", "blocked") or (status == "blocked" and not kind):
+                    status, kind, reason = "ready", "", ""
+                self._db.execute(
+                    """UPDATE tasks SET status=?, block_kind=?, block_reason=?, metadata_json=?, updated_at=?
+                       WHERE id=? AND user_id=? AND status='blocked' AND block_kind=?""",
+                    (status, kind, reason, _json(meta), now(), task_id, uid, HANDOVER))
+                self._event(task_id, "handover_read", f"read by {uid or identity.OWNER_ID}", metadata={"by": uid})
+                self._db.commit()
+                return status
+            except Exception:
+                self._db.rollback()
+                raise
 
     def user_counts(self, user_id: str) -> dict:
         """C7: how many jobs of one account are queued (triage, todo, ready) and running, every board."""
@@ -949,6 +1101,7 @@ class TaskStore:
                             (ts, run_id),
                         )
                     self._event(tid, "reclaimed", "server restarted", run_id)
+                    self._settle_handover(tid)
                 self._db.commit()
                 return len(rows)
             except Exception:
@@ -986,6 +1139,7 @@ class TaskStore:
                             (ts, run_id),
                         )
                     self._event(tid, "reclaimed", "worker heartbeat expired", run_id)
+                    self._settle_handover(tid)
                     reclaimed += 1
                 self._db.commit()
                 return reclaimed
@@ -1096,7 +1250,7 @@ class TaskStore:
 
     # 0.411.0: a stopped job only the owner can move on (a question, a permission, a result to approve), as opposed
     # to one Javis handles itself (technical hitch, usage limit). The Work page and the notices split on this.
-    OWNER_BLOCK_KINDS = ("needs_input", "capability", ACCEPTANCE_FAILED)
+    OWNER_BLOCK_KINDS = ("needs_input", "capability", ACCEPTANCE_FAILED, HANDOVER)
 
     @classmethod
     def waits_for_owner(cls, task: dict) -> bool:
@@ -1419,6 +1573,7 @@ class TaskStore:
                 self._event(
                     task_id, event_type, block_reason or error or status, run_id, metadata
                 )
+                self._settle_handover(task_id)
                 self._db.commit()
             except Exception:
                 self._db.rollback()
@@ -1483,6 +1638,7 @@ class TaskStore:
                 self._event(
                     task_id, "specified", f"capability={capability}", run_id, metadata
                 )
+                self._settle_handover(task_id)
                 self._db.commit()
             except Exception:
                 self._db.rollback()
@@ -1984,6 +2140,7 @@ class TaskStore:
                         (ts, reason, row["current_run_id"]),
                     )
                 self._event(task_id, "cancelled", reason, str(row["current_run_id"] or ""))
+                self._settle_handover(task_id)
                 self._db.commit()
                 return True
             except Exception:

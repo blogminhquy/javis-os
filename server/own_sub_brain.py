@@ -83,7 +83,8 @@ _hooks: dict = {"scaffold": None, "changed": None}
 class OwnSubBrainError(ValueError):
     """`code` says what was refused; the caller words it for the screen. One of: unknown_account, invalid (not a main
     brain folder name), missing (no such main brain), nested (that brain is a Sub Brain itself), private (that brain is
-    still another account's private Sub Brain, `claimed`, 2026-12-20), no_name (no folder name could be made)."""
+    still another account's private Sub Brain, `claimed`, 2026-12-20), no_name (no folder name could be made); for
+    `transfer` also not_found, not_own_sub_brain, unreadable, changed, same, has_one, main_brain."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -621,6 +622,66 @@ def release(root) -> bool:
         if had_record:
             _set_record(root, None)
         return True
+
+
+def transfer(folder, to_user, brains_dir=None, expected_from=None, by="") -> dict:
+    """Hand an own Sub Brain to another account (2026-12-22, for handover when a person leaves). `folder` is the brain
+    folder's name in BRAINS_DIR (or its path there). The folder must be a Sub Brain of the brain list claimed by an
+    account, valid, stale or released. The key and the record then name `to_user` (with its own `since`), a released
+    marker included.
+
+    An own Sub Brain shows its main brain to its owner (sub_brain.readable_parent), so the receiver must already be
+    allowed to open that main brain (access.brain_allowed, which also needs the account open). `expected_from`, when
+    given, is the account the caller saw holding it: a folder claimed by anyone else by now is refused. `by` names the
+    caller in the log line (ctx.own_sub_brains() fills it with the plugin's name).
+
+    Returns {"folder", "label", "parent", "path", "from", "to"}. Raises OwnSubBrainError: unknown_account (no such
+    `to_user`), not_found (no such folder), not_own_sub_brain (nobody's, or not a Sub Brain), unreadable (the claim
+    cannot be checked), changed (not held by `expected_from`), same (it already belongs to `to_user`), has_one
+    (`to_user` already has one there), main_brain (`to_user` may not open the main brain)."""
+    import access
+    import accounts
+    import identity
+    uid = identity.clean_user_id(to_user)
+    rec = accounts.get(uid) if uid and uid != identity.OWNER_ID else None
+    if not rec:
+        raise OwnSubBrainError("unknown_account")
+    base = _brains_dir(brains_dir)
+    name = Path(str(folder or "")).name
+    if not name or name.startswith(".") or name in (".", ".."):
+        raise OwnSubBrainError("not_found")
+    root = base / name
+    try:
+        if not root.is_dir():
+            raise OwnSubBrainError("not_found")
+    except OSError:
+        raise OwnSubBrainError("not_found") from None
+    with _lock:
+        was = claimed(root)
+        if was == UNREADABLE:
+            raise OwnSubBrainError("unreadable")
+        main = sub_brain.parent_root(root)
+        if not was or main is None:
+            raise OwnSubBrainError("not_own_sub_brain")
+        if expected_from is not None and was != identity.clean_user_id(expected_from):
+            raise OwnSubBrainError("changed")
+        if was == uid and owner_of(root) == uid:
+            raise OwnSubBrainError("same")
+        if any(x["folder"] != name for x in _find(uid, main.name, base)):
+            raise OwnSubBrainError("has_one")
+        if not access.brain_allowed(uid, main.name):
+            raise OwnSubBrainError("main_brain")
+        since = float(rec.get("created") or 0)
+        _write_key(root, {"id": uid, "since": since})
+        _set_record(root, {"id": uid, "since": since, "ino": _ino(root)})
+    forget()
+    try:
+        import security_log
+        security_log.record("sub_brain_transfer", user=was,
+                            detail=f"{name}: to={uid}" + (f" by {by}" if by else ""), source="own_sub_brain")
+    except Exception as e:  # noqa: BLE001 - the move is done; a full disk must not undo it
+        print(f"[own sub brain] cannot log the transfer of {name}: {type(e).__name__}: {e}", file=sys.stderr)
+    return {**_entry(root), "from": was, "to": uid}
 
 
 def _close(root, uid) -> bool:
