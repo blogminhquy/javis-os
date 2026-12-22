@@ -371,8 +371,9 @@
     // A bell notice may name a part of the page (2026-12-22, ctx.notify_owner): its #fragment, once.
     const want = window.JavisExtHash && window.JavisExtHash.id === id ? String(window.JavisExtHash.hash || "") : "";
     window.JavisExtHash = null;
-    const src = String(item.path || "").split("#")[0] + (/^#[^\s"'<>]{0,300}$/.test(want) ? want : "");
-    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(src) + '" title="' + esc(item.label) + '"></iframe>';
+    // The frame always loads the item's own page; only a fragment is added, and only to a path that has none.
+    const frag = /^#[^\s"'<>]{0,300}$/.test(want) && String(item.path || "").indexOf("#") < 0 ? want : "";
+    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + esc(frag) + '" title="' + esc(item.label) + '"></iframe>';
     const frame = el.querySelector("iframe");
     const passTheme = () => {
       try {
