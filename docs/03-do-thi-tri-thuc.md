@@ -135,15 +135,22 @@ Nếu kết nối theo dõi bị ngắt, Javis tự nối lại. Một lần qu�
 
 ## Đồ thị được dựng ra sao
 
-1. Javis quét tối đa 2.000 file `.md` trong nguồn đang chọn.
+1. Javis đọc mọi file `.md` trong nguồn đang chọn (tới 50.000 file).
 2. Mỗi file trở thành một node; tên node là tên file bỏ đuôi.
 3. Javis tìm wikilink `[[...]]`; mỗi liên kết tới một file khác trở thành một cạnh.
 4. Dạng `[[thư-mục/Tên|bí danh]]` được hỗ trợ; Javis lấy phần tên file để nối.
 5. Javis đếm note theo thư mục cha và chọn tối đa 8 thư mục lớn nhất làm nhãn.
 
+### Bộ não có hơn 2.000 note
+
+Bộ não không bị giới hạn ở 2.000 note. Mọi note vẫn được lưu, được tìm và được đếm đủ. Riêng hình vẽ thì chỉ vẽ 2.000 note có nhiều liên kết nhất, vì vẽ nhiều hơn làm màn hình giật trên máy yếu và điện thoại. Note bị để ngoài hình trước tiên là note chưa có liên kết nào.
+
+Lúc đó dòng thống kê ghi cả hai con số, ví dụ `5025 Node · 14692 Link · đang vẽ 2000`: hai số đầu là của cả bộ não, số cuối là số note đang nằm trên hình. Ô chọn bộ não cũng hiện số thật của từng bộ não.
+
 ## Sự cố thường gặp
 
 - **Đồ thị trống hoặc ít node**: kiểm tra brain đang chọn và xem nguồn có file `.md` hay không.
+- **Dòng thống kê có chữ “đang vẽ 2000”**: bộ não không đầy. Hình chỉ vẽ 2.000 note nhiều liên kết nhất, xem mục "Bộ não có hơn 2.000 note" ở trên.
 - **Không nạp được thư viện đồ thị**: tải lại trang. Thư viện nằm trên chính máy chủ Javis, nên lỗi thường do trang tải dở hoặc static file không được phục vụ.
 - **Dòng thống kê báo “Lỗi”**: nguồn ngoài có thể đã đổi đường dẫn hoặc không còn quyền đọc.
 - **Đồ thị đứng im**: kiểm tra xem bạn có đang ở trang khác, mở trình soạn, dùng màn hình hẹp hoặc đã tắt đồ thị trong Cài đặt không.

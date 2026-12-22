@@ -93,13 +93,15 @@ check("nằm trong try/catch riêng để không chặn phần quét nhãn tĩnh
 
 // ---- 3. Số note/liên kết ở thanh trên (app.graph_stats) cũng không được kẹt ở mã khoá ----
 // Cùng gốc: số liệu đồ thị về trước từ điển thì t() trả về chính khoá. Thấy trong lúc tái hiện.
-check("chỉ còn đúng hai chỗ ghi app.graph_stats vào graphStats: veGraphStats và bộ nghe i18n",
-  (APP.match(/graphStats\.textContent = window\.t\("app\.graph_stats"/g) || []).length === 2);
-check("veGraphStats nhớ số cuối", /function veGraphStats\(n, l\) \{\s*_graphStatsCuoi = \{ n: n, l: l \};/.test(APP));
+// 2026-12-22: the line has two wordings (whole brain drawn, or only part of it), chosen in one place, graphStatsText.
+check("chỉ còn đúng hai chỗ ghi số vào graphStats: veGraphStats và bộ nghe i18n, cùng qua graphStatsText",
+  (APP.match(/graphStats\.textContent = graphStatsText\(_graphStatsCuoi\)/g) || []).length === 2 &&
+  (APP.match(/window\.t\([^)]*"app\.graph_stats"/g) || []).length === 1);
+check("veGraphStats nhớ số cuối", /function veGraphStats\(n, l\) \{\s*_graphStatsCuoi = \{ n: n \+ _graphRest\.n, l: l \+ _graphRest\.l, drawn: /.test(APP));
 check("cả hai đường cập nhật (tải đồ thị, note mới sinh) đều đi qua veGraphStats",
   /veGraphStats\(stats\.total_notes, stats\.total_links\)/.test(APP) && /veGraphStats\(s\.nodes, s\.links\)/.test(APP));
 check("nghe javis:i18n để vẽ lại số đã nhớ",
-  /addEventListener\("javis:i18n", \(\) => \{\s*if \(_graphStatsCuoi\) graphStats\.textContent = window\.t\("app\.graph_stats", _graphStatsCuoi\);/.test(APP));
+  /addEventListener\("javis:i18n", \(\) => \{\s*if \(_graphStatsCuoi\) graphStats\.textContent = graphStatsText\(_graphStatsCuoi\);/.test(APP));
 check("tải đồ thị lỗi thì xoá số đã nhớ (chuỗi lỗi không bị vẽ đè khi từ điển về)",
   /catch \(e\) \{ _graphStatsCuoi = null; graphStats\.textContent = window\.t\("models\.err"\)/.test(APP));
 

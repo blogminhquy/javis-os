@@ -300,6 +300,8 @@ class JavisGraph {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || graphTw("graph.load_failed", { status: res.status }));
     const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    // The answer holds only part of the brain (the server's draw limit): see addOrUpdate.
+    this._partial = !!(data.stats && data.stats.trimmed > 0);
     this._catMap = null;                     // gán lại màu danh mục tươi cho mỗi lần nạp
     this._prep(nodes);
     window.__javisCatIdx = this._catMap;                    // danh mục → chỉ số
@@ -803,6 +805,10 @@ class JavisGraph {
     if (!this.graph || !node || !node.id) return { created: false };
     const d = this.graph.graphData();
     let n = d.nodes.find(x => x.id === node.id);
+    // A picture that holds part of the brain (2026-12-22): a note that already existed and is not on it was left off
+    // by the draw limit, and an edit does not bring it in. It is counted with the rest of the brain, so adding it here
+    // would count it twice; the next load ranks it again with its new links. A note just created always appears.
+    if (!n && !isNew && this._partial) return { created: false };
     if (!n) {
       n = { ...node };
       this._prep([n]);

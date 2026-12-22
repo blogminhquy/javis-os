@@ -3957,12 +3957,19 @@ const graphStats = document.getElementById("graphStats");
 // loads BEFORE the dictionary, t() then returns the bare key (`app.graph_stats`) and it would stay stuck there.
 // An error (models.err) is an already joined string, so it is not kept.
 let _graphStatsCuoi = null;
+// Notes and links the brain holds that the picture does not draw (2026-12-22): above the server's draw limit the
+// picture is the best-connected notes only, and the line then says the brain's real numbers plus how many are drawn.
+// `more`: the server's scan stopped at its guard, so the brain holds at least this many notes.
+let _graphRest = { n: 0, l: 0, more: false };
+function graphStatsText(v) {
+  return window.t(v.drawn ? "app.graph_stats_part" : "app.graph_stats", { n: v.n + (v.more ? "+" : ""), l: v.l, drawn: v.drawn });
+}
 function veGraphStats(n, l) {
-  _graphStatsCuoi = { n: n, l: l };
-  graphStats.textContent = window.t("app.graph_stats", { n: n, l: l });
+  _graphStatsCuoi = { n: n + _graphRest.n, l: l + _graphRest.l, drawn: _graphRest.n ? n : 0, more: _graphRest.more };
+  graphStats.textContent = graphStatsText(_graphStatsCuoi);
 }
 window.addEventListener("javis:i18n", () => {
-  if (_graphStatsCuoi) graphStats.textContent = window.t("app.graph_stats", _graphStatsCuoi);
+  if (_graphStatsCuoi) graphStats.textContent = graphStatsText(_graphStatsCuoi);
 });
 const graphSource = document.getElementById("graphSource");
 let javisGraph = null;
@@ -4104,6 +4111,8 @@ async function reloadGraph() {
   try {
     const data = await javisGraph.load(query);
     const stats = data.stats || {};
+    _graphRest = { n: Math.max(0, stats.trimmed || 0), l: Math.max(0, (stats.all_links || 0) - (stats.total_links || 0)),
+                   more: !!stats.scan_capped };
     veGraphStats(stats.total_notes, stats.total_links);
     renderConceptLabels(data.categories || [], stats.total_notes || 0);
   } catch (e) { _graphStatsCuoi = null; graphStats.textContent = window.t("models.err") + " " + e.message; }

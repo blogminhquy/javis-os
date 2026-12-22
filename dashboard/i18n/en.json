@@ -2385,6 +2385,7 @@
   "app.err_net": "Network error",
   "app.err_net_low": "network error",
   "app.graph_stats": "{n} Nodes · {l} Links",
+  "app.graph_stats_part": "{n} Nodes · {l} Links · drawing {drawn}",
   "app.vault_ok_missing": "The vault works, but it is missing: {miss}.",
   "app.vault_bad": "The vault structure is not right for Javis - missing: {miss}.",
   "app.creating": "Creating...",
