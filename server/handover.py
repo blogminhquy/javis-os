@@ -7,7 +7,7 @@ of an installed pack. Every move writes one security log line and leaves one not
 What an account owns, per kind (`owned` and `hand_over` read the same lists):
 - "agents", "workflows": agent and workflow files it created in a brain (account_agents.py keeps the author outside
   the brain, with the account's record `since`, so a later account with the same id owns none of them). Handing one
-  over changes the author only; the file stays where it is.
+  over changes the author only; the file, and a draft waiting for the owner's approval, stay where they are.
 - "loops": loops it made (the loop file's `account` key). Handed over, a loop is switched off and its report chats
   (`owner_chat`, `origin_chat`) are cleared: the receiver reads it and switches it on.
 - "reminders": its live reminders (`user_id`, `user_since`). Handed over, a reminder is paused with a reason and its
@@ -110,24 +110,13 @@ def _label(root) -> str:
 # ---- reading each store, the same way for listing and for moving ----
 
 def _authors(uid, what) -> list:
-    import accounts
+    """The items of one kind the account made (account_agents keeps the record outside the brain, with the account's
+    `since`), or _StoreError when the record cannot be read: a damaged store is never read as "nothing"."""
     import account_agents
-    path = account_agents._authors_path()
     try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return []
-    except OSError as e:
-        raise _StoreError(f"the author store cannot be read: {type(e).__name__}") from None
-    try:
-        d = json.loads(raw)
-    except ValueError:
+        return account_agents.authors_of(uid, what)
+    except account_agents.StoreDamaged:
         raise _StoreError("the author store cannot be read") from None
-    if not isinstance(d, dict):
-        raise _StoreError("the author store cannot be read")
-    since = accounts.since(uid)
-    return [{"brain": a.get("brain", ""), "slug": a.get("slug", "")} for a in account_agents.authors()
-            if a.get("id") == uid and a.get("what") == what and float(a.get("since") or 0) == since]
 
 
 def _roots() -> list:
@@ -283,7 +272,10 @@ def _fit(items, dest, kind, where):
 def _move_authors(uid, dest, what):
     import account_agents
     take, skipped = _fit(_authors(uid, what), dest, what, lambda a: (None, a["brain"]))
-    moved = [a for a in take if account_agents.set_author(a["brain"], what, a["slug"], dest)]
+    try:
+        moved = [a for a in take if account_agents.set_author(a["brain"], what, a["slug"], dest)]
+    except account_agents.StoreDamaged:
+        raise _StoreError("the author store cannot be read") from None
     return moved, skipped
 
 

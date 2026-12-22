@@ -6,33 +6,43 @@ What an account may do with an agent or a workflow is its permission provider's 
 declare "agent" answers no to all of it, so nothing changes for an older provider. Every question names the brain the
 item is in, by its entry in the brain list.
 
+On top of the provider's answer the core keeps three rules of its own (review of 2026-12-22):
+- An account edits or deletes only items it made (its author record, kept outside the brain). Every other item of the
+  brain, the owner's first of all, is read-only to it whatever the provider says. Javis Core's file is never an item.
+- What an account writes is a DRAFT kept outside the brain (`STATE_DIR/account-drafts`), never the brain's own file.
+  No owner-side path reads drafts: the specifier roster, the owner's Kanban, reminders, loops, workflows, teams,
+  pulse and every customer bot read only the brain's folders. The owner approves a draft on the Partners page
+  ("Duyệt"): the draft whose hash the owner saw is copied into the brain and the approval is recorded outside the
+  brain with that hash. A later edit by the account is a new draft; the approved file keeps running unchanged until
+  the owner approves again. The account's own chat and jobs use its drafts.
+- A Sub Brain's item that would shadow its main brain's item of the same slug is refused. An item a Sub Brain reads
+  from its main brain is asked "use" on the main brain, the account's own Sub Brain included, and only through
+  `sub_brain.readable_parent` (an account that may not open the main brain sees none of it).
+
 Where the core asks:
-- writing `agents/<slug>.md` or `workflows/<slug>.md` from an account's turn (mcp_hub._account_write_refusal, through
-  `write_refusal` here): "edit", in the brain of the turn only, flat in that folder only. Nothing else of `agents/`,
-  `workflows/`, `memory/` or `skills/` opens. A shared brain needs no brain_write for it (shared brains are read-only
-  to accounts in v4): the agent question is the owner's consent for these two folders. Who created a file is recorded
-  outside the brain (`authors`), so the owner can hand it over when the account leaves. Every write by an account is
-  a line in the security log (`agent_written_by_account`): the owner's own turns load these files as instructions;
-- deleting one (`delete`, the member route POST /me/agents/delete): "delete";
-- an account's chat with an agent (main._member_answer, a chat opened with POST /me/sessions/new {"agent"}): "use",
-  asked at every turn; the agent's name, role and text are added to the account's own confined prompt (its memory and
-  lessons are not, and the turn never writes them);
-- an account's Kanban job given to an agent (tasks: `role` of account_background.AccountEngine): "use", asked at
-  every run; refused, the job runs as a plain job;
-- the `javis_workflow` tool (runs of the workflows) in an account's turn (mcp_hub, plugins_host, and the plugin
-  itself): "use" on workflows of the turn's brain.
-Not here yet: running a workflow for an account (its steps run on the owner's assistants and engines, so an account's
-`wf:` job is still refused, tasks._execute), and a team owner on an agent ("Của team"): the core has none.
+- an account's turn writing `agents/<slug>.md` or `workflows/<slug>.md` (mcp_hub, through `write_refusal`, then
+  `draft_for_write` and `wrote`): "edit", in the brain of the turn only, flat in that folder only. The author is
+  recorded after the write succeeded, with a line in the security log;
+- deleting one (`delete_item`, the member route POST /me/agents/delete): "delete", own items only. The file goes to a
+  trash the owner can restore from the Partners page (`trash_list`, `restore`);
+- an account's chat with an agent (main._member_answer, a chat on channel `member-agent:<slug>`), its Kanban job given
+  to an agent (tasks._account_persona) and a bot's partner it picks (/me/channel-bots): "use", asked at every turn;
+- the `javis_workflow` tool in an account's turn (mcp_hub, plugins_host, and the plugin itself): "use" on workflows of
+  the turn's brain. Accounts do not run workflows: an account's `wf:` job is refused (tasks._execute).
 
 Never raises where it answers a question: anything unexpected is a no."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import secrets
+import shutil
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Optional
 
@@ -42,6 +52,8 @@ import localefmt
 
 AGENT, WORKFLOW = access.AGENT_WHATS                      # "agent", "workflow"
 FOLDERS = {AGENT: "agents", WORKFLOW: "workflows"}
+# The folders an older brain keeps them in; the app reads them while the flat folder is missing (main._brain_sub).
+LEGACY = {AGENT: Path("Javis") / "agents", WORKFLOW: Path("Javis") / "workflows"}
 USE, EDIT, DELETE, SHARE = access.AGENT_ACTIONS             # "use", "edit", "delete", "share"
 
 # The plugin tool an account's turn may get for workflows, from its bundled plugin only.
@@ -51,21 +63,48 @@ TOOLS = frozenset({TOOL})
 PLUGIN_SOURCE = "bundled"
 
 SLUG_MAX = 64
-_SLUG_BAD = re.compile(r"[/\\:\x00-\x1f\x7f]")
+_SLUG_BAD = re.compile(r"[/\\:|\x00-\x1f\x7f]")
+# Characters a slug never holds: controls, format characters (zero-width and bidi marks among them), private use,
+# surrogates, unassigned, line and paragraph separators. Two names that look the same must be the same name.
+_SLUG_BAD_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
 ITEMS_MAX = 500          # agents or workflows listed for one brain
+TRASH_DAYS = 30
+TRASH_MAX = 200          # entries kept per brain
+APPROVALS_MAX = 2000
 
 
 def slug_ok(slug) -> bool:
-    """A slug that is one plain file name: no path separator, no ':' (an NTFS stream), no control character, no leading
-    dot, no trailing dot or space, at most SLUG_MAX characters. Letters with marks are fine (agent slugs keep them)."""
+    """A slug that is one plain file name: no path separator, no ':' (an NTFS stream), no '|', no control, format
+    (zero-width, bidi), private or unassigned character, no leading dot, no trailing dot or space, at most SLUG_MAX
+    characters. Letters with marks are fine (agent slugs keep them)."""
     s = slug if isinstance(slug, str) else ""
     return (0 < len(s) <= SLUG_MAX and s == s.strip() and not s.startswith(".") and not s.endswith(".")
-            and not _SLUG_BAD.search(s))
+            and not _SLUG_BAD.search(s) and not any(unicodedata.category(ch) in _SLUG_BAD_CATEGORIES for ch in s))
+
+
+def is_core(slug) -> bool:
+    """Is `slug` Javis Core's file under any spelling a file system may take for it (case, width, Unicode form)."""
+    try:
+        import javis_core
+        if javis_core.is_core_slug(slug):
+            return True
+        folded = unicodedata.normalize("NFKC", str(slug or "")).strip().casefold()
+        return folded == unicodedata.normalize("NFKC", javis_core.SLUG).casefold()
+    except Exception:  # noqa: BLE001 - in doubt, it is Javis Core: nothing of an account touches it
+        return True
+
+
+_is_core = is_core
+
+
+def _nfc(slug) -> str:
+    return unicodedata.normalize("NFC", str(slug or ""))
 
 
 def item_of_rel(rel) -> tuple:
     """(what, slug) when the brain-relative path `rel` is an agent or workflow file, flat in its folder, spelled
-    exactly as the app reads it (`agents/<slug>.md`, `workflows/<slug>.md`); ("", "") for anything else."""
+    exactly as the app reads it (`agents/<slug>.md`, `workflows/<slug>.md`); ("", "") for anything else, and for
+    Javis Core's own file under any spelling (it stays the owner's, under the hub's usual rules)."""
     try:
         parts = [x for x in Path(str(rel)).parts if x not in ("", ".")]
     except (TypeError, ValueError):
@@ -75,7 +114,9 @@ def item_of_rel(rel) -> tuple:
     for what, folder in FOLDERS.items():
         if parts[0] == folder:
             slug = parts[1][:-3]
-            return (what, slug) if slug_ok(slug) else ("", "")
+            if not slug_ok(slug) or (what == AGENT and is_core(slug)):
+                return "", ""
+            return what, slug
     return "", ""
 
 
@@ -94,17 +135,55 @@ def allowed(who, what, action, brain, item="") -> bool:
     return access.agent_allowed(who, what, action, brain, item)
 
 
-def allowed_in(who, what, action, root, item="") -> bool:
-    """`allowed` for a brain folder: the account must also open it as its chat does (the default brain included)."""
+class Asker:
+    """The provider's answers for one request (a page, a list): the same question is asked once. Never raises."""
+
+    def __init__(self, who):
+        self.uid = identity.clean_user_id(who)
+        self._ask: dict = {}
+        self._open: dict = {}
+        self._names: dict = {}
+
+    def name(self, root) -> str:
+        key = str(root)
+        if key not in self._names:
+            self._names[key] = brain_name(root)
+        return self._names[key]
+
+    def opens(self, root) -> bool:
+        key = str(root)
+        if key not in self._open:
+            try:
+                import account_background
+                self._open[key] = bool(self.uid) and (self.uid == identity.OWNER_ID
+                                                      or account_background.brain_open(self.uid, root))
+            except Exception:  # noqa: BLE001
+                self._open[key] = False
+        return self._open[key]
+
+    def may(self, what, action, brain, item="") -> bool:
+        key = (what, action, brain, item)
+        if key not in self._ask:
+            self._ask[key] = bool(brain) and allowed(self.uid, what, action, brain, item)
+        return self._ask[key]
+
+
+def allowed_in(who, what, action, root, item="", asker: Optional[Asker] = None) -> bool:
+    """`allowed` for a brain folder: the account must also open it as its chat does (the default brain included).
+    An item a Sub Brain reads from its main brain (`inherited`) is asked "use" on the main brain, which the account
+    must open too; any other action on it is no (it is the main brain's)."""
     try:
         uid = identity.clean_user_id(who)
         if uid == identity.OWNER_ID:
             return True
-        import account_background
-        if not uid or not account_background.brain_open(uid, root):
+        a = asker if asker is not None and asker.uid == uid else Asker(uid)
+        if not uid or not a.opens(root):
             return False
-        name = brain_name(root)
-        return bool(name) and allowed(uid, what, action, name, item)
+        if item:
+            parent = inherited_from(root, what, item, uid)
+            if parent is not None:
+                return action == USE and a.opens(parent) and a.may(what, USE, a.name(parent), item)
+        return a.may(what, action, a.name(root), item)
     except Exception as e:  # noqa: BLE001
         print(f"[account_agents] cannot tell whether an agent is granted: {type(e).__name__}: {e}", file=sys.stderr)
         return False
@@ -137,10 +216,68 @@ def workflow_tool_open(who) -> bool:
         return False
 
 
-# ---- who created an agent or a workflow (for handing it over) ----
-# STATE_DIR/.agent_authors.json: {"<brain>|<what>|<slug>": {"id", "since", "ts"}}, written when an account's turn
-# creates the file. Outside the brain: the account writes the file's text, so nothing in it can say who made it.
-_authors_lock = threading.Lock()
+# ---- where the brain keeps its items ----
+
+def item_dir(root, what) -> Path:
+    """The folder the app reads this kind from (main._agents_dir / _workflows_dir): the flat folder, else the legacy
+    `Javis/<folder>` while only that one exists. Never created here."""
+    base = Path(str(root))
+    flat = base / FOLDERS[what]
+    if not flat.is_dir() and (base / LEGACY[what]).is_dir():
+        return base / LEGACY[what]
+    return flat
+
+
+def live_file(root, what, slug) -> Optional[Path]:
+    """The brain's own file of this item (under either Unicode form of its name), None when it has none."""
+    if what not in FOLDERS or not slug_ok(slug):
+        return None
+    d = item_dir(root, what)
+    for form in dict.fromkeys((slug, _nfc(slug), unicodedata.normalize("NFD", slug))):
+        f = d / f"{form}.md"
+        try:
+            if f.is_file():
+                return f
+        except OSError:
+            return None
+    return None
+
+
+def _parent(root, uid) -> Optional[Path]:
+    """The main brain a Sub Brain reads from, for this reader: sub_brain.readable_parent (None for an account that may
+    not open the main brain)."""
+    try:
+        import sub_brain
+        if not uid or uid == identity.OWNER_ID:
+            return sub_brain.parent_root(root)
+        return sub_brain.readable_parent(root, uid)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def inherited_from(root, what, slug, uid) -> Optional[Path]:
+    """The main brain a Sub Brain takes this item from, when the Sub Brain has no file (nor a draft of `uid`) of its
+    own and the reader may open the main brain; None otherwise."""
+    if what not in FOLDERS or not slug_ok(slug) or live_file(root, what, slug) is not None:
+        return None
+    if uid and uid != identity.OWNER_ID and _own_draft(root, what, slug, uid) is not None:
+        return None
+    parent = _parent(root, uid)
+    if parent is None or live_file(parent, what, slug) is None:
+        return None
+    return Path(str(parent))
+
+
+# ---- who made an agent or a workflow (for editing, deleting and handing it over) ----
+# STATE_DIR/.agent_authors.json: {"version": 2, "items": [{"brain", "what", "slug", "id", "since", "ts"}]}. Outside the
+# brain: the account writes the file's text, so nothing in it can say who made it. Keys are kept as fields, never
+# joined into one string, so no slug or brain name can make one record read as another.
+AUTHORS_VERSION = 2
+_authors_lock = threading.RLock()
+
+
+class StoreDamaged(Exception):
+    """A store of this module exists and cannot be read: what depends on it is refused, never guessed."""
 
 
 def _authors_path() -> Path:
@@ -148,114 +285,288 @@ def _authors_path() -> Path:
     return Path(cfgmod.STATE_DIR) / ".agent_authors.json"
 
 
-def _authors() -> dict:
+def _clean_record(v) -> Optional[dict]:
+    if not isinstance(v, dict):
+        return None
+    brain, what, slug = v.get("brain"), v.get("what"), v.get("slug")
+    if not (isinstance(brain, str) and brain and what in FOLDERS and isinstance(slug, str) and slug_ok(slug)):
+        return None
+    raw = v.get("id")
+    uid = identity.clean_user_id(raw) if isinstance(raw, str) else ""
+    if not uid or uid == identity.OWNER_ID:
+        return None
     try:
-        d = json.loads(_authors_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+        since = float(v.get("since") or 0)
+    except (TypeError, ValueError):
+        since = 0.0
+    try:
+        ts = float(v.get("ts") or 0)
+    except (TypeError, ValueError):
+        ts = 0.0
+    return {"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": since, "ts": ts}
 
 
-def _write_authors(d: dict) -> None:
+def _load_records() -> list:
+    """Every valid record. A missing store is empty; one that cannot be read raises StoreDamaged. A damaged record
+    inside a readable store is skipped."""
+    path = _authors_path()
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as e:
+        raise StoreDamaged(f"the author store cannot be read: {type(e).__name__}") from None
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        raise StoreDamaged("the author store is not JSON") from None
+    if not isinstance(d, dict) or d.get("version") != AUTHORS_VERSION or not isinstance(d.get("items"), list):
+        raise StoreDamaged("the author store has an unknown shape")
+    return [r for r in (_clean_record(v) for v in d["items"]) if r is not None]
+
+
+def _save_records(items: list) -> None:
     from private_files import write_private_text
     path = _authors_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    write_private_text(tmp, json.dumps(d, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    tmp = path.with_name(path.name + f".{secrets.token_hex(4)}.tmp")
+    write_private_text(tmp, json.dumps({"version": AUTHORS_VERSION, "items": items}, ensure_ascii=False,
+                                       indent=1, sort_keys=True) + "\n")
     os.replace(tmp, path)
 
 
-def _key(brain, what, slug) -> str:
-    return f"{brain}|{what}|{slug}"
+def _same(r, brain, what, slug) -> bool:
+    return r["brain"] == brain and r["what"] == what and r["slug"] == _nfc(slug)
 
 
-def record_author(brain, what, slug, user_id) -> None:
-    """Note that `user_id` created this agent or workflow. Never raises."""
+def _since(uid) -> float:
+    import accounts
+    try:
+        return float(accounts.since(uid) or 0)
+    except Exception:  # noqa: BLE001
+        return -1.0
+
+
+def author_of(brain, what, slug) -> str:
+    """The account that made this item and still is that account (same `since`), "" for the owner's. Raises
+    StoreDamaged when the store cannot be read."""
+    with _authors_lock:
+        for r in _load_records():
+            if _same(r, brain, what, slug):
+                return r["id"] if r["since"] == _since(r["id"]) else ""
+    return ""
+
+
+def record_author(brain, what, slug, user_id) -> bool:
+    """Note that `user_id` made this item (once: a record that exists is kept). True when written. Never raises."""
     try:
         uid = identity.clean_user_id(user_id)
         if not uid or uid == identity.OWNER_ID or what not in FOLDERS or not slug_ok(slug) or not brain:
-            return
-        import accounts
+            return False
         with _authors_lock:
-            d = _authors()
-            d[_key(brain, what, slug)] = {"id": uid, "since": accounts.since(uid), "ts": round(time.time(), 3)}
-            _write_authors(d)
+            items = _load_records()
+            if any(_same(r, brain, what, slug) for r in items):
+                return False
+            items.append({"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": _since(uid),
+                          "ts": round(time.time(), 3)})
+            _save_records(items)
+        return True
     except Exception as e:  # noqa: BLE001
         print(f"[account_agents] cannot record who made an agent: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
 
 
 def forget_author(brain, what, slug) -> None:
     try:
         with _authors_lock:
-            d = _authors()
-            if d.pop(_key(brain, what, slug), None) is not None:
-                _write_authors(d)
+            items = _load_records()
+            kept = [r for r in items if not _same(r, brain, what, slug)]
+            if len(kept) != len(items):
+                _save_records(kept)
     except Exception as e:  # noqa: BLE001
         print(f"[account_agents] cannot drop who made an agent: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def authors() -> list:
-    """Every recorded item: [{"brain", "what", "slug", "id", "since", "ts"}]. Damaged lines are skipped."""
-    out = []
-    for key, v in sorted(_authors().items()):
-        parts = str(key).split("|")
-        if len(parts) != 3 or not isinstance(v, dict) or parts[1] not in FOLDERS or not slug_ok(parts[2]):
-            continue
-        uid = identity.clean_user_id(v.get("id"))
-        if not uid:
-            continue
-        try:
-            since = float(v.get("since") or 0)
-        except (TypeError, ValueError):
-            since = 0.0
-        out.append({"brain": parts[0], "what": parts[1], "slug": parts[2], "id": uid, "since": since,
-                    "ts": v.get("ts") or 0})
-    return out
+    """Every recorded item: [{"brain", "what", "slug", "id", "since", "ts"}]. A store that cannot be read lists
+    nothing (`authors_of` raises instead)."""
+    try:
+        with _authors_lock:
+            return sorted(_load_records(), key=lambda r: (r["brain"], r["what"], r["slug"]))
+    except StoreDamaged as e:
+        print(f"[account_agents] {e}", file=sys.stderr)
+        return []
+
+
+def authors_of(user_id, what) -> list:
+    """The items of one kind this account made, as this account (same `since`): [{"brain", "slug"}]. Raises
+    StoreDamaged when the store cannot be read, so a caller never takes a damaged store for "nothing"."""
+    uid = identity.clean_user_id(user_id)
+    with _authors_lock:
+        records = _load_records()
+    since = _since(uid)
+    return [{"brain": r["brain"], "slug": r["slug"]} for r in records
+            if r["id"] == uid and r["what"] == what and r["since"] == since]
 
 
 def set_author(brain, what, slug, user_id) -> bool:
-    """Make `user_id` the recorded creator ("" or the owner: drop the record, the item is the owner's). True when the
-    record changed."""
+    """Make `user_id` the recorded maker ("" or the owner: drop the record, the item is the owner's). True when the
+    record changed. Raises StoreDamaged when the store cannot be read."""
     uid = identity.clean_user_id(user_id) if user_id else ""
-    key = _key(brain, what, slug)
-    import accounts
     with _authors_lock:
-        d = _authors()
-        before = d.get(key)
+        items = _load_records()
+        kept = [r for r in items if not _same(r, brain, what, slug)]
         if not uid or uid == identity.OWNER_ID:
-            if before is None:
+            if len(kept) == len(items):
                 return False
-            d.pop(key, None)
         else:
-            d[key] = {"id": uid, "since": accounts.since(uid), "ts": round(time.time(), 3)}
-        _write_authors(d)
+            kept.append({"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": _since(uid),
+                         "ts": round(time.time(), 3)})
+        _save_records(kept)
     return True
+
+
+# ---- drafts: what an account wrote, outside the brain until the owner approves it ----
+
+def _state() -> Path:
+    import config as cfgmod
+    return Path(cfgmod.STATE_DIR)
+
+
+def _brain_key(brain) -> str:
+    return hashlib.sha256(str(brain).encode("utf-8")).hexdigest()[:24]
+
+
+def draft_path(brain, what, slug) -> Path:
+    """Where the draft of this item lives: STATE_DIR/account-drafts/<brain hash>/<folder>/<slug>.md."""
+    return _state() / "account-drafts" / _brain_key(brain) / FOLDERS[what] / f"{_nfc(slug)}.md"
+
+
+def draft_file(brain, what, slug) -> Optional[Path]:
+    if what not in FOLDERS or not slug_ok(slug) or not brain:
+        return None
+    p = draft_path(brain, what, slug)
+    try:
+        return p if p.is_file() else None
+    except OSError:
+        return None
+
+
+def _own_draft(root, what, slug, uid) -> Optional[Path]:
+    """The draft of this item when `uid` made it, else None (a damaged author store: None)."""
+    name = brain_name(root)
+    p = draft_file(name, what, slug)
+    if p is None:
+        return None
+    try:
+        return p if author_of(name, what, slug) == uid else None
+    except StoreDamaged:
+        return None
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 
 # ---- the hub's gate on writing an agent or a workflow file ----
 
+_pending_lock = threading.Lock()
+_pending: dict = {}          # str(draft path) -> (account, brain, what, slug)
+
+
+def _refusal(what, reason) -> str:
+    kind = localefmt.chu("cộng sự", "partner") if what == AGENT else localefmt.chu("quy trình", "workflow")
+    text = {
+        "edit": (f"tài khoản này chưa được tạo hay sửa {kind} trong brain này. Nhờ chủ máy cấp quyền, hoặc đưa nội "
+                 "dung vào câu trả lời.",
+                 f"this account may not create or edit a {kind} in this brain. Ask the owner for the right, or put "
+                 "the content in your answer."),
+        "not_own": (f"{kind} này không do tài khoản này tạo nên chỉ đọc được. Tạo {kind} mới với tên khác, hoặc đưa "
+                    "nội dung vào câu trả lời.",
+                    f"this {kind} was not made by this account, so it is read-only to it. Make a new {kind} under "
+                    "another name, or put the content in your answer."),
+        "shadow": (f"brain chính đã có {kind} cùng tên. Đặt tên khác.",
+                   f"the main brain already has a {kind} of this name. Pick another name."),
+        "store": ("chưa đọc được sổ ghi ai tạo gì nên chưa ghi. Thử lại sau.",
+                  "the record of who made what cannot be read, so nothing is written. Try again later."),
+    }[reason]
+    return "ERROR: " + localefmt.chu(*text)
+
+
 def write_refusal(who, rel, brain, root) -> Optional[str]:
     """For an account's write of the brain-relative path `rel` in the brain named `brain` (folder `root`): None when
-    `rel` is not an agent or workflow file (the hub's usual rules apply), "" when the account may write it ("edit" on
-    that item), else the refusal text. A new file records its author. Every allowed write is logged."""
+    `rel` is not an agent or workflow file (the hub's usual rules apply), "" when the account may write its draft,
+    else the refusal text. Nothing is recorded here: the hub writes the draft (`draft_for_write`) and reports it
+    written (`wrote`)."""
     what, slug = item_of_rel(rel)
     if not what:
         return None
-    if not (brain and allowed(who, what, EDIT, brain, slug)):
-        kind = localefmt.chu("cộng sự", "partner") if what == AGENT else localefmt.chu("quy trình", "workflow")
-        return ("ERROR: " + localefmt.chu(
-            f"tài khoản này chưa được tạo hay sửa {kind} trong brain này. Nhờ chủ máy cấp quyền, hoặc đưa nội dung vào "
-            "câu trả lời.",
-            f"this account may not create or edit a {kind} in this brain. Ask the owner for the right, or put the "
-            "content in your answer."))
+    uid = identity.clean_user_id(who)
+    if not (uid and brain and allowed(uid, what, EDIT, brain, slug)):
+        return _refusal(what, "edit")
     try:
-        new = not (Path(str(root)) / FOLDERS[what] / f"{slug}.md").exists()
-    except OSError:
-        new = False
-    if new:
-        record_author(brain, what, slug, who)
-    _log("agent_written_by_account", who, f"{'created' if new else 'edited'} {what} {slug} in {brain}")
+        maker = author_of(brain, what, slug)
+    except StoreDamaged:
+        return _refusal(what, "store")
+    if maker != uid:
+        if maker or live_file(root, what, slug) is not None or draft_file(brain, what, slug) is not None:
+            return _refusal(what, "not_own")
+        try:
+            import sub_brain
+            parent = sub_brain.parent_root(root)
+        except Exception:  # noqa: BLE001
+            parent = None
+        if parent is not None and live_file(parent, what, slug) is not None:
+            return _refusal(what, "shadow")
     return ""
+
+
+def draft_for_write(who, rel, brain, root) -> Optional[Path]:
+    """The path an account's write of `rel` lands on: its draft of the item, a copy of the brain's approved file when
+    it has no draft yet (so an edit starts from what runs). None when `rel` is not an item. Call after
+    `write_refusal` said "", and report the write with `wrote` once it succeeded."""
+    what, slug = item_of_rel(rel)
+    if not what or not brain:
+        return None
+    p = draft_path(brain, what, slug)
+    if not p.is_file():
+        live = live_file(root, what, slug)
+        if live is not None:
+            _write_atomic(p, live.read_bytes())
+    with _pending_lock:
+        if len(_pending) > 1000:
+            _pending.clear()
+        _pending[str(p)] = (identity.clean_user_id(who), brain, what, _nfc(slug))
+    return p
+
+
+def wrote(path) -> None:
+    """The hub wrote `path` for an account (a draft from `draft_for_write`): record its author the first time, and log
+    the write. Never raises."""
+    with _pending_lock:
+        hit = _pending.pop(str(path), None)
+    if not hit:
+        return
+    uid, brain, what, slug = hit
+    new = record_author(brain, what, slug, uid)
+    _log("agent_written_by_account", uid, f"{'created' if new else 'edited'} {what} {slug} in {brain} (draft)")
+
+
+def read_path(who, rel, root) -> Optional[Path]:
+    """For an account's read of an item file: its own draft when it has one (what its chat uses), else None (the
+    hub reads the brain's file as usual)."""
+    what, slug = item_of_rel(rel)
+    uid = identity.clean_user_id(who)
+    if not what or not uid or uid == identity.OWNER_ID:
+        return None
+    return _own_draft(root, what, slug, uid)
 
 
 def _log(event, who, detail) -> None:
@@ -282,88 +593,113 @@ def _read_meta(path: Path) -> dict:
     return meta if isinstance(meta, dict) else {}
 
 
-def _files(root, what) -> list:
-    """(slug, path) of the item files of one kind, the brain's own first, then those a Sub Brain reads from its main
-    brain (the app's inheritance), never twice."""
-    folders = [Path(str(root)) / FOLDERS[what]]
+def _md_in(folder: Path) -> list:
     try:
-        import sub_brain
-        parent = sub_brain.parent_root(root)
-        if parent is not None:
-            folders.append(Path(str(parent)) / FOLDERS[what])
-    except Exception:  # noqa: BLE001
-        pass
+        return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix == ".md")
+    except OSError:
+        return []
+
+
+def _files(root, what, uid="", drafts=True) -> list:
+    """[(slug, path, source)] of one kind for a reader: the brain's own files ("own"), then those a Sub Brain reads
+    from its main brain ("inherited", only when the reader may open it: readable_parent for `uid`), never twice. With
+    `uid` (an account) and `drafts`, its drafts come first ("draft"), standing in for the brain's file of the same
+    item."""
     out, seen = [], set()
-    for folder in folders:
+
+    def add(slug, path, source):
+        key = _nfc(slug)
+        if key in seen or not slug_ok(slug) or (what == AGENT and is_core(slug)):
+            return
+        seen.add(key)
+        out.append((slug, path, source))
+
+    if drafts and uid and uid != identity.OWNER_ID:
+        name = brain_name(root)
         try:
-            names = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix == ".md")
-        except OSError:
-            continue
-        for p in names:
-            slug = p.stem
-            if slug in seen or not slug_ok(slug):
-                continue
-            seen.add(slug)
-            out.append((slug, p))
-            if len(out) >= ITEMS_MAX:
-                return out
-    return out
+            mine = {(r["slug"]) for r in _load_records() if r["id"] == uid and r["brain"] == name
+                    and r["what"] == what and r["since"] == _since(uid)}
+        except StoreDamaged:
+            mine = set()
+        if name and mine:
+            for p in _md_in(draft_path(name, what, "x").parent):
+                if _nfc(p.stem) in mine:
+                    add(p.stem, p, "draft")
+    for p in _md_in(item_dir(root, what)):
+        add(p.stem, p, "own")
+    parent = _parent(root, uid)
+    if parent is not None:
+        for p in _md_in(item_dir(parent, what)):
+            add(p.stem, p, "inherited")
+    return out[:ITEMS_MAX]
 
 
-def items(who, root) -> dict:
+def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
     """{"brain": <list name>, "agents": [...], "workflows": [...]} of one brain folder for an account: each item the
-    account may use, {"slug", "name", "role", "edit", "delete"}. Nothing when it may not open the brain. Javis Core
-    (the built-in agent) is not listed: it is the chat itself."""
+    account may use, {"slug", "name", "role", "edit", "delete", "mine", "pending", "inherited"}. "edit" and "delete"
+    only on items it made. `drafts=False` leaves out what is only a draft (a bot's partner must be in the brain).
+    Nothing when it may not open the brain. Javis Core (the built-in agent) is not listed: it is the chat itself."""
     out = {"brain": "", AGENT + "s": [], WORKFLOW + "s": []}
     uid = identity.clean_user_id(who)
     if not uid:
         return out
-    name = brain_name(root)
+    a = asker if asker is not None and asker.uid == uid else Asker(uid)
+    name = a.name(root)
     out["brain"] = name
-    if not name:
+    if not name or not a.opens(root):
         return out
     try:
-        import account_background
-        if uid != identity.OWNER_ID and not account_background.brain_open(uid, root):
-            return out
-    except Exception:  # noqa: BLE001
-        return out
+        records = _load_records()
+    except StoreDamaged:
+        records = None
+    since = _since(uid)
+
+    def made(what, slug):
+        return records is not None and any(_same(r, name, what, slug) and r["id"] == uid and r["since"] == since
+                                           for r in records)
+
+    parent = _parent(root, uid)
+    parent_name = a.name(parent) if parent is not None else ""
     for what in FOLDERS:
-        for slug, path in _files(root, what):
-            if what == AGENT and _is_core(slug):
+        for slug, path, source in _files(root, what, uid, drafts):
+            if source == "inherited":
+                if not (a.opens(parent) and a.may(what, USE, parent_name, slug)):
+                    continue
+            elif not a.may(what, USE, name, slug):
                 continue
-            if not allowed(uid, what, USE, name, slug):
-                continue
+            mine = source != "inherited" and made(what, slug)
+            pending = source == "draft" or (mine and draft_file(name, what, slug) is not None)
             meta = _read_meta(path)
             out[what + "s"].append({
                 "slug": slug, "name": str(meta.get("name") or slug)[:80],
                 "role": str(meta.get("role") or meta.get("description") or "")[:200],
-                "edit": allowed(uid, what, EDIT, name, slug), "delete": allowed(uid, what, DELETE, name, slug)})
+                "edit": mine and a.may(what, EDIT, name, slug), "delete": mine and a.may(what, DELETE, name, slug),
+                "mine": mine, "pending": bool(pending), "inherited": source == "inherited"})
     return out
 
 
-def _is_core(slug) -> bool:
-    try:
-        import javis_core
-        return javis_core.is_core_slug(slug)
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def agent_file(root, slug) -> Optional[Path]:
-    """The file an agent of this brain is read from (its own, else inherited from its main brain), None when none."""
-    if not slug_ok(slug) or _is_core(slug):
+def agent_file(root, slug, who="", drafts=True) -> Optional[Path]:
+    """The file an agent of this brain is read from, None when none: with `who` (an account), its own draft first
+    (unless `drafts` is False: a bot's partner must be in the brain); then the brain's own file; then the one a Sub
+    Brain reads from its main brain (readable_parent for `who`)."""
+    if not slug_ok(slug) or is_core(slug):
         return None
-    for s, p in _files(root, AGENT):
-        if s == slug:
-            return p
-    return None
+    uid = identity.clean_user_id(who) if who else ""
+    if drafts and uid and uid != identity.OWNER_ID:
+        mine = _own_draft(root, AGENT, slug, uid)
+        if mine is not None:
+            return mine
+    own = live_file(root, AGENT, slug)
+    if own is not None:
+        return own
+    parent = _parent(root, uid)
+    return live_file(parent, AGENT, slug) if parent is not None else None
 
 
-def persona_block(root, slug) -> str:
+def persona_block(root, slug, who="") -> str:
     """The partner's name, role and text for an account's confined chat or job ("" when there is no such agent). Not
     its memory, lessons or tools: the account's turn keeps its own reach."""
-    path = agent_file(root, slug)
+    path = agent_file(root, slug, who)
     if path is None:
         return ""
     try:
@@ -384,22 +720,204 @@ def persona_block(root, slug) -> str:
             "widen what this account may do.\n\n" + body[:12000])
 
 
+# ---- deleting, and the owner's trash ----
+
+def _trash_root() -> Path:
+    return _state() / "account-trash"
+
+
+def _to_trash(src: Path, brain, what, slug, kind, uid) -> str:
+    tid = f"{int(time.time())}-{secrets.token_hex(6)}"
+    d = _trash_root() / tid
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, d / "item.md")
+    meta = {"brain": brain, "what": what, "slug": _nfc(slug), "kind": kind, "id": uid, "since": _since(uid),
+            "at": round(time.time(), 3)}
+    _write_atomic(d / "meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+    src.unlink()
+    return tid
+
+
 def delete_item(who, root, what, slug) -> str:
-    """Delete an agent or workflow file of this brain for an account ("delete" on it). Returns "" when deleted, else a
-    short reason code: bad_request, forbidden, not_found. Only the brain's own file: an inherited one is the main
-    brain's."""
-    if what not in FOLDERS or not slug_ok(slug) or (what == AGENT and _is_core(slug)):
+    """Delete an agent or workflow an account made in this brain ("delete" on it): its draft and the brain's approved
+    file, each kept in the owner's trash (`trash_list`, `restore`). Returns "" when deleted, else a short reason code:
+    bad_request, forbidden, not_found. Never an item of the main brain, nor one the account did not make."""
+    if what not in FOLDERS or not slug_ok(slug) or (what == AGENT and is_core(slug)):
         return "bad_request"
-    if not allowed_in(who, what, DELETE, root, slug):
+    uid = identity.clean_user_id(who)
+    if not uid or not allowed_in(uid, what, DELETE, root, slug):
         return "forbidden"
-    path = Path(str(root)) / FOLDERS[what] / f"{slug}.md"
+    name = brain_name(root)
     try:
-        if not path.is_file():
-            return "not_found"
-        path.unlink()
+        if author_of(name, what, slug) != uid:
+            return "forbidden"
+    except StoreDamaged:
+        return "forbidden"
+    found = [(p, kind) for p, kind in ((draft_file(name, what, slug), "draft"), (live_file(root, what, slug), "live"))
+             if p is not None]
+    if not found:
+        return "not_found"
+    try:
+        for p, kind in found:
+            _to_trash(p, name, what, slug, kind, uid)
+    except OSError as e:
+        print(f"[account_agents] cannot move to the trash: {type(e).__name__}: {e}", file=sys.stderr)
+        return "not_found"
+    forget_author(name, what, slug)
+    _log("agent_deleted_by_account", uid, f"deleted {what} {slug} in {name} (kept in the trash)")
+    return ""
+
+
+def _trash_entries(brain) -> list:
+    out = []
+    try:
+        dirs = sorted((d for d in _trash_root().iterdir() if d.is_dir()), reverse=True)
+    except OSError:
+        return out
+    cutoff = time.time() - TRASH_DAYS * 86400
+    for d in dirs:
+        try:
+            meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+            at = float(meta.get("at") or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        if at < cutoff:
+            shutil.rmtree(d, ignore_errors=True)
+            continue
+        if not isinstance(meta, dict) or meta.get("brain") != brain or meta.get("what") not in FOLDERS \
+                or not slug_ok(meta.get("slug")) or not (d / "item.md").is_file():
+            continue
+        out.append((d, meta))
+    for d, _meta in out[TRASH_MAX:]:
+        shutil.rmtree(d, ignore_errors=True)
+    return out[:TRASH_MAX]
+
+
+def _account_label(uid) -> str:
+    try:
+        import accounts
+        a = accounts.get(uid) or {}
+        return str(a.get("name") or uid)[:80]
+    except Exception:  # noqa: BLE001
+        return str(uid or "")
+
+
+def trash_list(brain) -> list:
+    """What accounts deleted in this brain, newest first: [{"id", "what", "slug", "name", "account", "kind", "at"}]."""
+    out = []
+    for d, meta in _trash_entries(brain):
+        out.append({"id": d.name, "what": meta["what"], "slug": meta["slug"],
+                    "name": str(_read_meta(d / "item.md").get("name") or meta["slug"])[:80],
+                    "account": _account_label(meta.get("id")), "kind": meta.get("kind"), "at": meta.get("at")})
+    return out
+
+
+def restore(brain, root, tid) -> str:
+    """The owner puts back an item an account deleted: "" when done, else not_found or taken (the brain, or a
+    draft, has an item of that name again)."""
+    if not isinstance(tid, str) or not re.fullmatch(r"\d{1,12}-[0-9a-f]{12}", tid):
+        return "not_found"
+    hit = next(((d, m) for d, m in _trash_entries(brain) if d.name == tid), None)
+    if hit is None:
+        return "not_found"
+    d, meta = hit
+    what, slug, kind = meta["what"], meta["slug"], meta.get("kind")
+    if kind == "draft":
+        if draft_file(brain, what, slug) is not None:
+            return "taken"
+        target = draft_path(brain, what, slug)
+    else:
+        if live_file(root, what, slug) is not None:
+            return "taken"
+        target = item_dir(root, what) / f"{slug}.md"
+    try:
+        _write_atomic(target, (d / "item.md").read_bytes())
     except OSError:
         return "not_found"
-    name = brain_name(root)
-    forget_author(name, what, slug)
-    _log("agent_deleted_by_account", who, f"deleted {what} {slug} in {name}")
+    uid = identity.clean_user_id(meta.get("id"))
+    try:
+        if uid and float(meta.get("since") or 0) == _since(uid):
+            record_author(brain, what, slug, uid)
+    except (TypeError, ValueError):
+        pass
+    shutil.rmtree(d, ignore_errors=True)
+    _log("agent_restored", "owner", f"restored {what} {slug} in {brain} ({kind})")
+    return ""
+
+
+# ---- the owner approves a draft ----
+
+def _approvals_path() -> Path:
+    return _state() / ".agent_approvals.json"
+
+
+def pending(brain, root) -> list:
+    """The drafts of this brain waiting for the owner: [{"what", "slug", "name", "account", "hash", "text", "update"}]
+    ("update": the brain has an approved file of that item already)."""
+    out = []
+    base = _state() / "account-drafts" / _brain_key(brain)
+    for what, folder in FOLDERS.items():
+        for p in _md_in(base / folder):
+            if not slug_ok(p.stem):
+                continue
+            try:
+                data = p.read_bytes()
+                maker = author_of(brain, what, p.stem)
+            except (OSError, StoreDamaged):
+                continue
+            text = data.decode("utf-8", errors="replace")
+            out.append({"what": what, "slug": p.stem, "name": str(_read_meta(p).get("name") or p.stem)[:80],
+                        "account": _account_label(maker) if maker else "", "hash": _digest(data),
+                        "text": text[:20000], "update": live_file(root, what, p.stem) is not None})
+    return out
+
+
+def approve(brain, root, what, slug, digest) -> str:
+    """Copy the draft whose hash the owner saw into the brain. "" when done, else: not_found, changed (the draft
+    changed since), taken (the brain has the owner's item of that name), shadow (the main brain has one)."""
+    if what not in FOLDERS or not slug_ok(slug) or (what == AGENT and is_core(slug)) or not brain:
+        return "not_found"
+    p = draft_file(brain, what, slug)
+    if p is None:
+        return "not_found"
+    try:
+        data = p.read_bytes()
+        maker = author_of(brain, what, slug)
+    except (OSError, StoreDamaged):
+        return "not_found"
+    if not isinstance(digest, str) or digest != _digest(data):
+        return "changed"
+    live = live_file(root, what, slug)
+    if live is not None and not maker:
+        return "taken"
+    try:
+        import sub_brain
+        parent = sub_brain.parent_root(root)
+    except Exception:  # noqa: BLE001
+        parent = None
+    if parent is not None and live_file(parent, what, slug) is not None:
+        return "shadow"
+    target = live if live is not None else item_dir(root, what) / f"{_nfc(slug)}.md"
+    try:
+        _write_atomic(target, data)
+        p.unlink()
+    except OSError:
+        return "not_found"
+    try:
+        with _authors_lock:
+            try:
+                d = json.loads(_approvals_path().read_text(encoding="utf-8"))
+                rows = d.get("items") if isinstance(d, dict) and isinstance(d.get("items"), list) else []
+            except (OSError, ValueError):
+                rows = []
+            rows.append({"brain": brain, "what": what, "slug": _nfc(slug), "id": maker, "hash": digest,
+                         "at": round(time.time(), 3)})
+            from private_files import write_private_text
+            tmp = _approvals_path().with_name(f".agent_approvals.{secrets.token_hex(4)}.tmp")
+            write_private_text(tmp, json.dumps({"version": 1, "items": rows[-APPROVALS_MAX:]}, ensure_ascii=False,
+                                               indent=1) + "\n")
+            os.replace(tmp, _approvals_path())
+    except Exception as e:  # noqa: BLE001 - the copy is done; the record is the audit
+        print(f"[account_agents] cannot record an approval: {type(e).__name__}: {e}", file=sys.stderr)
+    _log("agent_approved", "owner", f"approved {what} {slug} in {brain} by {maker or 'owner'} sha256={digest[:16]}")
     return ""

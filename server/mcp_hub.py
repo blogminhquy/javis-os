@@ -1429,6 +1429,33 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
             "drafts/), or put the content in your answer.")
 
 
+def _account_item_path(p, vault_root):
+    """For an account's turn writing an agent or workflow file that `_account_write_refusal` let through: the draft
+    it lands on, outside the brain (account_agents.draft_for_write). None for every other write."""
+    who = _hub_account()
+    if not who:
+        return None
+    rel = _rel_trong_goc(p, vault_root, None)
+    if rel is None or Path(str(rel)).name.casefold() in _ACCOUNT_INSTRUCTION_FILES:
+        return None
+    brain = str((turn_context.current() or {}).get("brain_name") or "")
+    return account_agents.draft_for_write(who, rel, brain, vault_root)
+
+
+def _account_item_read(p, vault_root):
+    """For an account's turn reading an agent or workflow file: its own draft when it has one, else None."""
+    who = _hub_account()
+    if not who:
+        return None
+    rel = _rel_trong_goc(p, vault_root, None)
+    if rel is None:
+        return None
+    try:
+        return account_agents.read_path(who, rel, vault_root)
+    except Exception:  # noqa: BLE001 - the brain's file is read as usual
+        return None
+
+
 def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     """Refusal text when a run below Full access, or any customer bot, writes a file that runs or configures code.
 
@@ -1607,6 +1634,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         refused = _account_read_refusal(p, vault_root, checked=True)
         if refused:
             return refused
+        p = await asyncio.to_thread(_account_item_read, p, vault_root) or p   # an account reads its own draft
         if not p.is_file():
             return f"ERROR: không có file '{rel}'"
         # Security (2026-11-10): the secret tripwire of the shell and of Claude Code's own tools also covers this tool.
@@ -1702,6 +1730,14 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         loi_bao_ve = _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot)
         if loi_bao_ve:
             return None, loi_bao_ve
+        # 2026-12-22: an account's agent or workflow file is written as its draft, outside the brain, until the owner
+        # approves it (account_agents.py): no owner-side path ever reads it before that.
+        try:
+            draft = await asyncio.to_thread(_account_item_path, p, vault_root)
+        except OSError as e:
+            return None, f"ERROR: the draft cannot be written ({type(e).__name__}). Try again later."
+        if draft is not None:
+            return draft, ""
         if mode == team_gate.HUB_MODE:
             # 0.207.0 review: a gated Team step writes its deliverables, never files that run or configure code
             # (plugins/, .claude/, Javis/ loops and reminders...). Those go through the owner's approval like any action.
@@ -1738,6 +1774,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             canh_bao = _moc_truoc(p, f"ghi {(args or {}).get('path')}")
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(noi_dung, encoding="utf-8")
+        account_agents.wrote(p)          # an account's draft: its author and a log line, after the write only
         if _sid_coding and _trong_lam_viec(p):
             coding_files.ghi_nhan_ghi(_sid_coding, p)
             _da_doi(p)
@@ -1756,6 +1793,8 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             bool(args.get("replace_all")), _sid_coding if _trong_lam_viec(p) else "", str(args.get("path") or p.name))
         if _sid_coding and _trong_lam_viec(p) and not ra.startswith("ERROR"):
             _da_doi(p)
+        if not ra.startswith("ERROR"):
+            account_agents.wrote(p)
         return ra + (f"\n{canh_bao}" if canh_bao else "")
 
     async def _search(args):

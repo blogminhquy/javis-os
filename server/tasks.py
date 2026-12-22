@@ -1179,7 +1179,7 @@ class TasksFeature:
             import account_agents
             if not account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, slug):
                 return ""
-            return account_agents.persona_block(root, slug)
+            return account_agents.persona_block(root, slug, uid)
         except Exception:  # noqa: BLE001 - in doubt, a plain job
             return ""
 

@@ -892,14 +892,32 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   `access.channel_account_allowed`. Chủ luôn có; nhà cấp quyền lỗi thì không.
 - Một chỗ cho cộng sự: `server/account_agents.py`. Hub cho tài khoản ghi đúng `agents/<slug>.md` và
   `workflows/<slug>.md` (phẳng, của brain đang chat) khi được `edit`, không cần `brain_write`; tên file chỉ dẫn
-  (`AGENTS.md`...) và mọi thư mục khác giữ luật chỉ đọc cũ. Người tạo ghi ngoài brain, ở
-  `STATE_DIR/.agent_authors.json`, mỗi lần ghi có một dòng nhật ký bảo mật.
+  (`AGENTS.md`...), file Javis Core (mọi cách viết hoa, rộng, Unicode) và mọi thư mục khác giữ luật chỉ đọc cũ.
+- Tài khoản chỉ sửa, xoá mục **do chính nó tạo**. Người tạo ghi ngoài brain (`STATE_DIR/.agent_authors.json`, dạng
+  `{"version": 2, "items": [{brain, what, slug, id, since, ts}]}`, khoá là trường, không ghép chuỗi), ghi **sau** khi ghi
+  file thành công (`account_agents.wrote`). Sổ hỏng thì từ chối ghi, không đoán. Slug không có `|`, ký tự định dạng
+  (zero-width, bidi), ký tự điều khiển.
+- Thứ tài khoản viết là **bản nháp ngoài brain** (`STATE_DIR/account-drafts/`): hub đổi đường ghi sang bản nháp
+  (`draft_for_write`), đọc lại cũng ra bản nháp. Không đường nào của chủ đọc bản nháp (danh sách cộng sự, Kanban,
+  nhắc, loop, quy trình, team, pulse, bot khách). Chủ bấm Duyệt ở trang Cộng sự (`GET /account-items`,
+  `POST /account-items/approve` kèm hash bản đã xem; bản nháp đổi giữa chừng thì 409): bản nháp vào brain, đúng thư mục
+  app đang đọc (`Javis/agents` cũ khi chưa có `agents/`), lần duyệt ghi ở `STATE_DIR/.agent_approvals.json` kèm hash.
+  Tài khoản sửa tiếp thì thành bản nháp mới, bản đã duyệt vẫn chạy tới khi chủ duyệt lại. Chat và việc của chính tài
+  khoản dùng bản nháp của nó; bot khách chỉ chọn được mục trong brain.
+- Sub Brain: mục đọc từ brain chính chỉ thấy qua `sub_brain.readable_parent`, và hỏi `use` trên brain chính (cả Sub
+  Brain riêng của tài khoản); tạo mục trùng tên mục của brain chính thì bị từ chối.
+- Xoá (`POST /me/agents/delete`, cần `delete` và là mục của nó): bản nháp và bản đã duyệt vào thùng rác
+  `STATE_DIR/account-trash/` 30 ngày, chủ bấm Khôi phục (`POST /account-items/restore`).
+- Hỏi nhà cấp quyền: mỗi câu một lần trong một request (`account_agents.Asker`, `channel_holder.may_edit(memo)`);
+  `edit`, `delete` chỉ hỏi cho mục của chính nó.
 - `javis_workflow` vào lượt của tài khoản chỉ khi được `use` quy trình của brain đang chat
   (`account_agents.workflow_tool_open`, hỏi ở hub và ở `plugins_host._make_call`); plugin hỏi lại `use` trên brain của
   từng lần chạy. Chạy quy trình (`wf:`) vẫn chỉ của chủ: các bước chạy bằng engine của chủ.
 - Việc Kanban của tài khoản giao cho cộng sự chạy với tên, vai và nội dung cộng sự (không trí nhớ, không bài học) khi
   được `use` (`tasks._account_persona`). Chat với cộng sự: `POST /me/sessions/new {"agent"}` tạo phiên kênh
-  `agent:<slug>`; mỗi lượt hỏi lại `use`, bị lấy lại thì lượt không chạy.
+  `member-agent:<slug>` (`workflow_chat.MEMBER_AGENT_PREFIX`), không bao giờ `agent:<slug>` của chủ: kết quả việc,
+  pulse, báo và lịch sử cộng sự của chủ chọn phiên theo kênh đó. Danh sách chat của chủ bỏ họ kênh này. Mỗi lượt hỏi
+  lại `use`, bị lấy lại thì lượt không chạy.
 - Route member: `GET /me/agents`, `POST /me/agents/delete` (cần `delete`), `GET /me/channel-bots`,
   `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
   `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
@@ -908,10 +926,13 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
   (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;
   slot đầu tiên là `chatbot.channel_account` ở thẻ Kênh của trang Chatbot, `dashboard/page-slots.js`). Báo của bot cho
-  chủ (khách cần người, ngoài giờ, chuyển người) cũng vào chuông người giữ kênh, tối đa một lần mỗi phút mỗi kênh.
+  chủ (khách cần người, ngoài giờ, chuyển người) cũng vào chuông người giữ kênh, bằng lời riêng không nhắc trang người
+  đó không mở được, tối đa một lần mỗi phút mỗi cặp (kênh, cuộc chat); bấm vào thì mở đúng cuộc chat trong hộp thư của
+  người đó (kênh chuông `me-inbox:<id>`).
 - Chưa làm: chủ của cộng sự theo team ("Của team", "Chia sẻ cho team") và chỗ dùng `share` (chưa có route nào cho tài
   khoản đưa cộng sự vào team); câu hỏi đã sẵn. Test: `tests/python/test_account_agents.py`,
-  `tests/python/test_business_pack_agents.py` (chạy với gói thật khi repo gói nằm cạnh), `tests/js/test_member_agents.js`.
+  `tests/python/test_account_agents_review.py`, `tests/python/test_business_pack_agents.py` (chạy với gói thật khi
+  repo gói nằm cạnh), `tests/js/test_member_agents.js`.
 
 ## Bàn giao khi một người bị khoá hay nghỉ (từ 2026-12-22)
 

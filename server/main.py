@@ -25800,7 +25800,7 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
         writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
         sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
             build_system_prompt, root, lang=lang, session_id=conv_sid, personal=False)
-        # 2026-12-22: a chat opened with a partner (session channel `agent:<slug>`) answers as that partner while the
+        # 2026-12-22: a chat opened with a partner (session channel `member-agent:<slug>`) answers as that partner while the
         # account may "use" it (account_agents.py, asked at every turn); refused, the turn does not run.
         partner = await asyncio.to_thread(_member_partner, uid, conv_sid, root)
         if partner is None:
@@ -25860,11 +25860,13 @@ def _member_partner(uid, conv_sid, root):
         persona = workflow_chat.persona_cua_phien(row)
         if not persona:
             return ""
-        if persona[0] != "agent":
+        # Only the account's own partner channel (workflow_chat.MEMBER_AGENT_PREFIX): a chat on the owner's
+        # `agent:<slug>` or a workflow's channel never runs as a partner for an account.
+        if persona[0] != workflow_chat.MEMBER_AGENT:
             return None
         if not account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, persona[1]):
             return None
-        return account_agents.persona_block(root, persona[1]) or None
+        return account_agents.persona_block(root, persona[1], uid) or None
     except Exception as e:  # noqa: BLE001 - in doubt, the turn does not run as the partner
         print(f"[member partner] {type(e).__name__}: {e}", file=sys.stderr)
         return None
@@ -26226,11 +26228,11 @@ async def me_sessions_new(request: Request):
         if not (isinstance(agent, str) and account_agents.slug_ok(agent)):
             return JSONResponse({"ok": False, "error": "bad agent"}, status_code=400)
         ok = await asyncio.to_thread(
-            lambda: account_agents.agent_file(root, agent) is not None
+            lambda: account_agents.agent_file(root, agent, uid) is not None
             and account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, agent))
         if not ok:
             return _member_not_found()
-    channel = f"agent:{agent}" if agent else "web"
+    channel = f"{workflow_chat.MEMBER_AGENT_PREFIX}{agent}" if agent else "web"
 
     def _make():
         store = get_store()
@@ -26297,15 +26299,75 @@ def me_channel_bots(request: Request):
     if refusal is not None:
         return refusal
     uid = who.user_id
+    # One request asks the provider each question once (account_agents.Asker): a bot list of many bots on one brain
+    # reads its partner list once, and each channel account is asked once.
+    asker = account_agents.Asker(uid)
     bots = channel_holder.bots_of(uid)
+    lists: dict = {}
     for b in bots:
         try:
-            root = _brain_root(b.get("brain") or "brain")
-            b["agents"] = [{"slug": a["slug"], "name": a["name"]} for a in account_agents.items(uid, root)["agents"]]
+            root = str(_brain_root(b.get("brain") or "brain"))
+            if root not in lists:
+                # Only partners in the brain itself (approved or the owner's): a draft never answers customers.
+                lists[root] = [{"slug": a["slug"], "name": a["name"]}
+                               for a in account_agents.items(uid, root, drafts=False, asker=asker)["agents"]]
+            b["agents"] = list(lists[root])
         except Exception:  # noqa: BLE001 - no partner list: the current one stays
             b["agents"] = []
         b.pop("brain", None)
     return {"ok": True, "bots": bots}
+
+
+# ---- what accounts made: drafts the owner approves, and what they deleted (account_agents.py, 2026-12-22) ----
+
+@app.get("/account-items")
+def account_items_view(brain: str = Query("brain")):
+    """The owner's view of one brain's partners and workflows made by accounts: {"pending": drafts waiting for the
+    owner, each with its text and hash, "trash": what accounts deleted, kept TRASH_DAYS days}."""
+    root = _brain_root(brain)
+    name = account_agents.brain_name(root)
+    if not name:
+        return {"ok": True, "pending": [], "trash": []}
+    return {"ok": True, "pending": account_agents.pending(name, root), "trash": account_agents.trash_list(name)}
+
+
+@app.post("/account-items/approve")
+async def account_items_approve(request: Request):
+    """Approve one draft (JSON {"brain", "what", "slug", "hash"}): the draft whose hash the owner saw goes into the
+    brain. A draft changed meanwhile is refused (409), so the owner approves exactly what it read."""
+    body = await _small_json(request, limit=4096)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    root = _brain_root(str(body.get("brain") or "brain"))
+    name = await asyncio.to_thread(account_agents.brain_name, root)
+    code = await asyncio.to_thread(account_agents.approve, name, root, str(body.get("what") or ""),
+                                   str(body.get("slug") or ""), str(body.get("hash") or ""))
+    if code:
+        text = {"changed": ("Bản nháp vừa đổi. Xem lại rồi duyệt.", "The draft just changed. Read it again, then "
+                            "approve."),
+                "taken": ("Brain đã có một mục cùng tên của bạn.", "The brain already has your own item of this name."),
+                "shadow": ("Brain chính đã có mục cùng tên.", "The main brain already has an item of this name.")
+                }.get(code, ("Không còn bản nháp này.", "This draft is gone."))
+        return JSONResponse({"ok": False, "code": code, "error": localefmt.chu(*text)},
+                            status_code=404 if code == "not_found" else 409)
+    return {"ok": True}
+
+
+@app.post("/account-items/restore")
+async def account_items_restore(request: Request):
+    """Put back an item an account deleted (JSON {"brain", "id"})."""
+    body = await _small_json(request)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    root = _brain_root(str(body.get("brain") or "brain"))
+    name = await asyncio.to_thread(account_agents.brain_name, root)
+    code = await asyncio.to_thread(account_agents.restore, name, root, str(body.get("id") or ""))
+    if code:
+        text = ("Đã có một mục cùng tên.", "An item of this name is there already.") if code == "taken" else \
+            ("Không còn mục này.", "This item is gone.")
+        return JSONResponse({"ok": False, "code": code, "error": localefmt.chu(*text)},
+                            status_code=404 if code == "not_found" else 409)
+    return {"ok": True}
 
 
 @app.post("/me/channel-bots/{bot_id}")
@@ -26327,8 +26389,9 @@ async def me_channel_bot_update(bot_id: str, request: Request):
     if "agent_slug" in patch:
         slug = patch["agent_slug"]
         root = _brain_root(str((bot.get("agent") or {}).get("brain") or bot.get("brain") or "brain"))
+        # A partner in the brain only (approved or the owner's), never a draft, read as this account reads it.
         ok = isinstance(slug, str) and account_agents.slug_ok(slug) and await asyncio.to_thread(
-            lambda: account_agents.agent_file(root, slug) is not None
+            lambda: account_agents.agent_file(root, slug, uid, drafts=False) is not None
             and account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, slug))
         if not ok:
             return JSONResponse({"ok": False, "error": localefmt.chu("Bạn chưa dùng được cộng sự này.",

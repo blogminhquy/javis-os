@@ -110,6 +110,15 @@ check("the owner's inbox names the staff member on a reply an account sent", () 
   assert.ok(src.includes('var staff = t.metadata && t.metadata.by_user ? String(t.metadata.by_user) : "";'));
   assert.ok(src.includes('if (t.sender_type === "human" && staff) return String(t.sender_name || "").trim() || staff;'));
 });
+check("a holder's bell link names one chat", () => {
+  assert.equal(M.linkConv("me-inbox:42"), 42);
+  assert.equal(M.linkConv("me-inbox:0"), 0);
+  assert.equal(M.linkConv("me-inbox:4x"), 0);
+  assert.equal(M.linkConv("chatbot-chat:42"), 0);
+  assert.equal(M.linkConv(null), 0);
+  const src = read("member-inbox.js");
+  assert.ok(src.includes("openId: openId"));
+});
 check("every word is in both dictionaries", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
   const src = read("member-inbox.js");

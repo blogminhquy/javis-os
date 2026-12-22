@@ -156,9 +156,9 @@ async def run():
     for tid in many:
         store.move(tid, "cancelled")
     # an author record of an earlier account with the same id is not its own
-    stale = dict(account_agents._authors())
-    stale["Shop|agent|cu"] = {"id": "lan", "since": 1.0, "ts": 1.0}
-    account_agents._write_authors(stale)
+    stale = account_agents._load_records()
+    stale.append({"brain": "Shop", "what": "agent", "slug": "cu", "id": "lan", "since": 1.0, "ts": 1.0})
+    account_agents._save_records(stale)
     check("1. an author record with another `since` is not listed", [a["slug"] for a in handover.owned("lan")["agents"]]
           == ["ban-hang"])
 

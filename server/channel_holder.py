@@ -10,9 +10,10 @@ keeps no record of who holds what; it asks.
   for every channel account and nothing below runs. Unloading the plugin empties the slot.
 - `holder(channel_account)`: the account it is handed to, "" for nobody. Only an account that is open and still sees
   that channel account's chats (access.inbox_level) counts; anything unexpected is "".
-- `notify(channel_account, text)`: the core's bell notices about a channel's customers (an escalation, a message
-  outside the bot's hours, a bot asking for a person: chatbot_runtime._notify_owner) also go to the holder's own bell,
-  besides the owner's. Never blocks the caller (a helper thread), never raises.
+- `notify(channel_account, text, chat, conversation)`: the core's bell notices about a channel's customers (an
+  escalation, a message outside the bot's hours, a bot asking for a person: chatbot_runtime._notify_owner) also go to
+  the holder's own bell, besides the owner's, in the holder's own words, opening that chat in the holder's own inbox.
+  Never blocks the caller (a helper thread), never raises.
 - `names()`: the channel accounts the core has, with names, for the plugin's catalog (`ctx.channel_accounts`).
 - `bots_of(who)`: the bots an account may edit (access.channel_account_allowed on every channel account of the bot),
   and `MEMBER_FIELDS`, the only settings it may change (routes in main.py, /me/channel-bots)."""
@@ -79,36 +80,49 @@ def holder(channel_account) -> str:
     return uid if access.inbox_level(uid, cid) else ""
 
 
-def _send(uid, cid, title, text) -> None:
+# The bell link of a notice about one customer chat: the member's own inbox opens that chat (member-inbox.js).
+LINK_PREFIX = "me-inbox:"
+
+
+def _send(uid, cid, title, text, link="") -> None:
     try:
         import inbox
         inbox.add(text, kind="system", title=title, level="important", source="channel_holder", user_id=uid,
-                  group=f"channel:{cid}")
+                  group=f"channel:{cid}", channel=link)
     except Exception as e:  # noqa: BLE001
         print(f"[channel_holder] bell: {type(e).__name__}: {e}", file=sys.stderr)
 
 
-def notify(channel_account, text) -> bool:
-    """Leave a notice about a channel's customers in its holder's bell, at most once per NOTICE_GAP_S per channel
-    account. True when one is on its way. Asks and writes on a helper thread: never blocks, never raises."""
+def notify(channel_account, text, chat="", conversation=0) -> bool:
+    """Leave a notice about a customer chat in the holder's bell, at most once per NOTICE_GAP_S per (channel account,
+    chat): two customers asking at once both reach the holder, one customer asking twice rings once. `conversation`
+    (the inbox's id of that chat) makes the notice open it in the holder's own inbox. `text` must name no page the
+    holder cannot open (chatbot_runtime._notify_holder writes its own). True when one is on its way. Asks and writes
+    on a helper thread: never blocks, never raises."""
     cid = str(channel_account or "")
     if not cid or not str(text or "").strip() or not active():
         return False
+    key = (cid, str(chat or ""))
     now = time.monotonic()
     with _lock:
-        last = _last_notice.get(cid)
+        last = _last_notice.get(key)
         if last is not None and now - last < NOTICE_GAP_S:
             return False
         if len(_last_notice) > 2000:
             _last_notice.clear()
-        _last_notice[cid] = now
+        _last_notice[key] = now
+    try:
+        conv = int(conversation or 0)
+    except (TypeError, ValueError):
+        conv = 0
+    link = f"{LINK_PREFIX}{conv}" if conv > 0 else ""
 
     def run():
         uid = holder(cid)
         if not uid:
             return
         title = localefmt.chu("Kênh bạn phụ trách", "A channel you look after")
-        _send(uid, cid, title, str(text)[:1000])
+        _send(uid, cid, title, str(text)[:1000], link)
 
     threading.Thread(target=run, daemon=True, name="javis-channel-holder").start()
     return True
@@ -165,10 +179,22 @@ def channel_ids_of(bot: dict) -> list:
     return out
 
 
-def may_edit(who, bot: dict) -> bool:
-    """May the account edit this bot: it has channel accounts and every one of them is handed to the account."""
+def may_edit(who, bot: dict, memo: Optional[dict] = None) -> bool:
+    """May the account edit this bot: it has channel accounts and every one of them is handed to the account.
+    `memo` (one request's answers, {channel account: bool}) asks each channel account once across many bots."""
     ids = channel_ids_of(bot)
-    return bool(ids) and all(access.channel_account_allowed(who, cid) for cid in ids)
+    if not ids:
+        return False
+    for cid in ids:
+        if memo is not None and cid in memo:
+            ok = memo[cid]
+        else:
+            ok = access.channel_account_allowed(who, cid)
+            if memo is not None:
+                memo[cid] = ok
+        if not ok:
+            return False
+    return True
 
 
 def member_view(bot: dict) -> dict:
@@ -192,7 +218,8 @@ def bots_of(who) -> list:
         return []
     try:
         import chatbot_store
-        return [member_view(b) for b in chatbot_store.list_bots() if may_edit(uid, b)]
+        memo: dict = {}
+        return [member_view(b) for b in chatbot_store.list_bots() if may_edit(uid, b, memo)]
     except Exception as e:  # noqa: BLE001
         print(f"[channel_holder] cannot list bots: {type(e).__name__}: {e}", file=sys.stderr)
         return []

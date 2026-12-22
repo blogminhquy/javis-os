@@ -2,8 +2,9 @@
 
    - "Cộng sự" (JavisMemberAgents): the partners and workflows of its default brain that its permission provider lets
      it use (the agent question "use", server/account_agents.py). A partner row has "Trò chuyện", which opens a new chat
-     with that partner (POST /me/sessions/new {agent}) on the chat page; a row it may delete has an X that asks once,
-     in place. No item: the card is not drawn.
+     with that partner (POST /me/sessions/new {agent}) on the chat page; a row it made and may delete has an X that
+     asks once, in place (the owner can restore it). What it wrote and the owner has not approved yet says so. No
+     item: the card is not drawn.
    - "Kênh bạn phụ trách" (JavisMemberBots): the bots of the channel accounts handed to it (channel_holder.py). Each
      row: the bot's name, its nicks or Pages, a switch (the bot answers or not), and which partner answers. Nothing
      handed: the card is not drawn.
@@ -14,15 +15,18 @@
 (function (root) {
   "use strict";
 
-  // The rows of the partners card: partners first, then workflows. Each {what, slug, name, role, del}.
+  // The rows of the partners card: partners first, then workflows. Each {what, slug, name, role, del, pending}
+  // ("pending": what it wrote waits for the owner; it already works in its own chats).
   function rowsOf(data) {
     data = data || {};
     var out = [];
     (data.agents || []).forEach(function (x) {
-      out.push({ what: "agent", slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"] });
+      out.push({ what: "agent", slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"],
+        pending: !!x.pending });
     });
     (data.workflows || []).forEach(function (x) {
-      out.push({ what: "workflow", slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"] });
+      out.push({ what: "workflow", slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"],
+        pending: !!x.pending });
     });
     return out;
   }
@@ -86,6 +90,7 @@
         '" data-ax="' + esc(k) + '"' + off + ">" + ic("x") + "</button>" : "";
     return '<div class="ma-row mb-row"><span class="mb-ic">' + ic(r.what === "agent" ? "bot" : "workflow") +
       '</span><div class="ma-tx"><b>' + esc(r.name) + "</b>" + (r.role ? "<small>" + esc(r.role) + "</small>" : "") +
+      (r.pending ? '<small class="mg-wait">' + esc(t("mag.pending")) + "</small>" : "") +
       "</div>" + chat + x + "</div>" + ask;
   }
   function drawAgents() {
