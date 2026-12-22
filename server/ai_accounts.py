@@ -132,6 +132,49 @@ def put(m: dict, provider, account, who=OWNER, added_at=None) -> dict:
 
 
 _PENDING_REMOVED: list = []    # (provider, account, added_at) dropped in a save not yet written; see flush
+# 2026-12-22: a save in progress (`saving`, or `begin`/`end`) keeps what it dropped and stamped in its own box, so
+# the plugin hears only of what that save wrote (`commit`, after the write), and nothing when the write failed. The
+# global queues above are for a save made without a box.
+_TX: contextvars.ContextVar = contextvars.ContextVar("javis_ai_accounts_tx", default=None)
+
+
+def begin():
+    """Open a box for one save. Returns (box, token for `end`)."""
+    box = {"removed": [], "added": []}
+    return box, _TX.set(box)
+
+
+def end(token) -> None:
+    try:
+        _TX.reset(token)
+    except (ValueError, LookupError):
+        pass
+
+
+def current_tx():
+    return _TX.get()
+
+
+@contextlib.contextmanager
+def saving():
+    """`with saving() as box:` ... write settings ..., then `commit(box)` once the write is done (outside the lock).
+    A box left uncommitted (the write raised) tells the plugin nothing."""
+    box, tok = begin()
+    try:
+        yield box
+    finally:
+        end(tok)
+
+
+def commit(box) -> None:
+    """Tell the plugin of what one save dropped and stamped, now that it is written. Never raises."""
+    if not isinstance(box, dict):
+        return
+    gone, box["removed"] = list(box.get("removed") or []), []
+    added, box["added"] = list(dict.fromkeys(box.get("added") or [])), []
+    for provider, account, added_at in gone:
+        call_removed(provider, account, added_at)
+    _tell_added(added)
 
 
 def drop(m: dict, provider, account) -> Optional[dict]:
@@ -141,8 +184,13 @@ def drop(m: dict, provider, account) -> Optional[dict]:
     `added_at`)."""
     table = m.get(HOLDERS) if isinstance(m, dict) else None
     got = _clean_meta(table.pop(key(provider, account), None)) if isinstance(table, dict) else None
-    with _lock:
-        _PENDING_REMOVED.append((str(provider), str(account), (got or {}).get("added_at") or None))
+    item = (str(provider), str(account), (got or {}).get("added_at") or None)
+    box = _TX.get()
+    if box is not None:
+        box["removed"].append(item)
+    else:
+        with _lock:
+            _PENDING_REMOVED.append(item)
     return got
 
 
@@ -187,6 +235,10 @@ def stamp_new(m: dict, provider, account) -> None:
     """An account the owner just added in `m` (an API key on the Models page), saved by the caller: the owner's, a new
     `added_at`, in the same save. The plugin hears of it at `flush_added`, once the save is written."""
     put(m, provider, account, OWNER)
+    box = _TX.get()
+    if box is not None:
+        box["added"].append((str(provider), str(account)))
+        return
     with _lock:
         _PENDING.append((str(provider), str(account)))
 
@@ -197,6 +249,10 @@ def flush_added() -> None:
     with _lock:
         todo = list(dict.fromkeys(_PENDING))
         _PENDING.clear()
+    _tell_added(todo)
+
+
+def _tell_added(todo) -> None:
     if not todo or _hooks["added"] is None:
         return
     try:
@@ -291,6 +347,27 @@ def member_turn() -> bool:
     return acting() not in ("", OWNER)
 
 
+_TOKEN_ACCOUNT: dict = {}      # recent ChatGPT access token -> plan account id it belongs to (chatgpt_creds)
+
+
+def _remember_token(creds, account) -> None:
+    tok = str((creds or {}).get("access_token") or "")
+    if not tok:
+        return
+    with _lock:
+        _TOKEN_ACCOUNT.pop(tok, None)
+        _TOKEN_ACCOUNT[tok] = str(account)
+        while len(_TOKEN_ACCOUNT) > 64:
+            _TOKEN_ACCOUNT.pop(next(iter(_TOKEN_ACCOUNT)))
+
+
+def chatgpt_account_of(access_token) -> str:
+    """The plan account a ChatGPT access token handed out by `chatgpt_creds` belongs to; "main" when unknown (account
+    1's token, as every such call used before 2026-12-22). A lock the provider reports is recorded on this account."""
+    with _lock:
+        return _TOKEN_ACCOUNT.get(str(access_token or ""), MAIN)
+
+
 def chatgpt_creds() -> dict:
     """ChatGPT credentials of a direct HTTP call (Responses, image making, image reading): account 1, as before, for the
     owner and shared work; for a person's turn the ChatGPT account that person may use now, {} when there is none
@@ -298,7 +375,9 @@ def chatgpt_creds() -> dict:
     import openai_oauth
     import plan_accounts
     if not member_turn():
-        return openai_oauth.valid_creds() or {}
+        creds = openai_oauth.valid_creds() or {}
+        _remember_token(creds, MAIN)
+        return creds
     try:
         m = cfgmod.read_settings().get("model") or {}
         aid = plan_accounts.current(m, "openai-oauth")
@@ -307,7 +386,9 @@ def chatgpt_creds() -> dict:
     except Exception:  # noqa: BLE001 - NoAccount, or anything else: a person never falls back to account 1
         return {}
     note("openai-oauth", aid)
-    return (openai_oauth.valid_creds_for(aid) if aid != plan_accounts.MAIN else openai_oauth.valid_creds()) or {}
+    creds = (openai_oauth.valid_creds_for(aid) if aid != plan_accounts.MAIN else openai_oauth.valid_creds()) or {}
+    _remember_token(creds, aid)
+    return creds
 
 
 # ---------------------------------------------------------------- the list the plugin reads
@@ -387,7 +468,7 @@ def remove(provider, account) -> bool:
     if not provider or not account:
         return False
     try:
-        with cfgmod._SETTINGS_LOCK:
+        with saving() as box, cfgmod._SETTINGS_LOCK:
             cfg = cfgmod.read_settings()
             m = cfg.setdefault("model", {})
             if provider in PLAN_CARDS:
@@ -415,7 +496,7 @@ def remove(provider, account) -> bool:
             else:
                 return False
             cfgmod.write_settings(cfg)
-        flush()
+        commit(box)
         return True
     except Exception as e:  # noqa: BLE001
         print(f"[ai accounts] remove {provider}|{account}: {type(e).__name__}: {e}", file=sys.stderr)
@@ -426,12 +507,13 @@ def forget_main(provider) -> None:
     """A plan card's own sign-in (account 1) was signed out (its Disconnect): its entry goes, so the next sign-in is a
     new one, and the plugin is told. Never raises."""
     try:
-        with cfgmod._SETTINGS_LOCK:
-            cfg = cfgmod.read_settings()
-            m = cfg.setdefault("model", {})
-            drop(m, provider, MAIN)
-            cfgmod.write_settings(cfg)
-        flush()
+        with saving() as box:
+            with cfgmod._SETTINGS_LOCK:
+                cfg = cfgmod.read_settings()
+                m = cfg.setdefault("model", {})
+                drop(m, provider, MAIN)
+                cfgmod.write_settings(cfg)
+            commit(box)
     except Exception as e:  # noqa: BLE001
         print(f"[ai accounts] forget {provider}: {type(e).__name__}: {e}", file=sys.stderr)
 

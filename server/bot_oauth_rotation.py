@@ -53,12 +53,15 @@ def _auth_failure(ev: dict) -> bool:
     return ev.get("ma") in (401, 403) or any(x in msg for x in _AUTH)
 
 
-async def _watch_main(events):
-    """Pass a one-account stream through unchanged, tripping the breaker when the provider says account 1 is locked.
-    Every caller of the one-account branches hands in account 1's token (openai_oauth.valid_creds)."""
+async def _watch_main(events, access_token=""):
+    """Pass a one-account stream through unchanged, tripping the breaker when the provider says the account is
+    locked. The account is the one the token was handed out for (ai_accounts.chatgpt_creds: a person's own ChatGPT
+    account on that person's turn, 2026-12-22), account 1 when unknown."""
+    import ai_accounts
+    acc = ai_accounts.chatgpt_account_of(access_token)
     async for ev in events:
         if (ev or {}).get("type") == "error":
-            plan_ban.note_error(PROVIDER, ev.get("content"), plan_accounts.MAIN)
+            plan_ban.note_error(PROVIDER, ev.get("content"), acc)
         yield ev
 
 
@@ -77,13 +80,13 @@ async def stream(factory, access_token: str, account_id: str):
         return
     turn = turn_context.current() or {}
     if not turn.get("bot_id") or turn.get("la_chu"):
-        async for ev in _watch_main(factory(access_token, account_id)):
+        async for ev in _watch_main(factory(access_token, account_id), access_token):
             yield ev
         return
 
     m = (cfgmod.read_settings().get("model") or {})
     if not plan_accounts.has_extra(m, PROVIDER):
-        async for ev in _watch_main(factory(access_token, account_id)):
+        async for ev in _watch_main(factory(access_token, account_id), access_token):
             yield ev
         return
 

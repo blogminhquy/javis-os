@@ -501,10 +501,10 @@ def current(m: dict, provider: str) -> str:
         acc = pick(m, provider) or fallback(m, provider)
         if acc:
             return acc["id"]
-        if plan_ban.locked(provider):
+        import ai_accounts
+        if plan_ban.locked(provider) and ai_accounts.member_turn():
             # Paused, and no locked account is this person's to run: the card's pause answers, never account 1
-            # (2026-12-22), which the pause keeps out of reach as it does for the owner.
-            import ai_accounts
+            # (2026-12-22). The owner and shared work fall through as before (their paths read the pause themselves).
             raise ai_accounts.NoAccount(provider, plan_ban.refusal(provider))
     # 2026-12-22: account 1 is the owner's; a person the permission provider does not let use it gets no account at
     # all (ai_accounts.NoAccount), never account 1 by default.

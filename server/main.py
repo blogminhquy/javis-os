@@ -8654,12 +8654,77 @@ def _plan_login_entry(aid: str):
 
 
 def _plan_login_expire(now: float = None) -> None:
-    """Drop sign-ins older than PLAN_LOGIN_MAX_S, and the folders they made for an account that was never added."""
+    """Drop sign-ins older than PLAN_LOGIN_MAX_S (counted from their first start: a restart keeps the age), stop
+    their process, and remove the folders they made for an account that was never added."""
     now = time.time() if now is None else now
     for aid, p in list(_PLAN_LOGIN.items()):
         if now - float((p or {}).get("ts") or 0) > PLAN_LOGIN_MAX_S:
             if _PLAN_LOGIN.pop(aid, None) is not None:
+                _plan_login_kill(p, aid)
                 _plan_login_drop_folder(p, aid)
+
+
+def _plan_login_kill(p: dict, aid: str) -> bool:
+    """Stop the process of the sign-in `aid`, if it is the one running for its card. True when one was stopped."""
+    kind = plan_accounts.KIND.get((p or {}).get("provider") or "")
+    done = False
+    if kind == "grok":
+        done = grok_cli.login_holder() == aid
+        grok_cli.logout_huy_tien_trinh(aid)
+    elif kind == "claude":
+        done = claude_setup_token.holder() == aid
+        claude_setup_token.stop(aid)
+        done = claude_cli.login_stop(aid) or done
+    elif kind == "codex":
+        done = openai_oauth._pending_acc.pop(aid, None) is not None
+    return done
+
+
+# A team member's sign-in the owner's own sign-in took over (2026-12-22): account id -> (holder, time). Its poll is
+# told why it stopped, once.
+_PLAN_LOGIN_BUMPED: dict = {}
+
+
+def _member_signin(aid) -> bool:
+    """Is `aid` a pending sign-in of someone other than the owner (the owner's start may take its place)."""
+    p = _PLAN_LOGIN.get(str(aid or ""))
+    return bool(p) and p.get("holder") != identity.OWNER_ID
+
+
+def _plan_login_bump(kind: str) -> None:
+    """Before the owner's sign-in on a card whose process is one per machine: cancel a team member's sign-in that
+    holds it, and keep a word for that person's next poll."""
+    holders = {"grok": [grok_cli.login_holder()],
+               "claude": [claude_setup_token.holder(), claude_cli.login_holder()]}.get(kind, [])
+    for h in holders:
+        if h and _member_signin(h):
+            p = _PLAN_LOGIN.pop(h, None)
+            if p is not None:
+                _plan_login_kill(p, h)
+                _plan_login_drop_folder(p, h)
+                _PLAN_LOGIN_BUMPED[h] = (p.get("holder"), time.time())
+
+
+def _bumped_word(aid: str, uid: str):
+    got = _PLAN_LOGIN_BUMPED.get(aid)
+    if not got or got[0] != uid:
+        return None
+    _PLAN_LOGIN_BUMPED.pop(aid, None)
+    return {"ok": False, "connected": False, "error": localefmt.chu(
+        "Chủ máy vừa cần đăng nhập trên thẻ này nên lượt đăng nhập của bạn đã dừng. Thử lại sau vài phút.",
+        "The owner needed to sign in on this card, so your sign-in stopped. Try again in a few minutes.")}
+
+
+def _signin_env(prov: str, folder) -> dict:
+    """Variables of an extra account's sign-in process: its own folder, and no browser opened on the machine running
+    Javis (2026-12-22). That browser is the owner's: a team member's consent page must never open there, where the
+    owner might approve it and hand that person a sign-in. The link shows on the page of the one who asked."""
+    env = dict(plan_accounts.env_for(prov, folder) or {})
+    env["BROWSER"] = "true" if os.name != "nt" else "rem"
+    if sys.platform.startswith("linux"):
+        env["DISPLAY"] = ""          # xdg-open opens nothing without a display
+        env["WAYLAND_DISPLAY"] = ""
+    return env
 
 
 def _plan_login_drop_folder(p: dict, aid: str) -> None:
@@ -8702,6 +8767,7 @@ def _plan_login_ok(provider: str, account_id: str, entry: dict) -> dict:
     if _PLAN_LOGIN.get(account_id) is not entry or _PLAN_LOGIN.pop(account_id, None) is None:
         return {"ok": True, "connected": True, "account_id": account_id, "already": True}
     p = entry or {}
+    _plan_login_kill(p, account_id)      # its process is done: the card's one slot is free again
     holder = p.get("holder") or identity.OWNER_ID
     folder = plan_accounts.home(provider, account_id)
     plan_accounts.mark_signed_in(provider, folder)
@@ -8766,20 +8832,26 @@ def _plan_login_who(request: Request, prov: str, account_id: str = ""):
     return uid, _plan_new_id(), None
 
 
-def _plan_login_mine(request: Request, aid: str) -> bool:
-    """May the requester go on with (or stop) the sign-in `aid`: only the one who started it."""
+def _plan_login_mine(request: Request, aid: str, stop: bool = False) -> bool:
+    """May the requester go on with the sign-in `aid`: only the one who started it. With `stop`, the owner may also
+    stop a team member's sign-in (never read its link, code or token)."""
     who = identity.of(request)
     if who is None or not who.known:
         return False
     p = _plan_login_entry(aid)
-    return p is not None and p.get("holder") == who.user_id
+    return p is not None and (p.get("holder") == who.user_id or (stop and who.is_owner))
+
+
+def _requester_id(request: Request) -> str:
+    who = identity.of(request)
+    return who.user_id if who is not None and who.known else ""
 
 
 def _claude_ui_busy(who: str) -> bool:
-    """Is a `claude auth login` of ANOTHER sign-in running (claude_cli keeps one at a time)."""
+    """Is a live `claude auth login` of ANOTHER sign-in running (claude_cli keeps one at a time, LOGIN_MAX_S at most)."""
     try:
-        proc = claude_cli._LOGIN.get("proc")
-        return bool(proc and proc.poll() is None and claude_cli._LOGIN.get("javis_who", "") != str(who or ""))
+        h = claude_cli.login_holder()
+        return h is not None and h != str(who or "")
     except Exception:  # noqa: BLE001
         return False
 
@@ -8857,6 +8929,11 @@ async def plan_account_login_start(request: Request):
     if no is not None:
         return no
     kind = plan_accounts.KIND[prov]
+    # 2026-12-22: the owner's sign-in takes the card's one process from a team member's, which is cancelled and told.
+    preempt = False
+    if holder == identity.OWNER_ID:
+        _plan_login_bump(kind)
+        preempt = _member_signin
     if (kind == "claude" and (claude_setup_token.busy_for(aid) or _claude_ui_busy(aid))) \
             or (kind == "grok" and grok_cli.login_busy_for(aid)):
         return _signin_busy()
@@ -8874,9 +8951,16 @@ async def plan_account_login_start(request: Request):
         return JSONResponse({"ok": False, "error": localefmt.chu("Không tạo được thư mục cho tài khoản.",
                                                                  "Could not create the account's folder.")}, 500)
     plan_accounts.prepare(prov, folder)
-    entry = {"provider": prov, "label": str(body.get("label") or choice.get("name") or "")[:60],
-             "ts": time.time(), "holder": holder, "choice": choice, "made": made}
-    _PLAN_LOGIN[aid] = entry
+    label = str(body.get("label") or choice.get("name") or "")[:60]
+    entry = _PLAN_LOGIN.get(aid)
+    if entry is not None and entry.get("holder") == holder and entry.get("provider") == prov:
+        # Started again: the same record, so its age counts from the first start and a poll of the earlier run
+        # still finishes it.
+        entry.update(label=label, choice=choice)
+    else:
+        entry = {"provider": prov, "label": label, "ts": time.time(), "holder": holder, "choice": choice,
+                 "made": made}
+        _PLAN_LOGIN[aid] = entry
 
     def failed(d):
         if _PLAN_LOGIN.get(aid) is entry:
@@ -8899,7 +8983,7 @@ async def plan_account_login_start(request: Request):
         return {"ok": True, "account_id": aid, "url": d.get("verification_uri", ""), "code": d.get("user_code", ""),
                 "needs_code": False}
     if kind == "grok":
-        d = await asyncio.to_thread(grok_cli.login_start, 30.0, folder, aid)
+        d = await asyncio.to_thread(grok_cli.login_start, 30.0, folder, aid, preempt, _signin_env(prov, folder))
         if not d.get("ok"):
             return failed(d)
         if d.get("xong") and _plan_login_fresh(prov, aid, folder):
@@ -8910,13 +8994,11 @@ async def plan_account_login_start(request: Request):
     # 2026-11-30: where `setup-token` cannot run from here (Windows: no pseudo-terminal) the account signs in with
     # `claude auth login` into its folder, as before 2026-11-22, instead of failing.
     if claude_setup_token.supported():
-        d = await asyncio.to_thread(claude_setup_token.start, find_claude_cli(), plan_accounts.env_for(prov, folder),
-                                    aid)
+        d = await asyncio.to_thread(claude_setup_token.start, find_claude_cli(), _signin_env(prov, folder), aid,
+                                    preempt)
     else:
         entry["via"] = "login"
-        d = await asyncio.to_thread(auth_login_ui_start, plan_accounts.env_for(prov, folder))
-        if d.get("ok"):
-            claude_cli._LOGIN["javis_who"] = aid
+        d = await asyncio.to_thread(auth_login_ui_start, _signin_env(prov, folder), aid, preempt)
     if not d.get("ok"):
         return failed(d)
     return _claude_signin_started({"ok": True, "account_id": aid, "url": d.get("url", ""), "code": "",
@@ -8949,10 +9031,14 @@ async def plan_account_login_code(request: Request):
         body = {}
     prov, aid = str(body.get("provider") or ""), str(body.get("account_id") or "")
     entry = _plan_login_entry(aid)
+    if entry is None:
+        word = _bumped_word(aid, _requester_id(request))
+        if word:
+            return word
     if prov != "anthropic-cli" or entry is None or entry.get("provider") != prov or not _plan_login_mine(request, aid):
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
     if entry.get("via") == "login":
-        if claude_cli._LOGIN.get("javis_who", "") != aid:
+        if claude_cli.login_holder() != aid:
             return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
         d = await asyncio.to_thread(auth_login_ui_code, str(body.get("code") or ""))
         if d.get("ok") and _plan_login_fresh(prov, aid, plan_accounts.home(prov, aid)):
@@ -8968,6 +9054,10 @@ async def plan_account_login_code(request: Request):
 async def plan_account_login_poll(request: Request, provider: str = "", account_id: str = ""):
     """Has the extra account finished signing in? ChatGPT and Grok finish on the web, without a code."""
     entry = _plan_login_entry(account_id)
+    if entry is None:
+        word = _bumped_word(account_id, _requester_id(request))
+        if word:
+            return word
     if not plan_accounts.supported(provider) or entry is None or entry.get("provider") != provider \
             or not _plan_login_mine(request, account_id):
         return {"ok": False, "connected": False,
@@ -8992,7 +9082,7 @@ async def plan_account_login_poll(request: Request, provider: str = "", account_
         return {"ok": True, "connected": False}
     if entry.get("via") == "login":
         # `claude auth login` into the account's folder (Windows): a browser on this machine finishes it without a code.
-        if claude_cli._LOGIN.get("javis_who", "") != account_id:
+        if claude_cli.login_holder() != account_id:
             return {"ok": True, "connected": False}
         d = await asyncio.to_thread(claude_cli.auth_login_ui_poll)
         if d.get("connected") and _plan_login_fresh(provider, account_id, folder):
@@ -9019,21 +9109,13 @@ async def plan_account_login_cancel(request: Request):
     except Exception:  # noqa: BLE001
         body = {}
     aid = str(body.get("account_id") or "")
-    p = _PLAN_LOGIN.pop(aid, None) if _plan_login_mine(request, aid) else None
-    if p:
-        prov = p.get("provider") or ""
-        _plan_login_drop_folder(p, aid)
-        kind = plan_accounts.KIND.get(prov)
-        if kind == "grok":
-            grok_cli.logout_huy_tien_trinh(aid)
-        elif kind == "claude":
-            claude_setup_token.stop(aid)
-            try:
-                proc = claude_cli._LOGIN.get("proc")
-                if proc and proc.poll() is None and claude_cli._LOGIN.get("javis_who", "") == aid:
-                    claude_cli._kill_tree(proc)
-            except Exception:  # noqa: BLE001
-                pass
+    # 2026-12-22: the owner may stop a team member's sign-in too; "ok" only when a sign-in was really stopped.
+    p = _PLAN_LOGIN.pop(aid, None) if _plan_login_mine(request, aid, stop=True) else None
+    if not p:
+        return {"ok": False, "error": localefmt.chu("Không có lượt đăng nhập nào để dừng.",
+                                                    "There is no sign-in to stop.")}
+    _plan_login_kill(p, aid)
+    _plan_login_drop_folder(p, aid)
     return {"ok": True}
 
 
@@ -9047,7 +9129,8 @@ async def grok_login_start():
     """
     global _GROK_MAIN_LOGIN_PENDING
     _GROK_MAIN_LOGIN_PENDING = True
-    return await asyncio.to_thread(grok_cli.login_start)
+    _plan_login_bump("grok")         # 2026-12-22: the owner's sign-in takes the place of a team member's
+    return await asyncio.to_thread(grok_cli.login_start, 30.0, None, "", _member_signin)
 
 
 # 0.420.2: set by login-start, so only a sign-in started here (not a page merely asking) lifts the quota mark.
@@ -9227,18 +9310,16 @@ def claude_login_start():
     ready = _claude_signin_ready(strict=True)
     if not ready.get("ok"):
         return ready
+    _plan_login_bump("claude")       # 2026-12-22: the owner's sign-in takes the place of a team member's
     if _claude_ui_busy(""):
         return _signin_busy()
-    d = auth_login_ui_start()
-    if d.get("ok"):
-        claude_cli._LOGIN["javis_who"] = ""
-    return _claude_signin_started(d, ready)
+    return _claude_signin_started(auth_login_ui_start(None, "", _member_signin), ready)
 
 
 @app.post("/claude/login-code")
 def claude_login_code(code: str = Form("")):
     """Nhận code user dán sau khi mở link đăng nhập."""
-    if claude_cli._LOGIN.get("javis_who", ""):
+    if claude_cli.login_holder() not in (None, ""):
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập.", "Sign-in has not started.")}
     d = auth_login_ui_code(code)
     if d.get("ok"):
@@ -9267,7 +9348,7 @@ def claude_login_poll():
     """Has the sign-in from /claude/login-start finished without a code? On a machine with a browser the CLI opens
     the sign-in itself and gets the answer over localhost; the web page then only says "You're all set up" and shows
     no code to paste (owner report 02/11/2026). The card asks here every few seconds while it shows the code box."""
-    if (claude_cli._LOGIN.get("env") or {}).get("CLAUDE_CONFIG_DIR") or claude_cli._LOGIN.get("javis_who", ""):
+    if (claude_cli._LOGIN.get("env") or {}).get("CLAUDE_CONFIG_DIR") or claude_cli._LOGIN.get("who", ""):
         return {"ok": True, "waiting": False, "connected": False}   # an extra account's sign-in, polled elsewhere
     d = claude_cli.auth_login_ui_poll()
     if d.get("connected") and not claude_cli._LOGIN.get("finalized"):
@@ -9431,7 +9512,8 @@ def claude_token_start():
     ready = _claude_signin_ready(strict=False)
     if not ready.get("ok"):
         return ready
-    return _claude_signin_started(claude_setup_token.start(find_claude_cli()), ready)
+    _plan_login_bump("claude")       # 2026-12-22: the owner's sign-in takes the place of a team member's
+    return _claude_signin_started(claude_setup_token.start(find_claude_cli(), preempt=_member_signin), ready)
 
 
 @app.post("/claude/token/code")
@@ -10426,6 +10508,15 @@ def _routing_view(mcfg, providers) -> dict:
 
 @app.post("/settings")
 async def settings_set(section: str = Form(...), data: str = Form("{}")):
+    # 2026-12-22: the plugin hears only of the AI accounts this save wrote (ai_accounts.saving), after the write.
+    _box, _tok = ai_accounts.begin()
+    try:
+        return await _settings_set(section, data, _box)
+    finally:
+        ai_accounts.end(_tok)
+
+
+async def _settings_set(section, data, ai_box):
     cfg = cfgmod.read_settings()
     # 2026-12-22: the holder table as read now, so the write below keeps a stamp made meanwhile (ai_accounts.merge).
     held_before = json.loads(json.dumps((cfg.get("model") or {}).get(ai_accounts.HOLDERS) or {}))
@@ -10891,7 +10982,7 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     else:
         cfgmod.write_settings(cfg)
     if section == "model":
-        await asyncio.to_thread(ai_accounts.flush)   # 2026-12-22: the plugin hears of keys added or removed just now
+        await asyncio.to_thread(ai_accounts.commit, ai_box)   # the plugin hears of accounts added or removed just now
     if section == "general" and "install_ping" in patch:
         import install_ping
         install_ping.forget()   # the next activity reads the new switch, not a remembered "off"
@@ -36508,7 +36599,6 @@ async def _stt_nghe(data, ten="", agent=None):
     màn hình nói cho người ta biết điều đó.
     """
     _cfg = cfgmod.read_settings()
-    key = (_cfg.get("model") or {}).get("groq_api_key") or ""
     # Gợi ý ngôn ngữ theo cấu hình. reply_lang="auto" -> truyền "" để Whisper TỰ DÒ, thay vì
     # ép "vi" như trước: người nói tiếng Anh vào một Javis đang để "auto" thì cái ép đó biến
     # câu của họ thành một câu tiếng Việt sai nghĩa.
@@ -36534,8 +36624,11 @@ async def _stt_nghe(data, ten="", agent=None):
     _ear = voice_ear.setting(_cfg)
     _order = voice_ear.order(_cfg, _ear_brain_provider(_cfg, agent=agent), "auto" if _ear == "off" else _ear)
     _gpt = await voice_ear.chatgpt_creds() if "chatgpt" in _order else {}
-    res = await stt.listen_any(data, ten, {"groq": key, "openai": _m.get("openai_api_key") or "",
-                                           "gemini": _m.get("gemini_api_key") or "", "chatgpt": _gpt},
+    # 2026-12-22: on a team member's turn each key is one that person may use (aux_engine.api_key_for), as for the
+    # ChatGPT ear; the owner's and shared work read the same keys as before.
+    _keys = {p: aux_engine.api_key_for(p, _cfg) for p in ("groq", "openai", "gemini")}
+    res = await stt.listen_any(data, ten, {"groq": _keys["groq"], "openai": _keys["openai"],
+                                           "gemini": _keys["gemini"], "chatgpt": _gpt},
                                ngon_ngu=(lang_registry.get(_ma).stt if _ma else ""),
                                hotwords=nghe_sua.goi_y_whisper(_tv),
                                local=local_stt.transcribe if local_stt.installed() else None,
@@ -43647,6 +43740,11 @@ async def plan_limits_use(provider: str = Form(...), account: str = Form(...)):
     An account the provider locked (plan_ban) cannot be chosen. Choosing another account of a card paused by a lock
     switches the locked ones off, as turning them off on the Models page does: that lifts the pause for the card while
     rotation can never move back onto a locked account. Only the locked accounts' marks go, never the whole card's."""
+    with ai_accounts.saving() as box:
+        return _plan_limits_use(provider, account, box)
+
+
+def _plan_limits_use(provider, account, ai_box):
     import account_panel
     pid, aid = str(provider or ""), str(account or "")
     cfg = cfgmod.read_settings()
@@ -43668,7 +43766,7 @@ async def plan_limits_use(provider: str = Form(...), account: str = Form(...)):
     else:
         return JSONResponse({"ok": False, "error": "provider"}, status_code=400)
     cfgmod.write_settings(cfg)
-    ai_accounts.flush()
+    ai_accounts.commit(ai_box)
     model_routing.clear_rest(pid, aid)
     _clear_pin_limit(pid, lift_lock=False)
     return {"ok": True, "provider": pid, "account": aid}

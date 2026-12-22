@@ -257,11 +257,13 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
         if (parts or final) or not image_gen.model_rejected(status, err):
             break
     if status not in (0, -1) and not (parts or final):
-        plan_ban.note_error("openai-oauth", err)   # the provider's refusal of account 1, never the model's words
+        # The provider's refusal of the account that was asked (a person's own on that person's turn), never the
+        # model's words.
+        plan_ban.note_error("openai-oauth", err, ai_accounts.chatgpt_account_of(creds.get("access_token")))
         return {"ok": False, "error": err}
     text = ("".join(parts) or final).strip()
     if err and not text:
-        plan_ban.note_error("openai-oauth", err)
+        plan_ban.note_error("openai-oauth", err, ai_accounts.chatgpt_account_of(creds.get("access_token")))
         return {"ok": False, "error": f"ChatGPT: {err}"}
     if not text:
         return {"ok": False, "error": localefmt.chu("ChatGPT không trả lời gì về ảnh này.", "ChatGPT said nothing about this image.")}
