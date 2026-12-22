@@ -9122,6 +9122,7 @@
   "mbg.cancel_loop": "Huỷ việc lặp",
   "mbg.cancel_reminder": "Huỷ nhắc hẹn",
   "mbg.cancel_task": "Huỷ việc",
+  "mbg.handover": "Được giao lại, đang chờ bạn đọc. Gạt để cho chạy.",
   "vas.read_only": "Chỉ xem",
   "vas.locked": "Đã khoá",
   "vas.info_label": "Về chế độ xem",

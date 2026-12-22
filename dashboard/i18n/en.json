@@ -9122,6 +9122,7 @@
   "mbg.cancel_loop": "Cancel loop",
   "mbg.cancel_reminder": "Cancel reminder",
   "mbg.cancel_task": "Cancel job",
+  "mbg.handover": "Handed to you, waiting for you to read it. Switch on to let it run.",
   "vas.read_only": "View only",
   "vas.locked": "Locked",
   "vas.info_label": "About this view",
