@@ -1375,7 +1375,7 @@ def strip_tools(engine, base):
             import grok_cli
             if isinstance(e, grok_cli.GrokCLI):
                 grok_cli.ghi_mcp_settings(e.cwd, None)
-                grok_cli.mask_home_servers(e.cwd)
+                grok_cli.mask_home_servers(e.cwd, getattr(e, "grok_home", None))
                 grok_cli.text_only(e)
                 e.instructions = str(e.instructions or "") + grok_cli.NO_TOOLS_RULE
                 keep.append(e)

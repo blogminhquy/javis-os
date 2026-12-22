@@ -66,6 +66,14 @@ def holder() -> str:
         return _S["who"] if _live() else ""
 
 
+def owner():
+    """Whose sign-in the slot holds, its command running or ended; None when the slot is empty."""
+    with _lock:
+        if _S["proc"] is None and _S["claim"] is None:
+            return None
+        return _S["who"]
+
+
 def live_holder():
     """`who` of the live command, None when none runs (so "" means account 1's)."""
     with _lock:

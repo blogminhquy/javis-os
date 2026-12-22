@@ -6114,8 +6114,9 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member",
     g = grok_cli.GrokCLI(cwd=_agy_bot_cwd("grok-member:" + str(tag)), tag=tag, model=model or None,
                          instructions=str(sys_txt or "") + _GROK_MEMBER_RULE + (_GROK_AGAIN_RULE if again else ""))
     grok_cli.text_only(g)       # bypass only with the deny list; a build without --deny gets no approval flag at all
-    await asyncio.to_thread(grok_cli.mask_home_servers, g.cwd)
     _plan_account_apply(g, "grok-cli")     # 2026-12-22: a Grok account this person may use (ai_accounts.py)
+    # The servers of the config the turn really loads (that account's folder) are masked too, with account 1's.
+    await asyncio.to_thread(grok_cli.mask_home_servers, g.cwd, getattr(g, "grok_home", None))
     held, tripped = [], ""
     stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
     try:
@@ -8752,6 +8753,20 @@ def _slot_holder(slot: str):
     return None
 
 
+def _slot_owner(slot: str):
+    """Whose sign-in `slot` holds, its process running or ended (None: empty)."""
+    try:
+        if slot == "grok":
+            return grok_cli.login_owner()
+        if slot == "setup":
+            return claude_setup_token.owner()
+        if slot == "ui":
+            return claude_cli.login_owner()
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def _slot_busy(slot: str, who: str, owner: bool) -> bool:
     """Would a start of the sign-in `who` in `slot` be refused: a live sign-in of someone else holds it, and it is not
     one the owner's start takes over (a team member's)."""
@@ -9049,6 +9064,8 @@ async def plan_account_login_start(request: Request):
         _PLAN_LOGIN[aid] = entry
 
     def failed(d):
+        if d.get("busy") and slot and _slot_owner(slot) == aid:
+            return d          # a newer start of this same sign-in took the slot: its entry and process stay
         if _PLAN_LOGIN.get(aid) is entry:
             _PLAN_LOGIN.pop(aid, None)
             _plan_login_kill(entry, aid)     # 2026-12-22: a process it launched never keeps the slot (only its own)

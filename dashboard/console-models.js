@@ -1213,7 +1213,13 @@
       try { r = await (await fetch("/grok/login-start", { method: "POST" })).json(); }
       catch (e) { r = { ok: false, error: t("common.net_err") }; }
       gkl.disabled = false; gkl.textContent = cu;
-      if (!r || !r.ok) { if (msg) msg.innerHTML = Icons.warn((r && r.error) || t("models.cant_open")); return; }
+      if (!r || !r.ok) {
+        // 2026-12-22: the CLI's last lines too, so a start that printed no link still says where `grok login` stopped.
+        const tail = (r && Array.isArray(r.nhat_ky)) ? r.nhat_ky.slice(-8) : [];
+        if (msg) msg.innerHTML = Icons.warn((r && r.error) || t("models.cant_open"))
+          + (tail.length ? `<br>${esc(t("models.diag_last"))}<br><code style="white-space:pre-wrap">${esc(tail.join("\n"))}</code>` : "");
+        return;
+      }
       if (r.xong) { renderModelsCloudTab(el); return; }
       // Link + mã hiện ra để người dùng mở trên MÁY CỦA HỌ - đây là cả lý do tồn tại của
       // đường device code: máy chạy Javis (VPS) không cần có trình duyệt.

@@ -502,11 +502,11 @@ def ghi_mcp_settings(vault_root, hub: Optional[dict]) -> Optional[str]:
         return None
 
 
-def _home_server_names() -> Optional[list]:
+def _home_server_names(home=None) -> Optional[list]:
     """Names of the MCP servers in the owner's own Grok config (GROK_HOME or ~/.grok), which `grok` loads by itself.
     None when that file exists but cannot be read here (syntax `tomllib` does not know yet, for one): `grok` may still
     load servers from it, so a caller that needs the list must treat None as unknown, never as "none"."""
-    ok, d = _doc_toml_ky(_grok_home() / "config.toml")
+    ok, d = _doc_toml_ky(_grok_home(home) / "config.toml")    # `home`: an extra account's folder (2026-12-22)
     if not ok or not isinstance(d, dict):
         return None
     servers = d.get("mcp_servers")
@@ -550,11 +550,19 @@ def write_member_config(folder, hub: Optional[dict], server: str, home: Optional
         return None
 
 
-def mask_home_servers(folder) -> Optional[str]:
+def mask_home_servers(folder, home=None) -> Optional[str]:
     """For a text-only turn (`text_only`): name every MCP server of the owner's own Grok config again in the turn's
     folder, as a server with no tools. The tripwire stops a call to one too, but only once it has begun. None when the
-    owner has no such server, or when that config cannot be read: then the tripwire is all there is."""
-    names = _home_server_names()
+    owner has no such server, or when that config cannot be read: then the tripwire is all there is.
+
+    `home` (2026-12-22): the account folder the turn runs on (its GROK_HOME), whose config.toml is the one `grok`
+    loads; its servers are masked together with account 1's."""
+    names = []
+    for h in ([None, home] if home else [None]):
+        got = _home_server_names(h) if h else _home_server_names()
+        for n in got or []:
+            if n not in names:
+                names.append(n)
     if not names:
         return None
     from engine_grants import GROK_HUB_SERVER
@@ -1080,11 +1088,15 @@ def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool 
         log = login_log_of(who)
         # 2026-12-22: a start that failed stops its own process and frees the slot, so it never holds the slot for
         # LOGIN_MAX_S with no one able to use or take it.
+        # Account 1's own start keeps its log in the free slot, so the card and Re-check still show where the CLI
+        # stopped; an extra account's log goes with its slot.
         with _LOGIN_LOCK:
             mine = _LOGIN.get("proc") is proc
             if mine:
+                keep = who == ""
                 _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="", claim=None, born=0.0,
-                              log=None, ma_thoat=None)
+                              log=_LOGIN.get("log") if keep else None,
+                              ma_thoat=_LOGIN.get("ma_thoat") if keep else None)
         if mine:
             _giet(proc)
         return {"ok": False,
