@@ -12,8 +12,8 @@ Contract:
 2. access.channel_account_allowed: an empty id or an unknown action is no even for the owner; the owner yes; no
    provider or an undeclared kind no; declared: asked {kind "channel_account", channel_account, action "manage"}.
 3. The hub: an account writes `agents/<slug>.md` or `workflows/<slug>.md` of the brain its chat is in only under
-   "edit" (its author recorded outside the brain, a log line written); instruction files and other folders keep the
-   old read-only rule; the author store survives damaged data.
+   "edit" (its draft and author, outside the brain: test_account_agents_review.py); instruction files and other
+   folders keep the old read-only rule; a damaged author store refuses the write.
 4. javis_workflow reaches an account's turn only under "use" on workflows of the turn's brain; the plugin's own
    check asks the same for every run it shows.
 5. A job of an account given to an agent runs as that partner only under "use"; a chat opened with a partner
@@ -185,20 +185,23 @@ def hub_write(user_id, rel, root=SHOP):
 
 
 check("3. the brain is named as in the list", account_agents.brain_name(SHOP) == "Shop", account_agents.brain_name(SHOP))
-check("3. edit granted: a new agent is written", hub_write("minh", "agents/moi.md") == "")
+check("3. edit granted: a new agent may be written", hub_write("minh", "agents/moi.md") == "")
 au = account_agents.authors()
-check("3. ... its author is recorded outside the brain", any(a.get("slug") == "moi" and a.get("id") == "minh"
-                                                             for a in au) and not (SHOP / ".agent_authors.json").exists(), au)
+check("3. ... its author is not recorded before the write (account_agents.wrote records it after)",
+      not any(a.get("slug") == "moi" for a in au) and not (SHOP / ".agent_authors.json").exists(), au)
 check("3. edit not granted: refused", hub_write("minh", "agents/ban-hang.md").startswith("ERROR"))
 check("3. an instruction file keeps the old rule", hub_write("minh", "agents/AGENTS.md").startswith("ERROR"))
 check("3. a nested file keeps the old rule", hub_write("minh", "agents/x/moi.md").startswith("ERROR"))
 check("3. another folder keeps the old rule", hub_write("minh", "notes/moi.md").startswith("ERROR"))
 check("3. the owner's turn is untouched", hub_write("owner", "agents/ban-hang.md") == "")
 (_STATE / ".agent_authors.json").write_text("{not json", encoding="utf-8")
-check("3. a damaged author store reads as empty", account_agents.authors() == [])
-check("3. ... and a write still works", hub_write("minh", "agents/moi.md") == "")
-(_STATE / ".agent_authors.json").write_text(json.dumps({"Shop|agent|x": "bad", "bad": {"id": 3}}), encoding="utf-8")
+check("3. a damaged author store lists nothing", account_agents.authors() == [])
+check("3. ... and refuses the write (fail closed)", hub_write("minh", "agents/moi.md").startswith("ERROR"))
+(_STATE / ".agent_authors.json").write_text(json.dumps({"version": 2, "items": [
+    {"brain": "Shop", "what": "agent", "slug": "x", "id": 3}, "bad", {"brain": "Shop", "what": "skill", "slug": "y",
+                                                                       "id": "minh"}]}), encoding="utf-8")
 check("3. damaged lines are skipped", account_agents.authors() == [], account_agents.authors())
+(_STATE / ".agent_authors.json").unlink()
 
 
 # ---- 4. the workflow tool ----
@@ -232,8 +235,8 @@ check("5. a job with no agent: plain", tf._account_persona({"id": "j3"}, str(SHO
 it = account_agents.items("minh", SHOP)
 check("5. the list holds only what it may use", [a["slug"] for a in it["agents"]] == ["ban-hang", "ke-toan"]
       and [w["slug"] for w in it["workflows"]] == ["chot-don"], it)
-check("5. ... with edit and delete per item", [(a["edit"], a["delete"]) for a in it["agents"]] == [(False, False),
-                                                                                                   (False, True)], it)
+check("5. ... with no edit or delete on items it did not make", [(a["edit"], a["delete"]) for a in it["agents"]]
+      == [(False, False), (False, False)], it)
 check("5. a brain it may not open lists nothing", account_agents.items("lan", SHOP)["agents"] == [])
 check("5. delete refused without the right", account_agents.delete_item("minh", SHOP, "agent", "ban-hang") == "forbidden"
       and (SHOP / "agents" / "ban-hang.md").exists())
@@ -269,7 +272,8 @@ AGENT.add(("minh", "agent", "use", "ban-hang"))
 r = minh_cl.post("/me/agents/delete", json={"brain": str(SHOP), "what": "agent", "slug": "ban-hang"}, headers=H)
 check("5. delete without the right: 404", r.status_code == 404 and (SHOP / "agents" / "ban-hang.md").exists(), r.text)
 r = minh_cl.post("/me/agents/delete", json={"brain": str(SHOP), "what": "agent", "slug": "ke-toan"}, headers=H)
-check("5. delete with the right", r.status_code == 200 and not (SHOP / "agents" / "ke-toan.md").exists(), r.text)
+check("5. delete with the right, of an item it did not make: 404", r.status_code == 404
+      and (SHOP / "agents" / "ke-toan.md").exists(), r.text)
 owner_cl, _s = session_for("admin", OWNER_PW)
 check("5. the owner keeps its pages: 400 here", owner_cl.get("/me/agents", headers=H).status_code == 400)
 
@@ -338,7 +342,7 @@ check("6. a patch naming another field is refused whole", channel_holder.clean_p
                                                                                       "muc_quyen": "full"}) is None)
 r = minh_cl.get("/me/channel-bots", headers=H)
 check("6. GET /me/channel-bots", r.status_code == 200 and [b["id"] for b in r.json()["bots"]] == ["b1"]
-      and [a["slug"] for a in r.json()["bots"][0]["agents"]] == ["ban-hang"], r.text)
+      and [a["slug"] for a in r.json()["bots"][0]["agents"]] == ["ban-hang", "ke-toan"], r.text)
 saved_get, saved_upd = chatbot_store.get_bot, chatbot_store.update_bot
 PATCHES = []
 chatbot_store.get_bot = lambda bid: next((dict(b) for b in BOTS if b["id"] == bid), None)
@@ -359,8 +363,8 @@ chatbot_store.list_bots, chatbot_store.get_bot, chatbot_store.update_bot = bots_
 # the hook in the owner's notices
 calls = []
 saved_notify = channel_holder.notify
-channel_holder.notify = lambda cid, text: calls.append((cid, text)) or True
-chatbot_runtime._notify_holder({"id": "b1", "accounts": []}, "Khach hoi", {"account_id": "111", "kenh": "telegram"})
+channel_holder.notify = lambda cid, text, **kw: calls.append((cid, text)) or True
+chatbot_runtime._notify_holder({"id": "b1", "accounts": []}, {"account_id": "111", "_kenh": "telegram"})
 channel_holder.notify = saved_notify
 check("6. the owner's notice of a bot also asks the holder", calls and calls[0][0] == "telegram:111", calls)
 

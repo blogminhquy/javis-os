@@ -36,6 +36,8 @@ function dung() {
     loadJobCounts: () => Promise.resolve(false),
     // 0.205.0: and the unread counts and mute of every partner (one request). Not about the order either.
     loadUnread: () => Promise.resolve(false),
+    // 2026-12-22: and the partners accounts wrote, for the owner to approve. Not about the order either.
+    loadAcc: () => {},
   };
   vm.createContext(ctx);
   vm.runInContext(fn + "\nglobalThis.taiDanhSach = taiDanhSach;", ctx);

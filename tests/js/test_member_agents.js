@@ -29,6 +29,12 @@ check("partners first, then workflows", () => {
     [["agent", "ban-hang", "Ban hang", true], ["workflow", "chot-don", "chot-don", false]]);
   assert.deepEqual(A.rowsOf(null), []);
 });
+check("what it wrote and the owner has not approved says so", () => {
+  const rows = A.rowsOf({ agents: [{ slug: "moi", name: "Moi", pending: true, delete: true }, { slug: "cu", name: "Cu" }] });
+  assert.deepEqual(rows.map(r => r.pending), [true, false]);
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "member-agents.js"), "utf8");
+  assert.ok(src.includes('t("mag.pending")'));
+});
 check("a bot's nicks on one line", () => {
   assert.equal(A.accountsLine({ accounts: [{ id: "1", label: "@shop" }, { id: "2", label: "" }] }), "@shop, 2");
   assert.equal(A.accountsLine({}), "");
