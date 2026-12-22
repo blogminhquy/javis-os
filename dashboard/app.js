@@ -50,7 +50,7 @@ function updateStopBtn() {
   // đang làm để không tốn thêm diện tích"): Stop and the add-on send share ONE spot. Text or an attachment in the box
   // turns Stop into send; emptying the box brings Stop back.
   const boSung = coTheGuiBoSung();
-  stopBtn.style.display = active && !boSung && !window.JavisExecution?.remote() ? "flex" : "none";
+  stopBtn.style.display = active && !boSung && !window.JavisExecution?.unstoppable() ? "flex" : "none";
   // With Stop gone, the send in its spot must be pressable: text that arrives without a keystroke (dictation, an
   // attachment) only reaches this function, not syncActiveUI, so the lock is refreshed here too.
   if (isProcessing) sendBtn.disabled = !boSung || (sendBtn.dataset || {}).wsLock === "1";
@@ -85,7 +85,7 @@ function syncActiveUI() {
 }
 
 function stopCurrent() {
-  if (window.JavisExecution?.remote()) return;
+  if (window.JavisExecution?.unstoppable()) return;
   try { ketThucTheoLoi(false); } catch (e) {}
   voice.stopSpeaking();
   const sid = savedSessionId;

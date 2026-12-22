@@ -1,5 +1,6 @@
 """Bounded coordinator subprocesses. No local engine, chat context, shell or after_turn."""
 import asyncio
+import logging
 import os
 import winproc
 import signal
@@ -10,13 +11,66 @@ import cloud_codex as codex
 import cloud_policy as policy
 from cloud_store import Conflict
 
-_slots = asyncio.Semaphore(2)
+# The CLI only relays a turn that runs on the provider's machine, so several chats can wait at once.
+_slots = asyncio.Semaphore(6)
+TURN_LIMIT = 6 * 3600
+_stops: dict[str, "Stop"] = {}  # one entry per chat with a Codex turn under way
 
 
-async def process(argv, env, cwd, text="", consume=None):
+class Stop:
+    """The Stop button of one turn. It may come before the CLI exists: during the checks or while waiting for a slot."""
+    def __init__(self):
+        self.asked = asyncio.Event()
+        self.proc = None
+
+    def attach(self, proc):
+        self.proc = proc
+        if self.asked.is_set():
+            self.send()
+
+    def send(self):
+        """Ctrl+C: the CLI passes it on to the Cloud thread before it exits."""
+        if self.proc is not None and self.proc.returncode is None:
+            try:
+                self.proc.send_signal(signal.SIGINT)
+            except ProcessLookupError:
+                pass
+
+    def check(self):
+        if self.asked.is_set():
+            raise Conflict("canceled")
+
+    async def slot(self):
+        """Wait for a free slot, or for Stop."""
+        take, asked = asyncio.ensure_future(_slots.acquire()), asyncio.ensure_future(self.asked.wait())
+        try:
+            await asyncio.wait({take, asked}, return_when=asyncio.FIRST_COMPLETED)
+            self.check()
+        except BaseException:
+            take.cancel()
+            if (await asyncio.gather(take, return_exceptions=True))[0] is True:
+                _slots.release()
+            raise
+        finally:
+            asked.cancel()
+
+
+def interrupt(sid):
+    stop = _stops.get(sid)
+    if stop is None or os.name != "posix":
+        return False
+    stop.asked.set()
+    stop.send()
+    return True
+
+
+async def process(argv, env, cwd, text="", consume=None, stop=None):
     proc = await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         env=env, cwd=cwd, start_new_session=os.name == "posix", **winproc.kwargs_no_window())
+
+    if stop:
+        stop.attach(proc)
 
     async def read(stream, callback):
         kept = bytearray()
@@ -47,7 +101,7 @@ async def process(argv, env, cwd, text="", consume=None):
     jobs = [asyncio.create_task(job) for job in
             (read(proc.stdout, consume), read(proc.stderr, None), write(), proc.wait())]
     try:
-        out, err, _, code = await asyncio.wait_for(asyncio.gather(*jobs), timeout=1800 if consume else 120)
+        out, err, _, code = await asyncio.wait_for(asyncio.gather(*jobs), timeout=TURN_LIMIT if consume else 120)
         return code, out, err
     except BaseException:
         # A reader can fail while its pipe is full. wait() alone then blocks even after SIGKILL.
@@ -86,10 +140,14 @@ async def execute(db, pick, run, prompt, publish):
             await publish(dict(payload, type=kind, session_id=db.sid))
 
     async def codex_turn(binary, flag, env, cwd):
+        nonlocal error, detail, reached, ended, refused
         parser = codex.Codex(run["remote_id"])
 
         async def feed(chunk):
-            for kind, payload in parser.feed(chunk):
+            nonlocal reached
+            events = parser.feed(chunk)
+            reached = parser.remote or ""  # Before the write below, which can fail. The last status writes it again.
+            for kind, payload in events:
                 if kind == "link":
                     await emit(kind, payload, url=parser.url)
                 elif kind == "thread":
@@ -97,11 +155,54 @@ async def execute(db, pick, run, prompt, publish):
                 else:
                     await emit(kind, payload)
 
-        argv = codex.command(binary, flag, pick["env_ref"], pick["model_id"], parser.remote)
-        code, _, err = await process(argv, env, cwd, prompt, feed)
+        argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
+        # Say the project and the branch until a turn of this thread is known to have started with them.
+        first = direct and not await asyncio.to_thread(db.confirmed, run["remote_id"])
+        stop.check()
+        code, _, err = await process(argv, env, cwd, codex.opening(pick, prompt) if first else prompt, feed, stop)
         await feed(b"\n")
         parser.diagnostic(err)
-        return parser.result(code)
+        state, text = parser.result(code)
+        # Only the provider's own end of the turn proves that no work goes on there. A CLI that died proves nothing.
+        ended = parser.failed and not parser.worked
+        if stop.asked.is_set() and state != "completed":
+            return "canceled", ""
+        if state == "completed" and direct:
+            # Only a thread that never answered yet can lack the project. The answer may come a turn late.
+            if parser.refusal() and not await asyncio.to_thread(db.answered, run["remote_id"]):
+                error, refused = parser.refusal(), True
+                return "failed", ""
+            pushed = codex.BRANCH.findall(text)
+            if pushed:
+                text = codex.BRANCH.sub("", text).strip() or pushed[-1]
+                await remember_branch(pushed[-1])
+        elif direct and not parser.opened:
+            error = codex.explain(parser.problem)
+            if error == "failed" and parser.problem:
+                detail = codex.clean(parser.problem)[:300]
+            elif error in ("failed", "connection"):
+                error = "notStarted"
+            state = "failed"
+        elif direct and state in ("failed", "unknown"):
+            error = codex.explain(parser.problem) if parser.problem else None
+            state = "failed" if parser.failed or error == "stillWorking" else "unknown"
+            if error == "failed":
+                error, detail = ("failed", codex.clean(parser.problem)[:300]) if parser.failed else (None, "")
+            if not parser.begun and state == "unknown" and error in (None, "connection"):
+                error = "unconfirmed"  # The message itself may not have arrived, so "continue" would mean nothing.
+        elif state in ("failed", "unknown") and parser.problem:
+            error = codex.explain(parser.problem)
+            detail = codex.clean(parser.problem)[:300] if error == "failed" else ""
+            # `accept` lets only direct and old setup chats go on after "unknown", so an administrator's chat gets this.
+            state = "failed"
+        return state, text
+
+    async def remember_branch(branch):
+        import cloud_results
+        try:
+            await asyncio.to_thread(cloud_results.track, db, rid, branch)
+        except Exception as exc:  # noqa: BLE001 - the answer is already here; the branch line is an extra
+            logging.getLogger(__name__).info("Cloud result branch not confirmed (%s)", type(exc).__name__)
 
     async def claude_turn(binary, env, cwd):
         remote = run["remote_id"]
@@ -120,57 +221,77 @@ async def execute(db, pick, run, prompt, publish):
         claude.receipt(out, remote)
         return ("unknown" if code else "queued"), ""
 
-    status, answer, error = "unknown", "", None
-    submitted = False
+    status, answer, error, detail = "unknown", "", None, ""
+    direct = pick["env_ref"] == policy.DIRECT
+    submitted = ended = refused = slot = False
+    reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
+    stop = Stop()
+    if provider == "openai-oauth":
+        _stops[db.sid] = stop
     try:
-        async with _slots:
-            binary, flag, environment, identity = await asyncio.to_thread(
-                policy.verified, provider, pick["account_ref"], pick["model_id"],
-                pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],
-                store=db.store, sid=db.sid, repo_id=pick.get("repo_id"))
-            if identity != pick["principal"]:
-                raise Conflict("account")
-            if environment != pick["env_ref"] or not policy.enabled("picker"):
-                raise Conflict("disabled")
-            await asyncio.to_thread(policy.recheck_submission, pick, not run["remote_id"])
-            with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
-                dashboard = environment.startswith("ui:")
-                env = policy.profile(provider, pick["account_ref"], dashboard=dashboard)
-                if dashboard:
-                    import cloud_setup
-                    remote = await asyncio.to_thread(cloud_setup.session, db.store, environment, db.sid)
-                    if run["remote_id"] and run["remote_id"] != remote:
-                        raise Conflict("stale")
-                    if not run["remote_id"]:
-                        url = "https://claude.ai/code/" + remote if provider == "anthropic-cli" else ""
-                        run = dict(run, remote_id=remote)
-                        await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
-                env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
-                if provider == "openai-oauth":
-                    await asyncio.to_thread(codex.context, cwd)
-                elif provider == "anthropic-cli" and not run["remote_id"] and not environment.startswith("env_"):
-                    await asyncio.to_thread(claude.context, cwd, pick)
-                await emit("status", {"status": "submitted"}, status="submitted")
-                submitted = True
-                if provider == "openai-oauth":
-                    status, answer = await codex_turn(binary, flag, env, cwd)
-                else:
-                    status, answer = await claude_turn(binary, env, cwd)
+        await stop.slot()
+        slot = True
+        binary, flag, environment, identity = await asyncio.to_thread(
+            policy.verified, provider, pick["account_ref"], pick["model_id"],
+            pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],
+            store=db.store, sid=db.sid, repo_id=pick.get("repo_id"))
+        if identity != pick["principal"]:
+            raise Conflict("account")
+        if environment != pick["env_ref"] or not policy.enabled("picker"):
+            raise Conflict("disabled")
+        await asyncio.to_thread(policy.recheck_submission, pick, not run["remote_id"] and not direct)
+        with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
+            dashboard = environment.startswith("ui:")
+            env = policy.profile(provider, pick["account_ref"], dashboard=dashboard)
+            if dashboard:
+                import cloud_setup
+                remote = await asyncio.to_thread(cloud_setup.session, db.store, environment, db.sid)
+                if run["remote_id"] and run["remote_id"] != remote:
+                    raise Conflict("stale")
+                if not run["remote_id"]:
+                    url = "https://claude.ai/code/" + remote if provider == "anthropic-cli" else ""
+                    run, reached = dict(run, remote_id=remote), remote
+                    await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
+            env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+            if provider == "openai-oauth":
+                origin = "https://github.com/" + pick["full_name"] + ".git" if direct and not run["remote_id"] else ""
+                await asyncio.to_thread(codex.context, cwd, origin)
+            elif provider == "anthropic-cli" and not run["remote_id"] and not environment.startswith("env_"):
+                await asyncio.to_thread(claude.context, cwd, pick)
+            await emit("status", {"status": "submitted"}, status="submitted")
+            submitted = True
+            if provider == "openai-oauth":
+                status, answer = await codex_turn(binary, flag, env, cwd)
+            else:
+                status, answer = await claude_turn(binary, env, cwd)
         if answer:
             await asyncio.to_thread(db.store.append_message, db.sid, "assistant", answer)
             await emit("response", {"content": answer})
             await publish(dict(type="response", session_id=db.sid, content=answer, engine=provider))
     except Conflict as exc:
-        if not submitted or str(exc) in ("failed", "ref_changed", "repo"):
+        if str(exc) == "canceled":
+            status = "canceled"
+        elif not submitted or str(exc) in ("failed", "ref_changed", "repo"):
             status, error = "failed", str(exc)
     except (OSError, asyncio.TimeoutError, ValueError):
         status = "unknown" if submitted else "failed"
     except Exception as exc:
         # The CLI or Git diagnostics can contain private paths, environment data or user input.
-        import logging
         logging.getLogger(__name__).warning("Cloud coordinator stopped (%s)", type(exc).__name__)
         status = "unknown" if submitted else "failed"
     finally:
-        await emit("status", {"status": status}, status=status, error=error,
-                   source="provider" if submitted else "preflight")
+        if slot:
+            _slots.release()
+        if _stops.get(db.sid) is stop:
+            del _stops[db.sid]
+        if direct and not reached and status == "unknown":
+            status, error = "failed", "notStarted"
+        await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status, error=error,
+                   **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
+        # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
+        # not certain the chat stays with its thread, so that one request never runs twice.
+        if not reached and provider == "openai-oauth" and status in ("failed", "canceled") \
+                and not pick["env_ref"].startswith("ui:") \
+                or direct and status == "failed" and (ended or refused):
+            await asyncio.to_thread(db.unlock, rid, refused)
         await publish(dict(type="turn_done", session_id=db.sid))

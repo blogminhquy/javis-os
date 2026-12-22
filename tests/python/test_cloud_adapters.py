@@ -64,7 +64,8 @@ class AdapterTests(unittest.TestCase):
         events = c.feed(b'{"type":"approval.requested","url":"https://chatgpt.com/codex/tasks/task_x"}\n')
         self.assertEqual(events[0][0], "link")
         events = c.feed(b'{"type":"item.updated","item":{"type":"file_change","changes":[{"path":"a.py"}]}}\n')
-        self.assertEqual(events[0][1]["files"], ["a.py"])
+        self.assertEqual([kind for kind, _ in events][:2], ["turn", "tool_call"])
+        self.assertEqual(events[1][1]["files"], ["a.py"])
         c.feed(b'{"type":"turn.failed","error":"TOKEN=example"}\n')
         self.assertNotIn("example", str(events))
 

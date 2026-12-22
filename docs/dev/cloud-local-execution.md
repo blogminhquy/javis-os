@@ -1,35 +1,37 @@
 # Chạy mã từ chat GitHub
 
-## Kết nối ngay trong chat
+## Chọn nơi chạy
 
-Mở chat mới, chọn dự án GitHub và model. Bấm **Local → Cloud** cạnh tên dự án. Javis tự kiểm tra tài khoản và quyền GitHub. Nếu được nhắc, dùng nút đăng nhập rồi mở lại Cloud.
+Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi đúng nơi chat sẽ chạy: **Trên máy** hoặc **Trên cloud**. Bấm vào để đổi. Javis nhớ lựa chọn gần nhất cho từng loại kết nối trong trình duyệt này. Dòng dưới ô nhập chỉ hiện khi có việc cần làm hoặc đang chờ.
 
-- **Codex**. Chọn **Kết nối và kiểm tra**. Khi hiện “Đã xác minh dự án trên Cloud”, xem lại bản nháp rồi bấm gửi. Nếu Codex chưa có quyền, mở Codex và cho phép truy cập dự án. Codex tự chọn phiên bản mã theo dự án, thường là nhánh mặc định. Nếu nhánh đã chọn có mã khác, dùng Local.
-- **Claude Code**. Bấm **Mở Claude Code** và mở phiên mới đúng dự án, nhánh và model. Gửi một lời chào, dán địa chỉ trang phiên đó vào Javis rồi bấm **Kết nối và kiểm tra**. Sao chép dòng trả lời bắt đầu bằng `JAVIS_` vào Javis và xác nhận. Sau đó xem tiến độ trên Claude Code. Hãng chỉ báo nhận tin cho Javis.
-
-Kiểm tra có dùng hạn mức của gói. Chỉ thực hiện với dự án được phép đưa lên Cloud. Javis gửi yêu cầu kiểm tra cố định, không gửi bản nháp. Trước lượt chat đầu, có thể bấm **Cloud → Quản lý kết nối Cloud → Ngắt kết nối và chọn Local**. Ngắt kết nối trong Javis không hủy phiên bên nhà cung cấp. Mỗi cuộc trò chuyện dùng phiên riêng. Nếu chưa gửi trong 30 phút, kiểm tra lại.
-
-Javis so sánh tên dự án và mã commit do phiên trả lời với GitHub. Đây là kiểm tra dựa trên câu trả lời của model. Claude Code cần người dùng chọn đúng model và sao chép đúng phản hồi. Hai nhánh cùng mã commit không thể phân biệt bằng kiểm tra này. Chỉ dùng phiên riêng mới tạo, không chia sẻ quyền sửa phiên từ bên ngoài.
-
-## Dùng trong dashboard
-
-Sau khi cập nhật, mở hội thoại web mới. Bấm **Chọn dự án** hoặc mở dấu cộng và chọn **Repository GitHub**. Tìm repo, chọn model và kiểm tra nhãn ở mép trên ô nhập. Nút đổi nhánh nằm trong cùng menu GitHub. Không có repo thì ô chat vẫn hoạt động như cũ.
-
-| Kết nối | Nơi chạy và dữ liệu có thể hiển thị |
+| Kết nối | Trên cloud nghĩa là gì |
 | --- | --- |
-| Codex qua ChatGPT, `openai-oauth` | Cloud mặc định nếu đủ điều kiện. Đọc sự kiện JSONL công khai, hoạt động công cụ, tệp, usage, câu trả lời và ID để tiếp tục. Chỉ mở URL chính chủ nếu CLI cung cấp. |
-| Claude Code dùng phiên đăng nhập Claude.ai, `anthropic-cli` | Cloud mặc định nếu đủ điều kiện. Gửi vào một phiên, mở liên kết Claude và gửi tiếp. Xác nhận nhận tin không có nghĩa đã làm xong. |
-| Claude qua API key, OpenAI API, Gemini, Grok, OpenRouter, Ollama và kết nối khác | Công cụ chạy ở Local, trên máy hoặc container đang chạy Javis. Model vẫn có thể dùng API từ xa. |
+| Codex qua ChatGPT, `openai-oauth` | Bấm gửi là chạy. Javis gọi `codex exec --cloud`, câu trả lời hiện ngay trong chat, gửi tiếp vào cùng phiên. |
+| Claude Code đăng nhập Claude.ai, `anthropic-cli` | Bấm gửi thì Javis mở `claude.ai/code` với dự án và tin đã điền sẵn. Việc chạy và câu trả lời nằm bên Claude. |
+| Các kết nối còn lại | Chỉ chạy trên máy đang cài Javis. Model vẫn có thể gọi API từ xa. |
 
-Bộ chọn hiện mặc định. Khi kết nối Cloud tương ứng chưa bật, repo mới chọn sẵn Local. Bấm nhãn cạnh tên repo để xem các lựa chọn. Chọn Cloud khi đã xác minh môi trường. Quyết định Local áp dụng cho repo hiện tại cho tới khi chọn Cloud, gỡ hoặc đổi repo. Nếu Cloud bị chặn, bản nháp vẫn ở ô nhập. Bấm nhãn để kiểm tra lại hoặc chọn Local. Kiểm tra nội dung trước khi gửi. Chỉ gửi văn bản đã được phép ra ngoài. Bộ lọc có thể bỏ sót bí mật chưa biết. Cloud không nhận tệp đính kèm, thư mục máy, brain hoặc lệnh thoại.
+Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Tin gửi lên cloud chỉ có chữ. Tệp đính kèm, thư mục máy và brain không đi theo. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
 
-Với nhiều repo, từ nhãn nơi chạy trong chat mới chưa gửi chọn **Giữ repo này và thêm repo trên Local**. Chat đã có thư mục, nhiều repo, chat riêng của trợ lý và các kênh khác giữ luồng cũ. Khi nhóm hội thoại cấp một repo cho chat web mới, Javis yêu cầu lựa chọn trước thao tác gắn thư mục. Hãy mở chat trống nếu cần repo khác với nhóm.
+### Codex chạy thế nào
 
-Sau khi máy chủ nhận lượt đầu, bấm ổ khóa để ở lại hoặc mở chat mới với cùng repo và nhánh gốc. Kiểm tra thay đổi đã đẩy trước khi đổi phiên. Nội dung nội bộ, dữ liệu chưa lưu và lịch sử suy luận không chuyển sang hãng khác. Một tin đang chờ trong tab chỉ được gửi sau khi kết thúc lượt phù hợp. Đóng tab có thể mất tin chưa gửi. Không có nút hủy từ xa.
+- Không có bước kiểm tra trước. Javis chỉ xem CLI, tài khoản và gói đăng nhập rồi gửi. Bước kiểm tra cũ mất tới 110 giây, hết hạn sau 30 phút và hỏng khi nhánh có commit mới.
+- CLI 0.179.0 lấy dự án từ `origin` của thư mục đang đứng và không có tùy chọn chọn nhánh. Javis tạo thư mục Git trống chỉ có `origin`, rồi ghi tên dự án, nhánh và commit vào đầu tin thứ nhất (`cloud_codex.opening`). Codex tự chuyển nhánh trong bản mã của nó.
+- Nếu Codex không mở được dự án hoặc nhánh, nó trả lời bằng mã cố định `JAVIS_NO_PROJECT` hoặc `JAVIS_NO_BRANCH`. Javis đổi thành câu dễ hiểu kèm nút sửa và trả lại quyền chọn nơi chạy. Đây là câu trả lời của model, không phải kiểm chứng của hãng.
+- Khi có sửa mã, Codex đẩy lên nhánh mới và ghi `JAVIS_BRANCH: <tên nhánh>` ở dòng cuối. Javis đối chiếu nhánh đó trên GitHub rồi hiện liên kết thay đổi và CI. Nhánh gốc không bị đẩy đè.
+- Chat chỉ được mở khóa khi chắc chắn Codex không làm gì: chưa có phiên nào, hãng báo lượt kết thúc trước khi làm, hoặc Codex từ chối vì không mở được dự án. CLI chết hay rớt mạng giữa chừng không chứng minh điều đó, nên chat giữ nguyên phiên với trạng thái `unknown` và gửi tiếp vào đúng phiên đó. Nhờ vậy một yêu cầu không chạy hai lần. Nếu chưa chắc phiên đã nhận tin đầu, Javis nhắc lại tên dự án và nhánh. Javis không tự gửi lại.
+- Nút Dừng dừng được cả lúc đang kiểm tra hoặc đợi tới lượt. Khi CLI đã chạy, Javis gửi tín hiệu ngắt để dừng lượt trên cloud (Linux và macOS). Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
+
+### Vì sao Claude Code mở sang trang khác
+
+CLI 2.1.355 chỉ cho mở phiên cloud từ terminal có người ngồi: `claude --cloud` báo `requires an interactive terminal` và không dùng chung với `--print`. Javis không giả terminal để lách. Cách hãng có tài liệu là liên kết điền sẵn `https://claude.ai/code?prompt=…&repositories=owner/repo` ([Pre-fill sessions](https://code.claude.com/docs/en/web-quickstart)). Liên kết không có chỗ cho nhánh, nên nhánh khác nhánh mặc định được ghi vào đầu tin. Tin quá dài thì Javis chép vào bộ nhớ tạm và chỉ điền sẵn dự án. Tin vẫn nằm trong ô nhập cho tới khi bấm **Xoá tin ở đây**, vì Javis không biết bên kia đã gửi hay chưa.
+
+Chat đã kết nối bằng bước thiết lập cũ (0.782.0 đến 0.786.x) và đã khóa vẫn gửi tiếp được qua `cloud_setup.py`. Chat mới không tạo thêm bản ghi loại này.
+
+Với nhiều repo, từ nút nơi chạy trong chat mới chọn **Làm nhiều dự án trên máy**. Chat riêng của trợ lý và các kênh khác giữ luồng cũ. Một tin đang chờ trong tab chỉ được gửi sau khi lượt trước xong. Đóng tab có thể mất tin chưa gửi.
 
 ## Cấu hình tùy chọn cho quản trị viên
 
-Thiết lập trong chat không yêu cầu thay đổi cấu hình máy chủ. Khi không đặt cờ của hãng, chủ dashboard có thể tự kết nối cho từng chat. Đặt cờ của hãng bằng `0` để chặn cả thiết lập này. Cờ `JAVIS_CLOUD_CLAUDE_LOGIN=0` chặn dùng đăng nhập Claude.ai riêng khi Local dùng setup-token. Thiết lập trong chat không thay đổi cấu hình Local hoặc bật Cloud cho chat khác.
+Chạy trên cloud không cần cấu hình máy chủ. Đặt cờ của hãng bằng `0` để chặn. Đặt bằng `1` để chuyển sang kiểu quản trị: chỉ chạy với môi trường đã ghi trong `JAVIS_CLOUD_VERIFIED`. Phần còn lại của mục này chỉ áp dụng cho kiểu quản trị.
 
 ### Bật thử ở môi trường phát triển
 
@@ -94,7 +96,7 @@ Sau khi kiểm chứng, đặt `JAVIS_CLOUD_VERIFIED` thành mảng chứa từn
 }]
 ```
 
-Mỗi lượt Codex dùng một thư mục Git trống tạm thời, không origin hay mã nguồn. Codex exec chỉ chọn môi trường bằng `--env`. Chỉ khai báo `pinned_sha` sau khi xác minh môi trường đó buộc checkout đúng commit bất biến cho tác vụ. Nếu chưa bảo đảm điều này, giữ Codex Cloud tắt. Javis đối chiếu lại tài khoản, repo và SHA trước khi gửi lượt đầu sau thời gian chờ.
+Ở kiểu quản trị, mỗi lượt Codex dùng một thư mục Git trống tạm thời, không origin hay mã nguồn. Codex exec chỉ chọn môi trường bằng `--env`. Chỉ khai báo `pinned_sha` sau khi xác minh môi trường đó buộc checkout đúng commit bất biến cho tác vụ. Nếu chưa bảo đảm điều này, giữ Codex Cloud tắt. Javis đối chiếu lại tài khoản, repo và SHA trước khi gửi lượt đầu sau thời gian chờ.
 
 Cấu hình môi trường ở [Codex](https://chatgpt.com/codex/cloud/settings/general) hoặc [Claude Code](https://claude.ai/code). Đọc hướng dẫn repo, tệp runtime, manifest, lockfile, `.env.example` ở môi trường đó. Chỉ cấp biến cần thiết cho sandbox. Dùng database thử riêng nếu cần. Máy Javis chỉ đọc danh sách tên và object ID ở gốc repo. Nếu đã xác minh setup thành công, có thể thêm `setup_passed` bằng true, `recipe` là tên ngắn và `fingerprint` từ `cloud_results.environment(gh, pick)`. Cache chỉ lưu nhãn theo repo, tài khoản, môi trường, runtime và dấu vết đầu vào. Không cài dependency hoặc chạy lệnh setup của repo trên Local cho tác vụ Cloud.
 

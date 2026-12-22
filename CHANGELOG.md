@@ -6,6 +6,18 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.789.0] - 2026-12-23
+### Thêm mới
+- **Chọn Trên cloud một lần là dùng được.** Với Codex, bấm gửi là chạy trên cloud ngay, không còn bước kết nối và kiểm tra. Javis nhớ lựa chọn cho lần sau.
+- **Claude Code trên cloud mở sẵn đúng dự án.** Bấm gửi thì trang Claude mở ra với dự án và tin đã điền, anh chị chỉ cần bấm gửi bên đó. Hãng chưa cho mở phiên cloud từ ứng dụng khác nên câu trả lời nằm bên Claude.
+### Sửa lỗi
+- **Nút cạnh tên dự án ghi đúng nơi đang chạy.** Dòng nhắc mã nguồn chạy trên máy không còn hiện mãi.
+- **Không mất câu trả lời của Codex.** Trước đây một cảnh báo hoặc một lần nối lại mạng làm câu trả lời đã xong bị bỏ.
+- **Chat cloud không còn bị kẹt.** Sau khi mất kết nối hoặc cập nhật Javis, gửi tiếp là chạy tiếp. Lượt đầu bị lỗi thì chọn lại nơi chạy được.
+### Cải thiện
+- **Thiếu gì báo rõ và có nút sửa.** Ví dụ chưa đăng nhập, hết hạn mức hay Codex chưa mở được dự án.
+- **Dừng được Codex trên cloud.** Nút Dừng nay dừng cả lượt đang chạy trên cloud, trên Linux và macOS.
+
 ## [0.788.1] - 2026-12-23
 ### Sửa lỗi
 - **Bấm "Kiểm tra lại" ở trang Cập nhật là thấy bản mới ngay.** Trước đây, nếu Javis vừa tự kiểm tra trong 10 phút trước đó thì nút không hỏi lại mà hiện kết quả cũ, nên bản vừa phát hành không hiện ra dù bấm bao nhiêu lần. Giờ mỗi lần bấm là một lần hỏi thật.

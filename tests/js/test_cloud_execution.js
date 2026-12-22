@@ -22,16 +22,16 @@ console.log("8 connection variants, no repo, replacement and preference OK");
 (async () => {
   const vm = require("node:vm");
   const fs = require("node:fs");
-  const note = { replaceChildren(){}, append(...parts) { this.textContent += parts.join(""); } };
+  const note = { replaceChildren(){}, append(...parts) { this.textContent += parts.map(p => p.textContent ?? p).join(""); } };
   const elements = {executionNote: note, executionProject: {lastChild:{}}};
   const page = {
     JavisSessions: {current: () => "s", brain: () => "brain"}, addEventListener() {}, t: key => key,
   };
   const state = {binding:{full_name:"org/app",locked_at:1,effective_target:"cloud"},
-    run:{run_id:"A",status:"completed",ci:"red",last_seq:2},events:[]};
+    run:{run_id:"A",status:"completed",ci:"red",head_sha:"a".repeat(40),branch:"work",last_seq:2},events:[]};
   const response = {ok:true,json:async () => state};
   const sandbox = { window:page, URLSearchParams, fetch:async () => response,
-    document:{readyState:"loading",addEventListener(){},getElementById:id => elements[id]} };
+    document:{readyState:"loading",addEventListener(){},createElement:() => ({}),getElementById:id => elements[id]} };
   vm.runInNewContext(fs.readFileSync(require.resolve("../../dashboard/cloud-execution.js"),"utf8"),sandbox);
   const ui = page.JavisExecution;
   await ui.reconnect();
@@ -47,7 +47,7 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:2,type:"status",payload:{status:"completed"}}});
   ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted"}}});
   ui.event({session_id:"s",event:{sid:"s",run_id:"A",seq:3,type:"status",payload:{status:"failed"}}});
-  assert.equal(note.textContent, "execution.completed");
+  assert.equal(note.textContent, "");  // The answer is in the chat, so a finished turn needs no line of its own.
 
   sandbox.fetch = async () => response;
   sandbox.Event = class {};
@@ -74,12 +74,26 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.deepEqual(delivered[2], ["after F",true]);
   assert.equal(delivered.length,3);
 
+  // The page learns with the first reply that this turn can be stopped, and redraws the Stop button by itself.
+  let redrawn = 0;
+  page.JavisSyncActiveUI = () => { redrawn++; };
+  assert.ok(ui.unstoppable());
+  state.stop = true;
+  state.run = {run_id:"G", status:"running", last_seq:1};
+  await ui.reconnect();
+  assert.ok(!ui.unstoppable() && redrawn === 1);
+
+  // The reason of a failed turn is still there after the turn is read again.
+  ui.event({session_id:"s",event:{sid:"s",run_id:"G",seq:2,type:"status",payload:{status:"failed",error:"failed",detail:"why"}}});
+  state.run = {run_id:"G", status:"failed", error:"failed", last_seq:2};
+  await ui.reconnect();
+  assert.equal(note.textContent, "execution.failed why");
+
   // A rejected first PUT must never turn a restored Cloud draft into a Local chat.
   page.JavisSessions.current = () => "new";
   page.JavisModelBar = {selection: () => ({provider:"openai-oauth", model:"test"})};
-  sandbox.document.createElement = () => ({});
-  const info = {picker:true, account_ref:"main", providers:["openai-oauth"], local:true};
-  const request = {...chosen, setup_id:"f".repeat(32), effective_target:"cloud"};
+  const info = {picker:true, account_ref:"main", providers:["openai-oauth"], modes:{"openai-oauth":"chat"}, local:true};
+  const request = {...chosen, effective_target:"cloud"};
   let inherited = {};
   sandbox.fetch = async (url, opts) => {
     if (opts.method === "PUT") return {ok:false,json:async () => ({code:"ref_changed"})};
@@ -93,5 +107,104 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   await ui.reconnect();
   assert.ok(ui.remote());
   assert.equal(ui.pick().full_name, "org/app");
-  assert.equal(ui.beforeSend(false,false,"draft"), false);
-})().catch(error => { console.error(error); process.exitCode = 1; });
+  // Codex needs no setup step: the same draft can be sent again at once, still to Cloud.
+  assert.equal(ui.beforeSend(false,false,"draft").effective_target, "cloud");
+})().then(places).catch(error => { console.error(error); process.exitCode = 1; });
+
+// A new chat, from the choice of a place to the first message, for each way a model can run in Cloud.
+async function places() {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../../dashboard/cloud-execution.js"), "utf8");
+  const vi = require("../../dashboard/i18n/vi.json");
+  const store = initial => { const m = new Map(Object.entries(initial)); return {
+    getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
+  async function open(provider, local, cap = {}) {
+    const opened = [], copied = [];
+    const element = tag => ({ tag, children: [], dataset: {}, style: {}, textContent: "", lastChild: {},
+      setAttribute(){}, addEventListener(){}, insertAdjacentHTML(){}, remove(){}, dispatchEvent(){}, close(){ this.open = false; },
+      showModal(){ this.open = true; }, classList: {toggle(){}}, querySelector: () => null,
+      click(){ if (tag === "a") opened.push(this.href); },
+      prepend(){}, replaceChildren(...parts){ this.children = parts; this.textContent = ""; },
+      append(...parts){ this.children.push(...parts); this.textContent += parts.map(p => p.textContent ?? p).join(""); } });
+    const elements = {};
+    const page = { JavisSessions: {current: () => "", brain: () => "brain"}, addEventListener(){}, t: key => vi[key] ?? key,
+      JavisModelBar: {selection: () => ({provider, model: "m"})} };
+    const info = { ok: true, picker: true, account_ref: "main", providers: ["openai-oauth", "anthropic-cli"], local: true,
+      modes: {"openai-oauth": "chat", "anthropic-cli": "handoff"}, default_branch: "main", reason: "", ...cap };
+    const sandbox = { window: page, URLSearchParams, JSON, Event: class {}, localStorage: local, sessionStorage: store({}),
+      navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
+      fetch: async () => ({ok: true, json: async () => ({...info})}),
+      document: {readyState: "complete", addEventListener(){}, createElement: element, body: element("body"),
+        getElementById: id => elements[id] ??= element(id)} };
+    vm.runInNewContext(source, sandbox);
+    await new Promise(resolve => setImmediate(resolve));
+    return {ui: page.JavisExecution, note: elements.executionNote, opened, copied};
+  }
+  const PLACES = "javis.execution.place";
+  const text = key => vi["execution." + key];
+
+  // With nothing picked before, the chat runs on this machine and says so without a warning line.
+  let page = await open("openai-oauth", store({}));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.remote(), false);
+  assert.equal(page.note.textContent, "");
+  assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "local");
+
+  // Cloud picked once stays picked for that kind of model, and Codex sends at once.
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.remote(), true);
+  assert.equal(page.note.textContent, "");
+  assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "cloud");
+  assert.equal(page.opened.length, 0);
+  page = await open("anthropic-cli", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.remote(), false);
+
+  // What is missing is named, and the message stays in the box.
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}), {reason: "login"});
+  await page.ui.choose("org/app", "main");
+  assert.ok(page.note.textContent.startsWith(text("login")));
+  assert.ok(page.note.children.some(b => b.textContent === text("openModels")));
+  assert.equal(page.ui.beforeSend(false, false, "hi"), false);
+
+  // Claude opens with the project and the message filled in. The chat here never claims to be running it.
+  const claude = {[PLACES]: '{"anthropic-cli":"cloud"}'};
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.note.textContent, text("handoff"));
+  assert.equal(page.ui.beforeSend(false, false, "Fix a + b & c"), false);
+  let link = new URL(page.opened[0]);
+  assert.equal(link.origin + link.pathname, "https://claude.ai/code");
+  assert.equal(link.searchParams.get("repositories"), "org/app");
+  assert.equal(link.searchParams.get("prompt"), "Fix a + b & c");
+  assert.ok(!page.opened[0].includes("+"));  // The Claude app reads a plus sign as a plus sign.
+  assert.ok(page.note.textContent.startsWith(text("opened")));
+  assert.equal(page.ui.locked(), false);
+
+  // The link has no field for a branch, so another branch goes into the message.
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "dev");
+  page.ui.beforeSend(false, false, "Fix it");
+  link = new URL(page.opened[0]);
+  assert.ok(link.searchParams.get("prompt").endsWith("\n\nFix it"));
+
+  // A message too long for a link is copied instead of being cut.
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "main");
+  const long = "x".repeat(9000);
+  page.ui.beforeSend(false, false, long);
+  assert.ok(page.opened[0].length < 200);
+  assert.deepEqual(page.copied, [long]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(page.note.textContent.startsWith(text("opened_copied")));
+
+  // A secret or an attached file never leaves this machine.
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.beforeSend(false, false, "API_KEY=abc"), false);
+  assert.equal(page.ui.beforeSend(true, false, "Read this"), false);
+  assert.equal(page.opened.length, 0);
+  console.log("remembered place, Codex send, missing login and Claude handoff OK");
+}

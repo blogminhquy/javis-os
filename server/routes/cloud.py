@@ -1,5 +1,6 @@
 """Execution routes share the existing GitHub connection and dashboard owner policy."""
 import asyncio
+import os
 import re
 
 from fastapi import APIRouter, Request, Depends
@@ -15,10 +16,8 @@ from sessions import get_store
 
 
 def public(b):
-    if not b.get("locked_at") and (b.get("env_ref") or "").startswith("ui:"):
-        b = dict(b, setup_id=b["env_ref"][3:])
     return {k: b[k] for k in ("full_name", "base_ref", "provider", "model_id", "revision", "locked_at",
-                              "target_preference", "effective_target", "account_ref", "setup_id") if k in b}
+                              "target_preference", "effective_target", "account_ref") if k in b}
 
 
 def error(e, current=None):
@@ -48,13 +47,10 @@ def make_pick(db, data, mcfg, route, codex_model):
     env = identity = ""
     if where == "cloud":
         try:
-            setup = data.get("setup_id") or ""
             _, _, env, identity = policy.verified(provider, account, model, name, branch, sha, store=db.store,
-                                                  bound="ui:" + setup if setup else "", repo_id=repo["id"])
+                                                  repo_id=repo["id"])
         except cs.Conflict:
-            if setup:
-                raise
-            # A draft can outlive a login. Recheck before dispatch.
+            pass  # A draft can outlive a login. Recheck before dispatch.
     else:
         identity = policy.local_principal(mcfg, route)
         if provider == "openai-oauth" and not model:
@@ -69,28 +65,18 @@ def make_pick(db, data, mcfg, route, codex_model):
 def register(app, brain_key, resolve, ready, busy, codex_model):
     r = APIRouter()
 
-    @r.post("/github/execution/setup")
-    async def setup(data: dict):
-        import cloud_setup
-        try:
-            def available():
-                provider = data.get("provider")
-                if isinstance(provider, str) and provider in policy.PROVIDERS and data.get("action") != "forget":
-                    if not ready(config.read_settings().get("model", {}), provider):
-                        raise cs.Conflict("unavailable")
-                return get_store()
-            return await cloud_setup.handle(await asyncio.to_thread(available), data)
-        except cs.Conflict as exc:
-            return error(exc)
-        except (repos.RepoError, GitHubError) as exc:
-            return error(exc)
-
     @r.get("/github/execution")
     def capability(provider: str = "", model: str = "", repo: str = "", branch: str = "",
-                   project: str = "", brain: str = "", setup: str = ""):
+                   project: str = "", brain: str = ""):
         m = config.read_settings().get("model", {})
-        cap = policy.capability(provider, model, m, repo, branch, store=get_store(), setup=setup)
-        if provider and not ready(m, provider):
+        cap = policy.capability(provider, model, m, repo, branch, store=get_store())
+        if cap["mode"] == "handoff":
+            # claude.ai/code takes the project from a link, but no branch. The page names another branch in words.
+            try:
+                cap["default_branch"] = repos.client().repo(repo)["default_branch"] if repo else ""
+            except (repos.RepoError, GitHubError, KeyError):
+                cap["default_branch"] = ""
+        elif provider and not cap["reason"] and not ready(m, provider):
             cap["reason"] = "unavailable"
         if project and policy.enabled("picker"):
             store = get_store()
@@ -105,7 +91,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         cap["history"] = bool(get_store()._read("SELECT 1 FROM cloud_bindings WHERE full_name IS NOT NULL LIMIT 1", ()))
         providers = [p for p in policy.PROVIDERS if policy.supports(p)]
         return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
-                    providers=providers, cloud_defaults=[p for p in providers if policy.default_preference(p) == "auto"])
+                    providers=providers, modes={p: policy.mode(p) for p in providers}, cloud_defaults=[p for p in providers if policy.default_preference(p) == "auto"])
 
     @r.get("/github/session/{sid}/execution")
     def read(sid: str, brain: str, after: int = 0, run_id: str = "", cursor: str = ""):
@@ -129,7 +115,9 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                         b["base_ref"] = repos.norm_branch(repos.client().repo(name)["default_branch"])
                     except (repos.RepoError, GitHubError):
                         pass
-            return dict(ok=True, binding=public(b), run=run, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
+            # Codex turns take the Stop button (cloud_process.interrupt); a hosted Claude session has no such command.
+            stop = os.name == "posix" and b.get("provider") == "openai-oauth"
+            return dict(ok=True, binding=public(b), run=run, stop=stop, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
@@ -141,7 +129,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         current = {}
         try:
             if any(not isinstance(value, str) or len(value) > 512 for key, value in data.items()
-                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference", "setup_id")):
+                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference")):
                 raise cs.Conflict("stale")
             if not policy.enabled("picker") and data.get("full_name"):
                 raise cs.Conflict("disabled")
@@ -163,12 +151,13 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                 if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
                         or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
                     raise cs.Conflict("scope")
-                pref = policy.default_preference(route[0])
+                # The new chat stays where the old one ran unless that is no longer offered for this model.
+                pref = original.get("target_preference") or policy.default_preference(route[0])
                 data.update(provider=route[0], model_id=route[3] or "", account_ref=policy.account_ref(m, route[0]),
                             target_preference=pref, effective_target=policy.target(route[0], pref))
             pick = make_pick(db, data, m, route, codex_model) if data.get("full_name") else None
             recipe = ""
-            if pick and pick["effective_target"] == "cloud" and pick["env_ref"] and not pick["env_ref"].startswith("ui:"):
+            if pick and pick["effective_target"] == "cloud" and pick["env_ref"] not in ("", policy.DIRECT):
                 from cloud_results import remember_setup
                 recipe = remember_setup(db, pick)
             return dict(ok=True, recipe=recipe, binding=public(db.select(pick, data["revision"])))
