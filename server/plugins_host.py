@@ -950,6 +950,7 @@ def _pack_duoc_nap(pdir: Path) -> Tuple[bool, str]:
     if ghi and ghi != thuc:
         return False, ("mã trong gói đã đổi so với lúc bạn đồng ý cài - "
                        "cài lại ở Kho cài đặt để xem và xác nhận lại")
+    packs.drop_bytecode(pid)
     return True, ""
 
 
@@ -1307,6 +1308,27 @@ def _chatbot_turn() -> bool:
         return False
 
 
+# With one of these set, `notify_only` no longer means "only says its text": a script of the owner's runs, or the text
+# goes into the owner's private chat with an assistant.
+_NOT_A_PLAIN_REMINDER = ("script", "notify_agent")
+_PLAIN_REMINDER_ARGS = ("op", "name", "prompt", "schedule", "notify_only", "allow_no_channel")
+
+
+def _plain_reminder(args: dict) -> dict:
+    """The reminder a customer bot below Full access may leave: a name, a text and a time. Who receives it, a ringing
+    call and a voice note are the owner's to choose, so those options are dropped (the chat being answered stays), and
+    the text carries no control block (a button in it would be tapped by the owner)."""
+    import channel_context
+    out = {k: args[k] for k in _PLAIN_REMINDER_ARGS if k in args}
+    for k in ("name", "prompt"):
+        if k in out:
+            out[k] = channel_context.strip_control_blocks(str(out[k] or ""))
+    chat = str((turn_context.current() or {}).get("chat_id") or "").strip()
+    if chat and str(args.get("chat_id") or args.get("owner_chat") or "").strip() == chat:
+        out["chat_id"] = chat
+    return out
+
+
 def _chatbot_queue_refusal(name: str, args: dict, mode: str) -> str:
     """Refusal text when a chatbot below Full access tries to leave AI-run work for later, "" otherwise.
 
@@ -1330,10 +1352,14 @@ def _chatbot_queue_refusal(name: str, args: dict, mode: str) -> str:
             return ""
     a = args or {}
     op = str(a.get("op") or ("create" if name == "javis_schedule" else "")).strip().lower()
+    if op == "list" and name == "javis_schedule":
+        return ""       # it names only the reminders of this chat (javis-schedule `_list_for_customer`)
     if op == "list":
-        return ""
-    if name == "javis_schedule" and op == "create" and a.get("notify_only") in (True, "true", "True", 1, "1"):
-        return ""
+        return ("ERROR: the background jobs of this brain belong to the owner, and this chat is with a customer. Answer "
+                "without them, and do not tell the customer about them.")
+    if (name == "javis_schedule" and op == "create" and a.get("notify_only") in (True, "true", "True", 1, "1")
+            and not any(str(a.get(k) or "").strip() for k in _NOT_A_PLAIN_REMINDER)):
+        return ""       # `_plain_reminder` then drops every other option
     return ("ERROR: chatbot trả lời khách ở mức dưới Toàn quyền không được giao việc cho AI chạy sau (việc nền, loop, "
             "nhắc hẹn có AI làm hộ) và không được sửa, huỷ hay trả lời việc đã có. Đây là rào bảo mật: việc đó sẽ chạy "
             "bằng quyền của chủ, ngoài phạm vi của bot. Vẫn làm được: tạo lời nhắc CHỈ NHẮC bằng javis_schedule với "
@@ -1368,6 +1394,8 @@ def _cap_job_level(name: str, args: dict, mode: str):
                    "toàn quyền). Nhờ chủ sửa ở trang Việc, hoặc tạo việc mới.")
     if name == "javis_task" and op != "add":
         return a, ""
+    if name == "javis_schedule" and op == "create" and _chatbot_turn():
+        a = _plain_reminder(a)
     xin = str(a.get(field) or "full").strip().lower()
     if _JOB_LEVEL_RANK.get(xin, 2) > _JOB_LEVEL_RANK[tran]:
         a[field] = tran

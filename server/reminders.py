@@ -561,7 +561,7 @@ class RemindersFeature:
                 chat_id="", mode="notify", repeat_min=0, label="", cron=None, script="",
                 created_by="user", allow_no_channel=False, muc_quyen=None,
                 remember_last=False, speak=False, call=False, bot_id="", agent="", origin_chat="",
-                user_id="", user_since=0.0) -> dict:
+                user_id="", user_since=0.0, bot_chat="") -> dict:
         mode = mode if mode in VALID_MODE else "notify"
         mq = str(muc_quyen or "").strip().lower()
         mq = mq if mq in VALID_MUC_QUYEN else MUC_QUYEN_MAC_DINH
@@ -614,6 +614,9 @@ class RemindersFeature:
         bid = str(bot_id or "").strip()
         if re.fullmatch(r"bot_[A-Za-z0-9_-]{1,64}", bid):
             rem["bot_id"] = bid
+            # The chat that bot was answering: only there may the bot name this reminder again (javis-schedule op=list).
+            if str(bot_chat or "").strip():
+                rem["bot_chat"] = str(bot_chat).strip()[:200]
         # made in a partner chat -> it runs as that assistant and the Tasks page files it under it.
         if origin_chat:
             rem["origin_chat"] = str(origin_chat).strip()
@@ -630,6 +633,7 @@ class RemindersFeature:
             rem.update(user_id=uid, user_since=float(user_since or 0), speak=False, call=False)
             rem.pop("agent", None)
             rem.pop("bot_id", None)
+            rem.pop("bot_chat", None)
         data = self._load(brain)
         data.setdefault("reminders", []).append(rem)
         # Giữ gọn: quá trần thì bỏ bớt bản ghi đã đóng (pending luôn được giữ)
@@ -662,6 +666,7 @@ class RemindersFeature:
                 "call": bool(r.get("call")),
                 # 0.429.0: who made it. bot_id names the chatbot whose turn created it ("" = the owner or Javis Core).
                 "created_by": r.get("created_by", ""), "bot_id": r.get("bot_id", ""),
+                "bot_chat": r.get("bot_chat", ""),
                 # the Partners-page assistant it runs as ("" = Javis).
                 "agent": r.get("agent", ""),
                 # C7: the account that made it ("" = the owner), and why it is paused when its account was held.
@@ -1645,6 +1650,7 @@ class RemindersFeature:
                         speak=_truthy(p.get("speak")),
                         call=_truthy(p.get("call")),
                         bot_id=str(p.get("bot_id") or ""),
+                        bot_chat=str(p.get("bot_chat") or ""),
                         agent=str(p.get("agent") or ""),
                         origin_chat=p.get("origin_chat") or "",
                     )

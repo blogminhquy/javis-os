@@ -6,7 +6,7 @@ This page lists the environment variables Javis OS reads at startup, with their 
 
 The most important thing to remember: **everything runs with every line left empty**. On a personal machine you barely ever need to touch `.env`. Editing it is mainly for putting Javis on a VPS or public server, or for changing the voice, the port or the data paths.
 
-If you install through **Hostinger Docker Manager**, you do not need the full advanced list below. The Hostinger compose file surfaces only 3 user fields in the Environment box: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, plus one optional `JAVIS_AUTO_UPDATE`. The internal variables for ports, state, brains and the working folder are already inside the Docker image.
+If you install through **Hostinger Docker Manager**, you do not need the full advanced list below. The Hostinger compose file surfaces only 3 user fields in the Environment box: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, plus one optional `JAVIS_AUTO_UPDATE` and two to leave empty unless needed, `JAVIS_REQUIRE_SETUP_CODE` and `JAVIS_RESET_2FA` (see the table below). The internal variables for ports, state, brains and the working folder are already inside the Docker image.
 
 ## What this feature is
 

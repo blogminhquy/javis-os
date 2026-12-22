@@ -196,6 +196,17 @@ check("user tự gõ URL / bookmark (none) → cho qua",
       web_security.navigation_decision("/workflows/run", "none") is None)
 check("curl / Claude CLI / Codex (thiếu header) → cho qua, không khoá nhầm",
       web_security.navigation_decision("/workflows/run", None) is None)
+# 2026-12-22: the dashboard itself starts these with EventSource (Sec-Fetch-Dest "empty"). A link or a picture drawn
+# inside the dashboard is same-origin too, but its address can come from text the owner only reads.
+check("EventSource of the dashboard (dest empty) goes through",
+      web_security.navigation_decision("/workflows/run", "same-origin", "empty") is None)
+for _dest in ("document", "iframe", "image", " Document "):
+    check(f"same-origin {_dest.strip()} into /workflows/run is refused",
+          (web_security.navigation_decision("/workflows/run", "same-origin", _dest) or (0,))[0] == 403)
+check("an address typed by the owner (none + document) still goes through",
+      web_security.navigation_decision("/workflows/run", "none", "document") is None)
+check("a read route opened from a link still goes through",
+      web_security.navigation_decision("/workflows", "same-origin", "document") is None)
 check("endpoint ĐỌC không dính rào này",
       web_security.navigation_decision("/workflows", "cross-site") is None)
 check("header hoa/thường lẫn lộn vẫn chặn",

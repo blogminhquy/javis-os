@@ -7,9 +7,9 @@ so the owner never saw the screenshot they asked for (owner's report, 2026-11-16
 
 During a model's tool call the hub says which brain the call belongs to (`saving_to`, set in
 `mcp_hub._shaped_call`). Inside that scope an image block is written under `<attachments>/tool-images/` of that
-brain and replaced by one line: the relative path and the `![...](path)` that the chat renders inline, the same
-convention `javis_generate_image` uses. Everywhere else (an internal caller, no brain, unknown or broken data) the
-block is left exactly as before.
+brain (a customer bot's under a folder of its chat, see `bot_paths`) and replaced by one line: the relative path and
+the `![...](path)` that the chat renders inline, the same convention `javis_generate_image` uses. Everywhere else (an
+internal caller, no brain, unknown or broken data) the block is left exactly as before.
 """
 from __future__ import annotations
 
@@ -97,10 +97,11 @@ def note_for(block) -> str | None:
     root = Path(vault)
     if not root.is_dir():
         return None                     # never create a brain folder that is not there
-    folder = _attachments_dir(root) / SUBDIR
-    path = folder / f"{_slug(tool)}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.{ext}"
+    import bot_paths
+    attachments = _attachments_dir(root)
+    name = f"{_slug(tool)}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.{ext}"
     try:
-        folder.mkdir(parents=True, exist_ok=True)
+        path = bot_paths.new_picture_folder(attachments, attachments / SUBDIR) / name
         path.write_bytes(raw)
     except OSError:
         return None

@@ -1216,7 +1216,7 @@
       // đường device code: máy chạy Javis (VPS) không cần có trình duyệt.
       if (box) {
         box.style.display = "";
-        box.innerHTML = `<div>${esc(t("models.grok_open"))}<br><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a></div>`
+        box.innerHTML = `<div>${esc(t("models.grok_open"))}<br><a href="${esc(safeHref(r.url))}" target="_blank" rel="noopener">${esc(r.url)}</a></div>`
           + (r.code ? `<div>${esc(t("models.grok_code"))} <code>${esc(r.code)}</code></div>` : "")
           + `<div>${esc(t("models.grok_back"))}</div>`;
       }
@@ -1821,7 +1821,7 @@
       box.dataset.acc = r.account_id;
       go.hidden = true;
       step.innerHTML = `<div>${esc(t("models.pacct_open"))}</div>
-        <div class="ord-plink"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a></div>`
+        <div class="ord-plink"><a href="${esc(safeHref(r.url))}" target="_blank" rel="noopener">${esc(r.url)}</a></div>`
         + (r.code ? `<div>${esc(t("models.pacct_code"))} <code class="ord-pcode">${esc(r.code)}</code></div>` : "")
         + (r.needs_code
           ? `<div class="prov-action" style="margin-top:0"><input class="js-input" data-f="code" autocomplete="off" placeholder="${esc(t("models.pacct_paste"))}">
