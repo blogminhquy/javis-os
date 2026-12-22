@@ -319,6 +319,41 @@ check("tool cancel drops it", "Đã bỏ" in plug._chay({"op": "cancel", "chat_i
 check("tool refuses outside a web chat", plug._chay({"op": "status"}, Ctx()).startswith("ERROR"))
 check("a next job needs an attached repo", plug._chay({"op": "next", "chat_id": "web:nope", "text": "x"}, Ctx()).startswith("ERROR"))
 
+# ---- who may call the acting ops (2026-12-23): the owner's own live chat, nobody else ----
+import mcp_hub       # noqa: E402
+import turn_context  # noqa: E402
+
+
+def as_turn(turn, args):
+    tok = turn_context.bind(turn)
+    try:
+        return plug._chay(args, Ctx())
+    finally:
+        turn_context.reset(tok)
+
+
+OWNER = {"kenh": "dashboard", "la_chu": True, "session_id": "c3"}
+for label, turn in (("a background job", dict(OWNER, kenh="", session_id="", job="loop:x")),
+                    ("a turn that is not the owner's", dict(OWNER, la_chu=False))):
+    for op in plug.OWNER_OPS:
+        check(f"{label} is refused op={op}", as_turn(turn, {"op": op, "chat_id": "web:c3", "text": "x"}) == plug.NOT_OWNER)
+    check(f"{label} may still read the state", "acme/off" in as_turn(turn, {"op": "status", "chat_id": "web:c3"}))
+import memory_control
+in_brain = type("Ctx", (), {"vault_root": BRAIN})()
+with memory_control.background_writer(BRAIN):
+    check("a call that names no turn is refused while a background job runs in the brain",
+          plug._chay({"op": "next", "chat_id": "web:c3", "text": "x"}, in_brain) == plug.BUSY)
+    check("it may still read the state", "acme/off" in plug._chay({"op": "status", "chat_id": "web:c3"}, in_brain))
+check("a refused call queued nothing", w.session_state("c3")["queue"] == [])
+check("the owner's own chat still queues a next job", "Đã xếp" in as_turn(OWNER, {"op": "next", "text": "Viết tài liệu"}))
+check("cancel it", "Đã bỏ" in as_turn(OWNER, {"op": "cancel", "id": w.session_state("c3")["queue"][0]["id"]}))
+as_turn(OWNER, {"op": "next", "chat_id": "web:cb", "text": "Việc của khung khác"})
+check("a dashboard turn acts on its own chat, whatever id the model passed",
+      w.session_state("cb")["queue"] == [] and len(w.session_state("c3")["queue"]) == 1)
+as_turn(OWNER, {"op": "cancel", "id": w.session_state("c3")["queue"][0]["id"]})
+check("a customer bot never sees the tool", "javis_github" in mcp_hub.OWNER_ONLY_TOOLS
+      and "javis_github" in mcp_hub.hidden_tools("nhan-vien"))
+
 # ---- a PR merged while Javis could not reach GitHub keeps the CI mark it had: merged still means merged ----
 # Real case 2026-11-07 (PR #1120): the token dropped while CI ran, a person merged, Javis saw the merge after
 # reconnecting, and the chat kept the "working / waiting for CI" icon with no way out.

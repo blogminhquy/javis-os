@@ -961,6 +961,8 @@ class LoopFeature:
                     self.deps.apply_mcp(cli)   # deps cũ (test) không nhận mode
             else:
                 _isolate(cli)              # không có hook (vd unit test) → giữ 0-MCP như cũ
+        if for_verify and mode == "full":
+            cli.javis_reads_free = True      # a Full-access round may leave its work outside the brain
         if agent_spec and not for_verify and self.deps.aux_swap_spec:
             # The assistant's own model at its own effort first, then the usage order's fallbacks at their own settings.
             return self.deps.aux_swap_spec(cli, mode, "loop", agent_spec)

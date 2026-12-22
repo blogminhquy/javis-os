@@ -1210,6 +1210,8 @@ class TasksFeature:
         )
         cli.javis_vault = root
         cli.javis_mode = mode
+        if tag_suffix == "acceptance" and str(task.get("execution_mode") or "") == "full":
+            cli.javis_reads_free = True      # a Full-access job may leave its result outside the brain
         if self.deps.apply_mcp and mode in ("auto", "full"):
             try:
                 self.deps.apply_mcp(cli, mode=mode, brain=root)

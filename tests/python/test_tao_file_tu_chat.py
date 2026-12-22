@@ -75,8 +75,8 @@ check("bốn engine chat cùng tính cwd qua _cwd_luot_chat",
 # repo thì ba hàm gắn hub vẫn phải nhận gốc brain.
 check("hub của ba engine CLI vẫn trỏ gốc brain kể cả khi cwd là repo",
       "_apply_codex_hub(ccli, _brain_root(brain))" in MAIN
-      and "_apply_grok_hub(kcli, _brain_root(brain))" in MAIN
-      and "_apply_antigravity_hub(acli, _brain_root(brain))" in MAIN)
+      and "_apply_grok_hub(kcli, _brain_root(brain), mode=" in MAIN
+      and "_apply_antigravity_hub(acli, _brain_root(brain), mode=" in MAIN)
 
 # ============================================================
 # 2. Chuẩn hoá link: hành vi THẬT trên đĩa

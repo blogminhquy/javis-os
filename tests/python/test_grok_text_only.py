@@ -47,6 +47,10 @@ prompt = open(argv[argv.index("--prompt-file") + 1], encoding="utf-8").read() if
 runs = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
 with open(log, "a", encoding="utf-8") as f:
     f.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "files": os.listdir("."), "prompt": prompt, "pid": os.getpid()}) + "\\n")
+refused = os.environ.get("FAKE_GROK_REFUSES")
+if refused and any(a.startswith(refused + "(") for a in argv):
+    sys.stderr.write('Error: --deny "%%s(*)": unsupported tool prefix: %%s\\n' %% (refused, refused))
+    sys.exit(2)
 def out(**ev):
     print(json.dumps(ev), flush=True)
 if "GRABALWAYS" in prompt or ("GRABONCE" in prompt and not runs):
@@ -285,10 +289,57 @@ def test_a_read_only_turn_over_a_customers_chat_has_no_web(fake, monkeypatch):
 def test_the_same_discussion_continued_in_a_chat_has_no_web_either(tmp_path, fake):
     import main
     g = main._apply_grok_hub(grok_cli.GrokCLI(cwd=str(tmp_path)), str(tmp_path), mode="suggest", bot=True)
-    assert set(g.extra_deny) == WEB
+    assert set(g.extra_deny) >= WEB
     src = (ROOT / "server" / "main.py").read_text(encoding="utf-8")
     assert "if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too\n" \
            "                    _apply_grok_hub(kcli, _brain_root(brain), mode=kcli.mode, bot=True)" in src
+
+
+# ---------------------------------------------------------------- 5. the owner's runs below Full access (2026-12-23)
+def test_below_full_access_grok_works_on_files_through_the_hub(tmp_path, fake, monkeypatch):
+    import main
+    monkeypatch.setattr(main.mcp_hub, "hub_enabled", lambda *a, **k: True, raising=False)
+    for mode in ("suggest", "auto"):
+        g = main._apply_grok_hub(grok_cli.GrokCLI(cwd=str(tmp_path)), str(tmp_path), mode=mode)
+        g.mode = mode
+        assert g.hub_only and not set(g.extra_deny) & WEB, "the web stays as it was"
+        drain(g.query("hi"))
+        run = fake()[-1]
+        assert set(grok_cli.HUB_ONLY_DENY) | {"Bash(*)"} <= denied(run["argv"])
+    full = main._apply_grok_hub(grok_cli.GrokCLI(cwd=str(tmp_path)), str(tmp_path), mode="full")
+    drain(full.query("hi"))
+    assert not full.hub_only and not denied(fake()[-1]["argv"]), "Full access is untouched"
+
+
+def test_an_older_grok_without_the_read_rule_still_answers(tmp_path, fake, monkeypatch):
+    monkeypatch.setattr(grok_cli, "_unknown_rules", set())
+    monkeypatch.setenv("FAKE_GROK_REFUSES", "Read")
+    g = grok_cli.hub_only(grok_cli.GrokCLI(cwd=str(tmp_path), instructions="ROLE"))
+    ev = drain(g.query("hi"))
+    assert [e["content"] for e in ev if e["type"] == "final"] == ["answer 2"] and not [e for e in ev if e["type"] == "error"]
+    first, second = fake()
+    assert "Read(**)" in denied(first["argv"])
+    left = denied(second["argv"])
+    assert "Write(**)" in left and "Edit(**)" in left and "Read(**)" not in left
+    assert grok_cli.HUB_ONLY_RULE.strip()[:40] in first["prompt"] and g.instructions == "ROLE"
+    drain(g.query("again"))
+    assert len(fake()) == 3, "the next turn already knows"
+
+
+def test_a_text_only_turn_has_no_rule_an_older_grok_refuses(tmp_path, fake, monkeypatch):
+    monkeypatch.setattr(grok_cli, "_unknown_rules", set())
+    monkeypatch.setenv("FAKE_GROK_REFUSES", "Read")
+    g = grok_cli.text_only(grok_cli.hub_only(grok_cli.GrokCLI(cwd=str(tmp_path))))
+    assert [e["type"] for e in drain(g.query("hi")) if e["type"] in ("final", "error")] == ["final"]
+    assert WEB <= denied(fake()[-1]["argv"])
+
+
+def test_only_the_read_rule_is_ever_dropped(tmp_path, fake, monkeypatch):
+    monkeypatch.setattr(grok_cli, "_unknown_rules", set())
+    g = grok_cli.hub_only(grok_cli.GrokCLI(cwd=str(tmp_path)))
+
+    monkeypatch.setenv("FAKE_GROK_REFUSES", "Write")
+    assert "error" in [e["type"] for e in drain(g.query("hi"))] and len(fake()) == 1 and not grok_cli._unknown_rules
 
 
 if __name__ == "__main__":
