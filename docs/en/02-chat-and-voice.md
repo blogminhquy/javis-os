@@ -246,7 +246,7 @@ The pinned chip is also a **way back**: click it and the file reopens in the edi
 
 The reverse direction works too: Javis can put images and files from the brain straight into an answer.
 
-- **Images**: Javis writes `![description](attachments/image-name.png)` and the dashboard renders the real image in the chat bubble. Click the image to open that exact file in the **Files** page.
+- **Images**: Javis writes `![description](attachments/image-name.png)` and the dashboard renders the real image in the chat bubble. Click the image to open that exact file in the **Files** page. An image on an outside site Javis does not know shows as a **Tap to load the image** button: tap once, and from then on images from that site show by themselves on this device. Images in the brain and from the big services (Facebook, Zalo, TikTok, Shopee...) still show at once.
 - **Other files** (pdf, docx, xlsx...): Javis writes a markdown link that opens the file in the Files page.
 - **Paths in backticks** such as `Javis/loops/morning-report.md` also become links that open the file.
 - **Wikilinks** `[[Note name]]` become Wikipedia-style navigation links: clicking one makes Javis find that note in the vault and open it.

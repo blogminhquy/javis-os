@@ -267,6 +267,9 @@ OWNER_ONLY_TOOLS = frozenset({"javis_reply_policy", "javis_reply_policy_tune", "
                               # 2026-12-21: lists and reads workflow runs (their steps and outputs). A stranger
                               # chatting with a bot must never read the owner's runs. Accounts were already refused.
                               "javis_workflow",
+                              # 2026-12-23: queues work in the owner's chats with a repo, reruns CI and merges a PR over
+                              # open review findings. Not a customer's call (plugin javis-github).
+                              "javis_github",
                               # 2026-12-22: lists the windows open on the owner's computer, opens apps, files and
                               # addresses on it. Not a customer's call (plugin desktop-apps).
                               "javis_app_list", "javis_app_open", "javis_app_close"})
@@ -1091,15 +1094,28 @@ def _own_upload(path) -> bool:
 
 
 def owner_upload(path) -> bool:
-    """`_own_upload`, and only on the owner's own turn (dashboard, the owner's Telegram): a tool that is not built per
-    chat (a plugin such as javis_describe_image) asks here before it opens a file of the chat upload area. A customer
-    bot's turn, a background job and a call with no turn behind it get False, as `_safe_read_path` without
-    `cho_phep_staging` does (2026-12-16)."""
+    """`_own_upload`, and only on the owner's own turn (dashboard, the owner's Telegram) or in a CLI engine that works for
+    the owner (`_OWNER_UPLOADS`): a tool that is not built per chat (a plugin such as javis_describe_image) asks here
+    before it opens a file of the chat upload area. A customer bot's turn gets False, as does any other call without the
+    owner's turn (2026-12-16)."""
     try:
         turn = turn_context.current() or {}
     except Exception:  # noqa: BLE001
         return False
-    return bool(turn.get("la_chu")) and not _hub_account() and _own_upload(path)
+    return (bool(turn.get("la_chu")) or _OWNER_UPLOADS.get()) and not _hub_account() and _own_upload(path)
+
+
+# 2026-12-23: a CLI engine below Full access works on files through the hub, so a file the owner attached (a chat, or a
+# job that names it by its full path) has to open there too. Set per request by `handle_http`, for the owner's side only.
+_OWNER_UPLOADS = contextvars.ContextVar("javis_hub_owner_uploads", default=False)
+
+
+def _uploads_open_for(for_bot, turn_key, bound) -> bool:
+    if turn_key and not isinstance(bound, dict):
+        return False                 # a turn that has ended opens nothing
+    if not _owner_side_turn():
+        return False
+    return not for_bot or not _customer_turn(for_bot)
 
 
 def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
@@ -1648,7 +1664,8 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         if closed:
             return closed
         try:
-            p = _safe_read_path(vault_root, rel, cho_phep_staging=staging,
+            named = _OWNER_UPLOADS.get() and _own_upload(str(rel or "").strip())      # the upload's own full path
+            p = _safe_read_path(vault_root, rel, cho_phep_staging=staging or named,
                                 workspace_root=workspace_root)
         except ValueError:
             p = _main_brain_path(vault_root, rel, for_bot)
@@ -1830,7 +1847,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             _da_doi(p)
         if not ra.startswith("ERROR"):
             account_agents.wrote(p)
-        return ra + (f"\n{canh_bao}" if canh_bao else "")
+        return hide_hub_token(ra + (f"\n{canh_bao}" if canh_bao else ""))
 
     async def _search(args):
         args = args or {}
@@ -1869,10 +1886,10 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                 return bot_paths.skip_in_walk(f, vault_root, _chat, _scopes)
             if skip(dich):
                 return bot_paths.REFUSAL
-        return await asyncio.to_thread(
+        return hide_hub_token(await asyncio.to_thread(
             coding_files.tim, dich, str(args.get("pattern") or ""), str(args.get("target") or "content"),
             str(args.get("file_glob") or ""), args.get("limit") or coding_files.TIM_MAC_DINH,
-            args.get("offset") or 0, args.get("context") or 0, Path(hien_thi), skip is None, skip)
+            args.get("offset") or 0, args.get("context") or 0, Path(hien_thi), skip is None, skip))
 
     def _skill_base_line(root, asset):
         """0.370.0: a skill that ships its own files (scripts/, references/, rules/...) names them relative to its
@@ -3738,6 +3755,7 @@ async def handle_http(request):
     tok = turn_context.bind(bound)
     # Only where no turn is named: a turn says by itself whose it is, and one that has ended opens nothing.
     talk_tok = _OWNER_DISCUSSION.set(not turn_key and (request.headers.get(DISCUSSION_HEADER.lower()) or "") == "1")
+    uploads_tok = _OWNER_UPLOADS.set(_uploads_open_for(for_bot, turn_key, bound))
     # The same key names this turn's record of repeated results (tool_result_reuse, CLI engines).
     reuse_tok = tool_result_reuse.HUB_TURN.set(tool_result_reuse.turn_id_for_key(turn_key))
     # CLI engines also load skills natively from `.claude/skills`; an improvement overlay served only
@@ -3751,6 +3769,7 @@ async def handle_http(request):
                                          **({"tool_allowlist": tool_allowlist} if tool_allowlist is not None else {}))
     finally:
         tool_result_reuse.HUB_TURN.reset(reuse_tok)
+        _OWNER_UPLOADS.reset(uploads_tok)
         _OWNER_DISCUSSION.reset(talk_tok)
         turn_context.reset(tok)
 

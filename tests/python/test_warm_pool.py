@@ -170,6 +170,27 @@ async def prewarm_race():
 asyncio.run(prewarm_race())
 
 
+async def forget_while_prewarming():
+    """A conversation forgotten while its prewarm is still opening does not get that process back."""
+    pool, opened, gate = warm_pool.Pool(), [], asyncio.Event()
+
+    async def slow():
+        await gate.wait()
+        opened.append(FakeHandle("claude"))
+        return opened[-1]
+    pool.remember("G", "claude", "fpG", slow)
+    check("forget: prewarm scheduled", pool.prewarm("G"))
+    await settle()
+    pool.forget("G")
+    gate.set()
+    await settle()
+    check("forget: the process that opens afterwards is closed, not kept",
+          len(opened) == 1 and opened[0].closed and pool.take("G", "claude", "fpG") is None)
+
+
+asyncio.run(forget_while_prewarming())
+
+
 # ---- a warm Claude client must be quiet before reuse ----
 import anyio  # noqa: E402
 

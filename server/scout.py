@@ -22,6 +22,7 @@ Hard rules, enforced here and at the hub, not by the prompt:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import os
 import secrets
 import time
@@ -148,6 +149,10 @@ def _bound_answer(text: str, scope: str) -> str:
     return text[:cut if cut > ANSWER_CHARS // 2 else ANSWER_CHARS] + "\n[report cut here: it was longer than the limit]"
 
 
+# Sent from a run at Full access: the scout then reads where its caller may (main._scout_run). Its tools only read.
+FROM_FULL = contextvars.ContextVar("javis_scout_from_full", default=False)
+
+
 async def run(vault_root: str, task: str, effort: str = "careful") -> str:
     """One scout run, start to finish. Always returns text for the calling model, never raises."""
     global _active
@@ -196,7 +201,11 @@ def build(vault_root, mode: str) -> tuple:
 
     async def _call(args):
         args = args if isinstance(args, dict) else {}
-        return await run(str(vault_root or ""), args.get("task"), args.get("effort") or "careful")
+        tok = FROM_FULL.set(str(mode or "").strip().lower() == "full")
+        try:
+            return await run(str(vault_root or ""), args.get("task"), args.get("effort") or "careful")
+        finally:
+            FROM_FULL.reset(tok)
 
     spec = {"fn": TOOL, "server": "javis", "name": TOOL, "namespace": "javis", "description": DESCRIPTION,
             "schema": SCHEMA}

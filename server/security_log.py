@@ -38,6 +38,8 @@ EVENTS: Dict[str, str] = {
     "login_2fa_fail": "warn",
     "login_recovery_code": "alert",
     "login_locked": "warn",
+    # 2026-12-23 (login_guard.py): many visitors typing wrong passwords together. Once per rush.
+    "login_rush": "alert",
     "logout": "info",
     "setup": "alert",
     "username_changed": "alert",
@@ -312,6 +314,19 @@ def note_login_network(ip: str) -> bool:
         except OSError:
             pass
     return is_new
+
+
+def known_network(ip: str) -> bool:
+    """True when the owner has signed in from this address's network before, for the machine itself, and while no
+    network is on record at all (nothing to compare with)."""
+    try:
+        if ipaddress.ip_address(str(ip or "").strip()).is_loopback:
+            return True
+    except ValueError:
+        return False
+    with _LOCK:
+        known = _load_networks()
+    return not known or network_of(ip) in known
 
 
 def forget_networks() -> None:

@@ -146,6 +146,7 @@ import plugins_host   # hệ PLUGIN: thư mục Python thả vào, tự thêm to
 import locked_slots   # 2026-12-21: locked menu items for paid features, and their intro page state
 import web_security   # chống CSRF-to-localhost + DNS-rebinding cho web API cục bộ
 import security_log   # account security log: sign-ins, account changes, outside edits (2026-11-09)
+import login_guard   # who a wrong password is counted against, and a rush of them (2026-12-23)
 import session_sockets  # an open WebSocket ends with the sign-in session that opened it (2026-12-21)
 import image_gen      # tạo ảnh bằng gói ChatGPT (OAuth) - Codex Responses + tool image_generation
 import media_gc       # dọn vùng cache media (attachments/ + inbox/) theo hạn tuổi + trần dung lượng
@@ -2337,14 +2338,15 @@ def _create_admin(request, username, password, setup_token, onboarding, db, cfg,
 
 
 # Rate-limit đăng nhập (chống brute-force) - đếm theo IP, khoá tạm sau N lần sai.
-# ip -> [fail_count, locked_until_ts, {typed name: its share of fail_count}]
+# visitor (login_guard.key) -> [fail_count, locked_until_ts, {typed name: its share of fail_count}]
 _LOGIN_FAILS = {}
 _LOGIN_MAX_FAILS = 8
 _LOGIN_LOCK_SEC = 300
+_LOGIN_MAX_TRACKED = 5000
 
 
 def _login_locked(ip):
-    rec = _LOGIN_FAILS.get(ip)
+    rec = _LOGIN_FAILS.get(login_guard.key(ip))
     return bool(rec) and rec[1] > time.time()
 
 
@@ -2353,6 +2355,10 @@ def _login_name(name) -> str:
 
 
 def _login_fail(ip, name=""):
+    if login_guard.note_failure():
+        security_log.record("login_rush", ip=str(ip), detail=f"{login_guard.RUSH_FAILS} wrong passwords in "
+                                                             f"{login_guard.WINDOW // 60} minutes from every address together")
+    ip = login_guard.key(ip)
     rec = _LOGIN_FAILS.get(ip) or [0, 0.0, {}]
     if len(rec) < 3:
         rec.append({})
@@ -2363,12 +2369,16 @@ def _login_fail(ip, name=""):
         rec[0] = 0
         rec[2] = {}
     _LOGIN_FAILS[ip] = rec
+    if len(_LOGIN_FAILS) > _LOGIN_MAX_TRACKED:      # a stranger with many addresses must not grow this for ever
+        for old in list(_LOGIN_FAILS)[:_LOGIN_MAX_TRACKED // 2]:
+            _LOGIN_FAILS.pop(old, None)
 
 
 def _login_forgive(ip, name) -> None:
     """A right password for `name`, an account that is not the owner's: forget the failures this address typed for
     that name, and only those. The count is per address, so clearing all of it here would let anyone with an account
     of their own keep guessing the owner's password: seven guesses, one sign-in of their own, seven more."""
+    ip = login_guard.key(ip)
     rec = _LOGIN_FAILS.get(ip)
     if not rec:
         return
@@ -2395,6 +2405,13 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
     if _login_locked(ip):
         _sec(request, "login_locked", user=username)
         return JSONResponse({"ok": False, "error": localefmt.chu("Quá nhiều lần sai - thử lại sau ít phút.", "Too many failed attempts - try again in a few minutes.")}, status_code=429)
+    if login_guard.held_back(ip):
+        _sec(request, "login_locked", user=username)
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Đang có nhiều nơi cùng dò mật khẩu nên Javis tạm chỉ nhận đăng nhập từ mạng mà chủ máy từng đăng nhập. Hãy thử "
+            "từ mạng đó, hoặc thử lại sau khi đợt dò này dừng khoảng 15 phút.",
+            "Many places are guessing the password right now, so Javis only takes sign-ins from a network the owner has "
+            "signed in from before. Try from that network, or about 15 minutes after the guessing stops.")}, status_code=429)
     cfg = cfgmod.read_settings()
     if not cfgmod.auth_enabled(cfg) and cfgmod.restore_admin_from_env():
         cfg = cfgmod.read_settings()
@@ -2482,7 +2499,7 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
                                            else localefmt.chu("Mã xác thực không đúng hoặc đã dùng rồi.",
                                                               "The code is wrong or has already been used."))},
                                 status_code=401)
-    _LOGIN_FAILS.pop(ip, None)
+    _LOGIN_FAILS.pop(login_guard.key(ip), None)
     _how = "password+2fa" if (cfgmod.totp_enabled(cfg) or _tfa_hong) else "password"
     keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
     return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip(), _how, keep),
@@ -2951,7 +2968,7 @@ async def auth_disable(request: Request, password: str = Form(""), code: str = F
             await asyncio.sleep(0.5)
             return can_ma
         cfg = cfgmod.read_settings()   # the code check above wrote last_step / used a recovery code
-    _LOGIN_FAILS.pop(ip, None)
+    _LOGIN_FAILS.pop(login_guard.key(ip), None)
     # Key by key, not a fresh `auth` object: `auth` also holds the 2FA config (see /auth/password).
     a = dict(cfg.get("auth") or {})
     a.update(username="", password_hash="", salt="")
@@ -5811,6 +5828,8 @@ def _antigravity_sub_stream(model, messages, reasoning="off", *, brain=None, tag
     g.mode = mode or "suggest"
     if brain:
         _apply_antigravity_hub(g, _brain_root(brain), mode=mode)
+    else:
+        g.scratch_cwd = True    # a title, a summary: no brain, so not the folder the server happens to run in
     # Dùng chung bộ dịch sự kiện với Gemini CLI: hai engine đã phát cùng một hợp đồng
     # {tool_call, final, usage, error}, viết lại là hai bản dễ lệch nhau.
     return _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model)
@@ -6033,6 +6052,9 @@ def _grok_sub_stream(model, messages, reasoning="off", *, brain=None, tag="chat"
     g.mode = mode or "suggest"
     if brain:
         _apply_grok_hub(g, _brain_root(brain), mode=mode)
+    else:                       # a title, a summary: no file to open
+        grok_cli.hub_only(g)
+        g.hub_only_rule = grok_cli.NO_TOOLS_RULE
     # Dùng chung bộ dịch sự kiện với Gemini/Antigravity: ba engine đã phát cùng một hợp đồng
     # {tool_call, final, usage, error}, viết lại là ba bản dễ lệch nhau.
     return _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
@@ -7800,6 +7822,11 @@ def _apply_grok_hub(cli, vault_root=None, mode="full", bot=False):
             headers[mcp_hub.DISCUSSION_HEADER] = "1"   # but the owner is the one talking
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), headers)
     grok_cli.ghi_mcp_settings(root, hub)
+    # Below Full access the brain's files go through the hub (grok_cli.HUB_ONLY_DENY); with the hub off, the level's own
+    # rules stay. A SimpleNamespace that only writes the config has no turn to restrict.
+    if hasattr(cli, "hub_only"):
+        in_brain = os.path.realpath(str(getattr(cli, "cwd", None) or root)) == os.path.realpath(str(root))
+        grok_cli.hub_only(cli, bool(hub) and in_brain and (mode != "full" or bot))
     return cli
 
 
@@ -7833,6 +7860,7 @@ def _apply_antigravity_hub(cli, vault_root=None, mode="full", bot=False):
         hub = antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
     # #2627: every agy process reads HOME. Only the owner may set its persistent defaults.
     cli.private_hub = mode != "full" or bot
+    cli.hub_only, cli.hub_vault = cli.private_hub, str(root)
     if not cli.private_hub:
         antigravity_cli.ghi_mcp_settings(root, hub)
     cli.hub_entry = hub      # agy acp gets it on the session, not from the shared HOME file (agy_acp.mcp_servers)
@@ -12002,6 +12030,7 @@ async def ingest_upload(
 ):
     """Dùng Claude CLI biến file staged thành .md nguồn: text→trích, ảnh→mô tả."""
     cli = claude_engine(system_prompt=SYSTEM_PROMPT, cwd=CLAUDE_CWD)
+    cli.javis_reads_free = True      # the upload and the folders it goes to are named by full path, outside CLAUDE_CWD
     cli = _aux_swap(cli, mode="auto", tag="ingest")   # việc nền: theo model phụ đã chọn
     if not cli.is_available():
         return {"ok": False, "error": localefmt.chu("Engine việc nền chưa sẵn sàng (kiểm tra trang Model)", "The background engine is not ready (check the Models page)")}
@@ -18808,6 +18837,7 @@ import self_improve
 
 _SECURITY_ALERT_TEXT = {
     "login_new_network": ("Đăng nhập Javis từ một mạng mới", "Javis sign-in from a new network"),
+    "login_rush": ("Đang có nhiều nơi cùng dò mật khẩu Javis", "Many places are guessing the Javis password"),
     "login_recovery_code": ("Có người đăng nhập Javis bằng MÃ KHÔI PHỤC 2FA", "Someone signed in to Javis with a 2FA RECOVERY CODE"),
     "setup": ("Tài khoản quản trị Javis vừa được tạo", "The Javis admin account was just created"),
     "username_changed": ("Tên đăng nhập Javis vừa bị đổi", "The Javis username was just changed"),
@@ -20072,6 +20102,7 @@ async def _scout_run(vault_root: str, prompt: str, tag: str, wall_s: int) -> dic
     root = vault_root if vault_root and os.path.isdir(vault_root) else _brain_root("brain")
     cli = claude_engine(system_prompt=scout_mod.SYSTEM_PROMPT, cwd=root, tag=tag, allowed_tools=tools)
     _apply_mcp(cli, mode="suggest", brain=root)
+    cli.javis_reads_free = scout_mod.FROM_FULL.get()
     cli = _aux_swap(cli, mode="suggest", tag=tag)
     cli.max_wall_s = int(wall_s)
     if not cli.is_available():
@@ -27264,7 +27295,7 @@ async def _chat_socket(ws):
                 if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
                     _apply_grok_hub(kcli, _brain_root(brain), mode=kcli.mode, bot=True)
                 else:
-                    _apply_grok_hub(kcli, _brain_root(brain))
+                    _apply_grok_hub(kcli, _brain_root(brain), mode=kcli.mode)
                 _turn_acc["grok-cli"] = _plan_account_apply(kcli, "grok-cli", mcfg)   # 0.353.0: the Grok account to run
                 if _binding.get("full_name") and _turn_acc["grok-cli"] != _binding["account_ref"]:
                     raise cloud_store.Conflict("account")
@@ -27384,7 +27415,17 @@ async def _chat_socket(ws):
                 if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
                     _apply_antigravity_hub(acli, _brain_root(brain), mode=acli.mode, bot=True)
                 else:
-                    _apply_antigravity_hub(acli, _brain_root(brain))
+                    # Below Full access the turn runs in agy's held lane, which needs `agy acp`: an older agy still
+                    # answers, on its usual lane. So does a coding chat: the hub's file tools do not reach its repo.
+                    _held = (acli.mode != "full" and _hub_enabled()
+                             and os.path.realpath(str(acli.cwd)) == os.path.realpath(_brain_root(brain))
+                             and await asyncio.to_thread(antigravity_cli.can_hold))
+                    _apply_antigravity_hub(acli, _brain_root(brain), mode=acli.mode if _held else "full")
+                    if _held:
+                        def _usual_lane(c):
+                            _apply_antigravity_hub(c, _brain_root(brain))
+                            plan_accounts.use(c, "antigravity-cli", _turn_acc["antigravity-cli"])   # the turn's own account
+                        acli.usual_lane = _usual_lane
                 # The Google account to run (extra accounts: Linux only, plan_accounts). After the hub, so an extra
                 # account's HOME gets the hub config just written.
                 _turn_acc["antigravity-cli"] = _plan_account_apply(acli, "antigravity-cli", mcfg)

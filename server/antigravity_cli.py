@@ -31,10 +31,13 @@ Chỗ nào chưa đo được thì ghi thẳng "CHƯA ĐO" trong chú thích tha
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -887,6 +890,61 @@ def bot_temp_env(env, cwd) -> dict:
     return out
 
 
+# What a turn below Full access is told (`AntigravityCLI.hub_only`): its own tools reach the scratch folder only.
+# It goes with the message, not with the instructions: a thread keeps those, and its next turn may be at Full access.
+HUB_ONLY_RULE = ("# === TOOLS FOR THIS MESSAGE ===\nThis message runs below Full access; a later one may not. For now your "
+                 "own file tools only work inside your working folder, an empty scratch folder, and terminal commands are "
+                 "refused. For the "
+                 "brain's files and every connected service use the tools of the Javis MCP server (its name starts "
+                 "with javis): javis_read_file, javis_list_dir, javis_search_files, javis_write_file and the others. A "
+                 "refusal is a permission rule, not a broken tool: do not try the same step another way "
+                 "now.\n\n")
+_scratch_lock = threading.Lock()
+_scratch_used: set = set()
+
+
+def take_scratch(key: str) -> str:
+    """An empty folder for one turn below Full access. The same key gets the same folder again (agy keeps a record per
+    folder), or the next free one while an earlier turn of that key is still running. Emptied before each turn: what one
+    turn left there, an `.agents` config included, never reaches the next. Give it back with `drop_scratch`."""
+    import config
+    base = Path(config.STATE_DIR) / "agy_scratch"
+    name = hashlib.sha1(str(key).encode("utf-8")).hexdigest()[:12]
+    with _scratch_lock:
+        n = 0
+        while str(base / f"{name}-{n}") in _scratch_used:
+            n += 1
+        p = base / f"{name}-{n}"
+        _scratch_used.add(str(p))
+    shutil.rmtree(p, ignore_errors=True)
+    p.mkdir(parents=True, exist_ok=True)
+    if any(p.iterdir()):             # something could not be deleted: never start on top of it
+        free_scratch(str(p))
+        raise OSError(f"{p.name} could not be emptied")
+    return str(p)
+
+
+class _HeldLaneFailed(Exception):
+    """`agy acp` could not open the session of a turn below Full access, and the caller named another lane for it."""
+
+
+def can_hold() -> bool:
+    """Can this machine's agy run a turn below Full access as `hub_only` describes: it has `agy acp`, not switched off."""
+    import agy_acp
+    return agy_acp.enabled() and agy_acp.available()
+
+
+def drop_scratch(path: str) -> None:
+    """The turn is over: delete its folder and give the name back. What cannot be deleted now goes at the next take."""
+    shutil.rmtree(path, ignore_errors=True)
+    free_scratch(path)
+
+
+def free_scratch(path: str) -> None:
+    with _scratch_lock:
+        _scratch_used.discard(str(path))
+
+
 def co_quyen_cho_mode(mode: Optional[str]) -> list[str]:
     """Ba mức quyền của Javis -> cờ của `agy`. Giá trị lạ về nấc CHẶT NHẤT (fail-closed).
 
@@ -1545,6 +1603,19 @@ class AntigravityCLI:
         # D8: a bot-held turn of an account given Antigravity's own tools (engine_grants.py): no tripwire on its own
         # steps, every permission request still refused unless it calls "javis" (agy_acp.BOT_POLICY).
         self.bot_native_ok = False
+        # A turn below Full access (2026-12-23), `hub_only`: started without blanket approval, every permission request
+        # refused unless it calls the hub (agy_acp), only this turn's hub as an MCP server, and an empty scratch folder in
+        # place of the brain, whose files go through the hub's own file tools at this level.
+        # A job that works in a folder other than its brain (`hub_vault`) keeps that folder: the hub does not reach it.
+        self.hub_only = False
+        self.hub_vault = ""
+        # A turn with no brain and no hub (a title, a summary): the scratch folder alone.
+        self.scratch_cwd = False
+        self._in_scratch = False
+        # What to do when that lane cannot open: `usual_lane(cli)` sets the engine up as before it, and the turn is asked
+        # there. Set for the owner's own chat (main), where the chosen brain always answers; None = say why and stop.
+        self.usual_lane = None
+        self._held_one_shot = False      # the same turn on an agy without `agy acp`: nobody answers its questions
         # Time cap for one turn in seconds, 0 = none (the default since 2026-11-07, see `turn_cap_seconds`). The old
         # 900s default stopped heavy tool work half way. Read it through `turn_cap()`, which adds the suggest-mode net.
         self.timeout = turn_cap_seconds()
@@ -1557,6 +1628,8 @@ class AntigravityCLI:
         """
         if self.timeout and self.timeout > 0:
             return float(self.timeout)
+        if getattr(self, "_held_one_shot", False):
+            return SUGGEST_MODE_CAP
         return 0.0 if str(self.mode or "").strip().lower() in ("full", "auto") else SUGGEST_MODE_CAP
 
     def is_available(self) -> bool:
@@ -1577,7 +1650,7 @@ class AntigravityCLI:
             env = dict(env)
             env["HOME"] = self.agy_home
             env["GEMINI_FORCE_FILE_STORAGE"] = "true"
-        if self.bot_turn:
+        if self.bot_turn or getattr(self, "_in_scratch", False):
             env = bot_temp_env(env, self.cwd)
         return env
 
@@ -1611,7 +1684,7 @@ class AntigravityCLI:
         if self.bot_turn:
             # Never --dangerously-skip-permissions for a customer: every permission request reaches agy_acp's BOT_POLICY.
             return [self.cli_path, "acp"] + co_quyen_cho_mode("suggest")
-        args = [self.cli_path, "acp"] + co_quyen_cho_mode(self.mode)
+        args = [self.cli_path, "acp"] + co_quyen_cho_mode("suggest" if self.hub_only else self.mode)
         if co_co("--add-dir"):
             for d in self.include_dirs:
                 args += ["--add-dir", str(d)]
@@ -1622,7 +1695,7 @@ class AntigravityCLI:
         args = [self.cli_path]
         if self.model and co_co("--model"):
             args += ["--model", self.model]
-        args += co_quyen_cho_mode(self.mode)
+        args += co_quyen_cho_mode("suggest" if self.hub_only else self.mode)
         # Hai điều kiện, thiếu một là hỏng lượt chat: `co_effort` biết bản CLI này CÓ cờ hay
         # không, `model_khoa_effort` biết model đang chọn đã tự mang mức nghĩ trong tên chưa.
         if not model_khoa_effort(self.model):
@@ -1694,7 +1767,63 @@ class AntigravityCLI:
                 f"Antigravity CLI không mở được phiên riêng cho bot ({str(e)[:200]}).",
                 f"Antigravity CLI could not open the bot's own session ({str(e)[:200]}).")}
 
+    def _wants_scratch(self) -> bool:
+        if self.bot_turn:
+            return False                 # its caller gives it a folder of its own already
+        if self.scratch_cwd:
+            return True
+        if not self.hub_only or not isinstance(getattr(self, "hub_entry", None), dict):
+            return False
+        try:
+            return Path(str(self.cwd)).resolve() == Path(str(self.hub_vault or self.cwd)).resolve()
+        except (OSError, ValueError, RuntimeError):
+            return True
+
     async def query(self, prompt: str) -> AsyncIterator[dict]:
+        """One turn (`_query`), in a scratch folder of its own when it runs below Full access (`hub_only`)."""
+        if not self.cli_path or not self._wants_scratch():
+            async for ev in self._query(prompt):
+                yield ev
+            return
+        before, asked, usual = (self.cwd, self.resume_prompt), prompt, False
+        try:
+            folder = await asyncio.to_thread(take_scratch, f"{self.warm_key or self.tag}\0{self.hub_vault or ''}")
+        except OSError as e:
+            if self.usual_lane is not None:
+                print(f"[antigravity] scratch folder: {e}; the usual lane instead", file=sys.stderr)
+                self.usual_lane(self)
+                async for ev in self._query(prompt):
+                    yield ev
+                return
+            yield {"type": "error", "content": localefmt.chu(
+                f"Không mở được thư mục nháp cho Antigravity CLI ({e}).",
+                f"Could not open a scratch folder for Antigravity CLI ({e}).")}
+            return
+        stream = None
+        try:
+            self.cwd, self._in_scratch = folder, True
+            if self.hub_only:
+                prompt = HUB_ONLY_RULE + prompt
+                if self.resume_prompt is not None:
+                    self.resume_prompt = HUB_ONLY_RULE + self.resume_prompt
+            stream = self._query(prompt)
+            async for ev in stream:
+                yield ev
+        except _HeldLaneFailed as e:
+            usual = True
+            print(f"[antigravity] held lane: {e}; the usual lane instead", file=sys.stderr)
+        finally:
+            if stream is not None:
+                await stream.aclose()       # a reader that stopped early: the process ends before its folder goes
+            self.cwd, self.resume_prompt = before
+            self._in_scratch = False
+            await asyncio.shield(asyncio.to_thread(drop_scratch, folder))
+        if usual:
+            self.usual_lane(self)
+            async for ev in self._query(asked):
+                yield ev
+
+    async def _query(self, prompt: str) -> AsyncIterator[dict]:
         """Một lượt chat. Tự chọn đường đưa prompt, và tự thử lại nếu đường đó không tới nơi."""
         if not self.cli_path:
             yield {"type": "error",
@@ -1706,7 +1835,7 @@ class AntigravityCLI:
                        f"running Javis:\n\n`{lenh_cai()}`\n\nThen type `agy` once to sign "
                        f"in to Google.")}
             return
-        self.resumable = False
+        self.resumable = self._held_one_shot = False
         if self.bot_turn:
             async for ev in self._bot_query(prompt):
                 yield ev
@@ -1714,18 +1843,26 @@ class AntigravityCLI:
         if self.private_hub:
             # A restricted turn must not fall through to a CLI reading the owner's HOME hub.
             import agy_acp
+            why = ""
             if agy_acp.enabled() and agy_acp.available():
                 try:
-                    async for ev in agy_acp.run(self, prompt):
-                        yield ev
+                    async with contextlib.aclosing(agy_acp.run(self, prompt)) as turn:   # ends before its folder goes
+                        async for ev in turn:
+                            yield ev
                     return
                 except agy_acp.Fallback as e:
+                    why = str(e)[:200]
                     print(f"[antigravity] private ACP: {e}", file=sys.stderr)
             if not self.mcp_config or not co_co("--mcp-config"):
+                if self.usual_lane is not None and self._in_scratch:
+                    raise _HeldLaneFailed(why or "no agy acp")
+                note = f" ({why})" if why else ""
                 yield {"type": "error", "content": localefmt.chu(
-                    "Lượt giới hạn quyền cần agy acp hoặc --mcp-config.",
-                    "A restricted turn requires agy acp or --mcp-config.")}
+                    f"Lượt giới hạn quyền cần agy acp hoặc --mcp-config{note}. Cập nhật agy bằng lệnh trên trang Models rồi thử lại.",
+                    f"A restricted turn requires agy acp or --mcp-config{note}. Update agy with the command on the Models "
+                    "page, then try again.")}
                 return
+            self._held_one_shot = bool(self.hub_only)
         import agy_warm
         if not self.private_hub and self.stream_turns and agy_warm.enabled():
             # A warm process that resumes the conversation: `agy acp` first (it streams the model's thinking,

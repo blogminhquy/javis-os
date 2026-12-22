@@ -264,7 +264,7 @@
       // anhV: the message's own time is the version of the pictures it shows, like the main chat, so a picture the AI
       // overwrote under the same name shows the new one in a newer message instead of the browser's cached copy.
       try {
-        return '<div class="tm-text msg-javis tm-mdwrap"><div class="bubble">' + md(text, brain(), m.ts ? { anhV: String(m.ts) } : undefined) +
+        return '<div class="tm-text msg-javis tm-mdwrap"><div class="bubble">' + md(text, brain(), { chat: true, anhV: m.ts ? String(m.ts) : "" }) +
           "</div></div>";
       }
       catch (e) { /* fall through to plain text */ }
@@ -1456,7 +1456,7 @@
     if (!d || d === "loading") return '<div class="tm-report"><div class="tm-jb-note">' + esc(tw("teams.jb.loading")) + "</div></div>";
     var md = typeof window !== "undefined" && window.mdToHtml;
     var res = String(d.result || "").trim();
-    var resHtml = res ? (md ? (function () { try { return '<div class="msg-javis tm-mdwrap"><div class="bubble">' + md(res, brain()) + "</div></div>"; }
+    var resHtml = res ? (md ? (function () { try { return '<div class="msg-javis tm-mdwrap"><div class="bubble">' + md(res, brain(), { chat: true }) + "</div></div>"; }
       catch (e) { return esc(res); } })() : esc(res).replace(/\n/g, "<br>")) : '<p class="tm-sub">' + esc(tw("teams.fin_no_result")) + "</p>";
     var ended = d.updated_at || j.updated_at;
     var when = ended ? endedWhen(ended) : "";

@@ -278,7 +278,7 @@ Operational consequences worth remembering:
 | Login session | Granted through the `javis_session` cookie, marked `httponly` (JavaScript cannot read it) and `samesite=lax`. |
 | Session expiry | Each session lives at most **30 days** then expires and requires signing in again. |
 | Sessions across restarts | Sessions are written to a file, so **restarting the server does not sign you out**. |
-| Brute-force protection | Failure counts are kept per IP. Enough consecutive failures (8) locks that IP for about 5 minutes; every failure is slowed by half a second. When locked, Javis reports too many failed attempts and asks you to retry in a few minutes. |
+| Brute-force protection | Failure counts are kept per IP. Enough consecutive failures (8) locks that IP for about 5 minutes; every failure is slowed by half a second. When locked, Javis reports too many failed attempts and asks you to retry in a few minutes. If many places guess at the same time, Javis tells you and only takes sign-ins from a network you have used before, until about 15 minutes after the guessing stops; devices already signed in are not affected. |
 | Secure cookie on HTTPS | When you use a **custom domain** with HTTPS on (Caddy On-Demand TLS), the cookie is marked `secure` (only sent over HTTPS). |
 | CORS | Only open to `localhost` / `127.0.0.1` / `::1` (convenient during development). Other web pages cannot read the API from a browser. |
 | The CSRF gate | Blocks cross-origin write requests, and blocks unknown Hosts while login is off (see the dedicated section above). |
