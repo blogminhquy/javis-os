@@ -410,6 +410,20 @@ def describe(vault_root: Optional[str] = None) -> List[dict]:
 # ============================================================
 # PluginContext - API cho register(ctx)
 # ============================================================
+class _OwnSubBrainsFor:
+    """own_sub_brain.py as one plugin sees it: every name as the module has it, with `transfer` logging that plugin
+    as the caller (2026-12-22)."""
+
+    def __init__(self, module, by: str):
+        self._module, self._by = module, by
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+    def transfer(self, folder, to_user, brains_dir=None, expected_from=None):
+        return self._module.transfer(folder, to_user, brains_dir, expected_from=expected_from, by=self._by)
+
+
 class PluginContext:
     """Thứ plugin nhận trong register(ctx). Đăng ký tool + hook, kèm tiện ích state/log."""
 
@@ -688,7 +702,7 @@ class PluginContext:
         if self.source not in ("bundled", "pack"):
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage Sub Brains")
         import own_sub_brain
-        return own_sub_brain
+        return _OwnSubBrainsFor(own_sub_brain, f"plugin {self.slug}")
 
     # ---- a channel account handed to one person (2026-12-22, channel_holder.py) ----
 
