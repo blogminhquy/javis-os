@@ -8,6 +8,8 @@ the rule that replaced it:
   2. CHANGELOG.md and ANNOUNCEMENTS.json are downloaded only when VERSION names a release whose files are not here.
   3. Every request sends If-None-Match once a copy is kept, and the copies survive a restart.
   4. The routes of main.py never reach the network, however often they are called.
+  5. The "Check again" button asks at once (2026-12-22), past the copy Cloudflare keeps at its edge; only two
+     presses within a few seconds share one request.
 
 A stand-in server on 127.0.0.1 counts every request. Run: python tests/run.py release_feed
 """
@@ -36,26 +38,28 @@ def changelog(*versions):
 
 FILES = {"VERSION": "0.9.0\n", "CHANGELOG.md": changelog("0.9.0"), "CHANGELOG.en.md": changelog("0.9.0"),
          "ANNOUNCEMENTS.json": '{"announcements": [{"id": "news-1", "title": "First"}]}'}
-SEEN = []          # (name, If-None-Match or "", status)
+SEEN = []          # (name, If-None-Match or "", status, query string or "")
 DOWN = {"on": False}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        name = self.path.rsplit("/", 1)[-1]
+        # Like a static file host: the query does not choose the file. It is only recorded.
+        path, _sep, query = self.path.partition("?")
+        name = path.rsplit("/", 1)[-1]
         inm = self.headers.get("If-None-Match") or ""
         if DOWN["on"]:
-            SEEN.append((name, inm, 503))
+            SEEN.append((name, inm, 503, query))
             self.send_response(503); self.end_headers(); return
         body = FILES.get(name)
         if body is None:
-            SEEN.append((name, inm, 404))
+            SEEN.append((name, inm, 404, query))
             self.send_response(404); self.end_headers(); return
         etag = '"%d-%d"' % (len(body), sum(body.encode("utf-8")))
         if inm == etag:
-            SEEN.append((name, inm, 304))
+            SEEN.append((name, inm, 304, query))
             self.send_response(304); self.send_header("ETag", etag); self.end_headers(); return
-        SEEN.append((name, inm, 200))
+        SEEN.append((name, inm, 200, query))
         data = body.encode("utf-8")
         self.send_response(200)
         self.send_header("ETag", etag)
@@ -107,7 +111,7 @@ check("timer inside the interval: no request", not ok and rows == [])
 ok, rows = run("boot", "0.9.0")
 check("a restart right after a check: no request (restart loops)", not ok and rows == [])
 ok, rows = run("manual", "0.9.0")
-check("Check again right after a check: no request", not ok and rows == [])
+check("Check again in the same seconds as a check: no second request", not ok and rows == [])
 st = rf._load()
 wait = st["next_at"] - st["checked_at"]
 check("next check is six hours away plus a random part",
@@ -151,13 +155,35 @@ check("next release: the changed file is downloaded, the unchanged ones answer 3
 check("every repeated request carried If-None-Match",
       all(r[1] for r in rows if r[0] != "CHANGELOG.xx.md"), str(rows))
 
-# ── 6. Check again: allowed early, but never closer than MANUAL_GAP ──────────────────────────
-age(rf.MANUAL_GAP + 5)
+# ── 6. Check again: asks at once, whatever the schedule says ─────────────────────────────────
+check("the gap between two presses is seconds, not minutes", 1 <= rf.MANUAL_GAP <= 30, str(rf.MANUAL_GAP))
+age(60)                                        # a check ran one minute ago (start-up, the schedule or a press)
+rf._load()["next_at"] = time.time() + 3600     # and the schedule is not due
+ok, rows = run("timer", "0.9.0")
+check("the schedule itself still waits", rows == [])
+ok, rows = run("manual", "0.9.0")
+check("Check again one minute after a check: one VERSION request, now",
+      ok and names_of(rows) == ["VERSION"] and rows[0][2] == 304, str(rows))
+check("it goes past the edge copy: the request carries a query the cache has not seen",
+      rows[0][3].startswith("t=") and rows[0][3][2:].isdigit(), str(rows))
+next_at = rf._load()["next_at"]
+check("and the schedule starts again from this check", rf.INTERVAL <= next_at - time.time() <= rf.INTERVAL + rf.JITTER + 5)
+ok, rows = run("manual", "0.9.0")
+check("pressed again in the same seconds (a double click, a second tab): no second request", rows == [])
+
+# A release published since the last check is seen by the press, files included, each past the edge copy.
+FILES["VERSION"] = "0.9.3\n"
+FILES["CHANGELOG.md"] = changelog("0.9.3", "0.9.2", "0.9.1", "0.9.0")
+age(rf.MANUAL_GAP + 1)
 rf._load()["next_at"] = time.time() + 3600
 ok, rows = run("manual", "0.9.0")
-check("Check again after the gap: one VERSION request before the schedule", names_of(rows) == ["VERSION"], str(rows))
-ok, rows = run("manual", "0.9.0")
-check("Check again pressed again: no request", rows == [])
+check("a release published a moment ago shows on the press",
+      ok and rf.latest() == "0.9.3" and "0.9.3" in (rf.text("CHANGELOG.md") or ""), str(rows))
+check("every file of that press was asked past the edge copy",
+      sorted(names_of(rows)) == sorted(["VERSION"] + NAMES) and all(r[3].startswith("t=") for r in rows), str(rows))
+age(rf.INTERVAL + 60)
+ok, rows = run("timer", "0.9.0")
+check("a scheduled check sends no query: it may use the edge copy", names_of(rows) == ["VERSION"] and rows[0][3] == "", str(rows))
 
 # ── 7. The address is down: the kept copy stays, and the retry is not immediate ──────────────
 DOWN["on"] = True
@@ -165,7 +191,7 @@ age(rf.INTERVAL + 60)
 ok, rows = run("timer", "0.9.0")
 st = rf._load()
 check("a failed check keeps the last VERSION and says why",
-      not ok and rf.latest() == "0.9.2" and rf.error() != "" and len(rows) == 1, str(rows))
+      not ok and rf.latest() == "0.9.3" and rf.error() != "" and len(rows) == 1, str(rows))
 check("after a failure the next try waits about RETRY, not six hours and not zero",
       rf.RETRY <= st["next_at"] - st["checked_at"] <= rf.RETRY * 1.4)
 ok, rows = run("timer", "0.9.0")
@@ -192,7 +218,25 @@ async def many():
 d = asyncio.run(many())
 check("40 rounds of /version, /notifications and /changelog make no request", SEEN == [], str(SEEN[:5]))
 check("/version still reports the newer release from the kept copy",
-      d["latest"] == "0.9.2" and d["update_available"] is True, str(d.get("latest")))
+      d["latest"] == "0.9.3" and d["update_available"] is True, str(d.get("latest")))
+
+# The Check again button of the Update page asks /changelog?refresh=1, then reads /version.
+FILES["VERSION"] = "0.9.5\n"
+FILES["CHANGELOG.md"] = changelog("0.9.5", "0.9.3", "0.9.2", "0.9.1", "0.9.0")
+age(60)
+rf._load()["next_at"] = time.time() + 3600
+del SEEN[:]
+asyncio.run(main.changelog_info(limit=20, offset=0, refresh=1))
+check("/changelog?refresh=1 asks now and takes in the release just published",
+      rf.latest() == "0.9.5" and "0.9.5" in (rf.text("CHANGELOG.md") or "") and "VERSION" in names_of(SEEN)
+      and all(r[3].startswith("t=") for r in SEEN), str((rf.latest(), SEEN[:3])))
+del SEEN[:]
+d = asyncio.run(main.version_info())
+check("/version then reports that release without asking again", d["latest"] == "0.9.5" and SEEN == [], str(d.get("latest")))
+sett = (ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
+press = sett.split('const check = q("updVerCheck");', 1)[1].split("const update = q(", 1)[0]
+check("the button fetches the first page with refresh before it redraws the version",
+      "await _clFetchPage(0, true)" in press and press.index("await _clFetchPage(0, true)") < press.index("await loadVersion();"))
 news, _err = asyncio.run(main._load_community_announcements())
 check("the kept ANNOUNCEMENTS.json reaches the news feed", any(x["id"] == "news-1" for x in news))
 check("the release files asked for include the install's translations",
