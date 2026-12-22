@@ -760,7 +760,7 @@ def chan_doan() -> dict:
     ra = {"cli_path": find_grok_cli() or "", "home": str(home), "home_ton_tai": False,
           "files": [], "file_phien": "", "khoa_cap_cao": [], "co_token": False,
           "khoa_token": "", "xai_api_key": bool((os.environ.get("XAI_API_KEY") or "").strip()),
-          "nhat_ky": nhat_ky_cua("")}
+          "nhat_ky": login_log_of("")}
     try:
         ra["home_ton_tai"] = home.is_dir()
     except Exception:
@@ -893,7 +893,7 @@ def nhat_ky_dang_nhap() -> list:
     return list(log) if log else []
 
 
-def nhat_ky_cua(who: str) -> list:
+def login_log_of(who: str) -> list:
     """The log of the sign-in `who` ("" for account 1 on the card): [] while the slot holds another sign-in's
     `grok login`, running or ended, so a team member's link and code never show on someone else's screen
     (2026-12-22)."""
@@ -1077,7 +1077,7 @@ def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool 
     if not _LOGIN["url"]:
         if proc.poll() is not None and auth_status(home).get("connected"):
             return {"ok": True, "xong": True, "url": "", "code": ""}
-        log = nhat_ky_cua(who)
+        log = login_log_of(who)
         # 2026-12-22: a start that failed stops its own process and frees the slot, so it never holds the slot for
         # LOGIN_MAX_S with no one able to use or take it.
         with _LOGIN_LOCK:
