@@ -1083,7 +1083,13 @@ Ngày 21/12/2026 Worker sau `git.javisos.com` hết 100.000 yêu cầu một ng�
 - **Route và mã khác chỉ đọc** `release_feed.latest()`, `text()`, `stamp()`: không bao giờ ra mạng. Đừng thêm
   `httpx.get` tới `git.javisos.com` trong một route hay một vòng hỏi của dashboard; cần file mới thì thêm tên vào
   `main._release_feed_names()`.
-- Nút "Kiểm tra lại" xin một lượt sớm (`check("manual")`), cách lần hỏi trước ít nhất `MANUAL_GAP`.
+- Nút "Kiểm tra lại" ở trang Cập nhật (`/changelog?refresh=1`) hỏi NGAY (`check("manual")`). Từ 2026-12-22
+  `MANUAL_GAP` chỉ còn 3 giây, để một cú bấm đúp hay hai tab cùng bấm là
+  một yêu cầu: mốc 10 phút cũ làm nút hiện lại kết quả cũ, không thấy được bản vừa phát hành. Lượt hỏi tay gửi kèm
+  `?t=<giây>` để bản đệm của Cloudflare (đo 2026-12-22: `cf-cache-status: HIT` trên `VERSION`) không trả lời bằng
+  bản trước đó; lượt theo lịch không gửi và vẫn dùng bản đệm. Trần là `MANUAL_MAX` lượt bấm mỗi `MANUAL_WINDOW`
+  (người thật không chạm tới, một vòng lặp gọi `refresh=1` thì dừng ở đó). Lượt theo lịch nhận `VERSION` CŨ HƠN bản
+  đang giữ thì hỏi thêm một lần qua bản đệm rồi mới tin, để bản đệm cũ không xoá kết quả của một lượt bấm.
 - Hệ quả: tin trong `ANNOUNCEMENTS.json` tới máy cùng bản phát hành kế tiếp, không phải trong vài phút.
 - **Test không hỏi máy chủ thật:** `tests/python/_paths.py` và `tests/run.py` đặt `JAVIS_RELEASE_FEED_URL=""`;
   `test_release_feed.py` trỏ biến đó vào máy giả trên 127.0.0.1.

@@ -23075,8 +23075,8 @@ def _cl_local_releases():
 
 async def _cl_remote_releases(refresh: bool = False):
     """The changelog of the newest release, to list versions NOT installed yet. Parsed from the copy release_feed.py
-    keeps on disk, again only when that copy changes. `refresh` (the Check again button) asks release_feed for one
-    early check, which it grants at most once per `release_feed.MANUAL_GAP`.
+    keeps on disk, again only when that copy changes. `refresh` (the Check again button) asks release_feed to check
+    now; two presses within `release_feed.MANUAL_GAP` seconds are one request.
 
     A failed check keeps the copy already on disk: five minutes without a network is no reason for the list of new
     versions to leave the page.
