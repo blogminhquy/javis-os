@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.786.1] - 2026-12-22
+### Fixed
+- **The Auto switch on the Partners page changes as soon as it is saved.** The server had saved it, but the switch kept showing the old state until the whole list was read again. On a slow server that took seconds, and when that read failed the switch stayed put as if nothing had been pressed.
+- **A late list read no longer puts a switch back to its old state.** When Auto was switched for several partners in a row, an older read of the list arriving last could overwrite the newer state.
+- **The page says so when the browser blocks the confirmation question.** Turning Auto on did nothing at all when the browser did not show the question. A line now gives the reason and the way out: reload the page and try again.
+
 ## [0.786.0] - 2026-12-22
 ### Added
 - **A locked Staff item in the System group.** It opens a short intro page: before Javis Business is out, a Tell me when it is out button, and Javis rings the bell once when the Store lists it; after that, an Upgrade button opens the pack's page. Only the owner sees this item.

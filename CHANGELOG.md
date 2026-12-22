@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.786.1] - 2026-12-22
+### Sửa lỗi
+- **Công tắc Auto ở trang Cộng sự đổi ngay khi lưu xong.** Trước đây máy chủ đã lưu nhưng công tắc vẫn hiện trạng thái cũ, chờ tải lại cả danh sách mới đổi. Máy chủ chậm thì chờ vài giây, lượt tải lại hỏng thì công tắc đứng yên như chưa bấm.
+- **Lượt tải về trễ không còn đưa công tắc về trạng thái cũ.** Khi bấm Auto cho vài cộng sự liền nhau, một lượt tải danh sách cũ về sau có thể đè lên trạng thái mới hơn.
+- **Trình duyệt chặn câu hỏi xác nhận thì trang nói rõ.** Khi bật Auto mà trình duyệt không hiện hộp hỏi lại, trước đây không có gì xảy ra. Giờ có một dòng báo lý do và cách xử lý: tải lại trang rồi thử lại.
+
 ## [0.786.0] - 2026-12-22
 ### Thêm mới
 - **Mục Nhân viên có ổ khoá trong nhóm Hệ thống.** Bấm vào mở một trang giới thiệu ngắn: khi Javis Business chưa ra mắt thì có nút Báo tôi khi ra mắt, Javis báo một lần vào chuông khi Store có gói này; khi đã có thì nút Nâng cấp mở trang của gói. Chỉ chủ máy thấy mục này.
