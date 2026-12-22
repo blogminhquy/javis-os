@@ -106,6 +106,7 @@ function server(answers, extra) {
   check("email: trimmed and lower-cased", P.emailShape("  Lan@CongTyMau.VN ") === "lan@congtymau.vn");
   ["", "lan", "lan@", "@x.vn", "lan@x", "lan x@y.vn", "lan@x..vn", "<a>@x.vn", "a@" + "x".repeat(250) + ".vn", null].forEach(x =>
     check("not an email: " + JSON.stringify(x), P.emailShape(x) === ""));
+  check("email: an apostrophe in the name part is fine", P.emailShape("O'Brien@company.com") === "o'brien@company.com");
   const NONCE = "Abc_def-123456789012345678901234567890123ab";
   check("handoff nonce alone", P.handoffFromHash("#license-handoff=" + NONCE) === NONCE);
   check("handoff nonce after the Store page link", P.handoffFromHash("#p=packs#license-handoff=" + NONCE) === NONCE);
@@ -128,18 +129,18 @@ function server(answers, extra) {
   srv.deps.now = () => now;
   P.signIn(pack({}), srv.deps);
   check("email step: the title names the pack", html().indexOf(say("store.signin.title", { name: "Javis Business" })) >= 0, html());
-  check("email step: one email field and Send code", !!els.sgnEmail && !!els.sgnGui && html().indexOf('type="email"') >= 0
+  check("email step: one email field and Send code", !!els.sgnEmail && !!els.sgnSend && html().indexOf('type="email"') >= 0
     && html().indexOf(VI["store.signin.send"]) >= 0 && html().indexOf(VI["store.signin.email_label"]) >= 0);
   check("email step: the longer explanation sits behind the (i)", html().indexOf('class="info-body"') >= 0
     && html().indexOf(VI["store.signin.email_info"]) > html().indexOf('class="info-body"'));
   check("email step: Use a key instead", !!els.sgnKey && html().indexOf(VI["store.signin.use_key"]) >= 0);
   check("email step: the field has focus", focused === "sgnEmail");
   els.sgnEmail.value = "lan@";
-  await els.sgnGui.onclick();
-  check("a bad email is refused on the page, nothing sent", srv.posts.length === 0 && els.sgnLoi.hidden === false
-    && els.sgnLoi.textContent === VI["store.signin.err.bad_email"]);
+  await els.sgnSend.onclick();
+  check("a bad email is refused on the page, nothing sent", srv.posts.length === 0 && els.sgnError.hidden === false
+    && els.sgnError.textContent === VI["store.signin.err.bad_email"]);
   els.sgnEmail.value = " Lan@CongTyMau.vn ";
-  await els.sgnGui.onclick();
+  await els.sgnSend.onclick();
   await tick();
   check("Send code posts the email once, in one form", srv.posts.length === 1 && srv.posts[0][0] === "/packs/license-signin/start"
     && srv.posts[0][1].email === "lan@congtymau.vn" && Object.keys(srv.posts[0][1]).join() === "email", srv.posts);
@@ -149,17 +150,17 @@ function server(answers, extra) {
   check("code step: six boxes, numeric, the first takes the phone's one-time code",
     [0, 1, 2, 3, 4, 5].every(i => !!els["sgnC" + i]) && !els.sgnC6 && (html().match(/inputmode="numeric"/g) || []).length === 6
     && /id="sgnC0"[^>]*autocomplete="one-time-code"/.test(html()));
-  check("code step: Send again waits 60 seconds", els.sgnLai.disabled === true
-    && els.sgnLai.textContent === say("store.signin.resend_in", { s: 60 }), els.sgnLai);
+  check("code step: Send again waits 60 seconds", els.sgnRetry.disabled === true
+    && els.sgnRetry.textContent === say("store.signin.resend_in", { s: 60 }), els.sgnRetry);
   check("code step: the first box has focus", focused === "sgnC0");
   now += 61000;
   P.signinState().tick();
-  check("after 60 seconds Send again is open", els.sgnLai.disabled === false && els.sgnLai.textContent === VI["store.signin.resend"]);
-  await els.sgnLai.onclick();
+  check("after 60 seconds Send again is open", els.sgnRetry.disabled === false && els.sgnRetry.textContent === VI["store.signin.resend"]);
+  await els.sgnRetry.onclick();
   await tick();
   check("Send again asks for a new code", srv.posts.length === 2 && srv.posts[1][0] === "/packs/license-signin/start"
     && srv.posts[1][1].email === "lan@congtymau.vn");
-  check("...and waits again", els.sgnLai.disabled === true);
+  check("...and waits again", els.sgnRetry.disabled === true);
 
   // typed one by one: nothing goes out before the sixth digit
   let verifyAnswer = { ok: false, kind: "wrong_code" };
@@ -167,7 +168,7 @@ function server(answers, extra) {
   srv.deps.now = () => now;
   P.signIn(pack({}), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  await els.sgnGui.onclick();
+  await els.sgnSend.onclick();
   await tick();
   "48291".split("").forEach((d, i) => { els["sgnC" + i].value = d; els["sgnC" + i].oninput(); });
   check("five digits: nothing sent yet, focus moves on", srv.posts.length === 1 && focused === "sgnC5");
@@ -177,7 +178,7 @@ function server(answers, extra) {
   check("the sixth digit sends the code by itself", srv.posts.length === 2 && srv.posts[1][0] === "/packs/license-signin/verify"
     && srv.posts[1][1].code === "482913" && srv.posts[1][1].email === "lan@congtymau.vn", srv.posts);
   check("a wrong code: the boxes stay with one sentence", !!els.sgnC0 && html().indexOf(VI["store.signin.err.wrong_code"]) >= 0
-    && (html().match(/class="sgn-loi"/g) || []).length === 1);
+    && (html().match(/class="sgn-error"/g) || []).length === 1);
   els.sgnC2.value = "x";
   els.sgnC2.oninput();
   check("a letter is not kept", els.sgnC2.value === "");
@@ -193,7 +194,7 @@ function server(answers, extra) {
   await tick();
   check("six digits in one box spread out and send", srv.posts.length === 4 && srv.posts[3][1].code === "123456");
   check("an expired code says to send again", html().indexOf(VI["store.signin.err.code_expired"]) >= 0);
-  els.sgnDoi.onclick();
+  els.sgnChangeEmail.onclick();
   check("Change email goes back with the email kept", !!els.sgnEmail && /id="sgnEmail"[^>]*value="lan@congtymau.vn"/.test(html()));
 
   // ---- move to this machine ----
@@ -203,19 +204,19 @@ function server(answers, extra) {
                  "/packs/license-signin/move": () => moveAnswer });
   P.signIn(pack({}), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  await els.sgnGui.onclick();
+  await els.sgnSend.onclick();
   els.sgnC0.value = "482913";
   els.sgnC0.oninput();
   await tick();
   check("other machine: asks Move to this machine?", html().indexOf(VI["store.signin.move_title"]) >= 0
     && html().indexOf(say("store.signin.moves_left", { n: 2 })) >= 0 && /\d{2}\/\d{2}\/\d{4}/.test(html())
-    && !!els.sgnChuyen && !!els.sgnHuy, html());
+    && !!els.sgnMoveYes && !!els.sgnCancel, html());
   check("...with Move and Cancel only", html().indexOf(VI["store.signin.move_yes"]) >= 0 && srv.posts.every(p => p[0] !== "/packs/license-signin/move"));
-  await els.sgnChuyen.onclick();
+  await els.sgnMoveYes.onclick();
   await tick();
   check("Move sends the move token", srv.posts.some(p => p[0] === "/packs/license-signin/move" && p[1].move_token === "MoveTok_0123456789abcdef"));
   check("move limit: one sentence, no Start over", html().indexOf(VI["store.signin.err.move_limit"].split("{date}")[0]) >= 0
-    && !els.sgnLaiTu && !!els.sgnDong);
+    && !els.sgnStartOver && !!els.sgnCloseBtn);
 
   // ---- signed in: checklist, the usual install path, done ----
   moveAnswer = { ok: true, product: "javis.business", seats: 10, paid_until: 1797900000, token: "JM-should-never-be-here" };
@@ -229,11 +230,11 @@ function server(answers, extra) {
   srv.deps.wait = () => { snapshots.push(html()); return realWait(); };
   P.signIn(pack({}), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  await els.sgnGui.onclick();
+  await els.sgnSend.onclick();
   els.sgnC0.value = "482913";
   els.sgnC0.oninput();
   await tick();
-  await els.sgnChuyen.onclick();
+  await els.sgnMoveYes.onclick();
   for (let i = 0; i < 5; i++) await tick();
   const urlPost = srv.posts.find(p => p[0] === "/packs/install-url");
   check("the catalog is read again after sign-in", srv.gets.some(u => u.indexOf("/packs/store?refresh=1") === 0), srv.gets);
@@ -252,9 +253,9 @@ function server(answers, extra) {
     && during.indexOf(say("store.signin.step.download", { name: "Javis Business" })) >= 0 && during.indexOf(VI["store.signin.step.open"]) >= 0);
   check("done: the pack is open, with the plan", html().indexOf(say("store.signin.done_title", { name: "Javis Business" })) >= 0
     && html().indexOf(say("store.signin.plan", { seats: 10, date: "" }).trim()) >= 0, html());
-  check("done: a button to the Staff page", !!els.sgnMoTrang && html().indexOf(say("store.signin.open_page", { page: VI["lock.staff.label"] })) >= 0);
+  check("done: a button to the Staff page", !!els.sgnOpenPage && html().indexOf(say("store.signin.open_page", { page: VI["lock.staff.label"] })) >= 0);
   check("no token anywhere on screen", [html(), during].concat(snapshots).every(h => h.indexOf("JM-") < 0));
-  els.sgnMoTrang.onclick();
+  els.sgnOpenPage.onclick();
   check("...which opens the pack's own page", navs[navs.length - 1] === "ext:javis-business", navs);
 
   // already installed (a code saved later): straight to done
@@ -265,7 +266,7 @@ function server(answers, extra) {
     : Promise.resolve({ items: [{ id: "ext:javis-business", unlocks: "staff" }], locked: [] });
   P.signIn(pack({ installed: true }), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  await els.sgnGui.onclick();
+  await els.sgnSend.onclick();
   els.sgnC0.value = "482913";
   els.sgnC0.oninput();
   for (let i = 0; i < 6; i++) await tick();
@@ -278,19 +279,19 @@ function server(answers, extra) {
                  "/packs/install-url": { ok: false, stage: "download", error: "Không tải được (502)" } });
   P.signIn(pack({}), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  await els.sgnGui.onclick();
+  await els.sgnSend.onclick();
   els.sgnC0.value = "482913";
   els.sgnC0.oninput();
   for (let i = 0; i < 6; i++) await tick();
   check("a failed download: the step marked, the server's sentence, Close", /data-sgn-step="download" data-sgn-state="fail"/.test(html())
-    && html().indexOf("Không tải được (502)") >= 0 && !!els.sgnDong);
+    && html().indexOf("Không tải được (502)") >= 0 && !!els.sgnCloseBtn);
 
   // ---- plan errors: one sentence and the one way on ----
   for (const k of ["no_plan", "ended", "locked"]) {
     srv = server({ "/packs/license-signin/start": { ok: true }, "/packs/license-signin/verify": { ok: false, kind: k } });
     P.signIn(pack({}), srv.deps);
     els.sgnEmail.value = "lan@congtymau.vn";
-    await els.sgnGui.onclick();
+    await els.sgnSend.onclick();
     els.sgnC0.value = "482913";
     els.sgnC0.oninput();
     await tick();
@@ -301,16 +302,16 @@ function server(answers, extra) {
   srv = server({ "/packs/license-signin/start": { ok: false, kind: "throttled" } });
   P.signIn(pack({}), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  await els.sgnGui.onclick();
-  check("throttled on send: the sentence under the field", els.sgnLoi.textContent === VI["store.signin.err.throttled"] && !!els.sgnEmail);
+  await els.sgnSend.onclick();
+  check("throttled on send: the sentence under the field", els.sgnError.textContent === VI["store.signin.err.throttled"] && !!els.sgnEmail);
 
   // closing stops everything
   let late = null;
   srv = server({ "/packs/license-signin/start": () => new Promise(r => { late = r; }) });
   P.signIn(pack({}), srv.deps);
   els.sgnEmail.value = "lan@congtymau.vn";
-  const pending = els.sgnGui.onclick();
-  els.sgnHuy.onclick();
+  const pending = els.sgnSend.onclick();
+  els.sgnCancel.onclick();
   const closedHtml = html();
   late({ ok: true });
   await pending;
@@ -333,12 +334,18 @@ function server(answers, extra) {
   check("handoff: asked once, no means nothing sent", res === "declined" && srv.posts.length === 0);
   check("handoff: the question", shown && shown.canhTieu === say("store.signin.handoff_q", { name: "Javis Business" })
     && shown.than.indexOf(VI["store.signin.handoff_body"]) >= 0 && shown.co === VI["store.signin.handoff_yes"], shown);
+  check("handoff: a saved key is said to be replaced", shown && shown.than.indexOf(VI["store.signin.handoff_replace"]) >= 0);
+  shown = null;
+  await P.acceptHandoffLink("#license-handoff=" + NONCE, Object.assign({}, srv.deps, {
+    get: () => Promise.resolve({ ok: true, license: { code_saved: false }, packs: [pack({ installed: false })] }),
+    ask: (o) => { shown = o; return Promise.resolve(false); } }));
+  check("handoff: nothing saved, no replace sentence", shown && shown.than.indexOf(VI["store.signin.handoff_replace"]) < 0);
   globalThis.location.hash = "#license-handoff=" + NONCE;
   res = await P.acceptHandoffLink(globalThis.location.hash, Object.assign({}, srv.deps, { ask: () => Promise.resolve(true) }));
   check("handoff: yes sends the nonce once", srv.posts.length === 1 && srv.posts[0][0] === "/packs/license-signin/handoff"
     && srv.posts[0][1].nonce === NONCE && Object.keys(srv.posts[0][1]).join() === "nonce");
   check("handoff refused: one sentence and Start over", res === "link_expired" && html().indexOf(VI["store.signin.err.link_expired"]) >= 0
-    && !!els.sgnLaiTu);
+    && !!els.sgnStartOver);
   res = await P.acceptHandoffLink("#license-handoff=bad", Object.assign({}, srv.deps, { ask: () => Promise.resolve(true) }));
   check("handoff: a bad nonce asks nothing", res === "none" && srv.posts.length === 1);
   srv = server({ "/packs/license-signin/handoff": { ok: true, product: "javis.business", seats: 10, paid_until: 1797900000 },
@@ -387,12 +394,12 @@ function server(answers, extra) {
   check("dialog buttons are 48px, 16px words, one line", /\.pkm-chan \.mp-btn\.sgn-btn \{[^}]*min-height: 48px[^}]*font-size: 16px[^}]*white-space: nowrap/.test(CSS));
   check("the dialog body is 17px", /\.pkm-than\.sgn \{[^}]*font-size: 17px/.test(CSS));
   check("the key link and the checklist rows are 48px", /\.sgn-link \{[^}]*min-height: 48px[^}]*white-space: nowrap/.test(CSS)
-    && /\.sgn-buoc \{[^}]*min-height: 48px/.test(CSS));
-  const sgnRules = CSS.match(/\.(?:sgn-[a-z-]+|pkm-than\.sgn|pkm-canh\.sgn-canh|kho-nut\.kho-nut-paid)[^{]*\{[^}]*\}/g) || [];
+    && /\.sgn-row \{[^}]*min-height: 48px/.test(CSS));
+  const sgnRules = CSS.match(/\.(?:sgn-[a-z-]+|pkm-than\.sgn|pkm-canh\.sgn-ask|kho-nut\.kho-nut-paid)[^{]*\{[^}]*\}/g) || [];
   const small = sgnRules.filter(r => (r.match(/font-size:\s*(\d+)px/g) || []).some(f => parseInt(f.replace(/\D/g, ""), 10) < 16));
   check("nothing under 16px in the sign-in rules", sgnRules.length > 10 && small.length === 0, small);
-  check("the six boxes fit a phone: one row of six that can shrink", /\.sgn-ma \{[^}]*repeat\(6, minmax\(0, 1fr\)\)/.test(CSS));
-  check("the email field is 48px and 17px", /\.sgn-o \{[^}]*min-height: 48px[^}]*font-size: 17px/.test(CSS));
+  check("the six boxes fit a phone: one row of six that can shrink", /\.sgn-boxes \{[^}]*repeat\(6, minmax\(0, 1fr\)\)/.test(CSS));
+  check("the email field is 48px and 17px", /\.sgn-input \{[^}]*min-height: 48px[^}]*font-size: 17px/.test(CSS));
 
   globalThis.Alpine = oldAlpine;
   const st = P.signinState();

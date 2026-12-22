@@ -120,6 +120,7 @@ for bad in ("", "lan", "lan@", "@x.vn", "lan@x", "lan x@y.vn", "lan@x..vn", "<a>
             "lan@" + "x" * 250 + ".vn", 7, None, ["lan@x.vn"]):
     r = post("start", {"email": bad})
     check(f"2. start refuses email {bad!r}", r.status_code == 400 and r.json() == {"ok": False, "kind": "bad_email"}, r.text)
+check("2. an apostrophe in the name part is fine", license_signin.normalize_email("O'Brien@company.com") == "o'brien@company.com")
 for bad in ("", "12345", "1234567", "12345a", "١٢٣٤٥٦", "12 34 5", None, 123456):
     r = post("verify", {"email": EMAIL, "code": bad})
     check(f"2. verify refuses code {bad!r}", r.status_code == 400 and r.json().get("kind") == "bad_code", r.text)

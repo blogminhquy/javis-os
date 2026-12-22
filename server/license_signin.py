@@ -39,7 +39,7 @@ OTHER_LIMIT = 20
 
 EMAIL_MAX = 254
 _EMAIL_RE = re.compile(
-    r"^[A-Za-z0-9.!#$%&*+/=?^_{|}~-]{1,64}@"
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
     r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
 _CODE_RE = re.compile(r"^[0-9]{6}$")
 _NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")

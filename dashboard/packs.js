@@ -969,7 +969,7 @@
   function paidRows(g) {
     if (!isPaid(g)) return { locked: false, main: "", line: "", code: "" };
     const id = esc(g.id);
-    const signinBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="dangnhap" data-kho-id="' + id + '">'
+    const signinBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="signin" data-kho-id="' + id + '">'
       + ic("mail") + '<span>' + esc(tw("store.signin.have_bought")) + '</span></button>';
     if (g.code_saved) {
       return { locked: false, main: "",
@@ -1137,7 +1137,7 @@
   const RESEND_WAIT = 60;
   const STEPS = ["account", "download", "open"];
   const STEP_WORDS = { account: "store.signin.step.account", download: "store.signin.step.download", open: "store.signin.step.open" };
-  const EMAIL_RE = /^[A-Za-z0-9.!#$%&*+\/=?^_{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+  const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
   const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
   // The email in one form (trimmed, lower case), or "" when it does not look like one. Same rule as the server.
@@ -1203,7 +1203,7 @@
   }
   const sgnBtn = (id, label, primary) => '<button type="button" class="mp-btn sgn-btn' + (primary ? " primary" : "") + '" id="' + id + '">'
     + esc(label) + '</button>';
-  const sgnErrBox = (err) => '<div class="sgn-loi" id="sgnLoi" role="alert"' + (err ? "" : " hidden") + '>' + esc(err || "") + '</div>';
+  const sgnErrBox = (err) => '<div class="sgn-error" id="sgnError" role="alert"' + (err ? "" : " hidden") + '>' + esc(err || "") + '</div>';
 
   // The frame every step draws in: the pack, a title (with an (i) when there is more to say: `infoHtml`, the block made
   // by infoBody), one column, the buttons.
@@ -1211,36 +1211,36 @@
     const m = modal(pkmDau(S.g, esc(title) + (infoHtml ? infoBtn() : ""), "")
       + (infoHtml || "")
       + '<div class="pkm-than sgn">' + body + '</div>'
-      + (foot ? '<div class="pkm-chan sgn-chan">' + foot + '</div>' : ""), true);
+      + (foot ? '<div class="pkm-chan sgn-foot">' + foot + '</div>' : ""), true);
     if (m) {
       if (m.querySelectorAll) m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = signinClose);
       m.onclick = (e) => { if (e.target === m) signinClose(); };
     }
   }
   function sgnShowErr(text) {
-    const e = byId("sgnLoi");
+    const e = byId("sgnError");
     if (e) { e.textContent = text; e.hidden = false; }
   }
-  function sgnHideErr() { const e = byId("sgnLoi"); if (e) e.hidden = true; }
+  function sgnHideErr() { const e = byId("sgnError"); if (e) e.hidden = true; }
 
   // Step 1: the purchase email.
   function sgnEmail(err) {
     stopResendTimer(S);
     S.step = "email";
     sgnFrame(tw("store.signin.title", { name: signinName() }),
-      '<label class="sgn-nhan" for="sgnEmail">' + esc(tw("store.signin.email_label")) + '</label>'
-      + '<input class="js-input sgn-o" id="sgnEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off"'
+      '<label class="sgn-label" for="sgnEmail">' + esc(tw("store.signin.email_label")) + '</label>'
+      + '<input class="js-input sgn-input" id="sgnEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off"'
       + ' spellcheck="false" maxlength="254" enterkeyhint="send" placeholder="' + esc(tw("store.signin.email_ph"))
       + '" value="' + esc(S.email) + '">'
       + sgnErrBox(err)
       + '<button type="button" class="sgn-link" id="sgnKey">' + ic("key-round") + '<span>' + esc(tw("store.signin.use_key"))
       + '</span></button>',
-      sgnBtn("sgnHuy", tw("common.cancel")) + sgnBtn("sgnGui", tw("store.signin.send"), true),
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnSend", tw("store.signin.send"), true),
       infoBody(esc(tw("store.signin.email_info"))));
     const mine = S;
     const inp = byId("sgnEmail");
-    const send = byId("sgnGui");
-    byId("sgnHuy").onclick = signinClose;
+    const send = byId("sgnSend");
+    byId("sgnCancel").onclick = signinClose;
     byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); codeForm(g).then(ok => { if (ok) refreshCards(); }); };
     const go = async () => {
       if (mine.busy) return;
@@ -1270,18 +1270,18 @@
     const mine = S;
     let boxes = "";
     for (let i = 0; i < 6; i++) {
-      boxes += '<input class="sgn-so" id="sgnC' + i + '" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"'
+      boxes += '<input class="sgn-digit" id="sgnC' + i + '" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"'
         + ' autocomplete="' + (i ? "off" : "one-time-code") + '" aria-label="' + esc(tw("store.signin.digit", { n: i + 1 })) + '">';
     }
     sgnFrame(tw("store.signin.code_title"),
-      '<div class="sgn-gui"><span>' + esc(tw("store.signin.sent_to", { email: mine.email })) + '</span></div>'
-      + '<div class="sgn-ma">' + boxes + '</div>'
+      '<div class="sgn-sent"><span>' + esc(tw("store.signin.sent_to", { email: mine.email })) + '</span></div>'
+      + '<div class="sgn-boxes">' + boxes + '</div>'
       + sgnErrBox(err)
-      + '<button type="button" class="sgn-link" id="sgnDoi">' + ic("mail") + '<span>' + esc(tw("store.signin.change_email"))
+      + '<button type="button" class="sgn-link" id="sgnChangeEmail">' + ic("mail") + '<span>' + esc(tw("store.signin.change_email"))
       + '</span></button>',
-      sgnBtn("sgnHuy", tw("common.cancel")) + sgnBtn("sgnLai", tw("store.signin.resend")));
-    byId("sgnHuy").onclick = signinClose;
-    byId("sgnDoi").onclick = () => { if (!mine.busy) sgnEmail(); };
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnRetry", tw("store.signin.resend")));
+    byId("sgnCancel").onclick = signinClose;
+    byId("sgnChangeEmail").onclick = () => { if (!mine.busy) sgnEmail(); };
     const box = (i) => byId("sgnC" + i);
     const read = () => { let s = ""; for (let i = 0; i < 6; i++) s += String(box(i).value || ""); return s; };
     const put = (from, digits) => {
@@ -1320,7 +1320,7 @@
         if (e.key === "Backspace" && !b.value && i > 0) { box(i - 1).value = ""; focusEl(box(i - 1)); }
       };
     }
-    const again = byId("sgnLai");
+    const again = byId("sgnRetry");
     const tick = () => {
       const left = Math.ceil((mine.sentAt + RESEND_WAIT * 1000 - mine.deps.now()) / 1000);
       again.disabled = left > 0;
@@ -1363,12 +1363,12 @@
     const mine = S;
     const when = fmtDate(r.last_seen, true);
     sgnFrame(tw("store.signin.move_title"),
-      '<p class="sgn-chu">' + esc(when ? tw("store.signin.move_body", { when: when }) : tw("store.signin.move_body_nodate")) + '</p>'
-      + '<p class="sgn-chu sgn-nhe">' + esc(tw("store.signin.moves_left", { n: Number(r.moves_left) || 0 })) + '</p>'
+      '<p class="sgn-text">' + esc(when ? tw("store.signin.move_body", { when: when }) : tw("store.signin.move_body_nodate")) + '</p>'
+      + '<p class="sgn-text sgn-muted">' + esc(tw("store.signin.moves_left", { n: Number(r.moves_left) || 0 })) + '</p>'
       + sgnErrBox(err),
-      sgnBtn("sgnHuy", tw("common.cancel")) + sgnBtn("sgnChuyen", tw("store.signin.move_yes"), true));
-    byId("sgnHuy").onclick = signinClose;
-    const yes = byId("sgnChuyen");
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnMoveYes", tw("store.signin.move_yes"), true));
+    byId("sgnCancel").onclick = signinClose;
+    const yes = byId("sgnMoveYes");
     yes.onclick = async () => {
       if (mine.busy) return;
       mine.busy = true;
@@ -1390,14 +1390,14 @@
     const shop = SHOP_KINDS.indexOf(kind) >= 0;
     const again = !shop && kind !== "move_limit";
     sgnFrame(tw("store.signin.title", { name: signinName() }),
-      '<div class="pkm-canh do sgn-canh"><div class="sgn-canh-chu">' + ic("triangle-alert") + '<span>' + esc(signinError(r))
+      '<div class="pkm-canh do sgn-ask"><div class="sgn-ask-text">' + ic("triangle-alert") + '<span>' + esc(signinError(r))
       + '</span></div></div>',
-      sgnBtn("sgnDong", tw("common.close"))
+      sgnBtn("sgnCloseBtn", tw("common.close"))
       + (shop ? '<a class="mp-btn sgn-btn primary" id="sgnShop" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
           + esc(tw("store.paid.open_shop")) + '</a>' : "")
-      + (again ? sgnBtn("sgnLaiTu", tw("store.signin.start_over"), true) : ""));
-    byId("sgnDong").onclick = signinClose;
-    const b = byId("sgnLaiTu");
+      + (again ? sgnBtn("sgnStartOver", tw("store.signin.start_over"), true) : ""));
+    byId("sgnCloseBtn").onclick = signinClose;
+    const b = byId("sgnStartOver");
     if (b) b.onclick = () => sgnEmail();
     return S;
   }
@@ -1408,15 +1408,15 @@
     const mark = { done: ic("circle-check"), doing: '<span class="pkm-quay"></span>', todo: ic("circle"), fail: ic("triangle-alert") };
     const rows = STEPS.map(k => {
       const s = st[k] || "todo";
-      return '<li class="sgn-buoc ' + s + '" data-sgn-step="' + k + '" data-sgn-state="' + s + '"><span class="sgn-dau">' + mark[s]
+      return '<li class="sgn-row ' + s + '" data-sgn-step="' + k + '" data-sgn-state="' + s + '"><span class="sgn-mark">' + mark[s]
         + '</span><span>' + esc(tw(STEP_WORDS[k], { name: signinName() })) + '</span></li>';
     }).join("");
     sgnFrame(tw("store.signin.title", { name: signinName() }),
-      '<ul class="sgn-ds">' + rows + '</ul>'
-      + (err ? '<div class="pkm-canh do sgn-canh"><div class="sgn-canh-chu">' + ic("triangle-alert") + '<span>' + esc(err)
+      '<ul class="sgn-list">' + rows + '</ul>'
+      + (err ? '<div class="pkm-canh do sgn-ask"><div class="sgn-ask-text">' + ic("triangle-alert") + '<span>' + esc(err)
           + '</span></div></div>' : ""),
-      err ? sgnBtn("sgnDong", tw("common.close"), true) : "");
-    const b = byId("sgnDong");
+      err ? sgnBtn("sgnCloseBtn", tw("common.close"), true) : "");
+    const b = byId("sgnCloseBtn");
     if (b) b.onclick = signinClose;
   }
 
@@ -1493,9 +1493,9 @@
       : (date ? tw("store.signin.plan_until", { date: date }) : "");
     const page = mine.slot ? tw(`lock.${mine.slot}.label`) : "";
     sgnFrame(tw("store.signin.done_title", { name: signinName() }),
-      '<div class="sgn-xong">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>',
-      page ? sgnBtn("sgnMoTrang", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnDong", tw("common.close"), true));
-    const go = byId("sgnMoTrang");
+      '<div class="sgn-done-line">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>',
+      page ? sgnBtn("sgnOpenPage", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnCloseBtn", tw("common.close"), true));
+    const go = byId("sgnOpenPage");
     if (go) {
       go.onclick = () => {
         const target = mine.menuId || ("lock:" + mine.slot);
@@ -1503,7 +1503,7 @@
         try { if (window.JavisNav) window.JavisNav.go(target); else Alpine.store("nav").go(target); } catch (e) { /* stays here */ }
       };
     }
-    const c = byId("sgnDong");
+    const c = byId("sgnCloseBtn");
     if (c) c.onclick = signinClose;
     return mine;
   }
@@ -1536,7 +1536,10 @@
     const name = g ? nn(g.name, g.id) : "Javis Business";
     const yes = await (deps.ask || hoi)({
       tieu: tw("store.signin.title", { name: name }), canhTieu: tw("store.signin.handoff_q", { name: name }),
-      than: esc(tw("store.signin.handoff_body")), co: tw("store.signin.handoff_yes"),
+      // A key saved now is replaced by the account behind this link, so say so (as the #license-code= link does).
+      than: esc(tw("store.signin.handoff_body"))
+        + (cat && cat.license && cat.license.code_saved ? "<br>" + esc(tw("store.signin.handoff_replace")) : ""),
+      co: tw("store.signin.handoff_yes"),
     });
     if (!yes) return "declined";
     const mine = newSignin(g, deps);
@@ -1941,7 +1944,7 @@
       if (!g) return;
       const act = b.dataset.khoAct;
       if (act === "nhapma" || act === "doima") return codeForm(g).then(ok => { if (ok) veKho(el, host, false, _kho.loai); });
-      if (act === "dangnhap") return signIn(g);
+      if (act === "signin") return signIn(g);
       if (act === "xoama") {
         return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),
                      canhTieu: tw("store.paid.remove"), than: esc(tw("store.paid.remove_body")), mau: "do",
