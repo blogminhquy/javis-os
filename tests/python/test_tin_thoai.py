@@ -336,11 +336,14 @@ check("bot Telegram được cấp hàm nghe", "stt_fn=_stt_nghe" in MAIN)
 check("bot Zalo cũng được cấp hàm nghe (cùng một key Groq)",
       MAIN.count("stt_fn=_stt_nghe") >= 2)
 _fn = MAIN.split("async def _stt_nghe(", 1)[1].split("\n\n\n", 1)[0]
-check("hàm nghe đọc key Groq", 'get("groq_api_key")' in _fn)
+# 2026-12-22: the keys come through aux_engine.api_key_for (the owner's as before; a team member's only its own).
+check("hàm nghe đọc key Groq", 'get("groq_api_key")' in _fn
+      or 'aux_engine.api_key_for(p, _cfg) for p in ("groq", "openai", "gemini")' in _fn)
 check("đọc key TẠI THỜI ĐIỂM GỌI (dán key xong không phải tắt bật lại bot)",
       "cfgmod.read_settings()" in _fn)
 # 0.435.0: the voice message goes through every ear in turn (Groq first), see test_nghe_khong_can_groq.py.
-check("hàm nghe gọi đúng module stt", "stt.listen_any(" in _fn and '{"groq": key' in _fn)
+check("hàm nghe gọi đúng module stt", "stt.listen_any(" in _fn
+      and ('{"groq": key' in _fn or '{"groq": _keys["groq"]' in _fn))
 
 
 if _fails:

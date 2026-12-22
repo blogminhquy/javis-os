@@ -869,10 +869,10 @@ def _doc_luong(proc) -> None:
         if mine():
             _bat_url_code(dong)
             _ghi_nhat_ky(dong)
-    _doc_luong_cua(proc, mine, take)
+    _read_login_output(proc, mine, take)
 
 
-def _doc_luong_cua(proc, mine, take) -> None:
+def _read_login_output(proc, mine, take) -> None:
     """Đọc stdout của tiến trình login, cắt dòng theo CẢ `\n` LẪN `\r`.
 
     Đọc từng ký tự chứ không `readline`: CLI loại này hay vẽ spinner bằng `\r` không xuống
