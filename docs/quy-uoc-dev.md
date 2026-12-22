@@ -913,6 +913,23 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   khoản đưa cộng sự vào team); câu hỏi đã sẵn. Test: `tests/python/test_account_agents.py`,
   `tests/python/test_business_pack_agents.py` (chạy với gói thật khi repo gói nằm cạnh), `tests/js/test_member_agents.js`.
 
+## Bàn giao khi một người bị khoá hay nghỉ (từ 2026-12-22)
+
+Lõi chỉ liệt kê và chuyển; ai nghỉ, ai nhận là việc của plugin. Hai lời gọi, chỉ cho plugin kèm app hay của gói đã
+cài, mỗi lần chuyển một dòng `handover` trong nhật ký bảo mật (`server/handover.py`):
+
+- `ctx.owned_items(id)`: `{agents, workflows, loops, reminders, tasks, unsupported, errors}`. Cộng sự và quy trình
+  theo kho người tạo (`account_agents`), việc lặp theo khoá `account` của file, nhắc hẹn theo `user_id` và
+  `user_since`, việc trên bảng chưa xong theo cột `user_id`. Hội thoại khách chưa có người nhận riêng từng hội thoại
+  trong lõi nên chỉ được nêu ở `unsupported: ["inbox_chats"]`.
+- `ctx.hand_over(id, to="", kinds=None)`: `to` rỗng là chủ máy. Việc lặp bị tắt, nhắc hẹn bị tạm dừng với lý do
+  `handed over`, kênh báo kết quả của cả hai bị xoá: người nhận đọc rồi mới bật. Việc trên bảng đang chạy để chạy
+  xong; việc còn xếp hàng giao cho chủ bị chặn (`block_kind` `handover`) cho tới khi chủ đọc, để chữ người khác viết
+  không chạy bằng quyền của chủ khi chủ chưa xem. Một kho hỏng chỉ ghi vào `errors`, kho khác vẫn chuyển.
+- Sub Brain riêng: `ctx.own_sub_brains().transfer(folder, to)`. Từ chối khi người nhận đã có một cái dưới cùng brain
+  chính, khi không đọc được ai giữ, khi thư mục không là Sub Brain riêng của ai. Một dòng `sub_brain_transfer`.
+- Chưa làm: xoá tài khoản bị khoá sau 30 ngày. Test: `tests/python/test_handover.py`.
+
 ## Nhật ký thao tác, mức dùng theo người và chủ xem như một người (C10, T9, từ 2026-12-20)
 
 Chat và Sub Brain là của riêng từng người: quản lý và Admin thấy mức dùng và nhật ký thao tác, không thấy nội dung.
