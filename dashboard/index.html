@@ -93,7 +93,7 @@
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
   <link rel="stylesheet" href="/static/style.css?v=193">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=152">
+  <link rel="stylesheet" href="/static/console.css?v=153">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -1164,7 +1164,7 @@
   "/static/setup.js?v=4"
  ],
  "bellpanel": [
-  "/static/bell-panel.js?v=4"
+  "/static/bell-panel.js?v=5"
  ],
  "chatjump": [
   "/static/chat-search-jump.js?v=1"
@@ -1194,7 +1194,7 @@
   "/static/improvement-experiments.js?v=1",
   "/static/improvement-candidates.js?v=3",
   "/static/studio.js?v=49",
-  "/static/workspace.js?v=36"
+  "/static/workspace.js?v=37"
  ],
  "teams": [
   "/static/team-github.js?v=1",
@@ -1209,7 +1209,7 @@
   "/static/packs.js?v=7"
  ],
  "hoithoai": [
-  "/static/inbox-v5.css?v=21",
+  "/static/inbox-v5.css?v=22",
   "/static/inbox-compact.css?v=14",
   "/static/date-range.css?v=1",
   "/static/chatbots-reply-policy.js?v=2",
@@ -1218,7 +1218,8 @@
   "/static/conversations-filters.js?v=9",
   "/static/date-range.js?v=1",
   "/static/inbox-v5.js?v=4",
-  "/static/inbox-channels.js?v=5",
+  "/static/page-slots.js?v=1",
+  "/static/inbox-channels.js?v=6",
   "/static/inbox-stats.js?v=4",
   "/static/inbox-agent-chat.js?v=7",
   "/static/ht-media.js?v=6",
@@ -1243,19 +1244,20 @@
   "/static/set-password.js?v=1"
  ],
  "memberinbox": [
-  "/static/inbox-v5.css?v=21",
+  "/static/inbox-v5.css?v=22",
   "/static/inbox-compact.css?v=14",
   "/static/member-inbox.css?v=1",
-  "/static/member-inbox.js?v=2"
+  "/static/member-inbox.js?v=3"
  ],
  "account": [
-  "/static/member-account.css?v=2",
+  "/static/member-account.css?v=5",
   "/static/profile-picture.css?v=1",
   "/static/set-password.css?v=1",
   "/static/profile-picture.js?v=1",
   "/static/set-password.js?v=1",
   "/static/member-background.js?v=1",
-  "/static/member-account.js?v=1"
+  "/static/member-agents.js?v=4",
+  "/static/member-account.js?v=3"
  ],
  "models": [
   "/static/provider-presets.js?v=1",
@@ -1486,7 +1488,7 @@
   <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
   <link rel="stylesheet" href="/static/star-nudge.css?v=3">
   <script src="/static/star-nudge.js?v=2"></script>
-  <script src="/static/notifications.js?v=22"></script>
+  <script src="/static/notifications.js?v=23"></script>
   <script src="/static/rail-unread.js?v=1"></script>
   <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
        (setOrbState -> JavisPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->

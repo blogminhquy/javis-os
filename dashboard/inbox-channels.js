@@ -166,9 +166,15 @@
           '<button type="button" class="s-btn-ghost kn-info" aria-haspopup="dialog"' + (a.loi ? ' title="' + esc(a.loi) + '"' : "") + '>' +
             ic("info") + ' ' + esc(t("ib.kn_info")) + (a.loi ? '<span class="kn-info-bad" aria-hidden="true"></span>' : "") + '</button>' +
         '</div></div>' +
+      // 2026-12-22: a pack's part for this nick or Page (page-slots.js), empty with no pack.
+      '<div class="kn-slot"></div>' +
       '<div class="kn-ch"><div class="kn-chh"><b>' + esc(t("ib.kn_chats")) + '</b>' +
         '<input type="search" class="kn-q" placeholder="' + esc(t("ib.kn_q")) + '" aria-label="' + esc(t("ib.kn_q")) + '"></div>' +
         '<div class="kn-list">' + chatRows(a) + '</div></div>';
+    var slot = box.querySelector(".kn-slot");
+    if (slot && window.JavisPageSlots) {
+      window.JavisPageSlots.fill("chatbot.channel_account", slot, { channel_account: a.account_key, name: a.label || "", channel: a.channel || "" });
+    }
     var q = box.querySelector(".kn-q");
     q.value = _chatQ;
     if (_chatsFor !== a.account_key && _loading !== a.account_key) loadChats(a.account_key, _page);

@@ -52,10 +52,10 @@ check("the member's page loads lazily and only for a member", () => {
   const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   // 2026-12-20: the profile picture card (profile-picture.css/js) and the password form of the Security section
   // (set-password.css/js) load with it, before member-account.js draws them; so does "My background work"
-  // (member-background.js, C7).
+  // (member-background.js, C7), and since 2026-12-22 the partners and handed channels cards (member-agents.js).
   assert.deepEqual(lazy.account.map(u => u.split("?")[0]), ["/static/member-account.css", "/static/profile-picture.css",
     "/static/set-password.css", "/static/profile-picture.js", "/static/set-password.js", "/static/member-background.js",
-    "/static/member-account.js"]);
+    "/static/member-agents.js", "/static/member-account.js"]);
   assert.ok(!/<script src="\/static\/member-account\.js/.test(html), "not start-up code");
   const con = read("console.js");
   assert.ok(/if \(who && who\.member\) \{[\s\S]{0,200}JavisNapCham\.cho\("account"\)[\s\S]{0,700}JavisMemberAccount\.render\(el\)/.test(con));

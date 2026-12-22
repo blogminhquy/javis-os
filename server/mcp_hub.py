@@ -28,6 +28,7 @@ from urllib.parse import quote, unquote
 from fastapi.responses import JSONResponse, Response
 
 import access
+import account_agents
 import account_inbox
 import bot_paths
 import brain_scope
@@ -281,7 +282,7 @@ def hidden_tools(account: str = "") -> frozenset:
     ACCOUNT_OPEN_TOOLS for the turn of an account that is not the owner (`identity.turn_account`). A turn stamped with
     nobody gets nothing more than a bot."""
     if account and account != identity.NO_ACCOUNT:
-        return OWNER_ONLY_TOOLS - ACCOUNT_OPEN_TOOLS
+        return OWNER_ONLY_TOOLS - ACCOUNT_OPEN_TOOLS - account_agents.TOOLS
     return OWNER_ONLY_TOOLS
 
 
@@ -1390,6 +1391,20 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
     # (access.brain_writable), asked by the brain's name the chat stamped on the turn (member_chat.brain_name), at
     # every write so a grant taken back holds at once. A turn with no such name writes nothing.
     brain = str((turn_context.current() or {}).get("brain_name") or "")
+    # 2026-12-22: an agent or a workflow file (`agents/<slug>.md`, `workflows/<slug>.md`, flat) is asked as the agent
+    # question "edit" instead (account_agents.py): shared brains stay read-only to accounts otherwise.
+    agent_rel = _rel_trong_goc(p, vault_root, None)
+    if (agent_rel is not None and account_agents.item_of_rel(agent_rel)[0]
+            and Path(str(agent_rel)).name.casefold() not in _ACCOUNT_INSTRUCTION_FILES):
+        stamped = str((turn_context.current() or {}).get("brain") or "")
+        try:
+            same = bool(stamped) and Path(stamped).resolve() == Path(vault_root).resolve()
+        except Exception:  # noqa: BLE001
+            same = False
+        if not same:
+            return ("ERROR: this account may write only in the brain its chat is in. "
+                    "Put the content in your answer instead.")
+        return account_agents.write_refusal(who, agent_rel, brain, vault_root) or ""
     if not (brain and access.brain_writable(who, brain)):
         return ("ERROR: this brain is read-only for this account: it may read the brain's files but not write them. "
                 "Put the content in your answer instead. The owner can give this account a brain it may write in.")
@@ -1415,6 +1430,33 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
             "folders that hold code (plugins/, Javis/, .git, .claude) are kept by the owner: the owner's own "
             "turns load them as facts and instructions. Write somewhere else in the brain (for example notes/ or "
             "drafts/), or put the content in your answer.")
+
+
+def _account_item_path(p, vault_root):
+    """For an account's turn writing an agent or workflow file that `_account_write_refusal` let through: the draft
+    it lands on, outside the brain (account_agents.draft_for_write). None for every other write."""
+    who = _hub_account()
+    if not who:
+        return None
+    rel = _rel_trong_goc(p, vault_root, None)
+    if rel is None or Path(str(rel)).name.casefold() in _ACCOUNT_INSTRUCTION_FILES:
+        return None
+    brain = str((turn_context.current() or {}).get("brain_name") or "")
+    return account_agents.draft_for_write(who, rel, brain, vault_root)
+
+
+def _account_item_read(p, vault_root):
+    """For an account's turn reading an agent or workflow file: its own draft when it has one, else None."""
+    who = _hub_account()
+    if not who:
+        return None
+    rel = _rel_trong_goc(p, vault_root, None)
+    if rel is None:
+        return None
+    try:
+        return account_agents.read_path(who, rel, vault_root)
+    except Exception:  # noqa: BLE001 - the brain's file is read as usual
+        return None
 
 
 # The owner's discussion with an assistant in the inbox borrows a bot's tool list. An engine that carries the turn says so
@@ -1627,6 +1669,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         refused = _account_read_refusal(p, vault_root, checked=True) or _bot_read_refusal(p, vault_root, for_bot)
         if refused:
             return refused
+        p = await asyncio.to_thread(_account_item_read, p, vault_root) or p   # an account reads its own draft
         if not p.is_file():
             return f"ERROR: không có file '{rel}'"
         # Security (2026-11-10): the secret tripwire of the shell and of Claude Code's own tools also covers this tool.
@@ -1722,6 +1765,14 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         loi_bao_ve = _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot)
         if loi_bao_ve:
             return None, loi_bao_ve
+        # 2026-12-22: an account's agent or workflow file is written as its draft, outside the brain, until the owner
+        # approves it (account_agents.py): no owner-side path ever reads it before that.
+        try:
+            draft = await asyncio.to_thread(_account_item_path, p, vault_root)
+        except OSError as e:
+            return None, f"ERROR: the draft cannot be written ({type(e).__name__}). Try again later."
+        if draft is not None:
+            return draft, ""
         if mode == team_gate.HUB_MODE:
             # 0.207.0 review: a gated Team step writes its deliverables, never files that run or configure code
             # (plugins/, .claude/, Javis/ loops and reminders...). Those go through the owner's approval like any action.
@@ -1758,6 +1809,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             canh_bao = _moc_truoc(p, f"ghi {(args or {}).get('path')}")
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(noi_dung, encoding="utf-8")
+        account_agents.wrote(p)          # an account's draft: its author and a log line, after the write only
         if _sid_coding and _trong_lam_viec(p):
             coding_files.ghi_nhan_ghi(_sid_coding, p)
             _da_doi(p)
@@ -1776,6 +1828,8 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             bool(args.get("replace_all")), _sid_coding if _trong_lam_viec(p) else "", str(args.get("path") or p.name))
         if _sid_coding and _trong_lam_viec(p) and not ra.startswith("ERROR"):
             _da_doi(p)
+        if not ra.startswith("ERROR"):
+            account_agents.wrote(p)
         return ra + (f"\n{canh_bao}" if canh_bao else "")
 
     async def _search(args):
@@ -2958,6 +3012,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                 account_tools |= ACCOUNT_OPEN_TOOLS
             if await asyncio.to_thread(account_background.may_create_any, who):
                 account_tools |= account_background.TOOLS
+            # 2026-12-22: the workflow runs tool, for an account that may use the workflows of the turn's brain.
+            if await asyncio.to_thread(account_agents.workflow_tool_open, who):
+                account_tools |= account_agents.TOOLS
         if include_plugins and (not who or account_tools):
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
@@ -2967,7 +3024,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                             f"{account_inbox.PLUGIN_SOURCE}:{account_inbox.PLUGIN_SLUG}"
                             if fn in ACCOUNT_OPEN_TOOLS else None,
                             f"{account_background.PLUGIN_SOURCE}:{account_background.TOOL_PLUGINS[fn]}"
-                            if fn in account_background.TOOLS else None)):
+                            if fn in account_background.TOOLS else None,
+                            f"{account_agents.PLUGIN_SOURCE}:{account_agents.TOOL_PLUGIN}"
+                            if fn in account_agents.TOOLS else None)):
                     continue
                 if fn in route:
                     print(f"[hub] plugin tool '{fn}' trùng tool đã có - bỏ qua", file=sys.stderr)

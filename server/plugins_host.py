@@ -689,6 +689,40 @@ class PluginContext:
         import own_sub_brain
         return own_sub_brain
 
+    # ---- a channel account handed to one person (2026-12-22, channel_holder.py) ----
+
+    def register_channel_holder(self, holder: Callable) -> None:
+        """Tell the core who a channel account is handed to: `holder(channel_account) -> account id or ""`, with the
+        inbox's id "<channel>:<external account id>". The core then rings that person's bell too for notices about the
+        channel's customers (a bot escalating, a message outside its hours). Counted only while this plugin is the
+        permission provider and declared the kind "channel_account"; an account that is closed, or that no longer
+        sees the channel's chats (access.inbox_level), gets nothing. Must be quick and never block. One holder at a
+        time; removed when the plugin is turned off or uninstalled. Only for a bundled plugin or a plugin of an
+        installed pack."""
+        self._account_manager("say who holds a channel")
+        import channel_holder
+        channel_holder.register(self.slug, holder)
+        self.on_unload(lambda: channel_holder.unregister(self.slug))
+
+    def register_page_slot(self, slot: str, script: str) -> None:
+        """Draw a part of a core page: the page loads `script` (a .js file under this plugin's own /ext/<slug>/) once
+        and the script registers its drawing function with `window.JavisPageSlots.register(slot, fn)`, called as
+        `fn(element, data)`. Slots: "chatbot.channel_account" (one nick or Page on the Chatbot page's Channels tab,
+        data {channel_account, name, channel}). Removed when the plugin is turned off. Only for a bundled plugin or a
+        plugin of an installed pack."""
+        self._account_manager("draw on a core page")
+        import page_slots
+        page_slots.register(self.slug, slot, script)
+        self.on_unload(lambda: page_slots.unregister(self.slug))
+
+    def channel_accounts(self) -> list:
+        """Every channel account the core has, with its name: [{"id": "<channel>:<external account id>", "name",
+        "channel"}] (bot accounts, personal Zalo accounts, then any account the customer inbox has chats of). Only for
+        a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("list channel accounts")
+        import channel_holder
+        return channel_holder.names()
+
     # ---- an account's way in (2026-12-20, Javis Business v4; invites.py) ----
     # The core owns the security-sensitive part: the token, its hash, expiry and one use, the temporary-password hold.
     # The plugin decides who may ask for these (the owner now, managers and Admins later) before it calls them.
@@ -1427,6 +1461,12 @@ def _make_call(tool: dict, ctx: PluginContext, mode: str):
         if who and who != identity.NO_ACCOUNT and not opened and account_background.is_tool_of_plugin(name, slug, source):
             import asyncio
             opened = await asyncio.to_thread(account_background.may_create_any, who)
+        if who and who != identity.NO_ACCOUNT and not opened:
+            # 2026-12-22: the workflow runs tool, while the account may use the workflows of its turn's brain.
+            import account_agents
+            if account_agents.is_tool_of_plugin(name, slug, source):
+                import asyncio
+                opened = await asyncio.to_thread(account_agents.workflow_tool_open, who)
         if who and not opened:
             return "ERROR: " + localefmt.chu(
                 f"Tài khoản của bạn chưa dùng được công cụ '{name}'. Nhờ chủ máy làm việc này.",

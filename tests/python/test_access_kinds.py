@@ -82,7 +82,9 @@ EVERYTHING = ("reply", "loop", True, True, None)
 
 check("the question version is unchanged", access.QUESTION_VERSION == 1)
 ALL_KINDS = ["inbox", "background", "share", "spend"]   # by name, never access.DECLARED_KINDS itself
-check("the declared kinds are the four new ones", access.DECLARED_KINDS == ("inbox", "background", "share", "spend")
+# 2026-12-22: "agent" and "channel_account" joined them (test_account_agents.py).
+check("the declared kinds are the four new ones, then agent and channel_account",
+      access.DECLARED_KINDS == ("inbox", "background", "share", "spend", "agent", "channel_account")
       and set(access.FALLBACKS) == set(access.DECLARED_KINDS))
 
 # 1. No provider
