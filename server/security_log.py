@@ -88,6 +88,8 @@ EVENTS: Dict[str, str] = {
     # chatbot of a channel handed to it.
     "agent_written_by_account": "info",
     "agent_deleted_by_account": "info",
+    "agent_approved": "info",
+    "agent_restored": "info",
     "bot_edited_by_account": "info",
 }
 

@@ -2746,23 +2746,37 @@ def _goi_chu(bot_cfg: dict, ai: str, ly_do: str, meta: dict = None) -> bool:
     return _notify_owner(bot_cfg, text, meta)
 
 
-def _notify_holder(bot_cfg: dict, text: str, meta: dict = None) -> None:
-    """The same notice for the person a channel account is handed to (channel_holder.py, 2026-12-22), besides the
-    owner. Nothing without the plugin that hands channels. Never raises, never blocks."""
+def _notify_holder(bot_cfg: dict, meta: dict = None) -> None:
+    """A notice for the person a channel account is handed to (channel_holder.py, 2026-12-22), besides the owner's: in
+    its own words (the owner's notice points to the Chatbot page, which the holder cannot open), opening that customer
+    chat in the holder's own inbox. Nothing without the plugin that hands channels. Never raises, never blocks."""
     try:
         import channel_holder
         if not channel_holder.active():
             return
-        aid, kenh = _tai_khoan_cua(bot_cfg or {}, meta or {})
-        if aid and kenh:
-            channel_holder.notify(f"{kenh}:{aid}", text)
+        meta = meta or {}
+        aid, kenh = _tai_khoan_cua(bot_cfg or {}, meta)
+        if not (aid and kenh):
+            return
+        chat = str(meta.get("chat_id") or "")
+        conv = 0
+        if chat:
+            try:
+                conv = int(conversations.conversation_id_of(kenh, aid, chat) or 0)
+            except Exception:  # noqa: BLE001 - a notice without a link still reaches the holder
+                conv = 0
+        ai = str(meta.get("user_name") or "").strip()[:80]
+        text = localefmt.chu(
+            f"{('Khách ' + ai) if ai else 'Một khách'} đang cần người trả lời. Bấm vào đây để mở cuộc chat.",
+            f"{('Customer ' + ai) if ai else 'A customer'} needs a person to reply. Tap here to open the chat.")
+        channel_holder.notify(f"{kenh}:{aid}", text, chat=chat, conversation=conv)
     except Exception as e:      # noqa: BLE001 - the owner's bell must never pay for this
         print(f"[chatbot {(bot_cfg or {}).get('id')}] holder notice: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _notify_owner(bot_cfg: dict, text: str, meta: dict = None) -> bool:
     """Put `text` in the Javis bell, opening the customer chat `meta` names when it has one. True when it went in."""
-    _notify_holder(bot_cfg, text, meta)
+    _notify_holder(bot_cfg, meta)
     fn = _deps.get("notify")
     if not fn:
         return False

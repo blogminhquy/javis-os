@@ -29,6 +29,12 @@ import localefmt
 
 TRAN_KET_QUA_TRUOC = 8000
 _LOAI = ("agent", "workflow")
+# 2026-12-22: an account's chat with a partner lives on its own channel family, never on the owner's `agent:<slug>`:
+# every owner-side reader that picks a partner's chats by channel (results of its jobs, pulse messages, notices, the
+# Partners page history) then never lands in or lists a member's chat. persona_cua_phien reports it as its own kind,
+# so a check for "agent" or "workflow" never takes it for the owner's partner chat.
+MEMBER_AGENT = "member-agent"
+MEMBER_AGENT_PREFIX = MEMBER_AGENT + ":"
 
 
 def persona_cua_phien(row: Optional[dict]) -> Optional[Tuple[str, str]]:
@@ -36,7 +42,7 @@ def persona_cua_phien(row: Optional[dict]) -> Optional[Tuple[str, str]]:
     # Javis Core (0.185.0) is not a persona: its chat is a normal Javis turn plus a role block.
     if javis_core.is_core_channel(ch):
         return None
-    for loai in _LOAI:
+    for loai in _LOAI + (MEMBER_AGENT,):
         tien_to = loai + ":"
         if ch.startswith(tien_to) and len(ch) > len(tien_to):
             return loai, ch[len(tien_to):]
