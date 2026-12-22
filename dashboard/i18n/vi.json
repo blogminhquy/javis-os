@@ -43,6 +43,7 @@
   "execution.stillWorking": "Codex vẫn đang làm việc trước. Đợi một lát rồi gửi lại.",
   "execution.connection": "Mất kết nối với Codex. Gửi “tiếp tục” để nhận kết quả.",
   "execution.notStarted": "Codex chưa bắt đầu việc này. Bấm gửi lại.",
+  "execution.unconfirmed": "Codex có thể chưa nhận được tin này. Gửi lại nguyên tin ở đây.",
   "execution.unknown": "Mất kết nối khi đang làm. Gửi “tiếp tục” để nhận kết quả.",
   "execution.look": "Chưa rõ kết quả. Mở phiên để xem.",
   "execution.needs_input": "Codex cần bạn trả lời. Mở Codex để xem, rồi gửi tiếp ở đây.",

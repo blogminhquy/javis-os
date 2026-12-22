@@ -43,6 +43,7 @@
   "execution.stillWorking": "Codex is still on the previous task. Wait a moment, then send again.",
   "execution.connection": "The connection to Codex dropped. Send “continue” to get the result.",
   "execution.notStarted": "Codex did not start this task. Send it again.",
+  "execution.unconfirmed": "Codex may not have received this message. Send it again here.",
   "execution.unknown": "The connection dropped during the task. Send “continue” to get the result.",
   "execution.look": "The result is unknown. Open the session to see it.",
   "execution.needs_input": "Codex needs an answer. Open Codex to see it, then continue here.",

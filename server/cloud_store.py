@@ -135,16 +135,19 @@ class Execution:
             return dict(self._check(c, revision+1))
         return self.store._write(save)
 
-    def unlock(self, rid):
+    def unlock(self, rid, refused=False):
         """The first Cloud turn did nothing, so nothing ties the chat to Cloud yet. Let the owner fix
-        the access and send again, or pick Local, in the same chat."""
+        the access and send again, or pick Local, in the same chat.
+
+        An earlier turn that reached the thread may still be running there, so the chat then stays with it. `refused`
+        is the exception: the thread itself answered that it has no such project or branch."""
         def save(c):
             row = c.execute("SELECT * FROM cloud_bindings WHERE sid=? AND owner=?", (self.sid, self.owner)).fetchone()
             if not row or not row["locked_at"] or row["effective_target"] != "cloud":
                 return False
-            earlier = c.execute("SELECT 1 FROM cloud_runs r JOIN cloud_events e USING(run_id) WHERE binding_id=? "
-                                "AND run_id<>? AND created_at>=? AND e.type='turn'",
-                                (row["binding_id"], rid, row["locked_at"])).fetchone()
+            earlier = not refused and c.execute(
+                "SELECT 1 FROM cloud_runs WHERE binding_id=? AND run_id<>? AND created_at>=? AND remote_id IS NOT NULL",
+                (row["binding_id"], rid, row["locked_at"])).fetchone()
             run = c.execute("SELECT status FROM cloud_runs WHERE run_id=? AND binding_id=?",
                             (rid, row["binding_id"])).fetchone()
             if earlier or not run or run["status"] not in ("failed", "canceled"):
@@ -158,6 +161,10 @@ class Execution:
         return bool(remote and self.store._read(
             "SELECT 1 FROM cloud_runs r JOIN cloud_events e USING(run_id) WHERE r.sid=? AND r.remote_id=? "
             "AND e.type='turn' LIMIT 1", (self.sid, remote)))
+
+    def answered(self, remote):
+        return bool(remote and self.store._read(
+            "SELECT 1 FROM cloud_runs WHERE sid=? AND remote_id=? AND status='completed' LIMIT 1", (self.sid, remote)))
 
     def accept(self, pick, revision, request_id, *, prompt=None):
         self.get()

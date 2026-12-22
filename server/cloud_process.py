@@ -140,17 +140,18 @@ async def execute(db, pick, run, prompt, publish):
             await publish(dict(payload, type=kind, session_id=db.sid))
 
     async def codex_turn(binary, flag, env, cwd):
-        nonlocal error, detail, reached, ended
+        nonlocal error, detail, reached, ended, refused
         parser = codex.Codex(run["remote_id"])
 
         async def feed(chunk):
             nonlocal reached
-            for kind, payload in parser.feed(chunk):
+            events = parser.feed(chunk)
+            reached = parser.remote or ""  # Before the write below, which can fail. The last status writes it again.
+            for kind, payload in events:
                 if kind == "link":
                     await emit(kind, payload, url=parser.url)
                 elif kind == "thread":
                     await emit(kind, payload, remote_id=parser.remote, status="running")
-                    reached = True
                 else:
                     await emit(kind, payload)
 
@@ -167,9 +168,9 @@ async def execute(db, pick, run, prompt, publish):
         if stop.asked.is_set() and state != "completed":
             return "canceled", ""
         if state == "completed" and direct:
-            refused = parser.refusal() if first else ""
-            if refused:
-                error, ended = refused, True
+            # Only a thread that never answered yet can lack the project. The answer may come a turn late.
+            if parser.refusal() and not await asyncio.to_thread(db.answered, run["remote_id"]):
+                error, refused = parser.refusal(), True
                 return "failed", ""
             pushed = codex.BRANCH.findall(text)
             if pushed:
@@ -187,6 +188,8 @@ async def execute(db, pick, run, prompt, publish):
             state = "failed" if parser.failed or error == "stillWorking" else "unknown"
             if error == "failed":
                 error, detail = ("failed", codex.clean(parser.problem)[:300]) if parser.failed else (None, "")
+            if not parser.begun and state == "unknown" and error in (None, "connection"):
+                error = "unconfirmed"  # The message itself may not have arrived, so "continue" would mean nothing.
         elif state in ("failed", "unknown") and parser.problem:
             error = codex.explain(parser.problem)
             detail = codex.clean(parser.problem)[:300] if error == "failed" else ""
@@ -219,8 +222,8 @@ async def execute(db, pick, run, prompt, publish):
 
     status, answer, error, detail = "unknown", "", None, ""
     direct = pick["env_ref"] == policy.DIRECT
-    submitted = ended = slot = False
-    reached = bool(run["remote_id"])  # The chat knows the provider thread, from this turn or an earlier one.
+    submitted = ended = refused = slot = False
+    reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
     stop = Stop()
     if provider == "openai-oauth":
         _stops[db.sid] = stop
@@ -246,7 +249,7 @@ async def execute(db, pick, run, prompt, publish):
                     raise Conflict("stale")
                 if not run["remote_id"]:
                     url = "https://claude.ai/code/" + remote if provider == "anthropic-cli" else ""
-                    run, reached = dict(run, remote_id=remote), True
+                    run, reached = dict(run, remote_id=remote), remote
                     await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
             env.update(HOME=cwd, USERPROFILE=cwd, GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
             if provider == "openai-oauth":
@@ -283,10 +286,11 @@ async def execute(db, pick, run, prompt, publish):
         if direct and not reached and status == "unknown":
             status, error = "failed", "notStarted"
         await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status, error=error,
-                   source="provider" if submitted else "preflight")
+                   **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
         # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
         # not certain the chat stays with its thread, so that one request never runs twice.
         if not reached and (direct and status == "failed" or provider == "openai-oauth" and status == "canceled"
-                            and not pick["env_ref"].startswith("ui:")) or direct and status == "failed" and ended:
-            await asyncio.to_thread(db.unlock, rid)
+                            and not pick["env_ref"].startswith("ui:")) \
+                or direct and status == "failed" and (ended or refused):
+            await asyncio.to_thread(db.unlock, rid, refused)
         await publish(dict(type="turn_done", session_id=db.sid))

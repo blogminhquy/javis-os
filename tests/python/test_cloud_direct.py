@@ -5,6 +5,7 @@ from _paths import ROOT  # noqa: F401 - initialize test paths
 import asyncio
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -161,6 +162,7 @@ class Direct(unittest.IsolatedAsyncioTestCase):
                 self.plan(dict(thread=A, stderr=stderr, code=1, **extra), dict(thread=A, answer="ok"))
                 run = await self.turn("go")
                 self.assertEqual((run["status"], run["remote_id"]), ("unknown", A))
+                self.assertEqual(run["error"], "unconfirmed" if extra else "login" if stderr else None)
                 self.assertTrue(self.db.get()["locked_at"])
                 self.assertEqual((await self.turn("again"))["status"], "completed")
                 self.assertIn("resume", self.calls()[1]["argv"])
@@ -172,6 +174,39 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         await self.turn("go")
         self.assertEqual((await self.turn("again"))["error"], "noProject")
         self.assertFalse(self.db.get()["locked_at"])
+
+    async def test_quota_after_an_uncertain_turn_keeps_the_thread(self):
+        failed = dict(type="turn.failed", error=dict(message="You've hit your usage limit."))
+        self.plan(dict(thread=A, untaken=True, code=1), dict(thread=A, events=[failed], code=1),
+                  dict(thread=A, answer="ok"))
+        await self.turn("go")
+        self.assertEqual((await self.turn("again"))["error"], "quota")
+        self.assertTrue(self.db.get()["locked_at"])
+        await self.turn("once more")
+        self.assertIn("resume", self.calls()[2]["argv"])
+
+    async def test_a_late_refusal_is_not_shown_as_an_answer(self):
+        self.plan(dict(thread=A, stderr="Error: app-server stream disconnected\n", code=1),
+                  dict(thread=A, answer="JAVIS_NO_PROJECT"))
+        self.assertEqual((await self.turn("go"))["error"], "connection")
+        self.assertEqual((await self.turn("continue"))["error"], "noProject")
+        self.assertEqual(self.chat(), ["go", "continue"])
+        self.assertFalse(self.db.get()["locked_at"])
+
+    async def test_a_thread_that_could_not_be_stored_is_kept(self):
+        self.plan(dict(thread=A, answer="lost"), dict(thread=A, answer="ok"))
+        real = cs.Execution.record
+
+        def record(db, rid, kind, *args, **fields):
+            if kind == "thread":
+                raise sqlite3.OperationalError("database is locked")
+            return real(db, rid, kind, *args, **fields)
+
+        with patch.object(cs.Execution, "record", record):
+            run = await self.turn("go")
+        self.assertEqual((run["status"], run["remote_id"]), ("unknown", A))
+        self.assertEqual((await self.turn("again"))["status"], "completed")
+        self.assertIn("resume", self.calls()[1]["argv"])
 
     async def test_nothing_sent_frees_the_chat(self):
         self.plan(dict(code=1), dict(stderr="Error: stream disconnected\n", code=1), dict(thread=B, answer="ok"))
