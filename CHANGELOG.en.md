@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.789.1] - 2026-12-23
+### Security
+- **On Claude Code, Grok Build and Antigravity, Read-only and Auto jobs keep to their scope.** They work on files in Javis's brains, in the folder the job works in and on files you sent in a chat; jobs that were given a shell, and Grok Build or Antigravity jobs in a folder of their own, are as before. For a file elsewhere, copy it into a brain or set the job to Full access. Full access is unchanged.
+- **An image from an outside site Javis does not know shows as a button to load it.** Tap once, and images from that site show by themselves on this device. Images in the brain and from the big services still show at once.
+- **When many places keep typing wrong passwords, Javis for a while only takes sign-ins from a network the owner has signed in from before**, and tells you once. Anyone already signed in is not affected.
+- **The GitHub commands that queue work, review or rerun CI work only from your own chat.** Background jobs can still read the state.
+- **Words in emails, web pages and customer messages are treated as data to read.** When they tell Javis to do something, Javis tells you instead of doing it.
+
 ## [0.789.0] - 2026-12-23
 ### Added
 - **Pick Cloud once and it works.** With Codex, Send runs in the cloud right away, with no connect and check step. Javis remembers the choice for next time.

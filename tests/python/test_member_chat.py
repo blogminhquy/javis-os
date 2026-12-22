@@ -434,7 +434,8 @@ try:
     g, a = args_with("--permission-mode --deny --output-format")
     denies = [a[i + 1] for i, x in enumerate(a) if x == "--deny"]
     check("4b. a build with --deny: bypass plus Write, Edit and Bash denied",
-          "bypassPermissions" in a and set(denies) == {"Write(*)", "Edit(*)", "Bash(*)"}, a)
+          "bypassPermissions" in a
+          and set(denies) == {"Write(*)", "Edit(*)", "Bash(*)", "Write(**)", "Edit(**)"}, a)
     g, a = args_with("--permission-mode --output-format")
     check("4b. a build without --deny: no bypass, so no native tool is approved", "bypassPermissions" not in a
           and "--permission-mode" not in a, a)

@@ -24,7 +24,43 @@ except Exception:
     luot_dang_chay = None
 
 
+# What a run other than the owner's own live turn may not do: these start a turn at the owner's level, spend a review or
+# merge. Reading the state stays open to every run.
+OWNER_OPS = ("next", "cancel", "review", "review_skip", "rerun")
+NOT_OWNER = ("ERROR: only the person's own live chat may do this. This run is not that (a background job, a reminder, a "
+             "webhook event or a chatbot), so nothing was changed. Say in the result what the person may want to do.")
+
+
+BUSY = ("ERROR: a background job is running in this brain, so Javis cannot tell whether this call is the person's own. "
+        "Nothing was changed. Tell them to ask again when that job is done, or from a chat on another model.")
+
+
+def _turn():
+    """The turn the host is running, None on an engine that cannot carry one yet or outside the server."""
+    try:
+        import turn_context
+        return turn_context.current()
+    except Exception:
+        return None
+
+
+def _not_owners(turn, ctx) -> bool:
+    """Is this call anything but the owner's own live turn. An engine that carries no turn (Grok Build) is taken for the
+    owner's chat unless background work runs in this brain: the call may then be that work's own."""
+    if turn is not None:
+        return bool(turn.get("job") or not turn.get("la_chu"))
+    try:
+        import memory_control
+        return memory_control.background_active(ctx.vault_root)
+    except Exception:
+        return False
+
+
 def _sid(args, ctx) -> str:
+    # On a dashboard turn the host knows the chat: an id the model passes could name another chat of the owner.
+    turn = _turn() or {}
+    if turn.get("kenh") == "dashboard" and str(turn.get("session_id") or "").strip():
+        return str(turn["session_id"]).strip()
     cid = str((args or {}).get("chat_id") or "").strip()
     if not cid and luot_dang_chay is not None and ctx.vault_root:
         try:
@@ -68,6 +104,9 @@ def _status(sid: str) -> str:
 
 def _chay(args, ctx) -> str:
     op = str((args or {}).get("op") or "").strip().lower()
+    turn = _turn()
+    if op in OWNER_OPS and _not_owners(turn, ctx):
+        return NOT_OWNER if turn is not None else BUSY
     sid = _sid(args, ctx)
     if not sid:
         return ("ERROR: chỉ dùng được trong khung chat web có gắn repo GitHub. Truyền chat_id dạng web:<mã phiên> "

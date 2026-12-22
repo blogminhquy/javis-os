@@ -3212,6 +3212,11 @@ button.lim-acc-btn[aria-expanded="true"] .lim-acc-cv { transform: rotate(180deg)
    cho trong chu khong phai mot the anh that. */
 .chat-img-gone { display: inline-block; margin: 6px 0; padding: 10px 14px; border-radius: 8px;
   border: 1px dashed var(--border); background: var(--bg3); color: var(--text3); font-size: 13px; }
+/* An image from a site Javis does not know, waiting for a tap (chat-render.js heldImageHtml). */
+.chat-img-held { display: inline-flex; align-items: center; gap: 8px; max-width: min(100%, 440px); min-height: 44px;
+  margin: 6px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg3);
+  color: var(--text2); font: inherit; font-size: 14px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.chat-img-held:hover { color: var(--text); }
 
 /* ===== Lightbox xem ảnh (bấm ảnh trong chat) =====
    Con trỏ .chat-img vốn đã là zoom-in từ lâu, nhưng bấm vào lại TẢI FILE VỀ - hứa một đằng

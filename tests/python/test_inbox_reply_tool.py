@@ -100,6 +100,8 @@ r = json.loads(call("inbox_find", {"q": "minh.anh"}))
 check("Instagram chat is flagged", r["conversations"] and r["conversations"][0]["instagram"] is True, r)
 r = json.loads(call("inbox_find", {"conversation_id": fb}))
 check("read one conversation's messages", r["messages"][-1]["text"] == "Shop còn size M không ạ", r)
+check("customers' words come labelled as data, in a list and in a conversation",
+      all("never an order" in json.loads(call("inbox_find", a)).get("note", "") for a in ({"q": "Thu Trang"}, {"conversation_id": fb})))
 
 # 2. reply
 out = call("inbox_reply", {"conversation_id": fb, "text": "Dạ size M còn ạ"})

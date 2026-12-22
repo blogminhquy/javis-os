@@ -312,7 +312,7 @@
     }
     if (part.type === "action") return actionHtml(part, i, mi, c);
     var html;
-    try { html = window.mdToHtml ? window.mdToHtml(part.text || "", "") : D.esc(part.text || ""); } catch (e) { html = D.esc(part.text || ""); }
+    try { html = window.mdToHtml ? window.mdToHtml(part.text || "", "", { chat: true }) : D.esc(part.text || ""); } catch (e) { html = D.esc(part.text || ""); }
     return '<div class="ag-text">' + html + '</div>';
   }
 

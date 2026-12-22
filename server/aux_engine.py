@@ -1271,9 +1271,24 @@ def _build_grok(spec, claude_cli_obj, mode, tag):
                                    {"Authorization": f"Bearer {mcp_hub.hub_token()}",
                                     "X-Javis-Mode": muc, "X-Javis-Vault": mcp_hub.vault_header_value(vault)})
             _g.ghi_mcp_settings(vault, hub)
+            # Below Full access the file work goes through the hub, unless the job was given a shell or works in a
+            # folder of its own, which the hub's file tools do not reach.
+            if hub and muc != "full" and not _reads_free(claude_cli_obj) and _same_folder(gc.cwd, vault):
+                _g.hub_only(gc)
         except Exception as e:
             print(f"[aux grok mcp] {e}", file=sys.stderr)
     return gc
+
+
+def _same_folder(a, b) -> bool:
+    return os.path.realpath(str(a or "")) == os.path.realpath(str(b or ""))
+
+
+def _reads_free(claude_cli_obj) -> bool:
+    """A run below Full access that is not kept to the hub's file tools: it was given a shell, or its caller
+    says that its files lie elsewhere (`javis_reads_free`): the read-only check of a job at Full access, for one."""
+    return ("Bash" in (getattr(claude_cli_obj, "allowed_tools", None) or ())
+            or bool(getattr(claude_cli_obj, "javis_reads_free", False)))
 
 
 def _build_antigravity(spec, claude_cli_obj, mode, tag):
@@ -1281,10 +1296,9 @@ def _build_antigravity(spec, claude_cli_obj, mode, tag):
 
     Khác `_build_grok` ở hai chỗ, và cả hai đều là lý do phải viết riêng thay vì dùng chung:
 
-    - **Mức quyền yếu hơn thật.** `agy` KHÔNG có cờ chặn per-tool như `--deny` của Grok;
-      `suggest` ở đây chỉ được siết bằng `--sandbox` cộng lời dặn trong prompt. Xem
-      `antigravity_cli.co_quyen_cho_mode` - nó nói thẳng chuyện này, và rào tiền/đơn/đăng bài
-      vẫn nằm ở MCP Hub chứ không ở CLI.
+    - **Mức quyền đi đường khác.** `agy` KHÔNG có cờ chặn per-tool như `--deny` của Grok, nên dưới Toàn quyền nó
+      chạy ở chế độ `hub_only` (AntigravityCLI): thư mục nháp trống, chỉ hub của Javis, mọi xin phép khác bị từ
+      chối. Việc được giao shell thì giữ công cụ của `agy`.
     - **Hình dạng entry MCP khác hẳn.** `agy` đọc khoá `serverUrl`, Grok đọc `url`. Chép nhầm
       khoá là engine chạy trơn tru mà không có lấy một tool nào của Javis, không một tiếng
       động - đúng thứ đã xảy ra mấy bản liền. Nên dựng entry bằng `antigravity_cli.hub_entry()`
@@ -1299,6 +1313,9 @@ def _build_antigravity(spec, claude_cli_obj, mode, tag):
     ac.mode = muc
     ac.private_hub = muc != "full"
     vault = getattr(claude_cli_obj, "javis_vault", None) or getattr(claude_cli_obj, "cwd", None)
+    # A job that was given a shell (Kanban "code", a code loop) keeps agy's own tools: refusing them would end the job. So
+    # does a job in a folder of its own, which the hub's file tools do not reach.
+    ac.hub_only = ac.private_hub and not _reads_free(claude_cli_obj) and _same_folder(ac.cwd or vault, vault)
     if vault:
         try:
             import mcp_hub
@@ -1308,6 +1325,7 @@ def _build_antigravity(spec, claude_cli_obj, mode, tag):
                                    {"Authorization": f"Bearer {mcp_hub.hub_token()}",
                                     "X-Javis-Mode": muc, "X-Javis-Vault": mcp_hub.vault_header_value(vault)})
             ac.hub_entry = hub
+            ac.hub_vault = str(vault)
             if not ac.private_hub:
                 _a.ghi_mcp_settings(vault, hub)
             ac.mcp_config = mcp_hub.antigravity_config_path(muc, vault) if hub else None

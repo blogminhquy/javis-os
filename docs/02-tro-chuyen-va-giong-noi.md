@@ -263,7 +263,7 @@ Thẻ ghim còn là **lối quay lại**: bấm vào thẻ là file mở lại t
 
 Chiều ngược lại cũng có: Javis đưa được ảnh và file trong brain vào thẳng câu trả lời.
 
-- **Ảnh**: Javis viết `![mô tả](attachments/ten-anh.png)` và dashboard vẽ ra ảnh thật trong bong bóng chat. Bấm vào ảnh là mở đúng vị trí file đó trong trang **Tệp tin**.
+- **Ảnh**: Javis viết `![mô tả](attachments/ten-anh.png)` và dashboard vẽ ra ảnh thật trong bong bóng chat. Bấm vào ảnh là mở đúng vị trí file đó trong trang **Tệp tin**. Ảnh nằm ở một trang ngoài mà Javis chưa biết thì hiện thành nút **Bấm để tải ảnh**: bấm một lần, từ đó ảnh của trang ấy tự hiện trên máy này. Ảnh trong brain và ảnh từ các dịch vụ lớn (Facebook, Zalo, TikTok, Shopee...) vẫn hiện ngay.
 - **File khác** (pdf, docx, xlsx...): Javis viết link markdown, bấm vào mở file trong trang Tệp tin.
 - **Đường dẫn trong dấu nháy ngược** kiểu `Javis/loops/bao-cao-sang.md` cũng tự thành link mở file.
 - **Wikilink** `[[Tên note]]` thành link điều hướng kiểu Wikipedia, bấm vào là Javis đi tìm đúng note trong vault rồi mở ra.

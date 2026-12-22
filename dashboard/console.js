@@ -3884,7 +3884,7 @@
   const AC_TAB_KEY = "javis.account.tab";
   const SEC_EVENT_GROUP = {
     login_ok: "login", login_new_network: "login", login_fail: "login", login_2fa_fail: "login",
-    login_recovery_code: "login", login_locked: "login", logout: "login", sessions_revoked: "login",
+    login_recovery_code: "login", login_locked: "login", login_rush: "login", logout: "login", sessions_revoked: "login",
     setup: "change", username_changed: "change", password_changed: "change", "2fa_enabled": "change",
     "2fa_disabled": "change", "2fa_recovery_regenerated": "change", token_created: "change", token_revoked: "change",
     login_disabled: "change", env_account_created: "change", env_account_reset: "change", env_2fa_reset: "change",

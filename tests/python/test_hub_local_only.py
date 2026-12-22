@@ -88,6 +88,19 @@ out = asyncio.run(read(".grok/config.toml", for_bot=True, mode="auto"))
 check("customer bot: the engine config is not opened", out.startswith("ERROR") and TOKEN not in out
       and "mcp_servers.javis" not in out, out[:200])
 check("an ordinary note is unchanged", asyncio.run(read("note.md")) == "plain note")
+
+
+async def other(tool, args, mode="full"):
+    _tools, route = mcp_hub._builtin_tools(mode, str(BRAIN))
+    return await route[tool]["call"](args)
+
+# 2026-12-23: a search and an edit answer with lines of the file, so they hide it too.
+for args in ({"pattern": "Bearer", "path": ".grok"}, {"pattern": "headers", "path": ".grok/config.toml", "context": 2}):
+    out = asyncio.run(other("javis_search_files", args))
+    check(f"a search never returns the bearer {args}", TOKEN not in out and "hub token hidden" in out, out[:200])
+out = asyncio.run(other("javis_edit_file", {"path": ".grok/config.toml", "old_string": "url =", "new_string": "url  ="}))
+check("an edit never returns the bearer", TOKEN not in out, out[:200])
+check("and the file still holds it", TOKEN in (BRAIN / ".grok" / "config.toml").read_text(encoding="utf-8"))
 out = asyncio.run(read(".mcp_hub_full.json"))
 check("a per-run hub config is refused by the secret tripwire", '"x"' not in out and "CHẶN" in out, out[:120])
 check("secret_guard names the per-run hub configs", secret_guard.check_text("cat /data/state/.mcp_hub_auto_ab12.json"))
