@@ -2746,8 +2746,23 @@ def _goi_chu(bot_cfg: dict, ai: str, ly_do: str, meta: dict = None) -> bool:
     return _notify_owner(bot_cfg, text, meta)
 
 
+def _notify_holder(bot_cfg: dict, text: str, meta: dict = None) -> None:
+    """The same notice for the person a channel account is handed to (channel_holder.py, 2026-12-22), besides the
+    owner. Nothing without the plugin that hands channels. Never raises, never blocks."""
+    try:
+        import channel_holder
+        if not channel_holder.active():
+            return
+        aid, kenh = _tai_khoan_cua(bot_cfg or {}, meta or {})
+        if aid and kenh:
+            channel_holder.notify(f"{kenh}:{aid}", text)
+    except Exception as e:      # noqa: BLE001 - the owner's bell must never pay for this
+        print(f"[chatbot {(bot_cfg or {}).get('id')}] holder notice: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def _notify_owner(bot_cfg: dict, text: str, meta: dict = None) -> bool:
     """Put `text` in the Javis bell, opening the customer chat `meta` names when it has one. True when it went in."""
+    _notify_holder(bot_cfg, text, meta)
     fn = _deps.get("notify")
     if not fn:
         return False
