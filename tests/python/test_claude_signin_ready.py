@@ -309,7 +309,7 @@ try:
         return f
     cu.ensure_for_signin = ensure({"ok": True, "updated": True, "from": "2.1.40", "to": "2.1.332"})
     main.auth_login_ui_start = lambda env=None: calls.append(("login", env)) or {"ok": True, "url": "https://x/oauth/authorize?a"}
-    claude_setup_token.start = lambda cli, env=None: calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
+    claude_setup_token.start = lambda cli, env=None, who="": calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
     main._PROV_MODELS_CACHE["anthropic-cli"] = {"ids": ["old"]}
     d = main.claude_login_start()
     check("CANARY: the sign-in starts after the update and says it ran",

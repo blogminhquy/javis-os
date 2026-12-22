@@ -23,6 +23,7 @@ from _paths import ROOT, SERVER  # noqa: F401
 import importlib.util
 import io
 import json
+import time
 import os
 import sys
 import tempfile
@@ -307,6 +308,10 @@ box = ai_accounts.track()
 ai_accounts.note("openrouter", "acc_bbbb")
 check("a person's turn names its AI account in usage", usage_store.who().get("ai_account") == "openrouter|acc_bbbb")
 usage_store.record("openrouter", "x/y", 10, 5)
+usage_store.record("openrouter", "x/y", 10, 5)     # a second call (tool round) of the same turn
+ai_accounts.untrack(box)
+box = ai_accounts.track()                           # a second turn on the same account
+ai_accounts.note("openrouter", "acc_bbbb")
 usage_store.record("openrouter", "x/y", 10, 5)
 ai_accounts.untrack(box)
 check("outside a tracked turn no account is named", "ai_account" not in usage_store.who())
@@ -314,7 +319,8 @@ turn_context.reset(tok)
 u = account_activity.usage_for(["lan"], days=2)
 days = (u.get("accounts", {}).get("lan") or {}).get("days") or {}
 counts = [d.get("ai_accounts") for d in days.values() if d.get("ai_accounts")]
-check("usage counts each AI account per day", counts and counts[0].get("openrouter|acc_bbbb") == 2, u)
+# Review 2026-12-22: the plugin reads these as turns; the two calls of one turn count once, so 3 calls are 2 turns.
+check("usage counts turns per AI account per day, not calls", counts and counts[0].get("openrouter|acc_bbbb") == 2, u)
 
 # ---- 8. the plan sign-in routes ----
 from fastapi.testclient import TestClient  # noqa: E402
@@ -348,7 +354,7 @@ provider_says(lambda q: q.get("action") != "add")
 r = lan_c.post("/plan-accounts/login-start", json={"provider": "grok-cli"})
 check("a provider that says no to add: refused", r.status_code == 403, r.text[:200])
 provider_says(True)
-main._PLAN_LOGIN["acc_someone"] = {"provider": "grok-cli", "holder": "hung", "ts": 0}
+main._PLAN_LOGIN["acc_someone"] = {"provider": "grok-cli", "holder": "hung", "ts": time.time()}
 r = lan_c.get("/plan-accounts/login-poll", params={"provider": "grok-cli", "account_id": "acc_someone"})
 check("a person never polls someone else's sign-in", r.json().get("connected") is False and r.json().get("error"))
 r = lan_c.post("/plan-accounts/login-cancel", json={"provider": "grok-cli", "account_id": "acc_someone"})
