@@ -361,12 +361,15 @@ _Y_NGHIA_MA = {126: "file không chạy được (thiếu quyền thực thi?)",
 # ---------------------------------------------------------------------------------------
 # Trạng thái phiên
 # ---------------------------------------------------------------------------------------
-def _sid_an_toan(sid: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "khong-phien"))[:80] or "khong-phien"
+def _session_folder(sid: str) -> str:
+    """The name of one session's folder inside THU_MUC. A dot is not kept, so the name can never be "." or "..": it always
+    names a child of THU_MUC, and `don_phien` removes that child only. A turn with no session uses "no.session", which
+    for the same reason no session id can name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", str(sid or ""))[:80] or "no.session"
 
 
 def thu_muc_phien(sid: str) -> Path:
-    d = THU_MUC / _sid_an_toan(sid)
+    d = THU_MUC / _session_folder(sid)
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -880,7 +883,7 @@ def don_phien(sid: str) -> None:
         with _NEN_KHOA:
             _NEN.pop(v.id, None)
     try:
-        shutil.rmtree(THU_MUC / _sid_an_toan(sid), ignore_errors=True)
+        shutil.rmtree(THU_MUC / _session_folder(sid), ignore_errors=True)
     except Exception:
         pass
 

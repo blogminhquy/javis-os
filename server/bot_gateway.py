@@ -254,6 +254,28 @@ class HangLuot:
     `_cho`, `_stop`.
     """
 
+    # Who may use this bot at all: gate_fn(text, meta) -> None (allowed) or {"reply": ...} (refused, "" = stay quiet).
+    # Set by `owner_channels` on the owner's channels. It runs before commands, /stop and attachments, where
+    # `precheck_fn` runs after them (a customer bot answers /id to people it does not talk to yet).
+    gate_fn = None
+
+    async def _refused(self, client, chat, meta) -> bool:
+        """True when `gate_fn` turns this sender away; its reply, if any, is sent here. Fails CLOSED: a gate that breaks
+        lets nobody in. A channel calls it before it downloads or transcribes anything, `_dispatch` calls it again."""
+        if self.gate_fn is None:
+            return False
+        try:
+            refusal = self.gate_fn("", meta or {})
+        except Exception as e:  # noqa: BLE001
+            print(f"[bot gate] {type(e).__name__}: {e}", file=sys.stderr)
+            return True
+        if refusal is None:
+            return False
+        reply = str((refusal or {}).get("reply") or "")
+        if reply:
+            await self._send(client, chat, reply)
+        return True
+
     @property
     def _steer_meta(self):
         """chat -> meta of the latest message held for its running turn (created on first use: the channel classes
@@ -322,6 +344,8 @@ class HangLuot:
         return bool(t and not t.done())
 
     async def _dispatch(self, client, chat, text, meta=None):
+        if await self._refused(client, chat, meta):
+            return
         # Lệnh bắt đầu bằng /
         if text.startswith("/"):
             head = text.split(maxsplit=1)

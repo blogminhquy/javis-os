@@ -434,6 +434,17 @@ def test_every_plain_call_of_a_bot_turn_goes_isolated(main_mod, monkeypatch):
     assert main._api_stream_goc("antigravity-cli", "", "m", [], "off")[0] == "owner", "the scope ends with the turn"
 
 
+def test_a_bot_turn_on_grok_never_takes_the_owners_path(main_mod, monkeypatch):
+    main = main_mod
+    monkeypatch.setattr(main, "_grok_bot_stream", lambda *a, **k: ("bot", k))
+    monkeypatch.setattr(main, "_grok_sub_stream", lambda *a, **k: ("owner", k))
+    assert main._api_stream_goc("grok-cli", "", "m", [], "off")[0] == "owner"
+    with main._bot_turn_scope("brain-bot", "c1"):
+        got = main._api_stream_goc("grok-cli", "", "m", [], "off")
+    assert got == ("bot", {"tag": "bot:c1"})
+    assert main._api_stream_goc("grok-cli", "", "m", [], "off")[0] == "owner", "the scope ends with the turn"
+
+
 def test_bot_with_tools_gets_its_own_hub_entry(main_mod, monkeypatch, tmp_path):
     main = main_mod
     monkeypatch.setattr(main, "_brain_root", lambda b: str(tmp_path / "brains" / str(b)))

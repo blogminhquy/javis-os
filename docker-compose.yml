@@ -11,7 +11,8 @@
 #   2) docker compose up -d
 #
 # ⚠️ BẢO MẬT: chạy public (0.0.0.0) tự BẬT JAVIS_REQUIRE_LOGIN → mở app ra là màn TẠO TÀI KHOẢN
-#    / ĐĂNG NHẬP, không ai vào điều khiển Claude được khi chưa có mật khẩu.
+#    / ĐĂNG NHẬP. Khi CHƯA có tài khoản nào thì ai mở link trước, người đó thành chủ. Nên điền sẵn
+#    JAVIS_ADMIN_PASSWORD trong .env trước khi chạy, hoặc tạo tài khoản ngay sau khi cài.
 #
 # Muốn build từ source thay vì pull image:  docker compose -f docker-compose.build.yml up -d --build
 #
@@ -34,7 +35,8 @@ services:
       WATCHTOWER_TOKEN: ${WATCHTOWER_TOKEN:-javis-update}   # để nút "Cập nhật" gọi được Watchtower
       # Tài khoản quản trị đặt SẴN lúc deploy. Điền hai dòng này vào file `.env` nằm cạnh
       # compose là xong: server boot lên đã có admin, không còn khoảng trống nào.
-      # Nếu bỏ trống, lấy mã kích hoạt bằng docker compose exec javis python server/admin_setup.py
+      # Bỏ trống thì mở link Javis và tạo tài khoản NGAY sau khi cài, không cần mã: ai mở link trước
+      # sẽ thành chủ. Muốn bắt buộc mã kích hoạt thì thêm vào khối này dòng JAVIS_REQUIRE_SETUP_CODE: "1".
       JAVIS_ADMIN_USER: ${JAVIS_ADMIN_USER:-}
       JAVIS_ADMIN_PASSWORD: ${JAVIS_ADMIN_PASSWORD:-}
     ports:
