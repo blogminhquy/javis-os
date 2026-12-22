@@ -147,19 +147,35 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         await self.turn("continue")
         self.assertIn("resume", self.calls()[1]["argv"])
 
-    async def test_a_thread_whose_first_turn_was_not_taken_is_not_reused(self):
-        advice = ("Error: Check Cloud thread x before retrying submission\n\nCaused by:\n    0: turn/start failed\n"
-                  "    1: You've hit your usage limit.\n")
-        self.plan(dict(thread=A, untaken=True, stderr=advice, code=1), dict(thread=B, answer="ok"))
-        run = await self.turn("go")
-        self.assertEqual((run["status"], run["error"], run["remote_id"]), ("failed", "quota", None))
-        self.assertEqual((await self.turn("again"))["remote_id"], B)
-        self.assertIn("starting branch dev", self.calls()[1]["text"])
+    async def test_an_uncertain_start_stays_with_its_thread(self):
+        """The request may be running there, so it is never sent to a second thread."""
+        wrapped = ("Error: Check Cloud thread x before retrying submission\n\nCaused by:\n    0: turn/start failed\n"
+                   "    1: mutation outcome unknown; do not automatically retry: %s\n")
+        for n, (stderr, extra) in enumerate(((wrapped % "gRPC request timed out", dict(untaken=True)),
+                                             (wrapped % "status 503", dict(untaken=True)),
+                                             ("", {}), ("", dict(untaken=True)),
+                                             ("Error: app-server stream disconnected: Sign in again\n", {}))):
+            with self.subTest(n):
+                (self.home / "calls.jsonl").unlink(missing_ok=True)
+                self.db = cs.Execution(self.store, self.store.create_session(brain="brain"), "brain")
+                self.plan(dict(thread=A, stderr=stderr, code=1, **extra), dict(thread=A, answer="ok"))
+                run = await self.turn("go")
+                self.assertEqual((run["status"], run["remote_id"]), ("unknown", A))
+                self.assertTrue(self.db.get()["locked_at"])
+                self.assertEqual((await self.turn("again"))["status"], "completed")
+                self.assertIn("resume", self.calls()[1]["argv"])
+                # A thread that may not have taken the first message is told the project and branch again.
+                self.assertEqual("starting branch dev" in self.calls()[1]["text"], bool(extra))
 
-    async def test_nothing_started_frees_the_chat(self):
-        self.plan(dict(code=1), dict(thread=A, untaken=True, stderr="Error: stream disconnected\n", code=1),
-                  dict(thread=B, answer="ok"))
-        for text in ("silent exit", "dropped before the turn"):
+    async def test_refusal_after_an_uncertain_start_frees_the_chat(self):
+        self.plan(dict(thread=A, untaken=True, code=1), dict(thread=A, answer="JAVIS_NO_PROJECT"))
+        await self.turn("go")
+        self.assertEqual((await self.turn("again"))["error"], "noProject")
+        self.assertFalse(self.db.get()["locked_at"])
+
+    async def test_nothing_sent_frees_the_chat(self):
+        self.plan(dict(code=1), dict(stderr="Error: stream disconnected\n", code=1), dict(thread=B, answer="ok"))
+        for text in ("silent exit", "dropped before the thread"):
             run = await self.turn(text)
             self.assertEqual((run["status"], run["error"]), ("failed", "notStarted"))
             self.assertFalse(self.db.get()["locked_at"])
@@ -169,6 +185,20 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.recent()["error"], "notStarted")
         self.assertFalse(self.db.get()["locked_at"])
         self.assertEqual((await self.turn("again"))["status"], "completed")
+
+    async def test_quota_before_any_work_frees_the_chat(self):
+        failed = dict(type="turn.failed", error=dict(message="You've hit your usage limit."))
+        self.plan(dict(thread=A, events=[failed], code=1), dict(thread=B, answer="ok"))
+        self.assertEqual((await self.turn("go"))["error"], "quota")
+        self.assertEqual((await self.turn("again"))["remote_id"], B)
+
+    async def test_the_start_is_remembered_after_a_long_turn(self):
+        self.plan(dict(thread=A, answer="ok"))
+        run = await self.turn("go")
+        for n in range(300):
+            self.db.record(run["run_id"], "progress", {"content": str(n)})
+        self.assertTrue(self.db.confirmed(A))
+        self.assertFalse(self.db.confirmed(B))
 
     async def test_lost_connection_or_restart_can_go_on(self):
         self.plan(dict(thread=A, stderr="Error: app-server stream disconnected: gone\n", code=1),

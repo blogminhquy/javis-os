@@ -76,7 +76,7 @@ def blocks_local(store, sid):
 def recover(store):
     # Run once at server startup, never when a client reconnects.
     def save(c):
-        # Codex sent without a setup step and never confirmed: no thread to go back to, so the chat is free again.
+        # Codex without a setup step and without a thread: nothing was sent, so the chat is free again.
         lost = c.execute("SELECT r.run_id,b.sid FROM cloud_runs r JOIN cloud_bindings b ON r.binding_id=b.binding_id "
                          "WHERE r.status IN ('preparing','submitted','running') AND r.remote_id IS NULL "
                          "AND b.env_ref='direct' AND b.effective_target='cloud'").fetchall()
@@ -142,7 +142,8 @@ class Execution:
             row = c.execute("SELECT * FROM cloud_bindings WHERE sid=? AND owner=?", (self.sid, self.owner)).fetchone()
             if not row or not row["locked_at"] or row["effective_target"] != "cloud":
                 return False
-            earlier = c.execute("SELECT 1 FROM cloud_runs WHERE binding_id=? AND run_id<>? AND created_at>=?",
+            earlier = c.execute("SELECT 1 FROM cloud_runs r JOIN cloud_events e USING(run_id) WHERE binding_id=? "
+                                "AND run_id<>? AND created_at>=? AND e.type='turn'",
                                 (row["binding_id"], rid, row["locked_at"])).fetchone()
             run = c.execute("SELECT status FROM cloud_runs WHERE run_id=? AND binding_id=?",
                             (rid, row["binding_id"])).fetchone()
@@ -151,6 +152,12 @@ class Execution:
             c.execute("UPDATE cloud_bindings SET locked_at=NULL, revision=revision+1 WHERE sid=?", (self.sid,))
             return True
         return self.store._write(save)
+
+    def confirmed(self, remote):
+        """Did a turn of this provider thread certainly start? Until then it may not know the project yet."""
+        return bool(remote and self.store._read(
+            "SELECT 1 FROM cloud_runs r JOIN cloud_events e USING(run_id) WHERE r.sid=? AND r.remote_id=? "
+            "AND e.type='turn' LIMIT 1", (self.sid, remote)))
 
     def accept(self, pick, revision, request_id, *, prompt=None):
         self.get()
@@ -178,7 +185,7 @@ class Execution:
                     raise Conflict(previous["status"])
             if previous and row["effective_target"] == "cloud" and not previous["remote_id"]:
                 # Only an explicit new request after a proven pre-submit failure may start a session.
-                if previous["status"] != "failed" or not c.execute(
+                if previous["status"] not in ("failed", "canceled") or not c.execute(
                         "SELECT 1 FROM cloud_events WHERE run_id=? AND seq=? AND source='preflight'",
                         (previous["run_id"], previous["last_seq"])).fetchone():
                     raise Conflict("missing_session")
@@ -265,7 +272,7 @@ class Execution:
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",
                       (*values.values(), rid))
             c.execute("INSERT INTO cloud_events VALUES(?,?,?,?,?)", (rid, seq, source, kind, data))
-            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=?", (rid, seq-256))
+            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type<>'turn'", (rid, seq-256))
             return dict(sid=self.sid, run_id=rid, seq=seq, source=source, type=kind, payload=payload)
         return self.store._write(save)
 

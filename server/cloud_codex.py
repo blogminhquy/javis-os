@@ -97,9 +97,9 @@ class Codex:
         self.final = ""
         self.url = ""
         self.completed = self.failed = self.approval = False
-        # begun: the provider confirmed the turn. worked: it said or did something. Codex names the thread before it
-        # submits the turn, so a thread ID alone proves neither.
-        self.begun = self.worked = False
+        # opened: this run printed its thread, which happens just before the turn is submitted, so without it nothing
+        # was sent. begun: the provider confirmed the turn. worked: it said or did something.
+        self.opened = self.begun = self.worked = False
         self.problem = ""
 
     def diagnostic(self, text):
@@ -128,7 +128,9 @@ class Codex:
                 continue
             kind = event.get("type")
             self.worked = self.worked or str(kind).startswith("item.")
-            self.begun = self.begun or self.worked or kind in ("turn.started", "turn.completed")
+            if not self.begun and (self.worked or kind in ("turn.started", "turn.completed")):
+                self.begun = True
+                events.append(("turn", {}))
             if kind in ("thread.started", "approval.requested", "user_input.requested"):
                 url = event.get("url") or event.get("thread_url")
                 if isinstance(url, str) and re.fullmatch(
@@ -139,7 +141,7 @@ class Codex:
                 rid = thread(event.get("thread_id"))
                 if self.remote and rid != self.remote:
                     raise Conflict("account")
-                self.remote = rid
+                self.remote, self.opened = rid, True
                 events.append(("thread", {"remote_id": rid, "status": "running"}))
             elif kind == "turn.completed":
                 self.completed = True
