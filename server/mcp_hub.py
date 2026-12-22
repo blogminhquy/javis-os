@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse, Response
 
 import access
 import account_inbox
+import bot_paths
 import brain_scope
 import chatbot_doc_tools
 import coding_files
@@ -264,7 +265,10 @@ OWNER_ONLY_TOOLS = frozenset({"javis_reply_policy", "javis_reply_policy_tune", "
                               "javis_add_mcp",
                               # 2026-12-21: lists and reads workflow runs (their steps and outputs). A stranger
                               # chatting with a bot must never read the owner's runs. Accounts were already refused.
-                              "javis_workflow"})
+                              "javis_workflow",
+                              # 2026-12-22: lists the windows open on the owner's computer, opens apps, files and
+                              # addresses on it. Not a customer's call (plugin desktop-apps).
+                              "javis_app_list", "javis_app_open", "javis_app_close"})
 
 # C6 (2026-12-20): of OWNER_ONLY_TOOLS, the ones an account that is not the owner may still get in its own turn: the
 # customer inbox tools, scoped per call to the channel accounts its permission provider granted (account_inbox.py).
@@ -1271,8 +1275,7 @@ _ACCOUNT_READ_ONLY = frozenset({"memory", "skills", "agents", "workflows", ".age
 # Instruction files a coding engine loads from its working folder or a folder above it, at any depth: Claude Code reads
 # CLAUDE.md and CLAUDE.local.md, Codex AGENTS.md and AGENTS.override.md, Antigravity GEMINI.md, Grok GROK.md. The owner's
 # own chat runs in the brain with a shell, so an account never writes any of them (2026-12-15).
-_ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
-                                        "grok.md"})
+_ACCOUNT_INSTRUCTION_FILES = bot_paths.INSTRUCTION_FILES
 
 
 # Folders of a brain that hold the owner's own traffic rather than the brain's shared knowledge (2026-12-17): the owner's
@@ -1414,6 +1417,34 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
             "drafts/), or put the content in your answer.")
 
 
+# The owner's discussion with an assistant in the inbox borrows a bot's tool list. An engine that carries the turn says so
+# through the turn (`la_chu`); Grok Build and Antigravity's one-shot process carry none, so their hub entry says it with
+# this header, next to X-Javis-Bot. A customer bot's entry never has it.
+DISCUSSION_HEADER = "X-Javis-Owner-Discussion"
+_OWNER_DISCUSSION = contextvars.ContextVar("javis_hub_owner_discussion", default=False)
+
+
+def _customer_turn(for_bot) -> bool:
+    """A tool call of a customer bot: the bot's tool list (`for_bot`), no account behind it, and not the owner's own
+    discussion with an assistant in the inbox (above). A bot's list with nothing known behind it counts as a
+    customer's."""
+    if not for_bot or _hub_account() or _OWNER_DISCUSSION.get():
+        return False
+    try:
+        turn = turn_context.current()
+    except Exception:  # noqa: BLE001
+        return True
+    return not (isinstance(turn, dict) and turn.get("la_chu"))
+
+
+def _bot_read_refusal(p, vault_root, for_bot) -> str:
+    """For a customer bot's turn (2026-12-22): a refusal when `p` is closed to it (`bot_paths.closed_now`: the brain's
+    operating folders, what other customers sent, documents of other chats). "" for every other turn."""
+    if _customer_turn(for_bot) and p is not None and bot_paths.closed_now(p, vault_root):
+        return bot_paths.REFUSAL
+    return ""
+
+
 def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     """Refusal text when a run below Full access, or any customer bot, writes a file that runs or configures code.
 
@@ -1432,6 +1463,10 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     if not (duoi_full or for_bot):
         return ""
     rel = _rel_trong_goc(p, vault_root, workspace_root)
+    # 2026-12-22: what a customer makes a bot write must not become a fact, a skill or a role that later turns load.
+    if for_bot and not _hub_account() and (rel is None or bot_paths.write_closed_rel(rel, bot_paths.turn_chat()[0])
+                                           or bot_paths.closed_now(p, vault_root)):
+        return bot_paths.WRITE_REFUSAL
     if rel is not None and not team_gate.protected_rel(rel):
         return ""
     ai = "chatbot trả lời khách" if for_bot else f"việc chạy ở mức '{mode}' (dưới Toàn quyền)"
@@ -1589,7 +1624,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                     f"được. Javis khoá tool file trong brain để một lượt chat không đọc lung "
                     f"tung trên máy. Đọc được: đường dẫn tương đối trong brain, và file người "
                     f"dùng vừa đính kèm vào khung chat.")
-        refused = _account_read_refusal(p, vault_root, checked=True)
+        refused = _account_read_refusal(p, vault_root, checked=True) or _bot_read_refusal(p, vault_root, for_bot)
         if refused:
             return refused
         if not p.is_file():
@@ -1633,7 +1668,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _main_brain_path(vault_root, (args or {}).get("path"), for_bot)
             if p is None:
                 raise
-        refused = _account_read_refusal(p, vault_root, checked=True)
+        refused = _account_read_refusal(p, vault_root, checked=True) or _bot_read_refusal(p, vault_root, for_bot)
         if refused:
             return refused
         if not p.is_dir():
@@ -1771,6 +1806,15 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
 
             def skip(f, _roots=roots):
                 return _private_in(f, _roots)
+        elif _customer_turn(for_bot):
+            # The same for a customer bot, with its own list of closed folders. The chat is read here: the walk runs on
+            # a worker thread.
+            chat, scopes = bot_paths.turn_chat()
+
+            def skip(f, _chat=chat, _scopes=scopes):
+                return bot_paths.skip_in_walk(f, vault_root, _chat, _scopes)
+            if skip(dich):
+                return bot_paths.REFUSAL
         return await asyncio.to_thread(
             coding_files.tim, dich, str(args.get("pattern") or ""), str(args.get("target") or "content"),
             str(args.get("file_glob") or ""), args.get("limit") or coding_files.TIM_MAC_DINH,
@@ -3633,6 +3677,8 @@ async def handle_http(request):
     if cap in _MODE_RANK and _MODE_RANK.get(mode, 99) > _MODE_RANK[cap]:
         mode = cap
     tok = turn_context.bind(bound)
+    # Only where no turn is named: a turn says by itself whose it is, and one that has ended opens nothing.
+    talk_tok = _OWNER_DISCUSSION.set(not turn_key and (request.headers.get(DISCUSSION_HEADER.lower()) or "") == "1")
     # The same key names this turn's record of repeated results (tool_result_reuse, CLI engines).
     reuse_tok = tool_result_reuse.HUB_TURN.set(tool_result_reuse.turn_id_for_key(turn_key))
     # CLI engines also load skills natively from `.claude/skills`; an improvement overlay served only
@@ -3646,6 +3692,7 @@ async def handle_http(request):
                                          **({"tool_allowlist": tool_allowlist} if tool_allowlist is not None else {}))
     finally:
         tool_result_reuse.HUB_TURN.reset(reuse_tok)
+        _OWNER_DISCUSSION.reset(talk_tok)
         turn_context.reset(tok)
 
 
@@ -3789,8 +3836,8 @@ def antigravity_config_path(mode="full", vault_root=None, bot=False):
 
     Hình dạng entry lấy từ `antigravity_cli.hub_entry` - KHÔNG viết tay `httpUrl` như bên Gemini.
 
-    `bot=True` (2026-12-13, Bàn với Agent) adds X-Javis-Bot: 1, as `claude_config_path(bot=True)` does, in a file of
-    its own (suffix `_bot`).
+    `bot=True` (2026-12-13, Bàn với Agent) adds X-Javis-Bot: 1, as `claude_config_path(bot=True)` does, plus
+    DISCUSSION_HEADER, in a file of its own (suffix `_bot`).
     """
     mode = (mode or "full").strip().lower()
     headers = {"Authorization": f"Bearer {hub_token()}", "X-Javis-Mode": mode,
@@ -3802,6 +3849,7 @@ def antigravity_config_path(mode="full", vault_root=None, bot=False):
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
     if bot:
         headers["X-Javis-Bot"] = "1"
+        headers[DISCUSSION_HEADER] = "1"
         hau_to += "_bot"
     try:
         import antigravity_cli

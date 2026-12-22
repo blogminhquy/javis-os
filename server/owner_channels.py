@@ -152,10 +152,12 @@ class OwnerChannel:
         if not (c.get("enabled") and self.configured(c)):
             return False
         Lop = self._transport()
-        # No allow-list for the transport: `precheck` handles strangers and hands them a code.
+        # No allow-list for the transport: `precheck` handles strangers and hands them a code. It is the bot's gate, so a
+        # stranger's command, /stop or attachment is turned away as well, not only an ordinary message.
         self.bot = Lop(self._credentials(c), "", self.answer, self.deps.get("command"),
                        download_dir=self.inbox_dir, precheck_fn=self.precheck,
                        stt_fn=self.deps.get("stt"))
+        self.bot.gate_fn = self.precheck
         self.bot.start()
         return True
 

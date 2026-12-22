@@ -47,6 +47,7 @@ import bot_gateway
 import bot_images
 import bot_need_human
 import bot_owner_identity
+import bot_paths
 import bot_reaction
 import bot_private_reply
 import bot_split
@@ -801,7 +802,9 @@ async def anh_cho_bot(text_engine: str, meta: dict, cfg: dict) -> tuple:
     `_bot_gan_anh` turns it into the provider's format, or into the honest "you cannot see this photo" label for a brain that
     cannot take images. Three sources:
       - the download line a gateway writes ("[... đã tải về: <path>]": Telegram, Zalo Bot, Slack, WhatsApp). The line is
-        REMOVED from the text: the model cannot open a path, and the line would leak a server path to a stranger;
+        REMOVED from the text: the model cannot open a path, and the line would leak a server path to a stranger. Only a
+        file in this chat's own inbox counts, where the gateway saves it: the same line typed by the customer about any
+        other file of the brain is just their words;
       - a Zalo photo link (`image_url`), downloaded with the same rails as every chat link (https, each redirect checked,
         size cap, image content only) into attachments/zalo/<chat>/;
       - `image_path`: a file a gateway already saved (Telegram, a photo the message replies to).
@@ -814,10 +817,11 @@ async def anh_cho_bot(text_engine: str, meta: dict, cfg: dict) -> tuple:
         root = Path(_deps["brain_root"](cfg["brain"]))
     except Exception:      # noqa: BLE001 - no brain root (tests, odd records): nothing can be shown
         return gan_nhan_anh(text_engine, meta), []
-    text, paths = vision_input.take_image_markers(text_engine, root)
+    own = bot_paths.chat_inbox(root, meta.get("chat_id"))
+    text, paths = vision_input.take_image_markers(text_engine, own)
     # 2026-11-18: a PDF, Word or Excel file the customer sent becomes what it says (a bot on the default level has no
     # tool to open a path, so it only knew "there is a file").
-    text = await chat_files.inline_documents(text, root, _deps.get("describe"), str(meta.get("chat_id") or ""))
+    text = await chat_files.inline_documents(text, own, _deps.get("describe"), str(meta.get("chat_id") or ""))
     for p in meta.get("_anh_cho") or []:      # photo this person sent just before, untagged (see `nho_anh_khong_goi`)
         if Path(p).exists():
             paths.append(str(p))
@@ -891,7 +895,7 @@ async def video_cho_bot(meta: dict, root: Path, cfg: dict) -> tuple:
     import video_vision
     import image_vision
     url = str(meta.get("video_url") or "")
-    chat = image_vision.SAFE_PART.sub("_", str(meta.get("chat_id") or "chat"))[:64] or "chat"
+    chat = bot_paths.media_folder(meta.get("chat_id"))
     dest = image_vision.image_gen._attachments_dir(root) / "zalo" / chat
     msg_id = str(meta.get("video_msg") or meta.get("message_id") or "")
     local = str(meta.get("video_path") or "")
@@ -969,7 +973,7 @@ async def _fetch_turn_photo(url: str, msg_id, index: int, root: Path, meta: dict
     """Download one Zalo photo of a turn into attachments/zalo/<chat>/; its resolved path, or "" (reason noted)."""
     try:
         import image_vision
-        chat = image_vision.SAFE_PART.sub("_", str(meta.get("chat_id") or "chat"))[:64] or "chat"
+        chat = bot_paths.media_folder(meta.get("chat_id"))
         # A photo with no id gets a stem of its own: `fetch_image` reuses a file saved under the same stem.
         msg = image_vision.SAFE_PART.sub("_", str(msg_id or ""))[:40] or f"{int(time.time())}_{index}"
         folder = image_vision.image_gen._attachments_dir(root) / "zalo" / chat
@@ -1008,7 +1012,8 @@ def nho_anh_khong_goi(bot_id: str, meta: dict, text: str, root) -> None:
     after ("@bot xem giúp ảnh trên"), the bot sees the photo they meant. Telegram: the file the gateway already saved (only
     delivered when privacy mode is off). Zalo: the photo link, downloaded only if the bot is then called."""
     meta = meta or {}
-    _txt, paths = vision_input.take_image_markers(text, root) if root else ("", [])
+    own = bot_paths.chat_inbox(root, meta.get("chat_id")) if root else None
+    _txt, paths = vision_input.take_image_markers(text, own) if own else ("", [])
     url = str(meta.get("image_url") or "") if meta.get("co_anh") else ""
     if not paths and not url:
         return
@@ -3744,7 +3749,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         if not loi_ky_thuat and dap and bot_images.channel_sends_files(kenh_luot):
             try:
                 pick_args = (dap, _deps["brain_root"](cfg["brain"]), chat_id,
-                             bot_images.links_in((tl or {}).get("khoi") or ""), text, segments)
+                             bot_images.links_in((tl or {}).get("khoi") or ""), text, segments,
+                             str(cfg.get("muc_quyen") or "").strip().lower() == "full")
                 if bot_images.has_web_image(dap):
                     # Off the event loop: a web image from a tool of this turn (a POS product photo) is downloaded.
                     dap, anh = await asyncio.to_thread(bot_images.pick, *pick_args)
@@ -4484,18 +4490,10 @@ def _try_reason(code: str) -> str:
     return chatbot_tu_dong.ly_do_de_doc(code)
 
 
-def chat_folder(chat) -> str:
-    """The folder name a chat's files go in under `inbox/khach`: its id with anything but letters, digits, "-", "_"
-    and "." made "_", never empty, never "." or "..". Group files used to land loose in `inbox/khach`, so nobody could
-    tell which group a photo came from, and two groups' `photo_<message id>.jpg` took each other's name (#2237)."""
-    s = re.sub(r"[^A-Za-z0-9_.-]", "_", str(chat or "").strip())[:80].strip(".")
-    return s or "chat"
-
-
 def _inbox_dir(bot_cfg: dict):
     def _fn(chat):
         root = _deps["brain_root"](bot_cfg["brain"])
-        return str(Path(root) / "inbox" / "khach" / chat_folder(chat))
+        return str(bot_paths.chat_inbox(root, chat))
     return _fn
 
 

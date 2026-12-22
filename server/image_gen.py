@@ -337,7 +337,8 @@ def brand_png(raw: bytes) -> bytes:
 
 
 def save_png_b64(b64: str, vault_root: Optional[str], prefix: str = "javis-img") -> dict:
-    """Giải mã b64 → lưu PNG vào <vault>/attachments. Trả {ok, rel_path, abs_path, file}."""
+    """Giải mã b64 → lưu PNG vào <vault>/attachments. Trả {ok, rel_path, abs_path, file}. A customer bot's picture goes
+    into the folder of its chat (`bot_paths.new_picture_folder`)."""
     try:
         raw = base64.b64decode(b64)
     except Exception as e:
@@ -350,8 +351,9 @@ def save_png_b64(b64: str, vault_root: Optional[str], prefix: str = "javis-img")
     vault = _resolve_vault(vault_root)
     adir = _attachments_dir(vault)
     fname = f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.png"
-    fpath = adir / fname
+    import bot_paths
     try:
+        fpath = bot_paths.new_picture_folder(adir, adir) / fname
         fpath.write_bytes(raw)
     except Exception as e:
         return {"ok": False, "error": localefmt.chu(f"Lưu ảnh lỗi: {e}", f"Saving the image failed: {e}")}

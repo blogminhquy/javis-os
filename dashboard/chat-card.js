@@ -311,7 +311,8 @@
 
   /* Where a button press goes. By default the main chat (window.JavisSend). A page with its own chat registers its root:
      onSend(root, fn) sends presses of buttons inside `root` to fn(text, button) instead (the Team chat answers in the
-     team). Returns a function that removes the registration. The newest registration that contains the button wins. */
+     team). A button with neither, outside an answer (.msg-javis), does nothing. Returns a function that removes the
+     registration. The newest registration that contains the button wins. */
   var senders = [];
   function onSend(root, fn) {
     var reg = { root: root, fn: fn };
@@ -331,10 +332,13 @@
       var b = e.target.closest ? e.target.closest(".jv-card-btn") : null;
       if (!b || b.disabled) return;
       e.preventDefault();
+      // Outside an answer (a file open in an editor, a skill's preview, a customer's thread) the words behind the button
+      // are somebody else's text, and a press would send them as the owner's own message. Same rule as chat-controls.js.
+      var own = senderFor(b);
+      if (!own && !b.closest(".msg-javis")) return;
       var row = b.parentNode;
       Array.prototype.forEach.call(row.querySelectorAll(".jv-card-btn"), function (x) { x.disabled = true; });
       b.classList.add("jv-ask-picked");
-      var own = senderFor(b);
       if (own) { own(b.getAttribute("data-reply"), b); return; }
       if (typeof window.JavisSend === "function") window.JavisSend(b.getAttribute("data-reply"));
     });

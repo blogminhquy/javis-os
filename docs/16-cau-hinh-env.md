@@ -9,7 +9,8 @@ Trang này liệt kê các biến môi trường mà Javis OS đọc lúc khởi
 Riêng khi cài bằng **Hostinger Docker Manager**, không cần nhìn thấy toàn bộ danh
 sách nâng cao bên dưới. Compose Hostinger chỉ đưa 3 trường người dùng lên ô
 Environment: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, cộng một
-trường tuỳ chọn `JAVIS_AUTO_UPDATE`. Các biến nội bộ về cổng, state, brain và thư
+trường tuỳ chọn `JAVIS_AUTO_UPDATE` và hai trường để trống, chỉ điền khi cần:
+`JAVIS_REQUIRE_SETUP_CODE`, `JAVIS_RESET_2FA` (xem bảng bên dưới). Các biến nội bộ về cổng, state, brain và thư
 mục làm việc nằm sẵn trong Docker image.
 
 ## Tính năng này là gì
@@ -89,7 +90,7 @@ Chi tiết quan trọng về `JAVIS_HOST`: Javis dùng cơ chế "an toàn mặc
 | `JAVIS_BROWSER_MAX_DOWNLOAD_MB` | Cỡ tối đa một file tải về từ trang Trình duyệt (MB) | `200` | Cần tải file lớn hơn vào brain. |
 | `JAVIS_BROWSER_SEARCH` | Địa chỉ tìm kiếm của ô địa chỉ, `%s` là chỗ điền chữ | Google | Muốn tìm bằng công cụ khác, ví dụ `https://duckduckgo.com/?q=%s`. |
 
-Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Đặt `JAVIS_REQUIRE_LOGIN=0` vẫn yêu cầu đăng nhập từ xa.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Người đó đã có toàn quyền trên Javis, nên máy mới cài, chưa có dữ liệu gì thì chắc nhất là xoá cả dữ liệu (volume) rồi cài lại; máy đã có dữ liệu thì xem lại danh sách tài khoản, kết nối, plugin và việc hẹn giờ. Đặt `JAVIS_REQUIRE_LOGIN=0` vẫn yêu cầu đăng nhập từ xa.
 
 Về tên miền riêng và HTTPS: VPS dùng Caddy nhập tên miền ngay trong **Cài đặt → Chung → Tên miền & SSL** rồi bấm **Bật SSL**. Riêng Hostinger, wizard tạo sẵn biến `DOMAIN_NAME` để sao chép sang Docker Manager rồi Redeploy. Khi truy cập đúng tên miền qua HTTPS, server tự bật cookie Secure nên không cần đặt `JAVIS_SECURE_COOKIE` thủ công. Chi tiết ở [Thương hiệu & tên miền](15-thuong-hieu-ten-mien.md).
 
