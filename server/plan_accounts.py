@@ -296,12 +296,19 @@ def accounts(m: dict, provider: str) -> list:
     return out
 
 
+def _for_whom(m: dict, provider: str, accs: list) -> list:
+    """The accounts of `accs` the person behind the code running now may run on (ai_accounts.py, 2026-12-22). The
+    owner and shared work keep every account of the owner; with no account held by anyone else nothing is asked."""
+    import ai_accounts
+    return ai_accounts.keep(m, provider, accs)
+
+
 def usable(m: dict, provider: str, now: float = None) -> list:
     if plan_ban.paused(provider):
         return []           # 2026-12-09: one account was locked, the card waits for the owner (plan_ban)
-    return [a for a in accounts(m, provider)
-            if a["enabled"] and not model_routing.resting_until(provider, a["id"], now)
-            and signed_in(provider, a["id"])]
+    return _for_whom(m, provider, [a for a in accounts(m, provider)
+                                   if a["enabled"] and not model_routing.resting_until(provider, a["id"], now)
+                                   and signed_in(provider, a["id"])])
 
 
 def has_extra(m: dict, provider: str) -> bool:
@@ -323,8 +330,9 @@ def fallback(m: dict, provider: str):
     refused by the provider again and never reaches a healthy account of the card, such as the owner's main one."""
     lock = plan_ban.locked(provider)
     if lock:
-        return next((a for a in accounts(m, provider) if a["id"] in lock), None)
-    return next((a for a in accounts(m, provider) if a["enabled"] and signed_in(provider, a["id"])), None)
+        return next(iter(_for_whom(m, provider, [a for a in accounts(m, provider) if a["id"] in lock])), None)
+    return next(iter(_for_whom(m, provider, [a for a in accounts(m, provider)
+                                             if a["enabled"] and signed_in(provider, a["id"])])), None)
 
 
 def save(m: dict, provider: str, items: list, removed=None) -> None:
@@ -353,6 +361,8 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
     for gone in gone_ids:
         remove_folder(provider, gone)
         model_routing.clear_rest(provider, gone)
+        import ai_accounts
+        ai_accounts.drop(m, provider, gone)     # its holder entry goes, and the plugin is told (2026-12-22)
     # A locked account the owner turned off or removed no longer holds the card (plan_ban, 2026-12-09).
     plan_ban.forget(provider, [a["id"] for a in clean if not a["enabled"]] + sorted(gone_ids))
 
@@ -466,15 +476,25 @@ def in_use(provider: str) -> bool:
 
 def current(m: dict, provider: str) -> str:
     """The account a run on this provider uses now: MAIN when account 1 runs, when the card has no extra account, or
-    when no account can run (the turn then reports the provider's own error, as before).
+    when no account can run (the turn then reports the provider's own error, as before). For a person who may use none
+    of the card's accounts (ai_accounts.py, 2026-12-22) it raises ai_accounts.NoAccount instead of falling back to
+    account 1, which is the owner's.
 
     `apply` points engines with it and the ChatGPT model list asks the same account (2026-11-23), so the picker always
     shows the models of the account that will answer. Before, the list always came from account 1: with account 1
     (Free) switched off and a Plus account on, the picker offered 3 models while the turns ran on the Plus account."""
-    if not in_use(provider) or not has_extra(m, provider):
+    if not in_use(provider):
         return MAIN
-    acc = pick(m, provider) or fallback(m, provider)
-    return acc["id"] if acc else MAIN
+    if has_extra(m, provider):
+        acc = pick(m, provider) or fallback(m, provider)
+        if acc:
+            return acc["id"]
+    # 2026-12-22: account 1 is the owner's; a person the permission provider does not let use it gets no account at
+    # all (ai_accounts.NoAccount), never account 1 by default.
+    if _for_whom(m, provider, [{"id": MAIN}]):
+        return MAIN
+    import ai_accounts
+    raise ai_accounts.NoAccount(provider)
 
 
 def run_env(m: dict, provider: str) -> tuple:
@@ -519,6 +539,11 @@ def use(engine, provider: str, account_id: str):
     prepare(provider, folder)
     engine.account_provider = provider
     engine.account_id = account_id
+    try:
+        import ai_accounts
+        ai_accounts.note(provider, account_id)     # the account a person's turn ran on, for its usage
+    except Exception:  # noqa: BLE001
+        pass
     kind = KIND[provider]
     if kind == "codex":
         engine.codex_home = str(folder) if folder else None

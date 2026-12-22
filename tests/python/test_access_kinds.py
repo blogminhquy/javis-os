@@ -82,7 +82,9 @@ EVERYTHING = ("reply", "loop", True, True, None)
 
 check("the question version is unchanged", access.QUESTION_VERSION == 1)
 ALL_KINDS = ["inbox", "background", "share", "spend"]   # by name, never access.DECLARED_KINDS itself
-check("the declared kinds are the four new ones", access.DECLARED_KINDS == ("inbox", "background", "share", "spend")
+# "ai_account" (2026-12-22) has its own tests: tests/python/test_ai_accounts.py.
+check("the declared kinds are the four new ones and ai_account",
+      access.DECLARED_KINDS == ("inbox", "background", "share", "spend", "ai_account")
       and set(access.FALLBACKS) == set(access.DECLARED_KINDS))
 
 # 1. No provider

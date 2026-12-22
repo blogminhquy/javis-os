@@ -242,7 +242,9 @@ def usage_for(user_ids=None, days: int = 7) -> dict:
     records one per tool round), `tokens_in`, `tokens_out`, `cost_usd`, `estimated` (true when any of that cost is
     Javis's own estimate from its price table, not a bill), `plan_turns` (calls on a subscription plan: no cost per
     call to the owner, so 0 here) and `unpriced_turns` (API calls of a model missing from the price table, cost
-    unknown). `last_used` is the newest of the account's last usage line in the window and its newest chat. Every
+    unknown). A day also holds `ai_accounts`, {"<card>|<account id>": calls}, when calls ran on an AI account of the
+    Models page that was noted for the turn (ai_accounts.py). `last_used` is the newest of the account's last usage
+    line in the window and its newest chat. Every
     account asked for has an entry, even with no use. `user_ids` None gives every account seen in the window. Days
     follow the configured time zone. Never raises."""
     try:
@@ -280,7 +282,14 @@ def usage_for(user_ids=None, days: int = 7) -> dict:
                 if day < first_day:
                     continue
                 entry = accounts.setdefault(uid, {"days": {}, "total": _empty_day(), "last_used": None})
-                _add(entry["days"].setdefault(day, _empty_day()), rec)
+                bucket = entry["days"].setdefault(day, _empty_day())
+                _add(bucket, rec)
+                ai_key = str(who.get("ai_account") or "")[:200]
+                if ai_key:
+                    # 2026-12-22: calls per AI account of the Models page, "<card>|<account id>" (ai_accounts.py); a
+                    # day with none has no such key.
+                    per = bucket.setdefault("ai_accounts", {})
+                    per[ai_key] = per.get(ai_key, 0) + 1
                 _add(entry["total"], rec)
                 if entry["last_used"] is None or ts > entry["last_used"]:
                     entry["last_used"] = ts
