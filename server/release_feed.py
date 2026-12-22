@@ -31,10 +31,15 @@ release files are answered as static files from Cloudflare's cache, and a press 
 
   - `MANUAL_GAP` is now three seconds: only so that a double click, or the same press from two open tabs, is one
     request. The schedule is untouched.
+  - `MANUAL_MAX` presses per `MANUAL_WINDOW` is the ceiling: no person reaches it, and a page that one day asks with
+    `refresh=1` in a loop (the 2026-12-21 fault was such a loop) stops there, not at one request every three seconds.
   - A manual check adds `?t=<seconds>` to what it asks. Cloudflare keeps a copy of each file at its edge for a while
     after a release (measured 2026-12-22: `cf-cache-status: HIT` on VERSION, no Cache-Control), and that copy would
     answer a press with the release before. A query it has not seen goes to the stored file itself. Scheduled checks
     send no query and keep using the edge copy.
+  - That edge copy must not undo a press. When a check without a query is answered with a VERSION OLDER than the one
+    kept, it asks once more past the edge before believing it: a copy from before the release is dropped, a release
+    that really was withdrawn is still followed.
 
 JAVIS_RELEASE_FEED_URL replaces the address when it is SET, even to "": a stand-in server on 127.0.0.1 in a test, or
 "" for "never ask" (tests/python/_paths.py and tests/run.py set it to "" for every test).
@@ -58,6 +63,8 @@ INTERVAL = 6 * 3600                  # seconds between two scheduled checks
 JITTER = 45 * 60                     # a random 0..JITTER is added to every wait
 RETRY = 30 * 60                      # after a failed check
 MANUAL_GAP = 3                       # the "Check again" button: two presses this close together are one request
+MANUAL_MAX = 20                      # and at most this many presses reach the network ...
+MANUAL_WINDOW = 10 * 60              # ... in this many seconds
 BOOT_GAP = 10 * 60                   # a server that restarts in a loop does not ask on every start
 BOOT_DELAY = (5.0, 60.0)             # seconds after start, random, before the start-up check
 TIMEOUT = 15
@@ -176,7 +183,7 @@ def due(reason: str, now: Optional[float] = None) -> bool:
     if last > now:            # the clock went back: do not wait for a time that is far away now
         last = 0.0
     if reason == "manual":
-        return now - last >= MANUAL_GAP
+        return now - last >= MANUAL_GAP and len(_presses(st, now)) < MANUAL_MAX
     if reason == "boot":
         return now - last >= BOOT_GAP
     try:
@@ -184,6 +191,24 @@ def due(reason: str, now: Optional[float] = None) -> bool:
     except (TypeError, ValueError):
         next_at = 0.0
     return now >= next_at or next_at - now > INTERVAL + JITTER
+
+
+def _presses(st: dict, now: float) -> list:
+    """The times of the manual checks still inside `MANUAL_WINDOW`."""
+    got = st.get("manual_at")
+    return [t for t in (got if isinstance(got, list) else [])
+            if isinstance(t, (int, float)) and 0 <= now - t < MANUAL_WINDOW]
+
+
+def _number(body: bytes) -> str:
+    seen = body.decode("utf-8", "replace").strip()
+    if not VERSION_RE.fullmatch(seen):
+        raise ValueError("VERSION is not a version number")
+    return seen
+
+
+def _older(a: str, b: str) -> bool:
+    return [int(x) for x in a.split(".")] < [int(x) for x in b.split(".")]
 
 
 async def _get(client, name: str, etag: str, fresh: str = ""):
@@ -209,15 +234,20 @@ async def check(reason: str, installed: str = "", names: Iterable[str] = ()) -> 
     st = _load()
     ok = False
     fresh = str(int(now)) if reason == "manual" else ""
+    if fresh:
+        st["manual_at"] = _presses(st, now) + [now]
     try:
         import httpx
         async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
             have = latest()
             code, body, etag = await _get(client, "VERSION", str(st.get("version_etag") or "") if have else "", fresh)
+            seen = _number(body) if code == 200 else ""
+            if seen and have and not fresh and _older(seen, have):
+                # An edge copy from before the release kept here, or a release that was withdrawn: the stored file says.
+                fresh = str(int(now))
+                code, body, etag = await _get(client, "VERSION", str(st.get("version_etag") or ""), fresh)
+                seen = _number(body) if code == 200 else ""
             if code == 200:
-                seen = body.decode("utf-8", "replace").strip()
-                if not VERSION_RE.fullmatch(seen):
-                    raise ValueError("VERSION is not a version number")
                 st["version"], st["version_etag"] = seen, etag
             elif code != 304 or not have:
                 raise ValueError(f"VERSION: HTTP {code}")

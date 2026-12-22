@@ -9,7 +9,8 @@ the rule that replaced it:
   3. Every request sends If-None-Match once a copy is kept, and the copies survive a restart.
   4. The routes of main.py never reach the network, however often they are called.
   5. The "Check again" button asks at once (2026-12-22), past the copy Cloudflare keeps at its edge; only two
-     presses within a few seconds share one request.
+     presses within a few seconds share one request, and a loop of presses stops at a ceiling.
+  6. A scheduled check answered by an edge copy from before a release does not undo what a press saw.
 
 A stand-in server on 127.0.0.1 counts every request. Run: python tests/run.py release_feed
 """
@@ -40,6 +41,8 @@ FILES = {"VERSION": "0.9.0\n", "CHANGELOG.md": changelog("0.9.0"), "CHANGELOG.en
          "ANNOUNCEMENTS.json": '{"announcements": [{"id": "news-1", "title": "First"}]}'}
 SEEN = []          # (name, If-None-Match or "", status, query string or "")
 DOWN = {"on": False}
+SLOW = {"s": 0.0}  # every answer waits this long
+EDGE = {}          # name -> the body an edge cache still holds: it answers a request that carries no query
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -48,10 +51,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, _sep, query = self.path.partition("?")
         name = path.rsplit("/", 1)[-1]
         inm = self.headers.get("If-None-Match") or ""
+        if SLOW["s"]:
+            time.sleep(SLOW["s"])
         if DOWN["on"]:
             SEEN.append((name, inm, 503, query))
             self.send_response(503); self.end_headers(); return
-        body = FILES.get(name)
+        body = FILES.get(name) if query else EDGE.get(name, FILES.get(name))
         if body is None:
             SEEN.append((name, inm, 404, query))
             self.send_response(404); self.end_headers(); return
@@ -110,13 +115,14 @@ ok, rows = run("timer", "0.9.0")
 check("timer inside the interval: no request", not ok and rows == [])
 ok, rows = run("boot", "0.9.0")
 check("a restart right after a check: no request (restart loops)", not ok and rows == [])
-ok, rows = run("manual", "0.9.0")
-check("Check again in the same seconds as a check: no second request", not ok and rows == [])
 st = rf._load()
 wait = st["next_at"] - st["checked_at"]
 check("next check is six hours away plus a random part",
       rf.INTERVAL <= wait <= rf.INTERVAL + rf.JITTER, str(wait))
 check("the random part differs between checks", len({round(rf._wait(rf.INTERVAL), 3) for _ in range(8)}) > 1)
+st["checked_at"] = time.time()                 # a check ended this very second, however slow this machine is
+ok, rows = run("manual", "0.9.0")
+check("Check again in the same seconds as a check: no second request", not ok and rows == [])
 
 # ── 3. Six hours later, nothing new: one conditional request answered 304 ────────────────────
 age(rf.INTERVAL + 60)
@@ -185,6 +191,58 @@ age(rf.INTERVAL + 60)
 ok, rows = run("timer", "0.9.0")
 check("a scheduled check sends no query: it may use the edge copy", names_of(rows) == ["VERSION"] and rows[0][3] == "", str(rows))
 
+# Two presses a few seconds apart must not send the same query, or the second is answered from the edge.
+stamps = []
+for back in (20, 10):
+    age(back)
+    st = rf._load()
+    st["next_at"] = time.time() + 3600
+    real = time.time
+    time.time = lambda b=back: real() - b + 20  # the press happens "20 - back" seconds after the first one
+    try:
+        ok, rows = run("manual", "0.9.0")
+    finally:
+        time.time = real
+    stamps.append(rows[0][3] if rows else "")
+check("two presses ten seconds apart carry different queries", len(set(stamps)) == 2 and all(stamps), str(stamps))
+
+# Two tabs press while a check is still on its way, and the schedule comes due in the same moment: one request.
+SLOW["s"] = 0.4
+age(rf.INTERVAL + 60)
+del SEEN[:]
+
+
+async def together():
+    return await asyncio.gather(rf.check("manual", "0.9.0", NAMES), rf.check("manual", "0.9.0", NAMES),
+                                rf.check("timer", "0.9.0", NAMES))
+
+
+res = asyncio.run(together())
+SLOW["s"] = 0.0
+check("three checks at once make one request", sorted(res) == [False, False, True] and names_of(SEEN) == ["VERSION"],
+      str((res, SEEN)))
+
+# The ceiling: a loop of presses (a page gone wrong) stops, the schedule does not, and the button comes back.
+rf._load()["manual_at"] = []
+asked = 0
+for _ in range(rf.MANUAL_MAX + 5):
+    age(rf.MANUAL_GAP + 1)
+    rf._load()["next_at"] = time.time() + 3600
+    ok, rows = run("manual", "0.9.0")
+    asked += len(rows)
+check("a loop of presses reaches the network MANUAL_MAX times, then stops", asked == rf.MANUAL_MAX, str(asked))
+check("no person reaches the ceiling, and a loop stays far below one request every few seconds",
+      15 <= rf.MANUAL_MAX <= 60 and rf.MANUAL_WINDOW >= 300 and rf.MANUAL_MAX * 86400 / rf.MANUAL_WINDOW <= 5000)
+age(rf.INTERVAL + 60)
+ok, rows = run("timer", "0.9.0")
+check("the schedule is not held back by a spent ceiling", ok and names_of(rows) == ["VERSION"], str(rows))
+st = rf._load()
+st["manual_at"] = [t - rf.MANUAL_WINDOW for t in st["manual_at"]]
+age(rf.MANUAL_GAP + 1)
+ok, rows = run("manual", "0.9.0")
+check("after the window the button asks again", ok and names_of(rows) == ["VERSION"], str(rows))
+rf._load()["manual_at"] = []
+
 # ── 7. The address is down: the kept copy stays, and the retry is not immediate ──────────────
 DOWN["on"] = True
 age(rf.INTERVAL + 60)
@@ -196,6 +254,17 @@ check("after a failure the next try waits about RETRY, not six hours and not zer
       rf.RETRY <= st["next_at"] - st["checked_at"] <= rf.RETRY * 1.4)
 ok, rows = run("timer", "0.9.0")
 check("no hammering while the address is down", rows == [])
+age(rf.MANUAL_GAP + 1)
+st = rf._load()
+st["next_at"] = time.time() + 3600
+ok, rows = run("manual", "0.9.0")
+st = rf._load()
+check("a press while the address is down: one request, the failure is said, the kept release stays",
+      not ok and len(rows) == 1 and rf.error() != "" and rf.latest() == "0.9.3", str(rows))
+check("that failed press is stamped, and the next scheduled try is about RETRY away, not six hours",
+      time.time() - st["checked_at"] < 5 and rf.RETRY <= st["next_at"] - st["checked_at"] <= rf.RETRY * 1.4)
+ok, rows = run("manual", "0.9.0")
+check("pressed again at once while it is down: no request", rows == [])
 DOWN["on"] = False
 
 # ── 8. main.py's routes read the disk only ───────────────────────────────────────────────────
@@ -237,6 +306,30 @@ sett = (ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 press = sett.split('const check = q("updVerCheck");', 1)[1].split("const update = q(", 1)[0]
 check("the button fetches the first page with refresh before it redraws the version",
       "await _clFetchPage(0, true)" in press and press.index("await _clFetchPage(0, true)") < press.index("await loadVersion();"))
+
+# An edge copy from before the release must not undo the press: the scheduled check asks the stored file before it
+# believes an older VERSION.
+EDGE["VERSION"] = "0.9.3\n"
+age(rf.INTERVAL + 60)
+ok, rows = run("timer", "0.9.0")
+check("a scheduled check answered by an older edge copy keeps the newer release",
+      ok and rf.latest() == "0.9.5" and "0.9.5" in (rf.text("CHANGELOG.md") or ""), str((rf.latest(), rows)))
+check("it asked the stored file once, past the edge, and no release file",
+      names_of(rows) == ["VERSION", "VERSION"] and rows[0][3] == "" and rows[1][3].startswith("t="), str(rows))
+check("older means by number, not by text: 0.9.9 is older than 0.9.10",
+      rf._older("0.9.9", "0.9.10") and not rf._older("0.9.10", "0.9.9") and not rf._older("0.9.10", "0.9.10"))
+EDGE.clear()
+age(rf.INTERVAL + 60)
+ok, rows = run("timer", "0.9.0")
+check("with the edge copy gone the scheduled check is one plain request again",
+      names_of(rows) == ["VERSION"] and rows[0][3] == "" and rf.latest() == "0.9.5", str(rows))
+FILES["VERSION"] = "0.9.4\n"                  # the release was withdrawn: the stored file itself says so
+FILES["CHANGELOG.md"] = changelog("0.9.4", "0.9.3", "0.9.2", "0.9.1", "0.9.0")
+age(rf.INTERVAL + 60)
+ok, rows = run("timer", "0.9.0")
+check("a release that really was withdrawn is still followed",
+      ok and rf.latest() == "0.9.4" and names_of(rows)[:2] == ["VERSION", "VERSION"], str((rf.latest(), rows)))
+
 news, _err = asyncio.run(main._load_community_announcements())
 check("the kept ANNOUNCEMENTS.json reaches the news feed", any(x["id"] == "news-1" for x in news))
 check("the release files asked for include the install's translations",
