@@ -6,8 +6,9 @@ owner's Tasks page routes (`/reminders`, `/loops`, `/kanban/*`) to accounts:
 - `GET /me/background`: the account's level ("", "reminder" or "loop") and its own reminders, loops and Kanban jobs,
   every brain (account_background.own_items), each brain named as in the brain list (no folder path).
 - `POST /me/background/cancel` {kind, brain, id}: cancel one of its own items ("reminder", "loop", "task").
-- `POST /me/background/switch` {kind, brain, id, on}: switch one of its own loops on or off, or pause or resume one
-  of its own reminders. Switching on asks the hold check first.
+- `POST /me/background/switch` {kind, brain, id, on}: switch one of its own loops on or off, pause or resume one of
+  its own reminders, or (kind "task", on true, 2026-12-22) let a job handed over to it run once it read it. Switching
+  on asks the hold check first.
 
 Anything that is not its own answers 404, as if it did not exist. The owner answers 400, like the other `/me/*`
 routes: the owner keeps the Tasks page.
@@ -91,10 +92,15 @@ def register(app) -> None:
         if refusal is not None:
             return refusal
         body = await _body(request)
-        if body is None or body.get("kind") not in ("reminder", "loop") or not isinstance(body.get("on"), bool):
+        if body is None or body.get("kind") not in ("reminder", "loop", "task") or not isinstance(body.get("on"), bool):
             return JSONResponse({"ok": False, "error": "bad request"}, status_code=400)
         brain, item = str(body.get("brain") or ""), str(body.get("id") or "")
-        if body["kind"] == "loop":
+        if body["kind"] == "task":
+            # Only a job handed over to it (handover.py), switched on once read; nothing else is a switch.
+            if not body["on"]:
+                return JSONResponse({"ok": False, "error": "bad request"}, status_code=400)
+            res = await account_background.release_task(who.user_id, brain, item)
+        elif body["kind"] == "loop":
             res = await account_background.switch_loop(who.user_id, brain, item, body["on"])
         else:
             res = await account_background.switch_reminder(who.user_id, brain, item, body["on"])

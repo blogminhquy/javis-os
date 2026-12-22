@@ -934,6 +934,34 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   `tests/python/test_account_agents_review.py`, `tests/python/test_business_pack_agents.py` (chạy với gói thật khi
   repo gói nằm cạnh), `tests/js/test_member_agents.js`.
 
+## Bàn giao khi một người bị khoá hay nghỉ (từ 2026-12-22)
+
+Lõi chỉ liệt kê và chuyển; ai nghỉ, ai nhận là việc của plugin. Hai lời gọi, chỉ cho plugin kèm app hay của gói đã
+cài, mỗi lần chuyển một dòng `handover` trong nhật ký bảo mật và một báo trong chuông người nhận (`server/handover.py`):
+
+- `ctx.owned_items(id)`: `{agents, workflows, loops, reminders, tasks, unsupported, errors}`. Cộng sự và quy trình
+  theo kho người tạo (chỉ bản ghi cùng `since` với tài khoản), việc lặp theo khoá `account`, nhắc hẹn theo `user_id`
+  và `user_since`, mọi việc chưa xong trên bảng (không giới hạn số). Việc đang chạy có `pending`: nó chuyển khi dừng.
+  Kho hỏng hay chưa gắn trong tiến trình này nằm ở `errors[kind]`, không giả là rỗng. Hội thoại khách chưa có người
+  nhận riêng trong lõi nên chỉ nêu ở `unsupported: ["inbox_chats"]`.
+- `ctx.hand_over(id, to="", kinds=None)`: `to` rỗng là chủ máy, còn lại phải là tài khoản đang mở. Việc lặp bị tắt,
+  nhắc hẹn bị tạm dừng, mọi kênh báo kết quả (`owner_chat`, `origin_chat`, `chat_id`) bị xoá. Việc trên bảng: việc chờ
+  duyệt giữ nguyên; mọi việc khác thành `blocked` loại `handover` (trạng thái cũ giữ trong `metadata.handover`), dù
+  người nhận là chủ hay tài khoản, để chữ người nghỉ viết không chạy bằng quyền người nhận khi chưa ai đọc. Việc đang
+  chạy được đánh dấu (`handover_to`) và chuyển khi nó dừng (xong, chờ duyệt, hỏi, chạy lại sau lỗi hay sau khởi động).
+  `handover` nằm trong `OWNER_BLOCK_KINDS`: bảng Việc xếp nó vào phần "đang hỏi bạn", nút xoá phần còn lại không xoá
+  được nó. Chủ bấm Chạy, tài khoản gạt công tắc trên thẻ Việc nền (`POST /me/background/switch` kind `task`): việc về
+  lại trạng thái cũ (`task_store.release_handover`).
+- Người nhận là tài khoản: món nằm trong brain nó không mở được, hay vượt mức tối đa (`MAX_LOOPS`, `MAX_REMINDERS`,
+  `MAX_QUEUED_JOBS`), ở lại và được nêu trong `skipped` và `errors`. Chuyển Sub Brain riêng trước thì việc lặp trong đó
+  theo sang được.
+- Kho nhắc hẹn chỉ sửa khi giữ khoá của nó: từ luồng khác thì qua vòng sự kiện, quá giờ thì huỷ hẳn, không áp sau.
+- Sub Brain riêng: `ctx.own_sub_brains().transfer(folder, to, expected_from=None)`. Sub Brain riêng cho chủ nó đọc
+  brain chính, nên người nhận phải được mở brain chính (`access.brain_allowed`) trước. Từ chối khi người nhận đã có
+  một cái dưới cùng brain chính, khi không đọc được ai giữ, khi người giữ đã khác `expected_from`. Một dòng
+  `sub_brain_transfer` ghi người cũ, người nhận và plugin gọi.
+- Chưa làm: xoá tài khoản bị khoá sau 30 ngày. Test: `tests/python/test_handover.py`.
+
 ## Nhật ký thao tác, mức dùng theo người và chủ xem như một người (C10, T9, từ 2026-12-20)
 
 Chat và Sub Brain là của riêng từng người: quản lý và Admin thấy mức dùng và nhật ký thao tác, không thấy nội dung.
@@ -1055,7 +1083,13 @@ Ngày 21/12/2026 Worker sau `git.javisos.com` hết 100.000 yêu cầu một ng�
 - **Route và mã khác chỉ đọc** `release_feed.latest()`, `text()`, `stamp()`: không bao giờ ra mạng. Đừng thêm
   `httpx.get` tới `git.javisos.com` trong một route hay một vòng hỏi của dashboard; cần file mới thì thêm tên vào
   `main._release_feed_names()`.
-- Nút "Kiểm tra lại" xin một lượt sớm (`check("manual")`), cách lần hỏi trước ít nhất `MANUAL_GAP`.
+- Nút "Kiểm tra lại" ở trang Cập nhật (`/changelog?refresh=1`) hỏi NGAY (`check("manual")`). Từ 2026-12-22
+  `MANUAL_GAP` chỉ còn 3 giây, để một cú bấm đúp hay hai tab cùng bấm là
+  một yêu cầu: mốc 10 phút cũ làm nút hiện lại kết quả cũ, không thấy được bản vừa phát hành. Lượt hỏi tay gửi kèm
+  `?t=<giây>` để bản đệm của Cloudflare (đo 2026-12-22: `cf-cache-status: HIT` trên `VERSION`) không trả lời bằng
+  bản trước đó; lượt theo lịch không gửi và vẫn dùng bản đệm. Trần là `MANUAL_MAX` lượt bấm mỗi `MANUAL_WINDOW`
+  (người thật không chạm tới, một vòng lặp gọi `refresh=1` thì dừng ở đó). Lượt theo lịch nhận `VERSION` CŨ HƠN bản
+  đang giữ thì hỏi thêm một lần qua bản đệm rồi mới tin, để bản đệm cũ không xoá kết quả của một lượt bấm.
 - Hệ quả: tin trong `ANNOUNCEMENTS.json` tới máy cùng bản phát hành kế tiếp, không phải trong vài phút.
 - **Test không hỏi máy chủ thật:** `tests/python/_paths.py` và `tests/run.py` đặt `JAVIS_RELEASE_FEED_URL=""`;
   `test_release_feed.py` trỏ biến đó vào máy giả trên 127.0.0.1.
