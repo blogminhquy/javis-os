@@ -329,6 +329,10 @@
     draw();
   }
 
+  // The account picks its language on the rail (console.js memberLang): redraw in place, so the page does not keep the
+  // words of the language it was drawn in until the next visit.
+  if (root.addEventListener) root.addEventListener("javis:i18n", function () { if (page && page.isConnected) draw(); });
+
   root.JavisMemberAccount = {
     render: render,
     // Another feature's row on this page (D7's "Arrange menu"): {id, html: () => inner HTML, onClick: (button) => {}}.
