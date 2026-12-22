@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.786.0] - 2026-12-22
+### Thêm mới
+- **Mục Nhân viên có ổ khoá trong nhóm Hệ thống.** Bấm vào mở một trang giới thiệu ngắn: khi Javis Business chưa ra mắt thì có nút Báo tôi khi ra mắt, Javis báo một lần vào chuông khi Store có gói này; khi đã có thì nút Nâng cấp mở trang của gói. Chỉ chủ máy thấy mục này.
+- **Plugin mở khoá được một mục.** Plugin đi kèm Javis hoặc thuộc gói đã cài ghi `unlocks: staff` trong `menu` của `plugin.yaml`; mục của nó đứng đúng chỗ mục có ổ khoá, và ổ khoá biến mất.
+
 ## [0.785.0] - 2026-12-22
 ### Cải thiện
 - **Trang Link chia sẻ thành trang Chia sẻ, nằm trong nhóm Làm việc.** Mọi thứ đã chia cho người khác ở một chỗ. Mỗi dòng ghi chia cho ai (link công khai ghi "Ai có link") và thu hồi ngay trên dòng.

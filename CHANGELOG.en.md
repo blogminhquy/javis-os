@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.786.0] - 2026-12-22
+### Added
+- **A locked Staff item in the System group.** It opens a short intro page: before Javis Business is out, a Tell me when it is out button, and Javis rings the bell once when the Store lists it; after that, an Upgrade button opens the pack's page. Only the owner sees this item.
+- **A plugin can unlock an item.** A plugin that ships with Javis or comes in an installed pack writes `unlocks: staff` in the `menu` of its `plugin.yaml`; its item takes the locked item's place and the lock is gone.
+
 ## [0.785.0] - 2026-12-22
 ### Improved
 - **The Share links page is now the Sharing page, in the Work group.** Everything shared with other people sits in one place. Each row says whom it is shared with (a public link says "Anyone with the link") and can be revoked right there.
