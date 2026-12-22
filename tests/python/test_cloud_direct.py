@@ -185,6 +185,19 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         await self.turn("once more")
         self.assertIn("resume", self.calls()[2]["argv"])
 
+    async def test_an_administrator_environment_can_go_on(self):
+        self.pick["env_ref"] = "sandbox"
+        self.plan(dict(stderr="Error: Sign in with ChatGPT\n", code=1), dict(thread=A, answer="one"),
+                  dict(thread=A, stderr="Error: app-server stream disconnected\n", code=1), dict(thread=A, answer="two"))
+        exe = str(self.home / "codex")
+        with patch("cloud_policy.verified", return_value=(exe, "--env", "sandbox", "me")):
+            self.assertEqual((await self.turn("no login"))["error"], "login")
+            self.assertEqual((await self.turn("a"))["status"], "completed")
+            self.assertEqual((await self.turn("b"))["error"], "connection")
+            self.assertEqual((await self.turn("c"))["status"], "completed")
+        self.assertIn("resume", self.calls()[3]["argv"])
+        self.assertEqual([call["text"] for call in self.calls()], ["no login", "a", "b", "c"])
+
     async def test_a_late_refusal_is_not_shown_as_an_answer(self):
         self.plan(dict(thread=A, stderr="Error: app-server stream disconnected\n", code=1),
                   dict(thread=A, answer="JAVIS_NO_PROJECT"))

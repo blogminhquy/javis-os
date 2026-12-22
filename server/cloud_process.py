@@ -193,7 +193,8 @@ async def execute(db, pick, run, prompt, publish):
         elif state in ("failed", "unknown") and parser.problem:
             error = codex.explain(parser.problem)
             detail = codex.clean(parser.problem)[:300] if error == "failed" else ""
-            state = "failed" if parser.failed or not parser.remote or error != "connection" else "unknown"
+            # `accept` lets only direct and old setup chats go on after "unknown", so an administrator's chat gets this.
+            state = "failed"
         return state, text
 
     async def remember_branch(branch):
@@ -289,8 +290,8 @@ async def execute(db, pick, run, prompt, publish):
                    **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
         # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
         # not certain the chat stays with its thread, so that one request never runs twice.
-        if not reached and (direct and status == "failed" or provider == "openai-oauth" and status == "canceled"
-                            and not pick["env_ref"].startswith("ui:")) \
+        if not reached and provider == "openai-oauth" and status in ("failed", "canceled") \
+                and not pick["env_ref"].startswith("ui:") \
                 or direct and status == "failed" and (ended or refused):
             await asyncio.to_thread(db.unlock, rid, refused)
         await publish(dict(type="turn_done", session_id=db.sid))
