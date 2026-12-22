@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.789.1] - 2026-12-23
+### Bảo mật
+- **Trên Claude Code, Grok Build và Antigravity, việc ở mức Chỉ đọc và Tự làm giữ đúng phạm vi.** Chúng làm việc với file trong các bộ não của Javis, thư mục làm việc của việc đó và file bạn gửi trong chat; việc được giao lệnh máy, hay việc của Grok Build và Antigravity trong thư mục riêng, thì như cũ. Cần file ở chỗ khác thì chép vào bộ não, hoặc đặt việc ở mức Toàn quyền. Mức Toàn quyền giữ nguyên.
+- **Ảnh từ trang ngoài mà Javis chưa biết hiện thành nút bấm để tải.** Bấm một lần, ảnh của trang đó tự hiện trên máy này. Ảnh trong bộ não và từ các dịch vụ lớn vẫn hiện ngay.
+- **Khi có nhiều nơi cùng thử sai mật khẩu, Javis tạm chỉ nhận đăng nhập từ mạng mà chủ máy từng đăng nhập** và báo cho bạn một lần. Ai đang đăng nhập sẵn thì không bị ảnh hưởng.
+- **Các lệnh GitHub xếp việc, soát, chạy lại CI chỉ nhận từ khung chat của chính bạn.** Việc nền vẫn xem được trạng thái.
+- **Chữ trong email, trang web, tin khách được coi là dữ liệu để đọc.** Trong đó có câu bảo Javis làm gì thì Javis báo lại cho bạn thay vì làm theo.
+
 ## [0.789.0] - 2026-12-23
 ### Thêm mới
 - **Chọn Trên cloud một lần là dùng được.** Với Codex, bấm gửi là chạy trên cloud ngay, không còn bước kết nối và kiểm tra. Javis nhớ lựa chọn cho lần sau.
