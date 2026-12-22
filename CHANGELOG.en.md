@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.788.1] - 2026-12-23
+### Fixed
+- **Pressing "Check again" on the Update page shows a new release right away.** If Javis had checked by itself in the ten minutes before, the button used to ask nothing and show the old answer, so a release just published did not appear however often it was pressed. Every press now really asks.
+- **A check started by the button no longer gets an older copy from the release server's cache.** The scheduled check every six hours is unchanged.
+
 ## [0.788.0] - 2026-12-23
 ### Added
 - **Hand over when a person leaves.** The Javis Business pack can see what that person holds (partners, workflows, loops, reminders, board jobs) and move it to someone else or to the owner. Loops are switched off, reminders paused, and board jobs wait for the receiver to read them before they run. An own Sub Brain can move to another person too.

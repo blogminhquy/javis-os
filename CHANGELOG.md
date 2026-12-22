@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.788.1] - 2026-12-23
+### Sửa lỗi
+- **Bấm "Kiểm tra lại" ở trang Cập nhật là thấy bản mới ngay.** Trước đây, nếu Javis vừa tự kiểm tra trong 10 phút trước đó thì nút không hỏi lại mà hiện kết quả cũ, nên bản vừa phát hành không hiện ra dù bấm bao nhiêu lần. Giờ mỗi lần bấm là một lần hỏi thật.
+- **Lần hỏi bằng nút không còn nhận nhầm bản cũ từ bộ nhớ đệm của máy chủ phát hành.** Lịch tự kiểm tra 6 tiếng một lần giữ nguyên.
+
 ## [0.788.0] - 2026-12-23
 ### Thêm mới
 - **Bàn giao khi một người nghỉ.** Gói Javis Business xem được người đó đang giữ gì (cộng sự, quy trình, việc lặp, nhắc hẹn, việc trên bảng) và chuyển cho người khác hay cho chủ máy. Việc lặp được tắt, nhắc hẹn tạm dừng, việc trên bảng chờ người nhận đọc rồi mới chạy. Sub Brain riêng cũng chuyển được sang người khác.
