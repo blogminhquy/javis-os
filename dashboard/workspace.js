@@ -332,8 +332,10 @@
   // vài chục trợ lý, vẽ hết một lượt là một cột cuộn dài dằng dặc mà chín phần mười số hàng
   // chẳng ai nhìn tới.
   var TRANG = 20;
-  // A confirm() answered faster than this was answered by the browser, not by a person (see doiAuto).
+  // A confirm() answered faster than this was answered by the browser, not by a person (see doiAuto). Measured on
+  // the clock that never steps back, so a time sync while the question is open does not read as "at once".
   var CONFIRM_SHOWN_MS = 100;
+  function steadyNow() { var p = window.performance; return p && p.now ? p.now() : Date.now(); }
   var S = { loai: "agent", q: "", nhom: "", thu: docThu(), agents: [], workflows: [], chon: { agent: null, workflow: null },
             el: null, tienDo: {}, sessionCuaPhien: {}, tabPhai: "lichsu",
             // T0 nhóm chat team: trạng thái Cộng hưởng theo slug, và các dòng đang chờ server trả lời.
@@ -425,7 +427,13 @@
   // 2026-12-22: several of these reads can be out at once (one per change, one per page build), and they do not
   // always come back in the order they left. Two rules keep an old answer from undoing what the page shows:
   // an answer older than the one on screen is dropped, and a switch the server has just confirmed (`S.rsKept`,
-  // see afterToggle) is put back over any answer that was asked no later than that confirmation.
+  // see afterToggle) is put back over any answer that was asked no later than that confirmation. The read that the
+  // save itself starts counts as "no later": it can be answered from a copy taken before the save. The server raises
+  // `config_version` on every change of an assistant, so a read holding a higher one than the save answered has seen
+  // something newer than that save, and is believed.
+  function readIsNewer(read, saved) {
+    return !!saved.agent_key && read.agent_key === saved.agent_key && Number(read.config_version) > Number(saved.config_version);
+  }
   function takeResonance(seq, j) {
     if (seq < S.rsShown) return false;
     var next = resonanceMap(j, S.rs);
@@ -433,7 +441,7 @@
     Object.keys(S.rsKept).forEach(function (slug) {
       var kept = S.rsKept[slug];
       if (seq > kept.asked) delete S.rsKept[slug];
-      else if (next[slug]) next[slug] = Object.assign({}, next[slug], kept.row);
+      else if (next[slug] && !readIsNewer(next[slug], kept.row)) next[slug] = Object.assign({}, next[slug], kept.row);
     });
     S.rsShown = seq; S.rs = next;
     return true;
@@ -602,11 +610,11 @@
     if (!RA || !row || S.rsSaving[slug]) return false;
     // Turning Auto on gives full access (2026-11-14), so it is confirmed like turning off with open goals.
     var question = wantOn ? (RA.onConfirmText ? RA.onConfirmText(row) : "") : RA.offConfirmText(row);
-    var askedAt = Date.now();
+    var askedAt = steadyNow();
     if (question && !window.confirm(question)) {
       // 2026-12-22: a browser that no longer shows this page's dialogs answers "no" by itself, at once. Nobody
       // answers a question that fast, so this says why nothing changed. Before, the switch just stayed put.
-      if (Date.now() - askedAt < CONFIRM_SHOWN_MS) S.tagNote = { loi: true, msg: t("resonance.t0_confirm_blocked") };
+      if (steadyNow() - askedAt < CONFIRM_SHOWN_MS) S.tagNote = { loi: true, msg: t("resonance.t0_confirm_blocked") };
       drawAutoState();
       return false;
     }
@@ -631,7 +639,8 @@
     var saved = sameList === false ? null : savedAutoState(result);
     if (saved && S.rs[slug]) {
       S.rs[slug] = Object.assign({}, S.rs[slug], saved);
-      S.rsKept[slug] = { asked: S.rsAsked, row: saved };
+      // Kept over older reads only when something was saved: a refusal changed nothing a read could have missed.
+      if (result.ok) S.rsKept[slug] = { asked: S.rsAsked, row: saved };
     }
     S.tagNote = result && result.ok ? null
       : { loi: true, msg: t("resonance.t0_failed", { error: (result && result.error) || "" }) };

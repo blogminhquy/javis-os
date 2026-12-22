@@ -17,8 +17,13 @@ function check(name, cond, extra) {
 }
 function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
 
+// `reloadOnChange`: answer the change event the way the open page does, with a list read that leaves BEFORE the
+// caller of toggleAgent gets its result (the page's listener only does this while the page is shown).
+let reloadOnChange = false, clock = 1000000;
 global.window = { t: function (k) { return k; }, ic: function () { return ""; }, addEventListener: function () {},
-  removeEventListener: function () {}, dispatchEvent: function () {}, matchMedia: function () { return { matches: false }; },
+  removeEventListener: function () {}, performance: { now: function () { return clock; } },
+  dispatchEvent: function (e) { if (reloadOnChange && e.type === "javis:resonance-agents-changed") window.JavisWorkspace.loadResonance(); },
+  matchMedia: function () { return { matches: false }; },
   JavisSessions: { brain: function () { return brainNow; } }, confirm: function () { return true; } };
 global.CustomEvent = function (type) { this.type = type; };
 global.document = { getElementById: function () { return null; }, createElement: function () {
@@ -184,10 +189,63 @@ function isOn(slug) { return /ws-rs-toggle"[^>]* checked/.test(RA.rowToggleHtml(
     return !S.rs.a && isOn("b");
   })());
 
+  // ───────────── the read that the save itself starts ─────────────
+  const savedOn = { agent_key: "ag_a", slug: "a", status: "active", enabled: true, config_version: 4 };
+  fresh([row("a", false)]);
+  reloadOnChange = true;
+  save = { status: 200, body: { ok: true, agent: savedOn } };
+  W.setAuto("a", true);
+  await tick();
+  check("the save's own read left before the page took the save's answer", reads.length === 1 && S.rsKept.a && S.rsKept.a.asked === 1);
+  reads[0].answer({ agents: [row("a", false)] });      // answered from a copy taken before the save (same version)
+  await tick();
+  check("that read answers with a copy older than the save: the switch stays on", isOn("a"));
+  W.takeResonance(1, { agents: [row("a", false, { config_version: 4 })] });
+  check("only a HIGHER version is newer than the save: at the same version the saved state stands", isOn("a"));
+  fresh([row("a", false)]);
+  W.setAuto("a", true);
+  await tick();
+  reads[0].answer({ agents: [row("a", false, { config_version: 5 })] });   // someone else switched it off right after
+  await tick();
+  check("that read holds a newer version than the save answered: the read is believed", !isOn("a") && S.rs.a.config_version === 5);
+  fresh([row("a", false)]);
+  W.setAuto("a", true);
+  await tick();
+  reads[0].answer({ agents: [row("a", false, { agent_key: "ag_other", config_version: 9 })] });
+  await tick();
+  check("a higher version of ANOTHER registration says nothing about this save: the switch stays on", isOn("a"));
+  fresh([row("a", false)]);
+  save = { status: 409, body: { ok: false, error: "x", agent: { agent_key: "ag_a", slug: "a", status: "missing", enabled: true, config_version: 4 } } };
+  W.setAuto("a", true);
+  await tick();
+  check("a refusal is shown at once but not kept over reads", S.rs.a.status === "missing" && !S.rsKept.a);
+  reads[0].answer({ agents: [row("a", true, { config_version: 4 })] });
+  await tick();
+  check("so the read after a refusal is what the card shows", S.rs.a.status === "active" && isOn("a"));
+  reloadOnChange = false;
+
+  // ───────────── the page was built again while the save was out ─────────────
+  function anything() {
+    const p = new Proxy(function () {}, {
+      get: function (t, k) { return k === Symbol.toPrimitive ? function () { return ""; } : k === "length" ? 0
+        : k === "classList" ? { add: function () {}, remove: function () {}, toggle: function () {}, contains: function () { return false; } } : p; },
+      set: function () { return true; }, apply: function () { return p; } });
+    return p;
+  }
+  fresh([row("a", false)]);
+  save = { status: 200, body: { ok: true, agent: savedOn } };
+  W.setAuto("a", true);
+  try { W.render(anything(), {}); } catch (e) { /* the fake page cannot be drawn to the end; the build counter moved first */ }
+  try { W.roi(); } catch (e) { /* leaving the page again, same fake */ }
+  S.el = null;
+  S.rs = { a: row("a", false) };   // the rows of the new build
+  await tick();
+  check("the page was built again while the save was out: the answer frees the switch and leaves the new rows alone",
+        S.rs.a.enabled === false && !S.rsSaving.a && !S.rsKept.a, JSON.stringify(S.rs.a));
+
   // ───────────── the browser answers the question by itself ─────────────
   const realNow = Date.now;
-  let clock = 1000000;
-  Date.now = function () { return clock; };
+  Date.now = function () { return 5; };   // the wall clock is not what is measured: it may step back
   fresh([row("a", false)]);
   window.confirm = function () { return false; };            // no dialog is shown: "no" at once
   check("the question is refused at once: nothing is sent", W.setAuto("a", true) === false && saves.length === 0 && !S.rsSaving.a);
