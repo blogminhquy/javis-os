@@ -108,6 +108,7 @@ function stopCurrent() {
       body: JSON.stringify({ session_id: sid }),
     }).catch(() => {});
   }
+  window.JavisExecution?.stopped();
   hideActivity();
   // Nhớ lượt vừa dừng: turn_done của nó có thể về SAU khi lượt mới đã chạy (xem _luotDaDung).
   if (sid && turns[sid] && turns[sid].running && turns[sid].id) _luotDaDung[sid] = turns[sid].id;
@@ -1285,6 +1286,9 @@ function handleMessage(data) {
         spoke: !!old.spoke,
         running: true,
       };
+      // A Cloud turn runs for a long time without this page: keep its steps and its clock (cloud-execution.js adds the
+      // steps that were missed).
+      if (job.cloud) Object.assign(turns[sid], { buoc: old.buoc, buocEl: old.buocEl, since: Date.now() - (job.elapsed || 0) * 1000 });
       setSessionRunning(sid, true);
     });
     // Typed messages the old socket may have swallowed go out again now (the server drops a copy it already has).
@@ -2138,7 +2142,7 @@ function sendMessage(text, opts) {
   // so it says nothing about a call being on.
   const cloudRefusal = atts.length ? "context" : _tuGiong || handsFree ? "voice"
     : _slash.type !== "passthrough" ? "command" : "";
-  if (queuedSid && turns[queuedSid]?.running && window.JavisExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
+  if (queuedSid && (turns[queuedSid]?.running || window.JavisExecution?.stopping()) && window.JavisExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
         if (ready && savedSessionId === queuedSid && !chatInput.value && !_tinChoLuot &&
             !handsFree) {
           _tinChoLuot = text; _tinChoOpts = null;
@@ -3532,7 +3536,7 @@ function showActivity(html) {
     activityEl.innerHTML =
       '<div class="act-bubble"><span class="act-dots"><i></i><i></i><i></i></span>' +
       '<span class="act-text"></span><span class="act-time"></span></div>';
-    activityT0 = Date.now();
+    activityT0 = turns[savedSessionId]?.since || Date.now();   // a Cloud turn may be older than this page
     activityTimer = setInterval(() => {
       if (!activityEl) return;
       const s = Math.floor((Date.now() - activityT0) / 1000);
@@ -3549,7 +3553,7 @@ function showActivity(html) {
 // nay GIU lai du buoc va song qua F5. Luot khong goi cong cu nao thi khong dung khoi nao.
 function veKhoiBuoc(t, dangChay) {
   if (!t || !window.JavisSteps || !window.JavisSteps.tomTat(t.buoc).hien) return null;
-  const moi = !t.buocEl;
+  const moi = !t.buocEl?.isConnected;
   t.buocEl = window.JavisSteps.ve(t.buocEl, t.buoc, dangChay);
   if (moi) { chatAppend(t.buocEl); scrollBottom(); }
   return t.buocEl;
@@ -3575,6 +3579,22 @@ function redrawRunningTurn() {
   else chatAppend(activityEl);   // keep the chip under the bubble
   scrollBottom();
 }
+// The steps of a running Cloud turn that this page did not see, from the stored events (cloud-execution.js).
+function drawMissedSteps(sid, events) {
+  const t = turns[sid];
+  if (!t || !t.running || !window.JavisSteps) return;
+  let now = "";
+  events.forEach(ev => {
+    const step = ev.type === "progress" ? { ...ev, type: "thinking" } : ev;
+    if (!["thinking", "tool_call", "tool_result"].includes(step.type)) return;
+    t.buoc = window.JavisSteps.nhan(t.buoc, step);
+    if (step.type !== "tool_result") now = window.JavisSteps.nhanDong(step);
+  });
+  if (!now || sid !== savedSessionId) return;
+  veKhoiBuoc(t, true);
+  showActivity(escapeHtml(now));
+}
+window.JavisCloudSteps = drawMissedSteps;
 function setProcessing(s) { isProcessing = s; sendBtn.disabled = s || sendBtn.dataset.wsLock === "1"; }
 // workspace.js calls this after changing its lock, so send ends up disabled for the right reason.
 window.JavisSyncActiveUI = syncActiveUI;

@@ -35,8 +35,14 @@ if step.get("thread"):
     if not step.get("untaken"):
         out(type="turn.started")
 if step.get("hang"):
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    def asked(*_):
+        if step.get("angry"):
+            print("Error: app-server disconnected: gone", file=sys.stderr)
+        if not step.get("deaf"):
+            sys.exit(1)
+    signal.signal(signal.SIGINT, asked)
     print("{}", flush=True)
+    open(os.environ["CODEX_HOME"] + "/ready", "w").close()
     time.sleep(20)
 for event in step.get("events", []):
     out(**event)
@@ -70,6 +76,8 @@ class Direct(unittest.IsolatedAsyncioTestCase):
             patch("cloud_policy.profile", return_value={"PATH": os.environ["PATH"], "CODEX_HOME": str(self.home)}),
             patch("cloud_policy.recheck_submission"),
             patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"),
+            patch("cloud_process.RECOVER_WAIT", 0.05),
+            patch("cloud_runner.RESUME_DELAY", 0),
         ):
             ctx.start()
             self.addCleanup(ctx.stop)
@@ -154,7 +162,7 @@ class Direct(unittest.IsolatedAsyncioTestCase):
                    "    1: mutation outcome unknown; do not automatically retry: %s\n")
         for n, (stderr, extra) in enumerate(((wrapped % "gRPC request timed out", dict(untaken=True)),
                                              (wrapped % "status 503", dict(untaken=True)),
-                                             ("", {}), ("", dict(untaken=True)),
+                                             ("", dict(untaken=True)),
                                              ("Error: app-server stream disconnected: Sign in again\n", {}))):
             with self.subTest(n):
                 (self.home / "calls.jsonl").unlink(missing_ok=True)
@@ -201,9 +209,9 @@ class Direct(unittest.IsolatedAsyncioTestCase):
     async def test_a_late_refusal_is_not_shown_as_an_answer(self):
         self.plan(dict(thread=A, stderr="Error: app-server stream disconnected\n", code=1),
                   dict(thread=A, answer="JAVIS_NO_PROJECT"))
-        self.assertEqual((await self.turn("go"))["error"], "connection")
-        self.assertEqual((await self.turn("continue"))["error"], "noProject")
-        self.assertEqual(self.chat(), ["go", "continue"])
+        self.assertEqual((await self.turn("go"))["error"], "noProject")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertEqual(self.chat(), ["go"])
         self.assertFalse(self.db.get()["locked_at"])
 
     async def test_a_thread_that_could_not_be_stored_is_kept(self):
@@ -248,20 +256,125 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.db.confirmed(A))
         self.assertFalse(self.db.confirmed(B))
 
-    async def test_lost_connection_or_restart_can_go_on(self):
-        self.plan(dict(thread=A, stderr="Error: app-server stream disconnected: gone\n", code=1),
-                  dict(thread=A, answer="here is the result"))
-        self.assertEqual((await self.turn("long job"))["status"], "unknown")
+    LOST = dict(stderr="Error: app-server stream disconnected: gone\n", code=1)
+    BUSY = dict(stderr="Error: thread 1 already has an active turn\n", code=1)
+
+    def frames(self, kind):
+        return [c.args[0] for c in self.sent.await_args_list if c.args[0]["type"] == kind]
+
+    async def test_a_lost_connection_brings_the_answer_anyway(self):
+        """The thread works on alone. Javis asks again until it is free, and the chat gets the answer of that turn."""
+        self.plan(dict(thread=A, code=1), self.BUSY, self.LOST,
+                  dict(thread=A, answer="here is the result\n\nJAVIS_BRANCH: codex/fix"))
+        with patch("cloud_results.track") as track:
+            run = await self.turn("long job")
+        self.assertEqual(run["status"], "completed")
+        self.assertEqual(self.chat(), ["long job", "here is the result"])
+        self.assertEqual(track.call_args.args[2], "codex/fix")
+        asked = self.calls()[1:]
+        self.assertEqual({c["text"] for c in asked}, {cloud_codex.RECOVER})
+        self.assertTrue(all("resume" in c["argv"] and A in c["argv"] for c in asked))
+        waiting = [f["event"]["payload"] for f in self.frames("execution") if f["event"]["type"] == "status"]
+        self.assertIn({"status": "running", "recovering": True, "stopping": False}, waiting)
+        self.assertEqual(cloud_process._slots._value, 6)
+
+    async def test_questions_that_cost_quota_are_few(self):
+        self.plan(*[dict(thread=A, **self.LOST)] * 9)
+        run = await self.turn("long job")
+        self.assertEqual((run["status"], run["error"]), ("unknown", "connection"))
+        self.assertEqual(len(self.calls()), 1 + cloud_process.ASKS)
         self.assertTrue(self.db.get()["locked_at"])
-        self.assertEqual((await self.turn("continue"))["status"], "completed")
-        self.assertIn("resume", self.calls()[1]["argv"])
+
+    async def test_a_message_that_may_not_have_arrived_is_not_asked_about(self):
+        self.plan(dict(thread=A, untaken=True, **self.LOST))
+        run = await self.turn("go")
+        self.assertEqual((run["status"], run["error"]), ("unknown", "unconfirmed"))
+        self.assertEqual(len(self.calls()), 1)
+
+    async def test_restart_fetches_the_answer(self):
+        self.plan(dict(thread=A, answer="one"), dict(thread=A, answer="two"))
+        await self.turn("first")
         b = self.db.get()
-        self.db.accept(b, b["revision"], "interrupted by an update")
-        cs.recover(self.store)
-        self.assertEqual(self.db.recent()["status"], "unknown")
-        self.assertEqual(self.db.accept(b, b["revision"], "continue 2")["remote_id"], A)
+        run = self.db.accept(b, b["revision"], "second", prompt="second")
+        self.db.record(run["run_id"], "turn", {}, status="running")
+        rung = AsyncMock()
+        with patch("cloud_runner.turn_over", rung):
+            await cloud_runner.resume(self.store, self.sent)
+            self.assertTrue(cloud_runner.running(self.db.sid))
+            await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual(self.db.recent()["status"], "completed")
+        self.assertEqual(self.chat(), ["first", "one", "second", "two"])
+        self.assertEqual(self.calls()[1]["text"], cloud_codex.RECOVER)
+        self.assertEqual(rung.await_args.args[:6], (self.db.sid, "brain", run["run_id"], "second", "completed", "two"))
+
+    async def test_restart_leaves_the_rest_to_the_owner(self):
+        self.plan(dict(thread=A, answer="one"))
+        await self.turn("first")
+        b = self.db.get()
+        self.db.accept(b, b["revision"], "never confirmed")
+        await cloud_runner.resume(self.store, self.sent)
+        self.assertFalse(cloud_runner.running(self.db.sid))
+        self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("unknown", "unconfirmed"))
+        run = self.db.accept(b, b["revision"], "continue")
+        self.assertEqual(run["remote_id"], A)
         with self.assertRaisesRegex(cs.Conflict, "preparing"):
             self.db.accept(b, b["revision"], "too soon")
+        # The process died between the answer and the last status: nothing to fetch.
+        self.db.record(run["run_id"], "turn", {}, status="running")
+        await cloud_runner.resume(self.store, self.sent)
+        self.assertEqual(self.db.recent()["status"], "completed")
+        self.assertEqual(len(self.calls()), 1)
+
+    async def test_a_shutdown_keeps_the_turn_for_the_next_start(self):
+        self.plan(dict(thread=A, hang=True))
+        b = self.db.select(self.pick, 0)
+        task = cloud_runner.start_remote(self.db, b, self.db.accept(b, 1, "x", prompt="x"), "x", self.sent)
+        await self.until(lambda: self.db.confirmed(A))
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(self.db.recent()["status"], "running")
+        self.assertEqual(self.frames("turn_done"), [])
+        self.assertEqual(cs.recover(self.store), [self.db.recent()["run_id"]])
+
+    async def test_steps_name_the_work(self):
+        def item(kind, **fields):
+            return dict(type="item." + kind, item=fields)
+
+        shell = dict(id="1", type="command_execution", command="bash -lc 'npm test'", aggregated_output="PRIVATE LOG")
+        self.plan(dict(thread=A, answer="ok", events=[
+            item("completed", id="0", type="agent_message", phase="commentary", text="I will run the tests first."),
+            item("started", **shell), item("completed", **shell),
+            item("completed", id="2", type="file_change", changes=[dict(path="src/app.py", kind="update")]),
+            item("completed", id="3", type="mcp_tool_call", server="docs", tool="lookup", arguments={"query": "login"}),
+            item("started", id="4", type="command_execution", command="curl -H 'Authorization: Bearer sk-abcdefghijklmnop'"),
+        ]))
+        await self.turn("go")
+        self.assertEqual([(f["tool"], f["detail"]) for f in self.frames("tool_call")][:3],
+                         [("command_execution", "npm test"), ("apply_patch", "src/app.py"), ("lookup", "login")])
+        self.assertEqual(len(self.frames("tool_call")), 4)
+        self.assertEqual(len(self.frames("tool_result")), 3)
+        self.assertEqual([f["content"] for f in self.frames("thinking")], ["I will run the tests first."])
+        everything = str(self.sent.await_args_list)
+        self.assertNotIn("PRIVATE LOG", everything)
+        self.assertNotIn("sk-abcdefghijklmnop", everything)
+
+    async def test_a_chat_in_line_says_so(self):
+        full = asyncio.Semaphore(1)
+        await full.acquire()
+        self.plan(dict(thread=A, answer="ok"))
+        with patch("cloud_process._slots", full):
+            turn = asyncio.create_task(self.turn("go"))
+            await self.until(lambda: self.frames("execution"))
+            full.release()
+            self.assertEqual((await turn)["status"], "completed")
+        self.assertEqual(self.frames("execution")[0]["event"]["payload"], {"status": "preparing", "queued": True})
+
+    async def until(self, ready):
+        for _ in range(200):
+            if ready():
+                return
+            await asyncio.sleep(0.03)
+        self.fail("timeout")
 
     @unittest.skipIf(os.name == "nt", "needs SIGINT")
     async def test_stop(self):
@@ -278,7 +391,37 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(cloud_runner.stop(self.db.sid))
         await asyncio.wait_for(task, 10)
         self.assertEqual(self.db.recent()["status"], "canceled")
+        said = [f["event"]["payload"] for f in self.frames("execution") if f["event"]["type"] == "status"]
+        self.assertEqual([s.get("stopping", False) for s in said][-2:], [True, False])
         self.assertEqual((await self.turn("next"))["status"], "completed")
+
+    @unittest.skipIf(os.name == "nt", "needs SIGINT")
+    async def test_stop_without_the_word_of_the_thread(self):
+        """The CLI ignores the request, or ends with an error: Javis does not claim that the work stopped."""
+        for how in (dict(deaf=True), dict(angry=True)):
+            self.plan(dict(thread=A, hang=True, **how), dict(thread=A, answer="ok"))
+            b = self.db.get()
+            b = b if b.get("locked_at") else self.db.select(self.pick, 0)
+            run = self.db.accept(b, b["revision"], str(how), prompt="x")
+            with patch("cloud_process.STOP_LIMIT", 0.3):
+                task = cloud_runner.start_remote(self.db, b, run, "x", self.sent)
+                await self.until(lambda: (self.home / "ready").exists())
+                (self.home / "ready").unlink()
+                self.assertTrue(cloud_runner.stop(self.db.sid))
+                await asyncio.wait_for(task, 10)
+            self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("unknown", "stopUnsure"))
+        self.assertEqual((await self.turn("next"))["status"], "completed")
+
+    async def test_stop_while_waiting_for_a_lost_answer(self):
+        self.plan(dict(thread=A, **self.LOST))
+        with patch("cloud_process.RECOVER_WAIT", 30):
+            b = self.db.select(self.pick, 0)
+            task = cloud_runner.start_remote(self.db, b, self.db.accept(b, 1, "x", prompt="x"), "x", self.sent)
+            await self.until(lambda: "recovering" in str(self.frames("execution")))
+            self.assertTrue(cloud_runner.stop(self.db.sid))
+            await asyncio.wait_for(task, 5)
+        self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("unknown", "stopUnsure"))
+        self.assertEqual(len(self.calls()), 1)
 
     @unittest.skipIf(os.name == "nt", "needs SIGINT")
     async def test_stop_before_the_turn_was_sent(self):

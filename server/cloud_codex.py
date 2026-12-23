@@ -40,6 +40,7 @@ def context(cwd, origin=""):
         raise Conflict("repo") from None
 
 
+STEPS = ("command_execution", "file_change", "mcp_tool_call", "web_search", "tool_call", "collab_tool_call")
 BRANCH = re.compile(r"(?m)^[ \t]*`?JAVIS_BRANCH:[ \t]*`?([^\s`]{1,200})`?[ \t]*$")
 # What the CLI says when it cannot run, in the owner's terms. First match wins. Texts: codex-rs/exec 0.179.0.
 PROBLEMS = (
@@ -74,6 +75,31 @@ def opening(pick, prompt):
         "The request:\n\n" + prompt)
 
 
+# Sent after the connection to a thread was lost, once the thread is free again. The CLI cannot attach to a running turn
+# or read an old answer, so asking is the only way to get the answer into the chat.
+RECOVER = (
+    "The connection was lost while you worked on my last request, so I never saw your answer. If the request is done, "
+    "change nothing and repeat your final answer to it in full, word for word, with its last line. If the work stopped "
+    "before it was done, finish it now and then answer. Do not mention this message.")
+
+
+def tool_name(item):
+    """The names a local Codex turn uses, so the chat shows the same labels."""
+    kind = item["type"]
+    if kind == "file_change":
+        return "apply_patch"
+    if kind == "collab_tool_call":
+        return "invoke_subagent"
+    return clean(item.get("tool") or kind)[:80]
+
+
+def step(item):
+    """One line that says what the step works on: the command, the file, the search. Never its output."""
+    import tool_label
+    shown = {k: item[k] for k in ("command", "changes", "query", "arguments") if item.get(k)}
+    return clean(tool_label.chi_tiet({"item": shown}))[:240]
+
+
 def command(binary, flag, env, model, remote):
     args = [binary, "exec"]
     if remote:
@@ -101,6 +127,8 @@ class Codex:
         # was sent. begun: the provider confirmed the turn. worked: it said or did something.
         self.opened = self.begun = self.worked = False
         self.problem = ""
+        self.lost = False  # stderr ended with an error: the CLI gave up, whatever the thread does
+        self.steps = set()  # steps already shown when they started
 
     def diagnostic(self, text):
         """stderr of the CLI. It also prints a standing warning about approvals before an ordinary turn, so only the
@@ -109,6 +137,7 @@ class Codex:
             self.approval = True
         errors = re.findall(r"(?m)^Error: (.+)$", text)
         if errors:
+            self.lost = True
             # The first line can be general advice. The reason is then in the list of causes under it.
             causes = re.findall(r"(?m)^\s+(?:\d+: )?(\S.*)$", text.partition("\nCaused by:")[2])
             self.problem = " ".join([errors[-1], *causes[:6]])
@@ -172,16 +201,23 @@ class Codex:
                         if self.final and self.final != text:
                             events.append(("progress", {"content": self.final}))
                         self.final = text
-                elif tool in ("command_execution", "file_change", "mcp_tool_call", "todo_list", "web_search"):
-                    data = {"tool": tool, "phase": kind}
-                    if tool == "file_change":
-                        data["files"] = [clean(f.get("path", ""))[:240] for f in (item.get("changes") or [])[:30]
-                                         if isinstance(f, dict)]
-                    if tool == "todo_list":
-                        safe = [{"text": clean(i.get("text", ""))[:300], "completed": i.get("completed") is True}
-                                for i in (item.get("items") or [])[:32] if isinstance(i, dict)]
-                        data.update(turn_plan.fields({"item": {"type": tool, "items": safe}}))
-                    events.append(("tool_call", data))
+                elif tool == "todo_list":
+                    safe = [{"text": clean(i.get("text", ""))[:300], "completed": i.get("completed") is True}
+                            for i in (item.get("items") or [])[:32] if isinstance(i, dict)]
+                    events.append(("tool_call", {"tool": tool, "phase": kind,
+                                                 **turn_plan.fields({"item": {"type": tool, "items": safe}})}))
+                elif tool in STEPS:
+                    # A step shows once, when it is first heard of. A file change only reports its end.
+                    key = str(item.get("id") or "")
+                    if not key or key not in self.steps:
+                        self.steps.add(key)
+                        data = {"tool": tool_name(item), "phase": kind, "detail": step(item)}
+                        if tool == "file_change":
+                            data["files"] = [clean(f.get("path", ""))[:240] for f in (item.get("changes") or [])[:30]
+                                             if isinstance(f, dict)]
+                        events.append(("tool_call", data))
+                    if kind == "item.completed":
+                        events.append(("tool_result", {}))
         return events
 
     def result(self, code):
@@ -197,7 +233,8 @@ class Codex:
             return "failed", ""
         return "unknown", ""
 
-    def refusal(self):
-        """The first turn answered with one of the two fixed codes of `opening`."""
-        words = self.final.strip().strip("`.").upper()
-        return {"JAVIS_NO_PROJECT": "noProject", "JAVIS_NO_BRANCH": "noBranch"}.get(words, "")
+
+def refusal(text):
+    """An answer that is one of the two fixed codes of `opening`."""
+    words = text.strip().strip("`.").upper()
+    return {"JAVIS_NO_PROJECT": "noProject", "JAVIS_NO_BRANCH": "noBranch"}.get(words, "")

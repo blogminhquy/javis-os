@@ -83,9 +83,42 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   await ui.reconnect();
   assert.ok(!ui.unstoppable() && redrawn === 1);
 
+  // What the line says while the turn goes on, also after the page read the turn again.
+  const says = async (payload, key) => {
+    ui.event({session_id:"s",event:{sid:"s",run_id:"G",seq:++state.run.last_seq,type:"status",payload}});
+    assert.equal(note.textContent, "execution." + key);
+    await ui.reconnect();
+    assert.equal(note.textContent, "execution." + key);
+  };
+  await says({status:"running", recovering:true}, "recovering");
+  await says({status:"running"}, "running");
+  assert.equal(ui.stopping(), false);
+  // Stop: said at once, and a message sent before the turn has really ended waits for it instead of coming back.
+  ui.stopped();
+  assert.equal(note.textContent, "execution.stopping");
+  assert.ok(ui.stopping());
+  assert.ok(queue("after the stop"));
+  state.run = {run_id:"G", status:"canceled", last_seq:state.run.last_seq + 1};
+  await ui.done("s");
+  assert.deepEqual(delivered.pop(), ["after the stop", true]);
+  assert.equal(ui.stopping(), false);
+
+  // A page that comes back gets the steps it missed, once.
+  const steps = [];
+  page.JavisCloudSteps = (id, events) => steps.push(...events.map(e => [id, e.type, e.detail || ""]));
+  state.run = {run_id:"H", status:"running", last_seq:3};
+  state.events = [{sid:"s",run_id:"H",seq:1,type:"status",payload:{status:"running"}},
+    {sid:"s",run_id:"H",seq:2,type:"tool_call",payload:{tool:"command_execution",detail:"npm test"}}];
+  await ui.reconnect();
+  await ui.reconnect();
+  assert.deepEqual(steps.filter(s => s[1] === "tool_call"), [["s", "tool_call", "npm test"]]);
+  state.events = [];
+  state.run = {run_id:"G2", status:"running", last_seq:1};
+  await ui.reconnect();
+
   // The reason of a failed turn is still there after the turn is read again.
-  ui.event({session_id:"s",event:{sid:"s",run_id:"G",seq:2,type:"status",payload:{status:"failed",error:"failed",detail:"why"}}});
-  state.run = {run_id:"G", status:"failed", error:"failed", last_seq:2};
+  ui.event({session_id:"s",event:{sid:"s",run_id:"G2",seq:2,type:"status",payload:{status:"failed",error:"failed",detail:"why"}}});
+  state.run = {run_id:"G2", status:"failed", error:"failed", last_seq:2};
   await ui.reconnect();
   assert.equal(note.textContent, "execution.failed why");
 

@@ -6551,6 +6551,7 @@ select.bp-parent { cursor: pointer; }
   .cp-under:has(#executionProject:not([hidden])) .mb-chip { padding: 0 3px; }
 }
 @media (pointer: coarse) {
+  #executionNote a, #executionNote button { display: inline-flex; align-items: center; min-height: 44px; }
   #executionPlace, #executionProject { min-height: 44px; }
   .hud-voice:has(#executionProject) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
 }

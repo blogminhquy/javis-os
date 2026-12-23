@@ -73,7 +73,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         finished = asyncio.Event()
         started = asyncio.Event()
 
-        async def worker(*args):
+        async def worker(*args, **_):
             started.set()
             await finished.wait()
 
@@ -88,7 +88,8 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await ws
             self.assertTrue(cloud_runner.running("session"))
-            self.assertEqual(cloud_runner.snapshot(), [{"session_id":"session", "text":"", "cloud":True}])
+            self.assertEqual(cloud_runner.snapshot(),
+                             [{"session_id": "session", "text": "", "cloud": True, "elapsed": 0}])
             finished.set()
             await asyncio.sleep(0)
             self.assertFalse(cloud_runner.running("session"))

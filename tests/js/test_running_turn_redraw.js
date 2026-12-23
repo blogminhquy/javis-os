@@ -117,4 +117,24 @@ function makeCtx(turnState, opts = {}) {
   assert.ok(a > 0 && b > a, "hello must call redrawRunningTurn() after baoDutMang(false)");
 }
 
+// 8. A Cloud turn that ran on while the page was away: its missed steps and the latest one in the chip.
+{
+  const steps = [], t = { text: "", bubble: null, running: true };
+  const { ctx, shown } = makeCtx(t);
+  ctx.window.JavisSteps = { nhan: (st, ev) => [...(st || []), ev.type], nhanDong: ev => ev.detail || ev.content };
+  ctx.escapeHtml = x => x.replace("<", "&lt;");
+  ctx.veKhoiBuoc = turn => steps.push(turn.buoc.length);
+  vm.runInContext(fn("drawMissedSteps"), ctx);
+  ctx.drawMissedSteps("s1", [{ type: "status" }, { type: "progress", content: "I read the code" },
+    { type: "tool_call", detail: "npm test <x" }, { type: "tool_result" }]);
+  assert.deepEqual(t.buoc, ["thinking", "tool_call", "tool_result"]);
+  assert.deepEqual(shown, ["npm test &lt;x"]);
+  assert.deepEqual(steps, [3]);
+  ctx.drawMissedSteps("s1", [{ type: "status" }]);
+  ctx.drawMissedSteps("other", [{ type: "tool_call", detail: "x" }]);
+  t.running = false;
+  ctx.drawMissedSteps("s1", [{ type: "tool_call", detail: "x" }]);
+  assert.equal(shown.length, 1);
+}
+
 console.log("OK - running turn redrawn after reconnect");
