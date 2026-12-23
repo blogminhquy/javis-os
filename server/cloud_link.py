@@ -102,7 +102,7 @@ def variables(store, repo, base):
 # One small object per event: names and paths, never file contents. jq and curl are part of Claude's cloud image.
 _REPORT = (
     "{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,"
-    "said:(.prompt//\"\"|tostring|.[:600]),"
+    "said:(.prompt//\"\"|tostring|.[:3000]),"
     "input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,"
     "pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),"
     "text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),"

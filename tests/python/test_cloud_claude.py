@@ -286,6 +286,68 @@ class Turns(Chat):
         self.assertEqual(self.said(), ["one", "Done."])
         self.assertEqual((len(self.fired), self.queued()), (1, []))
 
+    async def test_restart_after_an_answer_that_was_not_ours(self):
+        """Once with another answer in the chat, once while Javis still waited whether something follows."""
+        for follows in (True, False):
+            with self.subTest(follows=follows):
+                task = self.send(f"start {follows}")
+                await self.waiting()
+                await self.hook("UserPromptSubmit", f"a{follows}", said=f"start {follows}")
+                await self.hook("Stop", f"a{follows}", text="Done.")
+                await task
+                task = self.send(f"two {follows}")
+                await self.waiting()
+                await self.hook("Stop", f"page{follows}", text="For the page.")
+                if follows:
+                    await self.hook("UserPromptSubmit", "mine", said=f"two {follows}")
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                cloud_watch._sessions.clear()
+                await cloud_runner.resume(self.store, self.publish)
+                self.assertEqual(cloud_runner.running(self.db.sid), follows)
+                if follows:
+                    await self.until(lambda: cloud_watch._sessions)
+                    await self.hook("Stop", "mine", text="For two.")
+                    await asyncio.gather(*cloud_runner._tasks)
+                self.assertEqual(self.last(), ("completed", None))
+                self.assertEqual(self.said()[-1], "For two." if follows else "For the page.")
+
+    async def test_answers_that_arrive_while_a_turn_closes(self):
+        await self.first()
+        task = self.send("two")
+        await self.waiting()
+        for text in ("a", "b"):  # Without a break between them, so the second is still unread.
+            await cloud_watch.receive(self.store, REPO, dict(session=SID, event="UserPromptSubmit", prompt="p" + text, said="two"))
+            await cloud_watch.receive(self.store, REPO, dict(session=SID, event="Stop", prompt="p" + text, text=text))
+        await task
+        self.assertEqual(self.said()[2:], ["two", "b", "a"])
+
+    async def test_a_short_message_is_not_found_inside_another_prompt(self):
+        await self.first()
+        task = self.send("ok")
+        await self.waiting()
+        await self.hook("UserPromptSubmit", "bg", said="the token job is ok")
+        await self.hook("Stop", "bg", text="From the background.")
+        await self.hook("UserPromptSubmit", "mine", said="ok\n")
+        await self.hook("Stop", "mine", text="Fine.")
+        await task
+        self.assertEqual(self.said()[2:], ["ok", "From the background.", "Fine."])
+
+    async def test_an_answer_that_could_not_be_saved_is_taken_when_sent_again(self):
+        await self.first()
+        with patch.object(self.store, "append_message", side_effect=OSError), self.assertRaises(OSError):
+            await self.hook("Stop", "bg", text="Later.")
+        await self.hook("Stop", "bg", text="Later.")
+        self.assertEqual(self.said()[-1], "Later.")
+
+    async def test_a_permission_refused_on_the_page_of_claude(self):
+        task = self.send("one")
+        await self.waiting()
+        await self.hook("Notification", kind="permission_prompt")
+        await task
+        await self.hook("Interrupt")
+        self.assertEqual(self.last(), ("canceled", None))
+
     async def test_restart_while_the_session_was_being_opened(self):
         b = self.db.select(self.pick, 0)
         run = self.db.accept(b, b["revision"], "one", prompt="one")
@@ -336,6 +398,16 @@ class Stopping(Chat):
         self.assertFalse((await self.hook("PreToolUse", tool="Bash"))["continue"])
         self.assertFalse((await self.hook("PostToolBatch"))["continue"])
         # What the owner types on the page of Claude after that runs.
+        self.assertEqual(await self.hook("UserPromptSubmit", "p2"), {})
+
+    async def test_a_turn_that_ends_takes_the_stop_with_it(self):
+        task = self.send("one")
+        await self.waiting()
+        cloud_runner.stop(self.db.sid)
+        with patch("cloud_watch.STOP_LIMIT", 0.05):
+            await task
+        await self.hook("Stop", text="Done before the stop.")
+        self.assertEqual(self.said()[-1], "Done before the stop.")
         self.assertEqual(await self.hook("UserPromptSubmit", "p2"), {})
 
     async def test_stop_before_anything_was_sent(self):

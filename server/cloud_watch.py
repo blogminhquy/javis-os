@@ -73,22 +73,27 @@ class Watch:
     def __init__(self, remote, repo, stop, text, alone, extra):
         self.session, self.stop = _session(remote, repo), stop
         self.text, self.alone, self.extra = _plain(text)[:200], alone, extra
-        self.mine = ""
+        self.mine, self.held = "", None
         self.events = asyncio.Queue()
         self.session.watch, self.session.halt = self, False
 
-    def close(self):
+    async def close(self, cut):
+        """Claude was told that these answers arrived, so none may get lost. `cut`: Javis is shutting down."""
         if self.session.watch is self:
             self.session.watch = None
+        rest = [ending(self.events.get_nowait()) for _ in range(self.events.qsize())]
+        for end in [self.held, *rest]:
+            if end and end[3]:
+                await self.extra(end[3], cut and end is self.held)
 
     def ours(self, event):
-        if event["event"] == "UserPromptSubmit" and self.text and self.text in _plain(event["said"]):
+        if event["event"] == "UserPromptSubmit" and self.text and _plain(event["said"])[:200] == self.text:
             self.mine = event["prompt"]
         return self.alone or bool(self.mine) and event["prompt"] == self.mine
 
     async def follow(self, emit, begun):
         """(status, error, detail, answer) of the turn."""
-        held, since, heard, asked = None, 0.0, time.monotonic(), None
+        since, heard, asked = 0.0, time.monotonic(), None
         while True:
             try:
                 event = await asyncio.wait_for(self.events.get(), TICK)
@@ -97,8 +102,9 @@ class Watch:
                 if self.stop.asked.is_set() and asked is None:
                     asked = now
                 quiet = now - (heard if asked is None else max(heard, asked))
-                if held:
+                if self.held:
                     if now - since >= SETTLE:
+                        held, self.held = self.held, None
                         return held
                 elif asked is not None:
                     if quiet >= STOP_LIMIT:
@@ -109,10 +115,10 @@ class Watch:
                 continue
             heard = time.monotonic()
             ours = self.ours(event)
-            if held and not event["agent"]:  # Helpers may still be at work, which says nothing about the next prompt.
+            if self.held and not event["agent"]:  # Helpers at work say nothing about the next prompt.
+                held, self.held = self.held, None
                 if held[3]:
                     await self.extra(held[3])  # The turn before ours had an answer of its own.
-                held = None
             if not begun and event["event"] not in ENDINGS:
                 begun = True
                 await emit("status", {"status": "running"}, status="running")
@@ -120,7 +126,7 @@ class Watch:
             if over and ours:
                 return over
             if over:
-                held, since = over, heard
+                self.held, since = over, heard
 
     async def take(self, event, emit):
         name, main = event["event"], not event["agent"]
@@ -134,12 +140,13 @@ class Watch:
             await emit("tool_result", {})
         elif name == "Notification" and event["kind"] == "permission_prompt":
             return "needs_input", None, "", ""
-        elif main and name in ENDINGS:
-            return ending(event)
-        return None
+        return ending(event)
 
 
 def ending(event):
+    """(status, error, detail, answer) when this call ends a turn, else None."""
+    if event["agent"] or event["event"] not in ENDINGS:
+        return None
     if event["event"] == "Interrupt":
         return "canceled", None, "", ""
     if event["event"] == "StopFailure":
@@ -184,11 +191,11 @@ async def receive(store, repo, data):
     can_halt = name in ("UserPromptSubmit", "PreToolUse", "PostToolBatch")
     if prompt and prompt in session.halted:
         return _halt(name) if can_halt else {}  # A call that was on its way when the turn ended.
-    if main and name in ENDINGS:
-        end = (name, event["text"])
-        if prompt and session.heard.get(prompt) == end:
-            return {}  # Sent again, because our reply got lost.
-        _keep(session.heard, prompt, end)
+    end = main and name in ENDINGS and (name, event["text"])
+    if end and prompt and session.heard.get(prompt) == end:
+        return {}  # Sent again, because our reply got lost.
+    if end:
+        session.halt = False
     watch = session.watch
     event["halted"] = can_halt and (watch.stop.asked.is_set() if watch else session.halt)
     if event["halted"] and main:
@@ -196,8 +203,10 @@ async def receive(store, repo, data):
         session.halt = False
     if watch:
         watch.events.put_nowait(event)
-    elif main and name == "Stop":
+    elif end:
         await _late(store, repo, event)
+    if end:
+        _keep(session.heard, prompt, end)  # After it was kept, so that a failure lets the session send it again.
     if event["halted"]:
         return _halt(name)
     if name == "PreToolUse" and main and event["tool"] in ASKS:
@@ -220,13 +229,14 @@ def _run(store, repo, remote):
 async def _late(store, repo, event):
     """An answer nobody waited for: Javis had given up, work in the background came back, or the owner typed on the page
     of Claude."""
-    from cloud_runner import extra_answer
+    from cloud_runner import extra_answer, settle
     run = await asyncio.to_thread(_run, store, repo, event["session"])
-    status, _, _, text = ending(event)
-    if not run or status != "completed":
-        return
+    status, error, detail, text = ending(event)
     try:
-        await extra_answer(store, run, text, publish)
+        if run and text:
+            await extra_answer(store, run, text, publish)
+        elif run and run["status"] == "needs_input":
+            await settle(store, run, status, error, detail, publish)
     except Conflict as exc:
         logging.getLogger(__name__).info("Late Claude answer not kept (%s)", exc)
 
@@ -237,10 +247,10 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
     """Send the message and wait for the answer. `send(remote)` queues it into an existing session with the CLI, `sent`
     is called once Claude has it. Returns what `follow` returns."""
     from cloud_runner import extra_answer
-    remote, watch, sure, repo = run["remote_id"], None, True, pick["full_name"]
+    remote, watch, sure, cut, repo = run["remote_id"], None, True, False, pick["full_name"]
 
-    async def extra(text):
-        await extra_answer(db.store, dict(run, brain=db.brain), text, publish, ring=False)
+    async def extra(text, final=False):
+        await extra_answer(db.store, dict(run, brain=db.brain), text, publish, ring=False, final=final)
 
     try:
         if remote:
@@ -266,9 +276,12 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
         sent(remote)
         status, error, detail, answer = await watch.follow(emit, resumed)
         return status, "claudeUnsure" if error == "noReport" and not sure else error, detail, answer
+    except asyncio.CancelledError:
+        cut = True
+        raise
     finally:
         if watch:
-            watch.close()
+            await watch.close(cut)
 
 
 async def queue(process, binary, env, cwd, remote, prompt):
