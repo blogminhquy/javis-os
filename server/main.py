@@ -12,6 +12,7 @@ port_guard.claim_port()
 import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ người dùng
 import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0.219.0)
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
+import brain_wall   # the brains are closed to each other for coworkers and background work (2026-12-23)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
 import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
 import own_sub_brain  # the own Sub Brain of an account: opened and written without a grant (D11, 2026-12-18)
@@ -12415,7 +12416,8 @@ def _list_brains_sync() -> dict:
                 main = None
             out.append({"name": p.name, "label": brain_label.display(p), "path": str(p), "notes": notes,
                         "notes_capped": notes >= _BRAINS_MD_CAP,
-                        "is_default": is_default, "parent": main.name if main is not None else ""})
+                        "is_default": is_default, "parent": main.name if main is not None else "",
+                        "shared": brain_wall.shared(p)})      # may coworkers of the other brains read it
     except Exception as e:
         return {"dir": str(base), "brains": [], "error": str(e)}
     # Counts of brains that are gone are dropped, so the memory never outgrows the list of brains.
@@ -12427,7 +12429,7 @@ def _list_brains_sync() -> dict:
         order = (cfgmod.read_settings() or {}).get(brain_order.SETTINGS_KEY) or []
     except Exception:
         order = []
-    return {"dir": str(base), "brains": brain_order.sort(out, order)}
+    return {"dir": str(base), "brains": brain_order.sort(out, order), "wall": brain_wall.level(default_resolved)}
 
 
 @app.get("/brains")
@@ -12580,29 +12582,58 @@ async def new_brain(name: str = Form(...), parent: str = Form("")):
     return {"ok": True, "name": safe, "path": str(root), "parent": parent_folder}
 
 
+def _managed_brain_root(brain: str):
+    """The folder of a brain Javis manages, from "brain", "path:<folder>" or a folder name in BRAINS_DIR. None when there is
+    no such brain."""
+    b = (brain or "").strip()
+    if b == "brain" or not b:
+        root = _default_brain_dir()
+    else:
+        root = Path(b[5:] if b.startswith("path:") else str(Path(BRAINS_DIR) / _safe_brain_name(b)))
+    try:
+        root = root.resolve()
+        base = Path(BRAINS_DIR).resolve()
+    except OSError:
+        return None
+    return root if root != base and base in root.parents and root.is_dir() else None
+
+
+def _no_such_brain():
+    return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại hoặc nằm ngoài phạm vi quản lý",
+                                                             "Brain does not exist or is outside the managed area")},
+                        status_code=404)
+
+
+@app.post("/brains/share")
+async def brain_set_shared(brain: str = Form(...), on: str = Form("")):
+    """Let coworkers and background work of the other brains read this one, or close it again (brain_wall.py). Reading only,
+    and off for every brain until the owner turns it on."""
+    root = _managed_brain_root(brain)
+    if root is None:
+        return _no_such_brain()
+    want = on.strip().lower() in ("1", "true", "on")
+    if want and await asyncio.to_thread(own_sub_brain.claimed_by_name, root.name):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Bộ não riêng của một tài khoản thì không cho đọc chung được.",
+                                                                 "An account's own brain cannot be opened to others.")},
+                            status_code=409)
+    try:
+        now = await asyncio.to_thread(brain_wall.set_shared, root, want)
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return {"ok": True, "folder": root.name, "path": str(root), "shared": now}
+
+
 @app.post("/brains/label")
 async def brain_set_label(brain: str = Form(...), label: str = Form("")):
     """Đổi TÊN HIỂN THỊ của một brain (0.219.0). Thư mục KHÔNG đổi, nên mọi địa chỉ dựng trên nó (lựa chọn đã lưu, bot,
     nhắc việc, vòng lặp, việc Kanban, phiên chat, sao lưu git, link `/brains/<thư mục>/...` trong note và chat) vẫn đúng.
     Áp dụng được cả cho Brain mặc định. `brain`: "brain", "path:<thư mục>" hoặc tên thư mục trong BRAINS_DIR. `label`
     rỗng hoặc trùng tên thư mục = bỏ tên riêng, quay về tên thư mục."""
-    b = (brain or "").strip()
-    if b == "brain" or not b:
-        root = _default_brain_dir()
-    else:
-        raw = b[5:] if b.startswith("path:") else str(Path(BRAINS_DIR) / _safe_brain_name(b))
-        root = Path(raw)
-    try:
-        root = root.resolve()
-        base = Path(BRAINS_DIR).resolve()
-    except OSError:
-        return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại", "Brain does not exist")}, status_code=404)
-    if root == base or base not in root.parents or not root.is_dir():
-        return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại hoặc nằm ngoài phạm vi quản lý",
-                                                                 "Brain does not exist or is outside the managed area")},
-                            status_code=404)
+    root = _managed_brain_root(brain)
+    if root is None:
+        return _no_such_brain()
     ten = brain_label.clean(label)
-    trung = brain_label.taken_by(base, ten, except_root=root) if ten else None
+    trung = brain_label.taken_by(Path(BRAINS_DIR).resolve(), ten, except_root=root) if ten else None
     if trung:
         return JSONResponse({"ok": False, "error": localefmt.chu(f"Đã có brain tên \"{ten}\" (thư mục {trung})",
                                                                  f"A brain named \"{ten}\" already exists (folder {trung})")},
@@ -17607,6 +17638,7 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             + (_agent_procedure_block(brain, aslug, surface, agent_key, session_created_at, skill_served) if surface else "")
             + localefmt.reply_text("\nLàm việc trong vault. Tập trung hoàn thành nhiệm vụ, trả kết quả rõ ràng, ngắn gọn.",
                             "\nWork in the vault. Complete the assignment and report clearly and concisely.")
+            + brain_wall.prompt_note(_brain_root(brain))
         )
         if surface != "dm":
             sysprompt += lang_mod.khoi_ngon_ngu(_background_lang_decision())
@@ -18781,8 +18813,9 @@ async def run_workflow(slug: str = Query(...), brain: str = Query("brain"), inpu
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     async def gen():
-        async for ev in execute_workflow(brain, slug, input):
-            yield sse(ev)
+        with brain_wall.coworker(_brain_root(brain)):     # no turn stands behind this run: its steps are coworkers' work
+            async for ev in execute_workflow(brain, slug, input):
+                yield sse(ev)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -28828,8 +28861,10 @@ async def _chat_socket(ws):
             trang Cộng sự là chạy quy trình không bao giờ kết thúc trong im lặng."""
             ws = _SendProxy(conv_sid, runtime_trace)
             _trace_token = context_runtime.bind_trace(runtime_trace)
-            _luot_token = turn_context.bind(identity.stamp_turn(
-                turn_context.make("dashboard", chat_id=conv_sid, la_chu=_principal.is_owner), _principal, brain))
+            _wf_turn = identity.stamp_turn(
+                turn_context.make("dashboard", chat_id=conv_sid, la_chu=_principal.is_owner), _principal, brain)
+            _wf_turn["coworker"] = slug     # its steps are coworkers of this brain (brain_wall.py)
+            _luot_token = turn_context.bind(_wf_turn)
 
             async def emit(frame):
                 await ws.send_text(json.dumps(frame, ensure_ascii=False))
@@ -33737,6 +33772,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         # doc tools read it from the turn (chatbot_doc_tools.turn_chat_id).
         import chatbot_grounding
         chatbot_grounding.add_turn_scopes(_luot, meta)
+    if agent:
+        _luot["coworker"] = str(agent.get("slug") or "")      # held to its own brain (brain_wall.py)
     # ĐA PHIÊN: định tuyến theo chat_id → ngữ cảnh của mỗi tài khoản tách biệt.
     chat_id = str((meta or {}).get("chat_id") or "default")
     if bot:
@@ -40344,6 +40381,7 @@ def _team_engine_for(team, agent_key, role):
             ambient["job"] = str(req["once_key"])
         if root and "brain" not in ambient:
             ambient["brain"] = str(root)   # E4a: usage lines of a team step name the team's brain
+        ambient["coworker"] = str(agent_key or role)      # also when the owner's chat started the team (brain_wall.py)
         ambient["execution"] = turn_context.execution_metadata({
             "team_id": req.get("team_id"), "task_id": req.get("task_id"), "step_id": req.get("step_id"),
             "turn_id": req.get("turn_id"), "attempt": req.get("attempt"), "job_revision": req.get("job_revision"),

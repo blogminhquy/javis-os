@@ -140,4 +140,20 @@ check("an account gets no create, upload, folder, export, rename, star, delete o
   assert.ok(ui.includes('fetch((await isMember()) ? "/me/brains" : "/brains")'), "its list is its own route");
   assert.ok(ui.includes("defOpt.hidden = defOpt.disabled = !granted;"), "Brain Default only when granted");
 });
+// 2026-12-23: brains are closed to each other for coworkers (server/brain_wall.py); the owner opens one here.
+check("the rename form carries the switch that opens a brain to the others' coworkers", () => {
+  const src = read("brain-picker.js"), ui = read("brains-ui.js");
+  assert.ok(src.includes('data-in="share"') && src.includes("+ shareHtml(x) +"));
+  assert.ok(src.includes(".managed; }).length < 2) return \"\";"), "not shown while Javis has one brain");
+  assert.ok(src.includes('=== "share") { setShared(e.target); return; }'), "takes effect at once, without Save");
+  assert.ok(src.includes("var openTag = x.shared && !isMember() ?"), "a brain that is open says so in its row");
+  assert.ok(ui.includes('post("/brains/share", { brain: value, on: on ? "1" : "" })'));
+  assert.ok(ui.includes('opt.dataset.shared = b.shared ? "1" : "";'));
+  assert.ok(/window\.JavisBrains = \{[^}]*share/.test(ui));
+  const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
+  for (const k of ["share", "share_hint", "share_soft", "share_failed", "shared", "rename_share"].map((x) => "bpick." + x)) {
+    assert.ok(vi[k] && en[k], k);
+    assert.ok(!/[\u2013\u2014]/.test(vi[k] + en[k]), k);
+  }
+});
 if (process.exitCode) process.exit(process.exitCode);

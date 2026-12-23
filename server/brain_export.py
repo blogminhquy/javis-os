@@ -388,8 +388,9 @@ def _off_reminders(root: Path) -> int:
 # Keys of Javis/brain.json an imported brain never keeps (2026-12-18). `account` makes a Sub Brain an account's own
 # (own_sub_brain.py) and `parent` hangs it under a main brain (sub_brain.py). An account can read its own brain.json, so a
 # zip it hands the owner must not make it the owner of a brain, or put a brain under a main brain it then reads. The
-# brain comes in as a main brain of the owner; making it a Sub Brain again is the owner's own step.
-IMPORT_DROPPED_KEYS = ("account", "parent")
+# brain comes in as a main brain of the owner; making it a Sub Brain again is the owner's own step. `shared` opens a brain
+# to the coworkers of the others (brain_wall.py): the owner of THIS Javis decides that.
+IMPORT_DROPPED_KEYS = ("account", "parent", "shared")
 
 
 def _drop_structure_keys(root: Path) -> list:

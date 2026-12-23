@@ -1,0 +1,290 @@
+"""Brains are closed to each other for coworkers and background work (server/brain_wall.py, 2026-12-23).
+
+    python tests/run.py brain_wall
+
+A coworker's chat runs a coding engine at Full access, and every brain is a folder next to the others, so a coworker of
+one brain could read, search and change another. Two layers close that: what a call names (the Claude Code hook, Javis's
+own terminal), and on Linux the kernel (brain_wall_exec.py). The kernel part of this file runs only where Landlock is
+there; it says so when it is skipped.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+_TMP = Path(tempfile.mkdtemp(prefix="javis-wall-")).resolve()
+STATE, BRAINS = _TMP / "data" / "state", _TMP / "b" / "brains"
+HOME, TEMP = _TMP / "home", _TMP / "tmp"
+for d in (STATE, BRAINS, HOME, TEMP):
+    d.mkdir(parents=True)
+os.environ["JAVIS_STATE_DIR"] = str(STATE)
+os.environ["BRAINS_DIR"] = str(BRAINS)
+os.environ.pop("JAVIS_BRAIN_WALL", None)
+
+A, B, C = BRAINS / "Brain Default", BRAINS / "Brain", BRAINS / "Shop Notes"
+for b in (A, B, C):
+    (b / "notes").mkdir(parents=True)
+    (b / "notes" / "x.md").write_text(f"private words of {b.name}", encoding="utf-8")
+(STATE / "conversations.db").write_text("every chat", encoding="utf-8")
+
+import brain_export  # noqa: E402
+import brain_label  # noqa: E402
+import brain_wall as bw  # noqa: E402
+import claude_brain_wall as cw  # noqa: E402
+import sub_brain  # noqa: E402
+import turn_context  # noqa: E402
+
+_fails = []
+
+
+def check(name, cond, extra=None):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond or extra is None else f"  [{extra}]"))
+    if not cond:
+        _fails.append(name)
+
+
+def turn(kenh="dashboard", brain=A, **keys):
+    t = turn_context.make(kenh, la_chu=kenh == "dashboard")
+    t["brain"] = f"path:{brain}"
+    t.update(keys)
+    return t
+
+
+class bound:
+    def __init__(self, t):
+        self.t = t
+
+    def __enter__(self):
+        self.tok = turn_context.bind(self.t)
+
+    def __exit__(self, *a):
+        turn_context.reset(self.tok)
+
+
+# ---- the switch ----
+check("a brain is closed until its switch is on", not bw.shared(B))
+brain_label.write(B, "Kho")
+check("the switch keeps the name", bw.set_shared(B, True) and bw.shared(B) and brain_label.display(B) == "Kho")
+brain_label.write(B, "Kho 2")
+check("a rename keeps the switch", bw.shared(B) and brain_label.display(B) == "Kho 2")
+check("off removes the key", not bw.set_shared(B, False) and "shared" not in json.loads((B / "Javis/brain.json").read_text("utf-8")))
+(C / "Javis").mkdir()
+for odd in ('{"shared": "yes"}', '{"shared": 1}', "[]", "not json"):
+    (C / "Javis" / "brain.json").write_text(odd, encoding="utf-8")
+    check(f"anything but true is closed: {odd}", not bw.shared(C))
+(C / "Javis" / "brain.json").write_text('{"shared": true, "name": "Shop"}', encoding="utf-8")
+brain_export._drop_structure_keys(C)
+check("an imported brain comes in closed, with its name", not bw.shared(C) and brain_label.display(C) == "Shop")
+
+# ---- what is closed to whom ----
+w = bw.wall(A)
+check("the other brains are closed", {str(B), str(C)} <= set(w.closed) and str(A) not in w.closed and not w.read_only)
+check("so are the stores of every brain", all(str(STATE / n) in w.closed for n in
+                                               ("conversations.db", "conversations.db-wal", "brains-backup",
+                                                "customer_conversations.sqlite3")))
+bw.set_shared(B, True)
+w = bw.wall(A)
+check("a shared brain is read only", str(B) in w.read_only and str(B) not in w.closed and str(C) in w.closed)
+bw.set_shared(B, False)
+sub_brain.write_parent(C, B.name)
+check("a sub brain reads its main brain", str(B) in bw.wall(C).read_only and str(A) in bw.wall(C).closed)
+check("a main brain does not read its sub brain", str(C) in bw.wall(B).closed)
+sub_brain.write_parent(C, "")
+w = bw.wall(A, [str(C / "notes")])
+check("a folder the owner attached stays open, the rest of its brain does not",
+      bw.path_refusal(w, C / "notes" / "x.md") == "" and bw.path_refusal(w, C / "other.md") != "")
+check("a folder that holds every brain opens nothing", str(B) in bw.wall(A, [str(BRAINS)]).closed)
+
+# ---- which work is held ----
+check("the owner's chat with Javis Core is not", not bw.walled(turn()) and not bw.walled(turn("telegram", la_chu=True)))
+check("no turn is not", not bw.walled(None))
+for name, t in (("a coworker's chat", turn(assistant="lan")), ("a coworker on Telegram", turn("telegram", coworker="lan")),
+                ("a workflow", turn(coworker="viet-bai")), ("a chatbot", turn("zalo", bot_id="b1")),
+                *((k, turn(k)) for k in ("kanban", "loop", "reminder", "background", "team", "pulse", "scout"))):
+    check(f"{name} is", bw.walled(t))
+check("an account's turn keeps its own rules", not bw.walled(turn(assistant="lan", user_id="u_0123456789abcdef")))
+with bound(turn()):
+    check("the owner's chat has no wall", bw.current(str(A)) is None and bw.command(["x"], str(A)) == ["x"])
+with bound(turn(assistant="lan")):
+    check("a coworker's chat has the wall of its brain", bw.current(str(C)).home == str(A))
+    os.environ["JAVIS_BRAIN_WALL"] = "off"
+    check("the environment turns it off", bw.current(str(A)) is None and bw.prompt_note(A) == "")
+    os.environ.pop("JAVIS_BRAIN_WALL")
+with bw.coworker(B):
+    check("a run no turn stands behind", bw.current("").home == str(B))
+check("and only while it runs", bw.current("") is None)
+
+# ---- what a call names ----
+w = bw.wall(A)
+for cmd in (f"cat {B}/notes/x.md", f'cat "{C}/notes/x.md"', "cat " + str(C).replace(" ", "\\ ") + "/notes/x.md",
+            'cat "../Shop Notes/notes/x.md"', "grep -r word ../Brain", f"ls {BRAINS}", f"grep -r word {BRAINS}/*",
+            "sqlite3 conversations.db .dump", f"ls {STATE}/brains-backup", "echo '{}' > Javis/brain.json"):
+    check(f"refused: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) != "")
+for cmd in (f'cat "{A}/notes/x.md"', "ls notes", "cat ../notes/x.md", 'cat "../Brain Default/notes/x.md"', "git status",
+            "python3 tools/brains.py", f"ls {_TMP}/b/other", "cat memory/conversations/today.md", "echo Brainstorm ../Brains"):
+    check(f"allowed: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) == "", bw.text_refusal(w, cmd))
+check("the refusal names the brain and says what the owner can do",
+      "Kho 2" in bw.text_refusal(w, f"cat {B}/notes/x.md") and "owner" in bw.text_refusal(w, f"cat {B}/notes/x.md"))
+r = lambda name, cwd=str(A), **inp: cw.refusal_for(name, inp, bw.wall(A), cwd)   # noqa: E731
+check("Read of another brain", r("Read", file_path=str(B / "notes/x.md")) != "")
+check("Read through ..", r("Read", file_path="../Brain/notes/x.md") != "")
+check("Read in the own brain", r("Read", file_path="notes/x.md") == "" and r("Read", file_path=str(A / "notes/x.md")) == "")
+check("Read elsewhere on the machine is not this rule", r("Read", file_path=str(HOME / "x")) == "")
+check("Write to another brain", r("Write", file_path=str(B / "new.md"), content="x") != "")
+check("Grep over all brains", r("Grep", pattern="word", path=str(BRAINS)) != "" and r("Grep", pattern="word") == "")
+check("Glob that leads out", r("Glob", pattern="../*/notes/*.md") != "" and r("Glob", pattern="*/../../*/x.md") != ""
+      and r("Glob", pattern=f"{B}/**/*.md") != "" and r("Glob", pattern="**/*.md") == "")
+check("Bash", r("Bash", command="cat ../Brain/notes/x.md") != "" and r("Bash", command="ls") == "")
+check("another tool is not judged", r("WebFetch", url=str(B)) == "")
+check("the brain's own switch file is the owner's", r("Write", file_path=str(A / "Javis/brain.json"), content="{}") != ""
+      and r("Read", file_path=str(A / "Javis/brain.json")) == "")
+if os.name != "nt":
+    (A / "way").symlink_to(B)
+    check("Read through a link", r("Read", file_path=str(A / "way/notes/x.md")) != "")
+    (A / "way").unlink()
+bw.set_shared(B, True)
+check("a shared brain: read and search yes, change no", r("Read", file_path=str(B / "notes/x.md")) == ""
+      and r("Grep", pattern="word", path=str(B)) == "" and r("Edit", file_path=str(B / "notes/x.md")) != ""
+      and r("Bash", command=f"cat {B}/notes/x.md") == "")
+note = bw.prompt_note(A)
+check("the instructions name the brain that may be read, not the closed one", "Kho 2" in note and "Shop" not in note)
+bw.set_shared(B, False)
+
+# ---- Claude Code's options ----
+eng = SimpleNamespace(javis_vault=str(A), cwd=str(A), trial_profile=None)
+opts = lambda: SimpleNamespace(hooks={"PostToolUse": ["kept"]}, cli_path=sys.executable)   # noqa: E731
+try:
+    import claude_agent_sdk  # noqa: F401
+    HAVE_SDK = True
+except ImportError:
+    HAVE_SDK = False
+    print("skip the Claude options: claude-agent-sdk is not installed")
+if HAVE_SDK:
+    with bound(turn()):
+        o = cw.add_to_options(eng, opts())
+    check("the owner's chat gets no hook", "PreToolUse" not in o.hooks and o.cli_path == sys.executable)
+    with bound(turn(assistant="lan")):
+        o = cw.add_to_options(eng, opts())
+    check("a coworker's chat gets it, next to the others", len(o.hooks["PreToolUse"]) == 1 and o.hooks["PostToolUse"] == ["kept"])
+    hook = o.hooks["PreToolUse"][0].hooks[0]
+    ask = lambda name, **inp: asyncio.run(hook({"tool_name": name, "tool_input": inp}, None, None))   # noqa: E731
+    out = ask("Read", file_path=str(B / "notes/x.md"))
+    check("it denies", out.get("hookSpecificOutput", {}).get("permissionDecision") == "deny")
+    check("and lets the rest through", ask("Read", file_path=str(A / "notes/x.md")) == {} and ask("Bash", command="ls") == {})
+    bw.set_shared(B, True)
+    check("a switch turned while the process lives counts at once", ask("Read", file_path=str(B / "notes/x.md")) == {})
+    bw.set_shared(B, False)
+    real, bw.wall = bw.wall, lambda *a, **k: 1 / 0
+    check("a check that breaks refuses a file tool", ask("Read", file_path="notes/x.md") != {} and ask("Bash", command="ls") == {})
+    bw.wall = real
+
+    import claude_cli  # noqa: E402
+    import claude_warm  # noqa: E402
+    engine = claude_cli.claude_engine(system_prompt="x", cwd=str(A), tag="t")
+    engine.javis_vault = str(A)
+    with bound(turn(assistant="lan")):
+        o = engine._options()
+    names = lambda o: [h.__name__ for m in (o.hooks or {}).get("PreToolUse", []) for h in m.hooks]   # noqa: E731
+    check("the factory installs it, the secret file guard first", names(o)[:2] == ["secret_guard_hook", "brain_wall_hook"], names(o))
+    o = claude_warm._warm_options(engine, o, SimpleNamespace(lane=SimpleNamespace(key="k"), steer_hook=None, on_stderr=None))
+    check("a kept process keeps both guards", names(o)[:2] == ["secret_guard_hook", "brain_wall_hook"], names(o))
+
+# ---- the kernel ----
+os.environ.update(HOME=str(HOME), TMPDIR=str(TEMP))
+_kept_temp, tempfile.tempdir = tempfile.tempdir, str(TEMP)
+for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CACHE_HOME"):
+    os.environ.pop(k, None)
+import brain_wall_exec as ex  # noqa: E402
+if not ex.abi():
+    print("skip the kernel wall: this machine has no Landlock")
+    check("the level says so", bw.level(A) == "soft")
+    with bound(turn(assistant="lan")):
+        check("and nothing is put in front of the program", bw.command(["x"], str(A)) == ["x"])
+else:
+    check("this machine can hold a process", bw.available() and bw.level(A) == "hard")
+
+    def run(*argv, t=None, cwd=A):
+        with bound(t or turn(assistant="lan")):
+            line = bw.command(list(argv), str(cwd))
+        p = subprocess.run(line, capture_output=True, text=True, cwd=str(cwd), timeout=60)
+        return p.returncode, p.stdout.strip(), p.stderr.strip()
+
+    check("own file", run("cat", "notes/x.md") == (0, "private words of Brain Default", ""))
+    check("closed brain", run("cat", str(B / "notes/x.md"))[:2] == (1, ""), run("cat", str(B / "notes/x.md")))
+    check("the owner's chat still reads it", run("cat", str(B / "notes/x.md"), t=turn())[0] == 0)
+    check("closed store", run("cat", str(STATE / "conversations.db"))[:2] == (1, ""))
+    sly = "import os; d='/'.join(['', *" + repr(BRAINS.parts[1:]) + "]); print(open(d + '/Bra' + 'in/notes/x.md').read())"
+    check("a script that hides the path", run(sys.executable, "-c", sly)[1] == "")
+    check("a shell it starts, through a link", run("sh", "-c", f"ln -s '{B}' l; cat l/notes/x.md; rm l")[1] == "")
+    check("no write, no delete", run("sh", "-c", f"echo x > '{B}/new.md'")[0] != 0 and run("rm", "-rf", str(B / "notes"))[0] != 0
+          and (B / "notes/x.md").is_file() and not (B / "new.md").exists())
+    check("its own brain, home and temp can be written", run("sh", "-c", "echo 1 > new.md && echo 1 > $HOME/n && echo 1 > $TMPDIR/n "
+                                                             "&& mkdir d && mv new.md d/ && rm -r d")[0] == 0)
+    bw.set_shared(B, True)
+    check("a shared brain is read, not changed", run("cat", str(B / "notes/x.md"))[0] == 0
+          and run("sh", "-c", f"echo x > '{B}/new.md'")[0] != 0 and not (B / "new.md").exists())
+    bw.set_shared(B, False)
+    check("a folder the owner attached", run("sh", "-c", "cat x.md && echo 1 > y && rm y", cwd=C / "notes")[0] == 0
+          and run("cat", str(C / "Javis" / "brain.json"), cwd=C / "notes")[0] != 0)
+    with bound(turn(assistant="lan")):
+        prog = bw.program("/bin/cat", str(A))
+        again = bw.program("/bin/cat", str(A))
+    check("one program file for Claude Code", prog != "/bin/cat" and prog == again
+          and subprocess.run([prog, str(A / "notes/x.md")], capture_output=True).returncode == 0
+          and subprocess.run([prog, str(B / "notes/x.md")], capture_output=True).returncode == 1)
+    bw.set_shared(C, True)
+    with bound(turn(assistant="lan")):
+        check("another list of brains is another file, so a kept process is not reused", bw.program("/bin/cat", str(A)) != prog)
+    bw.set_shared(C, False)
+    check("a script cannot be changed from inside", run("sh", "-c", f"echo x >> '{prog}'")[0] != 0)
+    os.environ["JAVIS_BRAIN_WALL"] = "soft"
+    with bound(turn(assistant="lan")):
+        check("soft mode starts the program as it is", bw.command(["x"], str(A)) == ["x"] and bw.level(A) == "soft")
+    os.environ.pop("JAVIS_BRAIN_WALL")
+    os.environ["HOME"] = str(_TMP / "b")        # brains under the home folder, as on a native install
+    check("not used when the home folder is on the way", bw.level(A) == "soft")
+    os.environ["HOME"] = str(HOME)
+    p = subprocess.run([sys.executable, "-I", "-S", str(SERVER / "brain_wall_exec.py"), "--closed", str(B)], capture_output=True, text=True)
+    check("no program, nothing starts", p.returncode == ex.FAILED and "brain wall" in p.stderr)
+    # A kernel before 5.19 knows only the first version: files are not moved between folders, everything else works.
+    old = ("import sys; sys.path.insert(0, sys.argv[1]); import brain_wall_exec as e, os; e.abi = lambda libc=None: 1; "
+           "e.restrict([sys.argv[2]]); os.chdir(sys.argv[3]); os.execvp('sh', ['sh', '-c', sys.argv[4]])")
+    first = lambda cmd: subprocess.run([sys.executable, "-c", old, str(SERVER), str(B), str(A), cmd],   # noqa: E731
+                                       capture_output=True, text=True, timeout=60)
+    check("the first Landlock version closes too", first(f"cat '{B}/notes/x.md'").returncode == 1)
+    p = first("echo 1 > f && mkdir -p d1 && mv f d1/ && cat d1/f && rm -r d1")
+    check("and mv between folders falls back to a copy", p.returncode == 0 and p.stdout.strip() == "1", p.stderr)
+
+    # Javis's own terminal, the shell of the API engines
+    import coding_terminal  # noqa: E402
+    with bound(turn(assistant="lan")):
+        out = coding_terminal.chay(f"cat '{B}/notes/x.md'", "s1", [str(A)], brain_root=str(A))
+        check("Javis's terminal says why", out.startswith("ERROR: Javis refused"), out[:120])
+        out = coding_terminal.chay("n=in; cat ../Bra$n/notes/x.md; cat notes/x.md", "s1", [str(A)], brain_root=str(A))
+        check("and the kernel holds what the text hides", "private words of Brain Default" in out
+              and out.count("private words") == 1, out[:300])
+    with bound(turn()):
+        out = coding_terminal.chay(f"cat '{B}/notes/x.md'", "s2", [str(A)], brain_root=str(A))
+        check("the owner's own chat runs as before", "private words of Brain" in out, out[:200])
+tempfile.tempdir = _kept_temp
+
+# ---- every engine starts through it ----
+src = lambda n: (SERVER / n).read_text(encoding="utf-8")   # noqa: E731
+for name, n in (("claude_cli.py", 1), ("codex_steer.py", 1), ("grok_cli.py", 1), ("antigravity_cli.py", 1), ("agy_warm.py", 1),
+                ("agy_acp.py", 1), ("coding_terminal.py", 2), ("run_command.py", 1)):
+    check(f"{name} starts its program through brain_wall.command", src(name).count("brain_wall.command(") == n)
+main = src("main.py")
+for what, line in (("a workflow in a chat", '_wf_turn["coworker"] = slug'), ("a coworker on Telegram or the CLI", '_luot["coworker"] = '),
+                   ("a Team step", 'ambient["coworker"] = '), ("a workflow from the Studio", "with brain_wall.coworker(")):
+    check(f"{what} is marked as a coworker's work", line in main)
+
+print()
+if _fails:
+    print(f"{len(_fails)} FAILED: " + "; ".join(_fails))
+    sys.exit(1)
+print("ALL PASS")
