@@ -527,9 +527,13 @@ brain cần mở, và chỉ được đọc. Luật và cách chặn nằm ở `
 - **Hai lớp.** Lớp 1 đọc đường dẫn và chữ của lệnh, chạy trên mọi máy, chỉ là dây báo. Lớp 2 là Landlock của kernel
   (`brain_wall_exec.py`), mới là tường thật, và chỉ bật khi không thư mục nào engine cần tạo file nằm trên đường tới
   brain bị đóng. Đừng coi lớp 1 là đủ, cũng đừng từ chối cả engine khi thiếu lớp 2.
-- **Kho gom nội dung mọi brain** (`_STORES`: chat, hộp thư bot, bản git) cũng đóng. Thêm kho kiểu đó thì khai vào đây.
-- **Khoá `shared` trong `Javis/brain.json`** chỉ route của chủ được ghi (`POST /brains/share`). Việc của một brain không
-  ghi được `Javis/brain.json` của chính nó: khoá `parent` ở đó cho đọc một brain khác. Nhập brain từ .zip thì bỏ khoá.
+- **Kho gom nội dung mọi brain** cũng đóng: mọi file `.db`, `.sqlite3` nằm thẳng trong thư mục trạng thái, cộng các tên trong
+  `_STORES` (bản git, thùng rác brain...). Thêm kho kiểu khác thì khai vào `_STORES`. Thứ engine phải đọc hay ghi thì để
+  trong một thư mục con có sẵn trước khi tiến trình mở.
+- **Điều chủ quyết nằm ngoài brain**, ở `brain-wall/brains.json` trong thư mục trạng thái: ô cho đọc chung (route của chủ,
+  `POST /brains/share`) và brain chính của từng brain như Javis thấy lần đầu. Đừng dời vào `Javis/brain.json`: việc của brain
+  ghi được file đó qua lệnh máy, nên khoá `parent` sửa tay ở đó không mở thêm gì (`parent_ok`). Mã của Javis đổi `parent`
+  thì gọi `accept_parent`; xoá brain thì gọi `forget`.
 - Kết nối (MCP, tài khoản) vẫn dùng chung cho mọi brain, không thuộc luật này.
 
 ## Chat của tài khoản không phải chủ (từ 2026-12-15)

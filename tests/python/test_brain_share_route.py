@@ -11,6 +11,7 @@ from pathlib import Path
 _TMP = Path(tempfile.mkdtemp(prefix="javis-share-")).resolve()
 os.environ["JAVIS_STATE_DIR"] = str(_TMP / "state")
 os.environ["BRAINS_DIR"] = str(_TMP / "brains")
+os.environ["JAVIS_ALLOWED_HOSTS"] = "testserver"
 for n in ("Brain Default", "Shop"):
     (_TMP / "brains" / n / "notes").mkdir(parents=True)
 
@@ -64,6 +65,11 @@ check("close it again, by folder name", r.json()["shared"] is False and not brai
 check("then the hub does not read it", bound(lambda: read(str(want)), assistant="lan") is None)
 for bad in ("Nowhere", "path:" + str(_TMP), "path:" + str(_TMP / "brains")):
     check(f"no such brain: {bad.replace(str(_TMP), '')}", cl.post("/brains/share", data={"brain": bad, "on": "1"}).status_code == 404)
+cl.post("/brains/share", data={"brain": "Shop", "on": "1"})
+check("delete it, make one of the same name: closed", cl.post("/brains/delete", data={"name": "Shop", "confirm": "Shop"}).json().get("ok")
+      and cl.post("/brains/new", data={"name": "Shop"}).json().get("ok") and rows()["Shop"] is False, rows())
+r = cl.post("/brains/new", data={"name": "Tet", "parent": "Shop"})
+check("a sub brain made here reads its main brain", str(SHOP) in brain_wall.wall(_TMP / "brains" / "Tet").read_only, r.text)
 agents = main._agents_dir("brain")
 (agents / "lan.md").write_text("---\nname: Lan\nrole: Writer\n---\nWrite.\n", encoding="utf-8")
 check("a coworker's instructions carry the rule", "The other brains of this Javis are closed to you"

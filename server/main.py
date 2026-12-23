@@ -12394,7 +12394,7 @@ def _list_brains_sync() -> dict:
         default_resolved = default.resolve()
     except OSError:
         default_resolved = default
-    out = []
+    out, open_ones = [], brain_wall.shared_folders()
     try:
         for p in sorted(base.iterdir(), key=lambda x: x.name.lower()):
             if not p.is_dir() or p.name.startswith("."):
@@ -12417,7 +12417,7 @@ def _list_brains_sync() -> dict:
             out.append({"name": p.name, "label": brain_label.display(p), "path": str(p), "notes": notes,
                         "notes_capped": notes >= _BRAINS_MD_CAP,
                         "is_default": is_default, "parent": main.name if main is not None else "",
-                        "shared": brain_wall.shared(p)})      # may coworkers of the other brains read it
+                        "shared": p.name in open_ones})      # may coworkers of the other brains read it
     except Exception as e:
         return {"dir": str(base), "brains": [], "error": str(e)}
     # Counts of brains that are gone are dropped, so the memory never outgrows the list of brains.
@@ -12574,6 +12574,7 @@ async def new_brain(name: str = Form(...), parent: str = Form("")):
         _ensure_brain_scaffold(root)
         if parent_folder:
             sub_brain.write_parent(root, parent_folder)
+        brain_wall.accept_parent(root, new=True)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     finally:
@@ -12698,6 +12699,7 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
     # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20): a brain made later under
     # this name must not be taken for it.
     await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
+    await asyncio.to_thread(brain_wall.forget, safe)
 
     _eager_brain_sync()   # đẩy lệnh xoá + tombstone lên remote NGAY thay vì chờ chu kỳ 6h
     return {"ok": True, "name": safe, "trashed": bool(dest)}
@@ -18779,8 +18781,9 @@ async def resume_workflow(task_id: str = Query(...), node: str = Query(...),
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     async def gen():
-        async for ev in execute_workflow_resume(brain, slug, task_id, node, code):
-            yield sse(ev)
+        with brain_wall.coworker(_brain_root(brain)):     # as in /workflows/run
+            async for ev in execute_workflow_resume(brain, slug, task_id, node, code):
+                yield sse(ev)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

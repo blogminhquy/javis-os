@@ -5,9 +5,9 @@ were not: Claude Code, Codex, Grok Build and Antigravity bring their own file to
 at Full access, and every brain is a folder next to the others. So a coworker of brain A could read, search and change
 brain B.
 
-The rule. Brains are closed to each other. The owner opens one with the switch in the brain menu (`"shared": true` in its
-`Javis/brain.json`, next to its name, so the git backup carries it): coworkers and background jobs of every other brain may
-then read it, never write it. A Sub Brain reads its main brain as before (sub_brain.py).
+The rule. Brains are closed to each other. The owner opens one with the switch in the brain picker (`set_shared`, kept in the
+state folder of this machine): coworkers and background jobs of every other brain may then read it, never write it. A Sub
+Brain reads its main brain as before (sub_brain.py).
 
 Whom it holds (`walled`): a coworker, wherever it works (its own chat, Telegram, the CLI, a workflow, a Team), a chatbot,
 and work that runs by itself (loops, reminders, Kanban, webhooks). Not the owner's own chat with Javis Core: that is the
@@ -23,8 +23,9 @@ How it holds, two layers:
    It is used only when no folder the engine must create files in lies on the way to a closed brain (`_reachable`). A
    native install that keeps its brains under the home folder has layer 1 only; `level()` says which one this machine has.
 
-With another brain closed, the stores that hold every brain's content in one place are closed too (`_STORES`): the chat
-database, the chatbots' inbox and the git mirror of all brains.
+With another brain closed, the stores that hold every brain's content in one place are closed too (`_stores`): the databases
+of the state folder, the git mirror of all brains, deleted brains. Two places stay open, because the engines need them: files
+the owner sent into a chat (`.staging`), and the engines' own transcripts in the home folder.
 
 Environment: JAVIS_BRAIN_WALL=soft keeps layer 1 only, =off turns the wall off.
 """
@@ -46,14 +47,19 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 import brain_label
+import winproc
 
-KEY = "shared"
 LAUNCHER = Path(__file__).resolve().with_name("brain_wall_exec.py")
 
 # Work nobody types into: it runs for a brain, and stays in it.
 _JOB_CHANNELS = frozenset({"background", "reminder", "kanban", "loop", "team", "pulse", "scout"})
-# Files and folders of the state folder that hold the content of every brain.
-_STORES = ("conversations.db", "customer_conversations.sqlite3", "brains-backup")
+# What the state folder keeps of every brain in one place: these, and every database directly in it (chats, inbox, Kanban,
+# Teams, workflow runs, the search indexes...). The server reads them; no engine does.
+_STORES = ("brains-backup", "brain-trash", "purge-trash", "chatbot-logs", "chat_jobs.json", "inbox.json",
+           "gate-transcripts.json", "gate-notes.json", "gate-jobs.json", "zalo_voice_transcripts.json")
+_DATABASES = ("conversations.db", "customer_conversations.sqlite3", "kanban.sqlite3", "team.sqlite3",
+              "workflow_runs.sqlite3", "tool_results.sqlite3", "memory_index.db", "wiki_recall.db", "agent_recall.db")
+_DATABASE = re.compile(r"^(.+\.(?:db|sqlite3?))(?:[-.].*)?$")
 _SQLITE_SIDE = ("", "-wal", "-shm", "-journal")
 _PROBE_AGAIN_S = 600.0
 _KEEP_SCRIPTS_S = 30 * 86400
@@ -66,37 +72,99 @@ class Wall(NamedTuple):
     opened: tuple        # folders inside one of those that the owner attached to this very chat
 
 
-# ---- the switch of one brain ------------------------------------------------------------------------------------------
-def _brain_file(root) -> dict:
+# ---- what the owner decided, kept outside the brains ------------------------------------------------------------------
+# <state folder>/brain-wall/brains.json: {folder: {"shared": true, "parent": <main brain when first seen>}}. Not in the
+# brain's own Javis/brain.json: the work of a brain can write there, and it would open brains for itself. So the switch
+# belongs to this machine, and a main brain named in that file counts only when Javis saw it before that work began.
+_records_lock = threading.RLock()
+
+
+def _records_file() -> Path:
+    return _folder() / "brains.json"
+
+
+def _records() -> dict:
     try:
-        d = json.loads((Path(str(root)) / brain_label.FILE).read_text(encoding="utf-8"))
+        d = json.loads(_records_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return d if isinstance(d, dict) else {}
+    return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+
+def _record(folder: str, change) -> None:
+    """Change the record of one brain. Records of folders that are gone go with it."""
+    with _records_lock:
+        d = _records()
+        change(d.setdefault(folder, {}))
+        here = set(brains().values()) | {folder}
+        d = {k: v for k, v in d.items() if v and k in here}
+        p = _records_file()
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
+
+
+def _name_of(root) -> str:
+    """The folder name of a brain in the list, "" for any other folder."""
+    return brains().get(_real(root), "")
+
+
+def shared_folders() -> set:
+    """The brains the owner opened to the coworkers of the others, by folder name."""
+    return {folder for folder, r in _records().items() if r.get("shared") is True}
 
 
 def shared(root) -> bool:
-    """May coworkers of the other brains read this one? Anything but a plain `true` is no."""
-    return _brain_file(root).get(KEY) is True
+    """May coworkers of the other brains read this one? Only when the owner turned it on here."""
+    return _name_of(root) in shared_folders()
 
 
 def set_shared(root, on: bool) -> bool:
-    """Turn the switch of one brain, keeping the other keys of its file. Returns the state it is in now."""
-    p = Path(str(root)) / brain_label.FILE
-    with brain_label.file_lock(root):
-        d = _brain_file(root)
-        if on:
-            d[KEY] = True
-        else:
-            d.pop(KEY, None)
-        if d:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_name(p.name + ".tmp")
-            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            os.replace(tmp, p)
-        elif p.exists():
-            p.unlink()
+    """Turn the switch of one brain. Returns the state it is in now."""
+    folder = _name_of(root)
+    if folder:
+        _record(folder, lambda r: r.update(shared=True) if on else r.pop("shared", None))
     return shared(root)
+
+
+def parent_ok(root) -> bool:
+    """Is the main brain this brain names the one Javis knows? The first look records it, "" for none; after that only
+    Javis itself changes it (`accept_parent`), not a hand in the brain's own file."""
+    import sub_brain
+    folder = _name_of(root)
+    if not folder:
+        return True                          # sub_brain.parent_root gives such a folder no main brain at all
+    named = sub_brain.declared_parent(root)
+    with _records_lock:
+        known = _records().get(folder, {}).get("parent")
+        if known is None:
+            _record(folder, lambda r: r.update(parent=named))
+            return True
+    return known == named
+
+
+def accept_parent(root, new=False) -> None:
+    """Javis itself wrote the brain's file (a new sub brain, the GitHub sync): what it names now is right. `new`: a brain
+    just made here, so nothing recorded for an older folder of the same name holds."""
+    import sub_brain
+    folder = _name_of(root)
+    if not folder:
+        return
+
+    def change(r):
+        if new:
+            r.clear()
+        r["parent"] = sub_brain.declared_parent(root)
+    try:
+        _record(folder, change)
+    except OSError as e:                     # the brain then simply reads no main brain
+        print(f"[brain wall] record of {folder}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def forget(folder: str) -> None:
+    """A brain was deleted: one made later under the same name starts closed."""
+    with contextlib.suppress(OSError):
+        _record(str(folder), lambda r: r.clear())
 
 
 # ---- what is closed to whom -------------------------------------------------------------------------------------------
@@ -134,11 +202,13 @@ def brains() -> dict:
 
 def _stores() -> list:
     base = _state_dir()
-    out = [os.path.join(base, n + side) for n in _STORES for side in (_SQLITE_SIDE if "." in n else ("",))]
+    out = [os.path.join(base, n) for n in _STORES] + [os.path.join(base, n + side) for n in _DATABASES for side in _SQLITE_SIDE]
     elsewhere = (os.environ.get("JAVIS_SESSIONS_DB") or "").strip()     # the chat database kept in another place
     out += [_real(elsewhere) + side for side in _SQLITE_SIDE] if elsewhere else []
-    try:        # copies kept by an update: conversations.db.pre-0.154.0
-        out += sorted(e.path for e in os.scandir(base) if e.name.startswith(_STORES) and e.path not in out)
+    try:        # any other one, and copies kept by an update: conversations.db.pre-0.154.0
+        found = {m.group(1): e.name for e in os.scandir(base) if (m := _DATABASE.match(e.name))}
+        names = {n for db, name in found.items() for n in (name, *(db + side for side in _SQLITE_SIDE))}
+        out += sorted(p for p in (os.path.join(base, n) for n in names) if p not in out)
     except OSError:
         pass
     return out
@@ -150,16 +220,18 @@ def wall(home, work=()) -> Optional[Wall]:
     import sub_brain
     home = _real(home)
     work = [_real(w) for w in work if w]
-    main = sub_brain.readable_parent(home, "")
-    main = _real(main) if main is not None else ""
-    closed, read_only, opened = [], [], []
-    for path in brains():
+    main = sub_brain.parent_root(home)
+    main = _real(main) if main is not None and parent_ok(home) else ""
+    closed, read_only, opened, open_ones = [], [], [], shared_folders()
+    for path, folder in brains().items():
         if _under(home, path) or _under(path, home) or path in work:
             continue
-        (read_only if path == main or shared(path) else closed).append(path)
+        (read_only if path == main or folder in open_ones else closed).append(path)
         opened += [w for w in work if _under(w, path)]
     if not closed and not read_only:
         return None
+    if not main:
+        parent_ok(home)                      # the first look, before the work begins
     if closed:
         closed += [s for s in _stores() if not _under(s, home)]
     return Wall(home, tuple(closed), tuple(read_only), tuple(opened))
@@ -194,6 +266,12 @@ def coworker(root):
     finally:
         with contextlib.suppress(ValueError):       # a stream closed from another context
             _COWORKER.reset(token)
+
+
+def held() -> bool:
+    """Is what runs now the work of one brain?"""
+    import turn_context
+    return switch() != "off" and bool(_COWORKER.get() or walled(turn_context.current()))
 
 
 def _attached(turn) -> list:
@@ -243,20 +321,18 @@ def _refusal(shown: str, path: str) -> str:
             "read it.")
 
 
-_OWN_FILE = ("Javis refused this change: Javis/brain.json says which brain this one belongs to and who may read it. Only the "
-             "owner changes that, in the brain menu.")
+_OWN_FILE = ("Javis refused this change: Javis/brain.json says which main brain and which account this brain belongs to. Only the "
+             "owner changes that, in the brain picker.")
 
 
 def own_file(root, path) -> bool:
-    """Is `path` the file of this brain that holds the switch, its main brain and its owning account? Work that could write
-    it could name another brain as its main brain and read it."""
+    """Is `path` the file of this brain that names its main brain and its owning account?"""
     return _under(_real(path), _real(Path(str(root)) / brain_label.FILE))
 
 
 def own_file_refusal(root, path) -> str:
     """For the hub's write tools: why the turn running now may not write this path, "" when it may."""
-    import turn_context
-    return _OWN_FILE if own_file(root, path) and (_COWORKER.get() or walled(turn_context.current())) else ""
+    return _OWN_FILE if held() and own_file(root, path) else ""
 
 
 def path_refusal(w: Wall, path: str, shown: str = "", writing: bool = False, recursive: bool = False) -> str:
@@ -315,6 +391,11 @@ def text_refusal(w: Wall, text: str) -> str:
         while at >= 0:
             rest = s[at + len(lead):]
             here = s[at:]
+            before = s[at - 1:at]
+            # In the middle of a longer path ("docs/brains", "https://site/brains") it is not that folder.
+            if before and (before in ".~/-" and lead != ".." or before == "." or before.isalnum() or before == "_"):
+                at = s.find(lead, at + 1)
+                continue
             if rest.startswith("/") and not any(here.startswith(o) for o in opened):
                 hit = brain_at(rest.lstrip("/"))
                 if hit in w.closed:
@@ -330,10 +411,8 @@ def text_refusal(w: Wall, text: str) -> str:
         at = s.find(where)
         if at >= 0 and _END.match(s[at + len(where):]) and not any(s[at:].startswith(o) for o in opened):
             return _refusal(path, path)
-    if re.search(r"(?<![\w.-])brain\.json(?![\w])", s):
-        return _OWN_FILE
     if w.closed:
-        for name in _STORES:
+        for name in dict.fromkeys((*_STORES[:3], *_DATABASES)):
             if re.search(r"(?<![\w.-])" + re.escape(name) + r"(?!\w)", s):
                 return _refusal(name, os.path.join(_state_dir(), name))
     return ""
@@ -403,8 +482,8 @@ def _try_it() -> bool:
     prog = _script("probe", _prefix([_real(box / "closed")], [], []) + ["/bin/cat"])
 
     def read(name):
-        return subprocess.run([prog, str(box / name / "x")], capture_output=True, text=True, timeout=30,
-                              stdin=subprocess.DEVNULL, cwd="/")
+        return subprocess.run([prog, str(box / name / "x")], capture_output=True, text=True, timeout=10,
+                              stdin=subprocess.DEVNULL, cwd="/", creationflags=winproc.no_window())
     seen, kept = read("open"), read("closed")
     return seen.returncode == 0 and seen.stdout == "open" and kept.returncode != 0 and not kept.stdout
 
@@ -450,7 +529,10 @@ def level(home) -> str:
 
 
 def _args_of(w: Wall) -> list:
-    # Its own scripts are not for the process they hold.
+    # A folder made in the state folder later is closed to the process, and a file the owner sends lands in this one.
+    with contextlib.suppress(OSError):
+        Path(_state_dir(), ".staging").mkdir(exist_ok=True)
+    # Its own scripts and records are not for the process they hold.
     return _prefix(w.closed, w.read_only + (_real(_folder()),), w.opened)
 
 
@@ -501,7 +583,8 @@ def prompt_note(home) -> str:
 def shared_root(home, path) -> Optional[Path]:
     """The shared brain `path` lies in, seen from the brain `home`; None when it is in none. For the hub's read tools."""
     p, home = _real(path), _real(home)
-    for b in brains():
-        if _under(p, b) and not _under(b, home) and not _under(home, b) and shared(b):
+    open_ones = shared_folders()
+    for b, folder in brains().items():
+        if folder in open_ones and _under(p, b) and not _under(b, home) and not _under(home, b):
             return Path(b)
     return None

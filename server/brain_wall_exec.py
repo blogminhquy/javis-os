@@ -24,6 +24,7 @@ import anything from the folder it is started in.
 """
 import ctypes
 import os
+import signal
 import stat
 import struct
 import sys
@@ -159,6 +160,9 @@ def main(argv) -> int:
     except Exception as e:  # noqa: BLE001 - said on stderr, and nothing is started
         print(f"[brain wall] {type(e).__name__}: {e}", file=sys.stderr)
         return FAILED
+    for name in ("SIGPIPE", "SIGXFSZ"):      # Python ignores these two, and an ignored signal stays ignored: `yes | head`
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
     try:
         os.execvp(program[0], program)
     except OSError as e:

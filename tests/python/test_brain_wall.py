@@ -30,9 +30,9 @@ A, B, C = BRAINS / "Brain Default", BRAINS / "Brain", BRAINS / "Shop Notes"
 for b in (A, B, C):
     (b / "notes").mkdir(parents=True)
     (b / "notes" / "x.md").write_text(f"private words of {b.name}", encoding="utf-8")
-(STATE / "conversations.db").write_text("every chat", encoding="utf-8")
+for n in ("conversations.db", "later.db"):
+    (STATE / n).write_text("every chat", encoding="utf-8")
 
-import brain_export  # noqa: E402
 import brain_label  # noqa: E402
 import brain_wall as bw  # noqa: E402
 import claude_brain_wall as cw  # noqa: E402
@@ -68,25 +68,42 @@ class bound:
 
 # ---- the switch ----
 check("a brain is closed until its switch is on", not bw.shared(B))
-brain_label.write(B, "Kho")
-check("the switch keeps the name", bw.set_shared(B, True) and bw.shared(B) and brain_label.display(B) == "Kho")
 brain_label.write(B, "Kho 2")
-check("a rename keeps the switch", bw.shared(B) and brain_label.display(B) == "Kho 2")
-check("off removes the key", not bw.set_shared(B, False) and "shared" not in json.loads((B / "Javis/brain.json").read_text("utf-8")))
+check("on", bw.set_shared(B, True) and bw.shared(B) and bw.shared_folders() == {"Brain"})
+check("it is kept outside the brain, so its own work cannot turn it", "shared" not in (B / "Javis/brain.json").read_text("utf-8"))
 (C / "Javis").mkdir()
-for odd in ('{"shared": "yes"}', '{"shared": 1}', "[]", "not json"):
-    (C / "Javis" / "brain.json").write_text(odd, encoding="utf-8")
-    check(f"anything but true is closed: {odd}", not bw.shared(C))
 (C / "Javis" / "brain.json").write_text('{"shared": true, "name": "Shop"}', encoding="utf-8")
-brain_export._drop_structure_keys(C)
-check("an imported brain comes in closed, with its name", not bw.shared(C) and brain_label.display(C) == "Shop")
+check("a key written in the brain opens nothing", not bw.shared(C))
+check("off", not bw.set_shared(B, False) and not bw.shared(B))
+bw.set_shared(B, True)
+bw.forget("Brain")
+check("a deleted brain leaves nothing for a later one of its name", not bw.shared(B))
+check("a folder outside the list has no switch", not bw.set_shared(HOME, True))
+
+# ---- the main brain a brain names ----
+FORGED = BRAINS / "Forged"
+(FORGED / "Javis").mkdir(parents=True)
+check("nothing named at the first look", bw.wall(FORGED).read_only == ())
+(FORGED / "Javis" / "brain.json").write_text(json.dumps({"parent": B.name}), encoding="utf-8")
+check("a main brain written in later by hand opens nothing", bw.wall(FORGED).read_only == () and str(B) in bw.wall(FORGED).closed)
+with bound(turn(brain=FORGED, assistant="lan")):
+    check("nor for what Javis itself puts into the work's instructions", sub_brain.readable_parent(FORGED) is None)
+with bound(turn(brain=FORGED)):
+    check("the owner's own chat reads it as before", sub_brain.readable_parent(FORGED) == B)
+bw.accept_parent(FORGED)
+check("Javis's own change counts", bw.wall(FORGED).read_only == (str(B),))
+import shutil  # noqa: E402
+shutil.rmtree(FORGED)
+bw.set_shared(B, False)
+check("records of folders that are gone go", "Forged" not in bw._records())
 
 # ---- what is closed to whom ----
 w = bw.wall(A)
 check("the other brains are closed", {str(B), str(C)} <= set(w.closed) and str(A) not in w.closed and not w.read_only)
 check("so are the stores of every brain", all(str(STATE / n) in w.closed for n in
-                                               ("conversations.db", "conversations.db-wal", "brains-backup",
-                                                "customer_conversations.sqlite3")))
+                                               ("conversations.db", "conversations.db-wal", "brains-backup", "brain-trash",
+                                                "customer_conversations.sqlite3", "later.db", "later.db-wal")))
+check("not the rest of the state folder", str(STATE / "settings.json") not in w.closed and str(STATE / "resonance") not in w.closed)
 bw.set_shared(B, True)
 w = bw.wall(A)
 check("a shared brain is read only", str(B) in w.read_only and str(B) not in w.closed and str(C) in w.closed)
@@ -123,10 +140,11 @@ check("and only while it runs", bw.current("") is None)
 w = bw.wall(A)
 for cmd in (f"cat {B}/notes/x.md", f'cat "{C}/notes/x.md"', "cat " + str(C).replace(" ", "\\ ") + "/notes/x.md",
             'cat "../Shop Notes/notes/x.md"', "grep -r word ../Brain", f"ls {BRAINS}", f"grep -r word {BRAINS}/*",
-            "sqlite3 conversations.db .dump", f"ls {STATE}/brains-backup", "echo '{}' > Javis/brain.json"):
+            "sqlite3 conversations.db .dump", f"ls {STATE}/brains-backup"):
     check(f"refused: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) != "")
 for cmd in (f'cat "{A}/notes/x.md"', "ls notes", "cat ../notes/x.md", 'cat "../Brain Default/notes/x.md"', "git status",
-            "python3 tools/brains.py", f"ls {_TMP}/b/other", "cat memory/conversations/today.md", "echo Brainstorm ../Brains"):
+            "python3 tools/brains.py", f"ls {_TMP}/b/other", "cat memory/conversations/today.md", "echo Brainstorm ../Brains",
+            "cat Javis/brain.json", f"ls server{BRAINS}", f"curl -s https://my.site{BRAINS}/Brain", f"mkdir -p notes{BRAINS}"):
     check(f"allowed: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) == "", bw.text_refusal(w, cmd))
 check("the refusal names the brain and says what the owner can do",
       "Kho 2" in bw.text_refusal(w, f"cat {B}/notes/x.md") and "owner" in bw.text_refusal(w, f"cat {B}/notes/x.md"))
@@ -219,6 +237,8 @@ else:
     check("the owner's chat still reads it", run("cat", str(B / "notes/x.md"), t=turn())[0] == 0)
     check("closed store", run("cat", str(STATE / "conversations.db"))[:2] == (1, ""))
     sly = "import os; d='/'.join(['', *" + repr(BRAINS.parts[1:]) + "]); print(open(d + '/Bra' + 'in/notes/x.md').read())"
+    p = run("sh", "-c", "yes | head -1; echo done")
+    check("a closed pipe ends the program before it, as without the wall", p[1] == "y\ndone" and p[2] == "", p)
     check("a script that hides the path", run(sys.executable, "-c", sly)[1] == "")
     check("a shell it starts, through a link", run("sh", "-c", f"ln -s '{B}' l; cat l/notes/x.md; rm l")[1] == "")
     check("no write, no delete", run("sh", "-c", f"echo x > '{B}/new.md'")[0] != 0 and run("rm", "-rf", str(B / "notes"))[0] != 0
@@ -282,6 +302,9 @@ main = src("main.py")
 for what, line in (("a workflow in a chat", '_wf_turn["coworker"] = slug'), ("a coworker on Telegram or the CLI", '_luot["coworker"] = '),
                    ("a Team step", 'ambient["coworker"] = '), ("a workflow from the Studio", "with brain_wall.coworker(")):
     check(f"{what} is marked as a coworker's work", line in main)
+
+check("both ways to run a workflow from the Studio", main.count("with brain_wall.coworker(") == 2)
+check("a scheduled script and the learning run are held too", all("with brain_wall.coworker(" in src(n) for n in ("reminders.py", "learn.py")))
 
 print()
 if _fails:

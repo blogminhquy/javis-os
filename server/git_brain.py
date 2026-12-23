@@ -1008,6 +1008,9 @@ def _apply_back(mirror: str, brains_dir: str, changed: set, sync_start: float,
                     tmp = dst.parent / (dst.name + ".javis-sync.tmp")
                     shutil.copy2(src, tmp)
                     os.replace(tmp, dst)
+                    if Path(rel).parts[1:] == ("Javis", "brain.json"):
+                        import brain_wall      # another machine of the owner named this brain's main brain
+                        brain_wall.accept_parent(brains / Path(rel).parts[0])
                     rep["applied"] += 1
                     if len(rep["applied_sample"]) < 20:
                         rep["applied_sample"].append(rel)

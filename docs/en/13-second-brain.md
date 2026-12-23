@@ -86,7 +86,7 @@ To let coworkers of the other brains read one:
 2. Press the pencil on the row of the brain to open.
 3. Tick **Let coworkers of other brains read this one**. It takes effect at once, without Save. Untick it to close the brain again.
 
-An open brain can only be **read** from elsewhere, never changed. Its row shows **Open to others**.
+An open brain can only be **read** from elsewhere, never changed. Its row shows **Open to others**. The tick belongs to the machine Javis runs on and does not travel with the GitHub backup: with several machines, tick it on each.
 
 | Who | Which brains it reads |
 |---|---|
@@ -98,6 +98,8 @@ An open brain can only be **read** from elsewhere, never changed. Its row shows 
 **Connections** (Gmail, Facebook, a CRM...) are still shared by every brain, as before. This part is about files, memory and chat history.
 
 **How strong it is.** With Docker on Linux (kernel 5.13 or later, Docker 23 or later) the operating system itself refuses, however a command is written. On Windows, on macOS, or on Linux installed directly with the brains under the user's home folder, Javis stops the file tools and the shell of Claude Code and of the models that run on an API key; Codex, Grok Build and Antigravity are only told, and the brain picker says so. On a kernel before 5.19 everything is stopped too, but a coworker cannot move a file from one folder to another with `git mv`: it copies and deletes instead.
+
+Two places are not split by brain yet, because the AI tools need them: files you just sent into a chat, and the transcripts Claude Code, Codex and the others keep in the machine's home folder. A plugin you write in a brain is code that runs inside Javis itself, so it is not limited either.
 
 `JAVIS_BRAIN_WALL` in [.env configuration](16-env-configuration.md) turns this off.
 
