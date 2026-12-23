@@ -472,6 +472,7 @@
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
     if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
+    status = "";  // The refusal note belongs to the earlier message.
     waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id});
     $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
     render(); return true;
@@ -491,7 +492,7 @@
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
     if (pending || running) { show("running"); return false; }
-    failure = null;
+    failure = null; status = "";
     if (where() === "cloud" && /(?:\b[A-Z0-9_]*(?:token|secret|password|api_key|cookie|authorization)\s*[:=]|\b(?:sk-|ghp_|gho_|github_pat_|xai-|gsk_)[a-z0-9_-]{10,})/i.test(text)) {
       show("sensitive"); return false;
     }

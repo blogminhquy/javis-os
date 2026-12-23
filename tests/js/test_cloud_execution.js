@@ -209,10 +209,16 @@ async function places() {
     assert.ok(page.note.textContent.startsWith(text(cause)));
   }
   assert.equal(page.opened.length, 0);
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  page.ui.beforeSend("voice", false, "Read this");
+  assert.equal(page.ui.beforeSend("", false, "Read this").effective_target, "cloud");
+  assert.equal(page.note.textContent, "");  // The note of a refused message does not outlive the next send.
 
   // Plain typed text goes to the cloud even when the saved call engine is live and no call is on.
   const shell = fs.readFileSync(require.resolve("../../dashboard/app.js"), "utf8");
   const rule = shell.match(/const cloudRefusal = ([^;]+);/)[1];
+  assert.ok(shell.includes("beforeSend(cloudRefusal,") && shell.includes("enqueue(msg, cloudRefusal,"));
   const refusal = state => vm.runInNewContext(rule, {atts: [], _tuGiong: false, handsFree: false, voiceMode: "live",
     _slash: {type: "passthrough"}, ...state});
   assert.equal(refusal({}), "");

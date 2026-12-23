@@ -63,7 +63,7 @@
   "execution.scope": "This chat cannot use that choice.",
   "execution.context": "Cloud takes text only. Remove the attachments or run it locally.",
   "execution.voice": "You are on a voice call. End the call, then press send.",
-  "execution.command": "This command only runs locally. Remove it or run it locally.",
+  "execution.command": "This command only runs locally. Remove it, then press send.",
   "execution.sensitive": "This message may contain a password or key. Remove it, then send.",
   "execution.size": "This message is too long. Shorten it, then send.",
   "execution.folder": "A folder is pinned. Remove the GitHub project to work in that folder.",

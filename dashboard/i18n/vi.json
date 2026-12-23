@@ -63,7 +63,7 @@
   "execution.scope": "Chat này không dùng được lựa chọn đó.",
   "execution.context": "Trên cloud chỉ gửi được chữ. Bỏ tệp đính kèm hoặc chọn chạy trên máy.",
   "execution.voice": "Đang gọi thoại. Tắt cuộc gọi rồi bấm gửi.",
-  "execution.command": "Lệnh này chỉ chạy trên máy. Xoá lệnh hoặc chọn chạy trên máy.",
+  "execution.command": "Lệnh này chỉ chạy trên máy. Xoá lệnh rồi bấm gửi.",
   "execution.sensitive": "Tin có thể chứa mật khẩu hoặc khoá. Xoá phần đó rồi gửi.",
   "execution.size": "Tin quá dài. Rút ngắn rồi gửi.",
   "execution.folder": "Đang ghim một thư mục. Bỏ dự án GitHub để làm với thư mục đó.",
