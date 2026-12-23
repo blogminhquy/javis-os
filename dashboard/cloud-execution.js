@@ -97,12 +97,12 @@
     } catch (_) { if (n === epoch) show("network"); }
   }
   // The normal chat resync owns final messages. Replay only the latest public activity here.
-  let cursor = "", last = 0, activity = "";
+  let cursor = "", last = 0;
   const previousRuns = new Set();
   function switchRun(id) {
     if (cursor) previousRuns.add(cursor);
     if (previousRuns.size > 16) previousRuns.delete(previousRuns.values().next().value);
-    cursor = id; last = 0; activity = "";
+    cursor = id; last = 0;
     run = {run_id: id};
   }
   function consume(e) {
@@ -114,11 +114,9 @@
     if (e.seq <= last) return;
     last = e.seq;
     if (e.payload.status) {
-      Object.assign(run, {status: e.payload.status, error: e.payload.error || "", detail: e.payload.detail || ""});
-      activity = "";
+      const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
+      Object.assign(run, {status, error, detail, stopping, recovering, queued});
     }
-    if (e.type === "progress") activity = (e.payload.content || "").slice(0, 160);
-    if (e.type === "tool_call") activity = (e.payload.files || []).slice(0, 2).join(", ").slice(0, 120);
     if (e.type === "github") Object.assign(run, e.payload);
   }
   async function refresh(force, completedId) {
@@ -127,7 +125,7 @@
     if (k !== context) {
       if (context) restoreWaiting();
       previousRuns.clear();
-      cursor = ""; last = 0; activity = "";
+      cursor = ""; last = 0;
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
       editing = false; failure = null; opened = null; canStop = false;
       $("executionDialog")?.close();
@@ -150,10 +148,15 @@
         if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
-          // The reason text arrives with the live event only, so keep it when the same turn is read again.
-          run = {...state.run, detail: run.run_id === state.run.run_id ? run.detail : ""};
-          (state.events || []).forEach(consume);
+          // The reason text and these states arrive with events only, so keep them when the same turn is read again.
+          const {detail = "", stopping, recovering, queued} = run.run_id === state.run.run_id ? run : {};
+          run = {...state.run, detail, stopping, recovering, queued};
+          const missed = (state.events || []).filter(e => e.seq > last);
+          missed.forEach(consume);
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
+          // The steps this page did not see: it was closed, or the phone had switched apps.
+          if (inFlight() && !run.stopping) window.JavisCloudSteps?.(sid(), missed.map(e =>
+            ({...e.payload, type: e.type, cloud_run: e.run_id, cloud_seq: e.seq})));
           // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
           failure = !binding.locked_at && where() === "cloud" && run.status === "failed" ? run : null;
           const entry = waiting.get(sid());
@@ -217,6 +220,7 @@
       if (binding.provider === "anthropic-cli" && ["unknown", "needs_input"].includes(run.status)) return "look";
       if (run.error && ["failed", "unknown"].includes(run.status)) return run.error;
       if (run.status === "queued") return "ack";
+      if (inFlight()) return ["stopping", "recovering", "queued"].find(k => run[k]) || run.status;
       return run.status === "completed" ? "" : run.status || "";
     }
     if (failure) return failure.error || "failed";
@@ -262,7 +266,6 @@
         $("chatInput").dispatchEvent(new Event("input", {bubbles: true})); render();
       });
     }
-    if (active() && activity && run.status === "running") note.append(" ", activity);
     if (active() && run.url) link(note, "open", run.url);
     if (active() && where() === "cloud" && run.head_sha) {
       link(note, run.pr ? "pullRequest" : "diff", changesUrl(), run.pr || "");
@@ -473,7 +476,7 @@
     if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
     status = "";  // The refusal note belongs to the earlier message.
-    waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id});
+    waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id, stopping: run.stopping});
     $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
     render(); return true;
   }
@@ -483,7 +486,7 @@
     if (!entry) return;
     waiting.delete(id);
     const ok = id === sid() && entry.runId === run.run_id && binding.revision === entry.revision && binding.locked_at &&
-      ["completed","queued"].includes(run.status);
+      (["completed","queued"].includes(run.status) || entry.stopping && run.status === "canceled");
     render();
     entry.callback(entry.text, ok);
   }
@@ -533,7 +536,13 @@
     if (!locked()) return false;
     dialog(); return true;
   }
-  window.JavisExecution = { skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
+  // Stop was pressed. The chat shows the turn as over at once; the Cloud needs a moment to end it.
+  const stopping = () => active() && where() === "cloud" && inFlight() && !!run.stopping;
+  function stopped() {
+    if (!active() || where() !== "cloud" || !canStop || !inFlight()) return;
+    run.stopping = true; render();
+  }
+  window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
     unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, release,
     check: () => { failure = null; return check(); },  // The model changed, so the last failure no longer applies.
     beforeSend, claim, render, choose,

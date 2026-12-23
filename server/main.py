@@ -20846,8 +20846,25 @@ async def _khoi_dong_tien_trinh_nen():
         print(f"[tien trinh nen] khởi động lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: str, answer: str,
+                           elapsed: float) -> None:
+    """A Codex Cloud turn ended: ring like any long turn, also when it ended without an answer. Stopped by the owner:
+    nothing to tell."""
+    if status in ("canceled", "queued"):
+        return
+    text, label = answer, ""
+    if not text:
+        text = localefmt.chu("Lượt trên cloud dừng khi chưa có câu trả lời. Mở chat để xem lý do.",
+                             "The cloud turn ended without an answer. Open the chat to see why.")
+        label = localefmt.chu("Lượt trên cloud chưa xong", "Cloud turn not finished")
+    await _bao_luot_dai_xong(sid, brain, f"cloud-{run_id}", question, text, elapsed, label)
+
+
+cloud_runner.turn_over = _cloud_turn_over
+
+
 async def _bao_luot_dai_xong(conv_sid: str, brain, turn_tag: str, user_message: str, final_text,
-                             elapsed: float) -> bool:
+                             elapsed: float, label: str = "") -> bool:
     """A dashboard chat turn that ran long (or a background job's follow-up) just ended: leave its answer in the bell,
     which rings the phone. The answer is already in the chat; this only tells the owner it is there
     (turn_done_notice.py). True when a notice was filed."""
@@ -20863,7 +20880,7 @@ async def _bao_luot_dai_xong(conv_sid: str, brain, turn_tag: str, user_message: 
     if not body:
         return False
     item = await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{conv_sid}", body, kind="answer",
-                                 label=turn_done_notice.label(elapsed, user_message), source="job",
+                                 label=label or turn_done_notice.label(elapsed, user_message), source="job",
                                  brain=_brain_key(brain), dedup=f"turn:{turn_tag}", push_if_away=True)
     return bool(item)
 
@@ -38734,7 +38751,8 @@ github_routes._DEPS.busy_jobs = github_work.busy_jobs
 @app.on_event("startup")
 async def _github_watcher():
     """0.364.0: watch every pushed commit's CI and PR until it settles (github_work.run_watcher)."""
-    await asyncio.to_thread(lambda: cloud_store.recover(get_store()))
+    # Cloud turns that were under way when Javis stopped: fetch their answers.
+    await cloud_runner.resume(await asyncio.to_thread(get_store), lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)))
     t = asyncio.create_task(github_work.run_watcher())
     _PUSH_TASKS.add(t)
 

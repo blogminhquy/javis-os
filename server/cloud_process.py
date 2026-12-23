@@ -5,6 +5,7 @@ import os
 import winproc
 import signal
 import tempfile
+import time
 
 import cloud_claude as claude
 import cloud_codex as codex
@@ -14,6 +15,11 @@ from cloud_store import Conflict
 # The CLI only relays a turn that runs on the provider's machine, so several chats can wait at once.
 _slots = asyncio.Semaphore(6)
 TURN_LIMIT = 6 * 3600
+STOP_LIMIT = 90  # seconds a CLI may take to confirm that the turn really stopped
+# After a lost connection: seconds before asking the thread for its answer, doubled up to the second number while the
+# thread still works. A question that the thread took costs quota, so there are at most ASKS of them.
+RECOVER_WAIT, RECOVER_MAX, ASKS = 20, 300, 3
+RESUME_DELAY = 15  # seconds after a start of Javis, so that the network and the plan login are ready
 _stops: dict[str, "Stop"] = {}  # one entry per chat with a Codex turn under way
 
 
@@ -22,6 +28,7 @@ class Stop:
     def __init__(self):
         self.asked = asyncio.Event()
         self.proc = None
+        self.forced = False  # the CLI never confirmed, so it was ended here and the thread may go on
 
     def attach(self, proc):
         self.proc = proc
@@ -35,6 +42,13 @@ class Stop:
                 self.proc.send_signal(signal.SIGINT)
             except ProcessLookupError:
                 pass
+
+    async def patience(self, proc):
+        """The CLI does not say when its request to stop failed, it just goes on."""
+        await self.asked.wait()
+        await asyncio.sleep(STOP_LIMIT)
+        self.forced = True
+        kill(proc)
 
     def check(self):
         if self.asked.is_set():
@@ -62,6 +76,20 @@ def interrupt(sid):
     stop.asked.set()
     stop.send()
     return True
+
+
+def kill(proc):
+    try:
+        if os.name == "posix":
+            os.killpg(proc.pid, signal.SIGKILL)
+        elif proc.returncode is None:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+
+
+def stopping(sid):
+    return sid in _stops and _stops[sid].asked.is_set()
 
 
 async def process(argv, env, cwd, text="", consume=None, stop=None):
@@ -100,6 +128,7 @@ async def process(argv, env, cwd, text="", consume=None, stop=None):
 
     jobs = [asyncio.create_task(job) for job in
             (read(proc.stdout, consume), read(proc.stderr, None), write(), proc.wait())]
+    patience = asyncio.create_task(stop.patience(proc)) if stop else None
     try:
         out, err, _, code = await asyncio.wait_for(asyncio.gather(*jobs), timeout=TURN_LIMIT if consume else 120)
         return code, out, err
@@ -107,14 +136,7 @@ async def process(argv, env, cwd, text="", consume=None, stop=None):
         # A reader can fail while its pipe is full. wait() alone then blocks even after SIGKILL.
         for job in jobs:
             job.cancel()
-        if os.name == "posix" or proc.returncode is None:
-            try:
-                if os.name == "posix":
-                    os.killpg(proc.pid, signal.SIGKILL)
-                else:
-                    proc.kill()
-            except ProcessLookupError:
-                pass
+        kill(proc)
         await asyncio.gather(*jobs, return_exceptions=True)
 
         async def discard(stream):
@@ -127,21 +149,46 @@ async def process(argv, env, cwd, text="", consume=None, stop=None):
         except asyncio.TimeoutError:
             pass
         raise
+    finally:
+        if patience:
+            patience.cancel()
 
 
-async def execute(db, pick, run, prompt, publish):
+# The chat draws a Cloud step like a step of any other turn. What the model says while it works is a thought there.
+FRAMES = {"progress": "thinking", "tool_call": "tool_call", "tool_result": "tool_result"}
+
+
+async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
+    """One Cloud turn, from the checks to the answer. `resumed`: the message was sent before Javis restarted, so only
+    the answer is still to be fetched. `over(status, answer)` hears how it ended."""
     rid = run["run_id"]
     provider = pick["provider"]
+    stage = run["status"]
 
     async def emit(kind, payload, **fields):
+        nonlocal stage
+        stage = fields.get("status", stage)
         event = await asyncio.to_thread(db.record, rid, kind, payload, **fields)
         await publish({"type": "execution", "session_id": db.sid, "event": event})
-        if kind in ("progress", "tool_call"):
-            await publish(dict(payload, type=kind, session_id=db.sid))
+        # After Stop the chat already shows the turn as over. A late step would bring its busy line back.
+        if kind in FRAMES and not stop.asked.is_set():
+            # The number tells the page a step it already drew from the stored events.
+            await publish(dict(payload, type=FRAMES[kind], session_id=db.sid, cloud_run=rid, cloud_seq=event["seq"]))
 
-    async def codex_turn(binary, flag, env, cwd):
-        nonlocal error, detail, reached, ended, refused
-        parser = codex.Codex(run["remote_id"])
+    async def stopping():
+        await stop.asked.wait()
+        await emit("status", {"status": stage, "stopping": True})
+
+    async def queue():
+        nonlocal slot
+        if _slots.locked():
+            await emit("status", {"status": stage, "queued": True})
+        await stop.slot()
+        slot = True
+
+    async def speak(binary, flag, env, cwd, text):
+        """Send one message to the thread and read the turn to its end."""
+        parser = codex.Codex(reached)
 
         async def feed(chunk):
             nonlocal reached
@@ -156,27 +203,85 @@ async def execute(db, pick, run, prompt, publish):
                     await emit(kind, payload)
 
         argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
+        stop.check()
+        code, _, err = await process(argv, env, cwd, text, feed, stop)
+        await feed(b"\n")
+        parser.exited(code, err)
+        return (parser, *parser.result(code))
+
+    async def recover(binary, flag, env, cwd):
+        """The connection broke, or Javis restarted, while the thread worked on. Wait until it is free, then ask it for
+        the answer. While it works the CLI refuses the question, which costs nothing."""
+        nonlocal error, slot
+        await emit("status", {"status": "running", "recovering": True, "stopping": stop.asked.is_set()},
+                   status="running")
+        wait, asks, end = RECOVER_WAIT, 0, time.monotonic() + TURN_LIMIT
+        while time.monotonic() < end:
+            if slot:
+                _slots.release()
+                slot = False
+            try:
+                await asyncio.wait_for(stop.asked.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
+            try:
+                await stop.slot()
+                slot = True
+            except Conflict:
+                error = "stopUnsure"  # Nothing here is attached to that turn, so nothing here can end it.
+                return "unknown", ""
+            parser, state, text = await speak(binary, flag, env, cwd, codex.RECOVER)
+            if state in ("completed", "needs_input") or stop.asked.is_set():
+                return settle_stop(parser, state, text)
+            if not (parser.lost or parser.failed):
+                return "canceled" if parser.halted() else state, ""
+            why = codex.explain(parser.problem) if parser.problem else "connection"
+            asks += parser.begun
+            if parser.failed and why != "stillWorking" or why not in ("stillWorking", "connection") or asks >= ASKS:
+                error = why
+                return "failed" if parser.failed else "unknown", ""
+            wait = min(wait * 2, RECOVER_MAX)
+        return "unknown", ""
+
+    def settle_stop(parser, state, text):
+        nonlocal error
+        if not stop.asked.is_set() or state in ("completed", "needs_input"):
+            return state, text
+        if parser.opened and (stop.forced or parser.lost):
+            error = "stopUnsure"  # The CLI ended without the thread's word that the turn is over.
+            return "unknown", ""
+        return "canceled", ""
+
+    async def answered(state, text):
+        nonlocal error, refused
+        if state != "completed" or not direct:
+            return state, text
+        # Only a thread that never answered yet can lack the project. The answer may come a turn late.
+        refusal = codex.refusal(text)
+        if refusal and not await asyncio.to_thread(db.answered, reached):
+            error, refused = refusal, True
+            return "failed", ""
+        pushed = codex.BRANCH.findall(text)
+        if pushed:
+            text = codex.BRANCH.sub("", text).strip() or pushed[-1]
+            await remember_branch(pushed[-1])
+        return state, text
+
+    async def codex_turn(binary, flag, env, cwd):
+        nonlocal error, detail, ended
         # Say the project and the branch until a turn of this thread is known to have started with them.
         first = direct and not await asyncio.to_thread(db.confirmed, run["remote_id"])
-        stop.check()
-        code, _, err = await process(argv, env, cwd, codex.opening(pick, prompt) if first else prompt, feed, stop)
-        await feed(b"\n")
-        parser.diagnostic(err)
-        state, text = parser.result(code)
+        parser, state, text = await speak(binary, flag, env, cwd, codex.opening(pick, prompt) if first else prompt)
         # Only the provider's own end of the turn proves that no work goes on there. A CLI that died proves nothing.
         ended = parser.failed and not parser.worked
-        if stop.asked.is_set() and state != "completed":
-            return "canceled", ""
-        if state == "completed" and direct:
-            # Only a thread that never answered yet can lack the project. The answer may come a turn late.
-            if parser.refusal() and not await asyncio.to_thread(db.answered, run["remote_id"]):
-                error, refused = parser.refusal(), True
-                return "failed", ""
-            pushed = codex.BRANCH.findall(text)
-            if pushed:
-                text = codex.BRANCH.sub("", text).strip() or pushed[-1]
-                await remember_branch(pushed[-1])
-        elif direct and not parser.opened:
+        if stop.asked.is_set() or state == "completed":
+            return await answered(*settle_stop(parser, state, text))
+        if direct and parser.halted():
+            return "canceled", ""  # Someone stopped it on the page of the thread. Asking now would start it again.
+        lost = parser.lost and state in ("failed", "unknown") and parser.begun and not parser.failed
+        if direct and lost and codex.explain(parser.problem) in ("connection", "failed"):
+            return await answered(*await recover(binary, flag, env, cwd))
+        if direct and not parser.opened:
             error = codex.explain(parser.problem)
             if error == "failed" and parser.problem:
                 detail = codex.clean(parser.problem)[:300]
@@ -221,16 +326,45 @@ async def execute(db, pick, run, prompt, publish):
         claude.receipt(out, remote)
         return ("unknown" if code else "queued"), ""
 
+    async def finish():
+        nonlocal status, error
+        if direct and not reached and status == "unknown":
+            status, error = "failed", "notStarted"
+        if resumed and not submitted:
+            # Only the way to the answer is closed. The turn itself may be done, or may go on.
+            status, error = "unknown", "stopUnsure" if status == "canceled" else error
+        await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status, error=error,
+                   **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
+        # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
+        # not certain the chat stays with its thread, so that one request never runs twice.
+        if not reached and provider == "openai-oauth" and status in ("failed", "canceled") \
+                and not pick["env_ref"].startswith("ui:") \
+                or direct and status == "failed" and (ended or refused):
+            await asyncio.to_thread(db.unlock, rid, refused)
+        await publish(dict(type="turn_done", session_id=db.sid))
+        if over and status != "canceled" and error != "stopUnsure":
+            try:
+                await over(status, answer)
+            except Exception as exc:  # noqa: BLE001 - a missed notice never fails the turn
+                logging.getLogger(__name__).info("Cloud turn notice not sent (%s)", type(exc).__name__)
+
     status, answer, error, detail = "unknown", "", None, ""
+    closing = False
     direct = pick["env_ref"] == policy.DIRECT
     submitted = ended = refused = slot = False
     reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
     stop = Stop()
     if provider == "openai-oauth":
         _stops[db.sid] = stop
+    notice = asyncio.create_task(stopping())
     try:
-        await stop.slot()
-        slot = True
+        if resumed:
+            try:
+                await asyncio.wait_for(stop.asked.wait(), RESUME_DELAY)
+            except asyncio.TimeoutError:
+                pass
+            stop.check()
+        await queue()
         binary, flag, environment, identity = await asyncio.to_thread(
             policy.verified, provider, pick["account_ref"], pick["model_id"],
             pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],
@@ -258,9 +392,12 @@ async def execute(db, pick, run, prompt, publish):
                 await asyncio.to_thread(codex.context, cwd, origin)
             elif provider == "anthropic-cli" and not run["remote_id"] and not environment.startswith("env_"):
                 await asyncio.to_thread(claude.context, cwd, pick)
-            await emit("status", {"status": "submitted"}, status="submitted")
+            if not resumed:
+                await emit("status", {"status": "submitted"}, status="submitted")
             submitted = True
-            if provider == "openai-oauth":
+            if resumed:
+                status, answer = await answered(*await recover(binary, flag, env, cwd))
+            elif provider == "openai-oauth":
                 status, answer = await codex_turn(binary, flag, env, cwd)
             else:
                 status, answer = await claude_turn(binary, env, cwd)
@@ -273,6 +410,9 @@ async def execute(db, pick, run, prompt, publish):
             status = "canceled"
         elif not submitted or str(exc) in ("failed", "ref_changed", "repo"):
             status, error = "failed", str(exc)
+    except asyncio.CancelledError:
+        closing = True  # Javis is shutting down. The run keeps its status, and the next start goes on from there.
+        raise
     except (OSError, asyncio.TimeoutError, ValueError):
         status = "unknown" if submitted else "failed"
     except Exception as exc:
@@ -284,14 +424,9 @@ async def execute(db, pick, run, prompt, publish):
             _slots.release()
         if _stops.get(db.sid) is stop:
             del _stops[db.sid]
-        if direct and not reached and status == "unknown":
-            status, error = "failed", "notStarted"
-        await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status, error=error,
-                   **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
-        # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
-        # not certain the chat stays with its thread, so that one request never runs twice.
-        if not reached and provider == "openai-oauth" and status in ("failed", "canceled") \
-                and not pick["env_ref"].startswith("ui:") \
-                or direct and status == "failed" and (ended or refused):
-            await asyncio.to_thread(db.unlock, rid, refused)
-        await publish(dict(type="turn_done", session_id=db.sid))
+        if stop.asked.is_set() and not closing:
+            await asyncio.gather(notice, return_exceptions=True)
+        else:
+            notice.cancel()
+        if not closing:
+            await finish()

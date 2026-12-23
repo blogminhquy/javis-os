@@ -117,4 +117,42 @@ function makeCtx(turnState, opts = {}) {
   assert.ok(a > 0 && b > a, "hello must call redrawRunningTurn() after baoDutMang(false)");
 }
 
+// 8. A Cloud turn that ran on while the page was away: its missed steps and the latest one in the chip.
+{
+  const steps = [], t = { text: "", bubble: null, running: true };
+  const { ctx, shown } = makeCtx(t);
+  ctx.window.JavisSteps = { nhan: (st, ev) => [...(st || []), ev.type], nhanDong: ev => ev.detail || ev.content };
+  ctx.escapeHtml = x => x.replace("<", "&lt;");
+  ctx.veKhoiBuoc = turn => steps.push(turn.buoc.length);
+  vm.runInContext("let _daChao = true, cloudStepsEarly = {};" + fn("newCloudStep") + fn("drawMissedSteps"), ctx);
+  ctx.drawMissedSteps("s1", [{ type: "status" }, { type: "progress", content: "I read the code" },
+    { type: "tool_call", detail: "npm test <x" }, { type: "tool_result" }]);
+  assert.deepEqual(t.buoc, ["thinking", "tool_call", "tool_result"]);
+  assert.deepEqual(shown, ["npm test &lt;x"]);
+  assert.deepEqual(steps, [3]);
+  ctx.drawMissedSteps("s1", [{ type: "status" }]);
+  ctx.drawMissedSteps("other", [{ type: "tool_call", detail: "x" }]);
+  t.running = false;
+  ctx.drawMissedSteps("s1", [{ type: "tool_call", detail: "x" }]);
+  assert.equal(shown.length, 1);
+
+  // The same step comes live and again from the stored events, on this chat and after a visit to another one.
+  t.running = true;
+  const step = (seq, run = "A") => ({ type: "tool_call", detail: "s" + seq, cloud_run: run, cloud_seq: seq });
+  const before = t.buoc.length;
+  ctx.drawMissedSteps("s1", [step(3), step(4)]);
+  ctx.drawMissedSteps("s1", [step(3), step(4), step(5)]);
+  assert.equal(t.buoc.length, before + 3);
+  assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(5)), false);
+  assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(9)), true);   // live, before the stored ones arrive
+  assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(7)), true);
+  assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(1, "B")), true);
+  // Read before `hello` said that this chat's turn is running: kept until then.
+  ctx.drawMissedSteps("later", [step(1)]);
+  assert.equal(vm.runInContext("cloudStepsEarly", ctx).later, undefined);
+  vm.runInContext("_daChao = false", ctx);
+  ctx.drawMissedSteps("later", [step(1)]);
+  assert.equal(vm.runInContext("cloudStepsEarly", ctx).later.length, 1);
+}
+
 console.log("OK - running turn redrawn after reconnect");

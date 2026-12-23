@@ -76,6 +76,20 @@ async def run():
     got = await turn("t1", "render the video", "The video is done.", 400)
     check("default: a long answer does not push", got == [], got)
 
+    # 1b. A Codex Cloud turn takes the same way when it ends. A turn the owner stopped tells nothing.
+    asked, usual = [], main._bao_luot_dai_xong
+
+    async def heard(*args):
+        asked.append(args)
+
+    main._bao_luot_dai_xong = heard
+    for status, answer in (("completed", "Done."), ("canceled", ""), ("unknown", "")):
+        await main.cloud_runner.turn_over(sid, "brain", "r1", "fix it", status, answer, 400.0)
+    main._bao_luot_dai_xong = usual
+    check("a cloud turn rings like any long turn, a stopped one does not",
+          len(asked) == 2 and asked[0] == (sid, "brain", "cloud-r1", "fix it", "Done.", 400.0, ""), asked)
+    check("a cloud turn without an answer says so", bool(asked[1][4] and asked[1][6]), asked)
+
     # 2. "Notify every answer" on: the long answer and the job follow-up ring, as a short answer already did.
     set_push(turn_done="all")
     bell_before = len(inbox.danh_sach(50))
