@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS cloud_setup (
  created REAL NOT NULL, remote TEXT, nonce TEXT, sid TEXT REFERENCES sessions(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS cloud_links (id TEXT PRIMARY KEY, trigger TEXT, token TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
  sid TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -38,11 +39,12 @@ BUSY = ACTIVE + ("unknown", "needs_input")
 UPDATES = {"remote_id", "url", "head_sha", "branch", "pr", "ci", "status", "error"}
 
 
-# Turns a Codex thread took, that no later message followed. Older ones are left to the owner.
+# Turns a Codex thread or a Claude session took, that no later message followed. Older ones are left to the owner.
 RESUME_AGE = 24 * 3600
 RESUMABLE = (
     "SELECT r.run_id FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) WHERE r.status IN ('submitted','running') "
-    "AND r.remote_id IS NOT NULL AND r.updated_at>? AND b.provider='openai-oauth' AND b.env_ref='direct' "
+    "AND r.remote_id IS NOT NULL AND r.updated_at>? AND b.provider IN ('openai-oauth','anthropic-cli') "
+    "AND b.env_ref='direct' "
     "AND EXISTS (SELECT 1 FROM cloud_events e WHERE e.run_id=r.run_id AND e.type='turn')")
 
 
@@ -84,13 +86,14 @@ def blocks_local(store, sid):
 def recover(store):
     # Run once at server startup, never when a client reconnects.
     def save(c):
-        # Codex without a setup step and without a thread: nothing was sent, so the chat is free again.
-        lost = c.execute("SELECT r.run_id,b.sid FROM cloud_runs r JOIN cloud_bindings b ON r.binding_id=b.binding_id "
-                         "WHERE r.status IN ('preparing','submitted','running') AND r.remote_id IS NULL "
-                         "AND b.env_ref='direct' AND b.effective_target='cloud'").fetchall()
-        for run_id, sid in lost:
-            c.execute("UPDATE cloud_runs SET status='failed',error='notStarted',updated_at=? WHERE run_id=?",
-                      (time.time(), run_id))
+        # No thread or session yet: nothing was sent, so the chat is free again. A Claude session may have been started
+        # in the last moment, and then its address is lost.
+        lost = c.execute("SELECT r.run_id,b.sid,b.provider='anthropic-cli' AND r.status<>'preparing' "
+                         "FROM cloud_runs r JOIN cloud_bindings b ON r.binding_id=b.binding_id WHERE r.status "
+                         "IN ('preparing','submitted','running') AND r.remote_id IS NULL AND b.env_ref='direct' AND b.effective_target='cloud'").fetchall()
+        for run_id, sid, unsure in lost:
+            c.execute("UPDATE cloud_runs SET status='failed',error=?,updated_at=? WHERE run_id=?",
+                      ("claudeUnsure" if unsure else "notStarted", time.time(), run_id))
             c.execute("UPDATE cloud_bindings SET locked_at=NULL,revision=revision+1 WHERE sid=?", (sid,))
         # Stop was pressed and Javis ended before the CLI confirmed it. Asking for the answer could start the work again.
         c.execute("UPDATE cloud_runs SET status='unknown',error='stopUnsure',updated_at=? WHERE status IN "
@@ -209,8 +212,10 @@ class Execution:
             if previous and previous["status"] in BUSY:
                 # A lost connection or a pending question ends the CLI, not the thread. Codex refuses a second turn by
                 # itself while one is active, so the owner may always send the next message there.
-                resumable = row["provider"] == "openai-oauth" and (
-                    row["env_ref"] or "").startswith(("direct", "ui:")) and previous["remote_id"]
+                # A Claude session queues it.
+                env = row["env_ref"] or ""
+                resumable = previous["remote_id"] and (env == "direct" or row["provider"] == "openai-oauth"
+                                                       and env.startswith("ui:"))
                 if previous["status"] in ACTIVE or not (row["effective_target"] == "local" or resumable):
                     raise Conflict(previous["status"])
             if previous and row["effective_target"] == "cloud" and not previous["remote_id"]:

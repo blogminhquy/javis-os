@@ -76,8 +76,34 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
     return task
 
 
+async def late_answer(store, run, text, publish):
+    """An answer from a turn Javis no longer waited for."""
+    from cloud_process import take_branch
+    sid, rid = run["sid"], run["run_id"]
+    db = cs.Execution(store, sid, run["brain"])
+    text = await take_branch(db, rid, text)
+
+    def keep():
+        asked = [m["content"] for m in store.get_messages(sid) if m["role"] == "user"]
+        store.append_message(sid, "assistant", text)
+        return (asked or [""])[-1], [db.record(rid, "response", {"content": text}, status="completed", error=None),
+                                     db.record(rid, "status", {"status": "completed"})]
+
+    question, events = await asyncio.to_thread(keep)
+    if publish:
+        for event in events:
+            await publish({"type": "execution", "session_id": sid, "event": event})
+        await publish(dict(type="response", session_id=sid, content=text, engine="anthropic-cli"))
+        await publish(dict(type="turn_done", session_id=sid))
+    if turn_over:
+        await turn_over(sid, db.brain, rid, question, "completed", text, time.time() - run["created_at"])
+
+
 async def resume(store, publish):
     """After a start of Javis: go and get the answers of the turns that were under way (cloud_store.recover)."""
+    import cloud_watch
+    cloud_watch.publish = publish
+
     def left():
         """(run, binding, question) of each turn, without those whose answer is already in the chat."""
         found = []
