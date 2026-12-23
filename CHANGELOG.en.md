@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.789.2] - 2026-12-23
+### Fixed
+- **Sending to the cloud no longer reports an attachment that is not there.** With a live call voice chosen in Settings, typed messages were blocked too, with no call and no file. They now go through. When a message is held back, Javis names the real reason: a file, a voice call, or a command that only runs locally.
+### Improved
+- **Clearer notes when Claude Code runs in the cloud.** Before you send, Javis says that the work runs on the Claude page and that you press send there too.
+
 ## [0.789.1] - 2026-12-23
 ### Security
 - **On Claude Code, Grok Build and Antigravity, Read-only and Auto jobs keep to their scope.** They work on files in Javis's brains, in the folder the job works in and on files you sent in a chat; jobs that were given a shell, and Grok Build or Antigravity jobs in a folder of their own, are as before. For a file elsewhere, copy it into a brain or set the job to Full access. Full access is unchanged.

@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.789.2] - 2026-12-23
+### Sửa lỗi
+- **Gửi tin lên cloud không còn bị báo nhầm là có tệp đính kèm.** Trước đây ai chọn giọng gọi trực tiếp trong cài đặt thì tin gõ tay cũng bị chặn, dù không gọi và không có tệp. Nay tin đi bình thường. Khi tin bị giữ lại, Javis ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy.
+### Cải thiện
+- **Lời nhắc khi chạy Claude Code trên cloud dễ hiểu hơn.** Trước khi gửi, Javis nói rõ việc sẽ chạy ở trang Claude và cần bấm gửi thêm ở trang đó.
+
 ## [0.789.1] - 2026-12-23
 ### Bảo mật
 - **Trên Claude Code, Grok Build và Antigravity, việc ở mức Chỉ đọc và Tự làm giữ đúng phạm vi.** Chúng làm việc với file trong các bộ não của Javis, thư mục làm việc của việc đó và file bạn gửi trong chat; việc được giao lệnh máy, hay việc của Grok Build và Antigravity trong thư mục riêng, thì như cũ. Cần file ở chỗ khác thì chép vào bộ não, hoặc đặt việc ở mức Toàn quyền. Mức Toàn quyền giữ nguyên.
