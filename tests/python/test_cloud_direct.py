@@ -77,7 +77,7 @@ class Direct(unittest.IsolatedAsyncioTestCase):
             patch("cloud_policy.recheck_submission"),
             patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"),
             patch("cloud_process.RECOVER_WAIT", 0.05),
-            patch("cloud_runner.RESUME_DELAY", 0),
+            patch("cloud_process.RESUME_DELAY", 0.01),
         ):
             ctx.start()
             self.addCleanup(ctx.stop)
@@ -264,7 +264,7 @@ class Direct(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_lost_connection_brings_the_answer_anyway(self):
         """The thread works on alone. Javis asks again until it is free, and the chat gets the answer of that turn."""
-        self.plan(dict(thread=A, code=1), self.BUSY, self.LOST,
+        self.plan(dict(thread=A, **self.LOST), self.BUSY, self.LOST,
                   dict(thread=A, answer="here is the result\n\nJAVIS_BRANCH: codex/fix"))
         with patch("cloud_results.track") as track:
             run = await self.turn("long job")
@@ -277,6 +277,48 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         waiting = [f["event"]["payload"] for f in self.frames("execution") if f["event"]["type"] == "status"]
         self.assertIn({"status": "running", "recovering": True, "stopping": False}, waiting)
         self.assertEqual(cloud_process._slots._value, 6)
+
+    async def test_a_turn_stopped_on_the_page_of_the_thread_is_not_started_again(self):
+        """The CLI ends with 1 and no error line when the turn was interrupted. That is no lost connection."""
+        self.plan(dict(thread=A, code=1), dict(thread=A, **self.LOST), dict(thread=A, code=1))
+        self.assertEqual((await self.turn("stopped there"))["status"], "canceled")
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual((await self.turn("lost, then stopped there"))["status"], "canceled")
+        self.assertEqual(len(self.calls()), 3)
+        self.assertTrue(self.db.get()["locked_at"])
+
+    async def test_stop_around_a_restart(self):
+        self.plan(dict(thread=A, answer="one"))
+        await self.turn("first")
+        b = self.db.get()
+        # Pressed, then Javis restarted before the CLI confirmed it.
+        run = self.db.accept(b, b["revision"], "second", prompt="second")
+        self.db.record(run["run_id"], "turn", {}, status="running")
+        self.db.record(run["run_id"], "status", {"status": "running", "stopping": True})
+        await cloud_runner.resume(self.store, self.sent)
+        self.assertFalse(cloud_runner.running(self.db.sid))
+        self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("unknown", "stopUnsure"))
+        # Pressed right after the restart, before Javis asked for the answer.
+        run = self.db.accept(b, b["revision"], "third", prompt="third")
+        self.db.record(run["run_id"], "turn", {}, status="running")
+        rung = AsyncMock()
+        with patch("cloud_process.RESUME_DELAY", 30), patch("cloud_runner.turn_over", rung):
+            await cloud_runner.resume(self.store, self.sent)
+            await asyncio.sleep(0.05)
+            self.assertTrue(cloud_runner.stop(self.db.sid))
+            await asyncio.wait_for(asyncio.gather(*cloud_runner._tasks), 5)
+        self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("unknown", "stopUnsure"))
+        self.assertEqual(len(self.calls()), 1)
+        rung.assert_not_awaited()
+
+    async def test_one_broken_chat_does_not_keep_javis_from_starting(self):
+        self.plan(dict(thread=A, answer="one"))
+        await self.turn("first")
+        b = self.db.get()
+        run = self.db.accept(b, b["revision"], "second", prompt="second")
+        self.db.record(run["run_id"], "turn", {}, status="running")
+        with patch("cloud_runner.start_remote", side_effect=cs.Conflict("scope")):
+            await cloud_runner.resume(self.store, self.sent)
 
     async def test_questions_that_cost_quota_are_few(self):
         self.plan(*[dict(thread=A, **self.LOST)] * 9)

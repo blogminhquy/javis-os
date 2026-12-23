@@ -92,6 +92,11 @@ def recover(store):
             c.execute("UPDATE cloud_runs SET status='failed',error='notStarted',updated_at=? WHERE run_id=?",
                       (time.time(), run_id))
             c.execute("UPDATE cloud_bindings SET locked_at=NULL,revision=revision+1 WHERE sid=?", (sid,))
+        # Stop was pressed and Javis ended before the CLI confirmed it. Asking for the answer could start the work again.
+        c.execute("UPDATE cloud_runs SET status='unknown',error='stopUnsure',updated_at=? WHERE status IN "
+                  "('preparing','submitted','running') AND run_id IN (SELECT e.run_id FROM cloud_events e WHERE "
+                  "e.type='status' AND json_extract(e.payload,'$.stopping') AND e.seq=(SELECT MAX(l.seq) FROM "
+                  "cloud_events l WHERE l.run_id=e.run_id AND l.type='status'))", (time.time(),))
         # A thread that confirmed the turn works on without Javis: its answer is fetched later (cloud_runner.resume).
         # Without that word the message may never have arrived.
         for run_id in [row["run_id"] for row in c.execute(RESUMABLE, (time.time() - RESUME_AGE,))]:

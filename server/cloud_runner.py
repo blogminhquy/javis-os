@@ -1,5 +1,6 @@
 """Choose a destination before entering any Local turn machinery."""
 import asyncio
+import logging
 import time
 
 import cloud_store as cs
@@ -38,7 +39,6 @@ def dispatch(db, pick, revision, request_id, prompt, publish):
 
 _tasks: dict[asyncio.Task, str] = {}
 _since: dict[str, float] = {}  # chat -> when its turn began, for the clock a page shows after it comes back
-RESUME_DELAY = 15  # seconds after a start, so that the network and the plan login are ready
 turn_over = None  # main.py: async (sid, brain, run_id, question, status, answer, seconds), rings the bell
 
 
@@ -69,12 +69,7 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
         if turn_over:
             await turn_over(db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)
 
-    async def turn():
-        if resumed:
-            await asyncio.sleep(RESUME_DELAY)
-        await execute(db, pick, run, prompt, publish, resumed=resumed, over=over)
-
-    task = asyncio.create_task(turn())
+    task = asyncio.create_task(execute(db, pick, run, prompt, publish, resumed=resumed, over=over))
     _tasks[task] = db.sid
     _since[db.sid] = began
     task.add_done_callback(_tasks.pop)
@@ -87,15 +82,21 @@ async def resume(store, publish):
         return [dict(store._read("SELECT r.*,b.brain FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) "
                                  "WHERE run_id=?", (run_id,))[0]) for run_id in cs.recover(store)]
 
-    for row in await asyncio.to_thread(left):
-        run_id = row["run_id"]
+    def go(row):
         db = cs.Execution(store, row["sid"], row["brain"])
         said = [m for m in store.get_messages(row["sid"]) if m["role"] in ("user", "assistant")]
         if said and said[-1]["role"] == "assistant":
-            db.record(run_id, "status", {"status": "completed"}, status="completed")  # It died right after the answer.
-            continue
+            # Javis ended right after the answer.
+            db.record(row["run_id"], "status", {"status": "completed"}, status="completed")
+            return
         start_remote(db, cs.binding(store, row["sid"]), row, said[-1]["content"] if said else "", publish,
                      resumed=True)
+
+    for row in await asyncio.to_thread(left):
+        try:
+            go(row)
+        except Exception as exc:  # noqa: BLE001 - one broken chat must not keep Javis from starting
+            logging.getLogger(__name__).warning("Cloud turn not resumed (%s)", type(exc).__name__)
 
 
 def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None):

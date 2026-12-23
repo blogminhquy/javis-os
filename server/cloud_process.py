@@ -19,6 +19,7 @@ STOP_LIMIT = 90  # seconds a CLI may take to confirm that the turn really stoppe
 # After a lost connection: seconds before asking the thread for its answer, doubled up to the second number while the
 # thread still works. A question that the thread took costs quota, so there are at most ASKS of them.
 RECOVER_WAIT, RECOVER_MAX, ASKS = 20, 300, 3
+RESUME_DELAY = 15  # seconds after a start of Javis, so that the network and the plan login are ready
 _stops: dict[str, "Stop"] = {}  # one entry per chat with a Codex turn under way
 
 
@@ -171,7 +172,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         await publish({"type": "execution", "session_id": db.sid, "event": event})
         # After Stop the chat already shows the turn as over. A late step would bring its busy line back.
         if kind in FRAMES and not stop.asked.is_set():
-            await publish(dict(payload, type=FRAMES[kind], session_id=db.sid))
+            # The number tells the page a step it already drew from the stored events.
+            await publish(dict(payload, type=FRAMES[kind], session_id=db.sid, cloud_run=rid, cloud_seq=event["seq"]))
 
     async def stopping():
         await stop.asked.wait()
@@ -204,8 +206,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         stop.check()
         code, _, err = await process(argv, env, cwd, text, feed, stop)
         await feed(b"\n")
-        parser.diagnostic(err)
-        parser.lost = parser.lost or code < 0
+        parser.exited(code, err)
         return (parser, *parser.result(code))
 
     async def recover(binary, flag, env, cwd):
@@ -232,6 +233,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             parser, state, text = await speak(binary, flag, env, cwd, codex.RECOVER)
             if state in ("completed", "needs_input") or stop.asked.is_set():
                 return settle_stop(parser, state, text)
+            if not parser.lost:
+                return "canceled" if parser.halted() else state, ""
             why = codex.explain(parser.problem) if parser.problem else "connection"
             asks += parser.begun
             if parser.failed and why != "stillWorking" or why not in ("stillWorking", "connection") or asks >= ASKS:
@@ -273,7 +276,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         ended = parser.failed and not parser.worked
         if stop.asked.is_set() or state == "completed":
             return await answered(*settle_stop(parser, state, text))
-        lost = state in ("failed", "unknown") and parser.begun and not parser.failed
+        if direct and parser.halted():
+            return "canceled", ""  # Someone stopped it on the page of the thread. Asking now would start it again.
+        lost = parser.lost and state in ("failed", "unknown") and parser.begun and not parser.failed
         if direct and lost and codex.explain(parser.problem) in ("connection", "failed"):
             return await answered(*await recover(binary, flag, env, cwd))
         if direct and not parser.opened:
@@ -325,8 +330,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         nonlocal status, error
         if direct and not reached and status == "unknown":
             status, error = "failed", "notStarted"
-        if resumed and status == "failed" and not submitted:
-            status = "unknown"  # Only the way to the answer is closed. The turn itself may be done.
+        if resumed and not submitted:
+            # Only the way to the answer is closed. The turn itself may be done, or may go on.
+            status, error = "unknown", "stopUnsure" if status == "canceled" else error
         await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status, error=error,
                    **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
         # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
@@ -336,7 +342,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                 or direct and status == "failed" and (ended or refused):
             await asyncio.to_thread(db.unlock, rid, refused)
         await publish(dict(type="turn_done", session_id=db.sid))
-        if over:
+        if over and status != "canceled" and error != "stopUnsure":
             try:
                 await over(status, answer)
             except Exception as exc:  # noqa: BLE001 - a missed notice never fails the turn
@@ -352,6 +358,12 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())
     try:
+        if resumed:
+            try:
+                await asyncio.wait_for(stop.asked.wait(), RESUME_DELAY)
+            except asyncio.TimeoutError:
+                pass
+            stop.check()
         await queue()
         binary, flag, environment, identity = await asyncio.to_thread(
             policy.verified, provider, pick["account_ref"], pick["model_id"],

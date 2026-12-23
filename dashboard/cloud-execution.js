@@ -155,7 +155,8 @@
           missed.forEach(consume);
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
           // The steps this page did not see: it was closed, or the phone had switched apps.
-          if (inFlight() && !run.stopping) window.JavisCloudSteps?.(sid(), missed.map(e => ({...e.payload, type: e.type})));
+          if (inFlight() && !run.stopping) window.JavisCloudSteps?.(sid(), missed.map(e =>
+            ({...e.payload, type: e.type, cloud_run: e.run_id, cloud_seq: e.seq})));
           // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
           failure = !binding.locked_at && where() === "cloud" && run.status === "failed" ? run : null;
           const entry = waiting.get(sid());

@@ -1288,7 +1288,7 @@ function handleMessage(data) {
       };
       // A Cloud turn runs for a long time without this page: keep its steps and its clock (cloud-execution.js adds the
       // steps that were missed).
-      if (job.cloud) Object.assign(turns[sid], { buoc: old.buoc, buocEl: old.buocEl, since: Date.now() - (job.elapsed || 0) * 1000 });
+      if (job.cloud) Object.assign(turns[sid], { buoc: old.buoc, buocEl: old.buocEl, cloudStep: old.cloudStep, since: Date.now() - (job.elapsed || 0) * 1000 });
       setSessionRunning(sid, true);
     });
     // Typed messages the old socket may have swallowed go out again now (the server drops a copy it already has).
@@ -1303,6 +1303,9 @@ function handleMessage(data) {
     runActions(turn.wsUp());   // socket đã nối: orb thôi "ĐANG KẾT NỐI LẠI"
     baoDutMang(false);
     redrawRunningTurn();       // after baoDutMang: it removes the shared chip, the running turn's included
+    const early = cloudStepsEarly;
+    cloudStepsEarly = {};
+    Object.keys(early).forEach(id => { if (turns[id]) drawMissedSteps(id, early[id]); });
     if(adaptiveCapable) adaptiveOutbox.forEach(p=>ws.send(JSON.stringify(p.payload)));
     guiTinDutMang();           // và những câu nói lúc mất mạng được gửi đi, không bốc hơi
     return;
@@ -1328,6 +1331,7 @@ function handleMessage(data) {
   }
   if (data.type === "execution") { window.JavisExecution?.event(data); return; }
   if (data.type === "chat_ack") { _onChatAck(data); return; }
+  if (data.cloud_seq && !newCloudStep(turns[data.session_id], data)) return;
   if (data.type === "ui_action") {
     // Tool javis_ui (server) bảo dashboard mở trang / file / việc. ui-actions.js kiểm rồi làm
     // và tự trả ui_result về server để tool trả lời model ngay trong lượt.
@@ -3579,12 +3583,23 @@ function redrawRunningTurn() {
   else chatAppend(activityEl);   // keep the chip under the bubble
   scrollBottom();
 }
+// A step of a Cloud turn can come twice: live, and from the stored events after the page was away. Draw it once.
+function newCloudStep(t, ev) {
+  if (!t || !ev.cloud_seq) return true;
+  const drawn = t.cloudStep;
+  if (drawn && drawn.run === ev.cloud_run && ev.cloud_seq <= drawn.seq) return false;
+  t.cloudStep = { run: ev.cloud_run, seq: ev.cloud_seq };
+  return true;
+}
+let cloudStepsEarly = {};   // steps read before `hello` said that the turn is running
 // The steps of a running Cloud turn that this page did not see, from the stored events (cloud-execution.js).
 function drawMissedSteps(sid, events) {
   const t = turns[sid];
-  if (!t || !t.running || !window.JavisSteps) return;
+  if (!t) { cloudStepsEarly[sid] = (cloudStepsEarly[sid] || []).concat(events); return; }
+  if (!t.running || !window.JavisSteps) return;
   let now = "";
   events.forEach(ev => {
+    if (!newCloudStep(t, ev)) return;
     const step = ev.type === "progress" ? { ...ev, type: "thinking" } : ev;
     if (!["thinking", "tool_call", "tool_result"].includes(step.type)) return;
     t.buoc = window.JavisSteps.nhan(t.buoc, step);

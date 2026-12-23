@@ -128,6 +128,7 @@ class Codex:
         self.opened = self.begun = self.worked = False
         self.problem = ""
         self.lost = False  # stderr ended with an error: the CLI gave up, whatever the thread does
+        self.code = None
         self.steps = set()  # steps already shown when they started
 
     def diagnostic(self, text):
@@ -141,6 +142,15 @@ class Codex:
             # The first line can be general advice. The reason is then in the list of causes under it.
             causes = re.findall(r"(?m)^\s+(?:\d+: )?(\S.*)$", text.partition("\nCaused by:")[2])
             self.problem = " ".join([errors[-1], *causes[:6]])
+
+    def exited(self, code, text):
+        self.code = code
+        self.diagnostic(text)
+        self.lost = self.lost or code < 0
+
+    def halted(self):
+        """The turn was interrupted, here or on the page of the thread: the CLI then ends with 1 and says nothing."""
+        return self.begun and self.code == 1 and not (self.lost or self.failed or self.completed)
 
     def feed(self, chunk):
         lines = (self.buffer + chunk).split(b"\n")
