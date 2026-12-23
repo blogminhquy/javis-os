@@ -58,7 +58,6 @@ with tempfile.TemporaryDirectory() as root:
         with patch("cloud_policy.dashboard_check", return_value=("claude", "", "--environment", "me")):
             ready = api.get("/github/execution", params=claude).json()
         assert (ready["mode"], ready["env_ref"], ready["reason"]) == ("chat", "direct", ""), ready
-        assert not api.put(link, json=dict(repo, remove=True)).json()["linked"]
     # What a hosted session reports. The key in the header is the only check, and it opens nothing else.
     key = state["variables"].rpartition("JAVIS_CLOUD_KEY=")[2]
     report, auth = "/hooks/claude/event", {"Authorization": "Bearer " + key}
@@ -68,6 +67,8 @@ with tempfile.TemporaryDirectory() as root:
     assert (unknown.status_code, unknown.json()) == (200, {})
     assert api.post(report, content=b"[1]", headers=auth).status_code == 400
     assert api.post(report, content=b"{" + b" " * 300000, headers=auth).status_code == 413
+    assert not api.put(link, json=dict(repo, remove=True)).json()["linked"]
+    assert api.post(report, json={}, headers=auth).status_code == 401  # The key goes with the link.
     with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
         assert not api.get("/github/execution").json()["picker"]
     project = store.create_project("Inherited", brain=brain)
