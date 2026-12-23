@@ -53,7 +53,7 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   sandbox.Event = class {};
   elements.chatInput = {dispatchEvent(){}};
   const delivered = [];
-  const queue = text => ui.enqueue(text, false, (msg, send) => delivered.push([msg, send]));
+  const queue = text => ui.enqueue(text, "", (msg, send) => delivered.push([msg, send]));
   state.run = {run_id:"C", status:"running", last_seq:1};
   await ui.reconnect();
   assert.ok(queue("after C"));
@@ -200,11 +200,30 @@ async function places() {
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(page.note.textContent.startsWith(text("opened_copied")));
 
-  // A secret or an attached file never leaves this machine.
+  // A secret or an attached file never leaves this machine, and each refusal names its own cause.
   page = await open("anthropic-cli", store(claude));
   await page.ui.choose("org/app", "main");
   assert.equal(page.ui.beforeSend(false, false, "API_KEY=abc"), false);
-  assert.equal(page.ui.beforeSend(true, false, "Read this"), false);
+  for (const cause of ["context", "voice", "command"]) {
+    assert.equal(page.ui.beforeSend(cause, false, "Read this"), false);
+    assert.ok(page.note.textContent.startsWith(text(cause)));
+  }
   assert.equal(page.opened.length, 0);
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  page.ui.beforeSend("voice", false, "Read this");
+  assert.equal(page.ui.beforeSend("", false, "Read this").effective_target, "cloud");
+  assert.equal(page.note.textContent, "");  // The note of a refused message does not outlive the next send.
+
+  // Plain typed text goes to the cloud even when the saved call engine is live and no call is on.
+  const shell = fs.readFileSync(require.resolve("../../dashboard/app.js"), "utf8");
+  const rule = shell.match(/const cloudRefusal = ([^;]+);/)[1];
+  assert.ok(shell.includes("beforeSend(cloudRefusal,") && shell.includes("enqueue(msg, cloudRefusal,"));
+  const refusal = state => vm.runInNewContext(rule, {atts: [], _tuGiong: false, handsFree: false, voiceMode: "live",
+    _slash: {type: "passthrough"}, ...state});
+  assert.equal(refusal({}), "");
+  assert.equal(refusal({atts: [{path: "a.txt"}]}), "context");
+  assert.equal(refusal({handsFree: true}), "voice");
+  assert.equal(refusal({_slash: {type: "prefix"}}), "command");
   console.log("remembered place, Codex send, missing login and Claude handoff OK");
 }

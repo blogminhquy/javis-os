@@ -468,10 +468,11 @@
       entry.callback(entry.text, false);
     }
   }
-  function enqueue(text, hasContext, callback) {
+  function enqueue(text, refusal, callback) {
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
-    if (hasContext || waiting.has(sid())) { show(hasContext ? "context" : "waiting"); return true; }
+    if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
+    status = "";  // The refusal note belongs to the earlier message.
     waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id});
     $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
     render(); return true;
@@ -486,16 +487,16 @@
     render();
     entry.callback(entry.text, ok);
   }
-  function beforeSend(hasContext, running, text) {
+  function beforeSend(refusal, running, text) {
     if (editing || (loading && enabled && (active() || project()))) return false;
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
     if (pending || running) { show("running"); return false; }
-    failure = null;
+    failure = null; status = "";
     if (where() === "cloud" && /(?:\b[A-Z0-9_]*(?:token|secret|password|api_key|cookie|authorization)\s*[:=]|\b(?:sk-|ghp_|gho_|github_pat_|xai-|gsk_)[a-z0-9_-]{10,})/i.test(text)) {
       show("sensitive"); return false;
     }
-    if (where() === "cloud" && hasContext) { show("context"); return false; }
+    if (where() === "cloud" && refusal) { show(refusal); return false; }
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
         (where() === "cloud" ? cap.reason : !cap.local))) { render(); if (blocked()) dialog(); return false; }
     if (!binding.locked_at && where() === "cloud" && handoff()) { handOff(text); return false; }

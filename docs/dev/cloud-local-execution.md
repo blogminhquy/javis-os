@@ -10,7 +10,7 @@ Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi
 | Claude Code đăng nhập Claude.ai, `anthropic-cli` | Bấm gửi thì Javis mở `claude.ai/code` với dự án và tin đã điền sẵn. Việc chạy và câu trả lời nằm bên Claude. |
 | Các kết nối còn lại | Chỉ chạy trên máy đang cài Javis. Model vẫn có thể gọi API từ xa. |
 
-Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Tin gửi lên cloud chỉ có chữ. Tệp đính kèm, thư mục máy và brain không đi theo. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
+Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Tin gửi lên cloud chỉ có chữ. Tệp đính kèm, thư mục máy và brain không đi theo. Tin bị giữ lại luôn ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
 
 ### Codex chạy thế nào
 
