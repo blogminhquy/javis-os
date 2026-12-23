@@ -325,7 +325,7 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         b = self.db.get()
         run = self.db.accept(b, b["revision"], "second", prompt="second")
         self.db.record(run["run_id"], "turn", {}, status="running")
-        with patch("cloud_runner.start_remote", side_effect=cs.Conflict("scope")):
+        with patch.object(self.store, "get_messages", side_effect=cs.Conflict("scope")):
             await cloud_runner.resume(self.store, self.sent)
 
     async def test_questions_that_cost_quota_are_few(self):

@@ -38752,7 +38752,7 @@ github_routes._DEPS.busy_jobs = github_work.busy_jobs
 async def _github_watcher():
     """0.364.0: watch every pushed commit's CI and PR until it settles (github_work.run_watcher)."""
     # Cloud turns that were under way when Javis stopped: fetch their answers.
-    await cloud_runner.resume(get_store(), lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)))
+    await cloud_runner.resume(await asyncio.to_thread(get_store), lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)))
     t = asyncio.create_task(github_work.run_watcher())
     _PUSH_TASKS.add(t)
 

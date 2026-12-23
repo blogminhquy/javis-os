@@ -79,24 +79,24 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
 async def resume(store, publish):
     """After a start of Javis: go and get the answers of the turns that were under way (cloud_store.recover)."""
     def left():
-        return [dict(store._read("SELECT r.*,b.brain FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) "
-                                 "WHERE run_id=?", (run_id,))[0]) for run_id in cs.recover(store)]
+        """(run, binding, question) of each turn, without those whose answer is already in the chat."""
+        found = []
+        for run_id in cs.recover(store):
+            try:
+                row = dict(store._read("SELECT r.*,b.brain FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) "
+                                       "WHERE run_id=?", (run_id,))[0])
+                said = [m for m in store.get_messages(row["sid"]) if m["role"] in ("user", "assistant")]
+                if said and said[-1]["role"] == "assistant":
+                    cs.Execution(store, row["sid"], row["brain"]).record(
+                        run_id, "status", {"status": "completed"}, status="completed")
+                else:
+                    found.append((row, cs.binding(store, row["sid"]), said[-1]["content"] if said else ""))
+            except Exception as exc:  # noqa: BLE001 - one broken chat must not keep Javis from starting
+                logging.getLogger(__name__).warning("Cloud turn not resumed (%s)", type(exc).__name__)
+        return found
 
-    def go(row):
-        db = cs.Execution(store, row["sid"], row["brain"])
-        said = [m for m in store.get_messages(row["sid"]) if m["role"] in ("user", "assistant")]
-        if said and said[-1]["role"] == "assistant":
-            # Javis ended right after the answer.
-            db.record(row["run_id"], "status", {"status": "completed"}, status="completed")
-            return
-        start_remote(db, cs.binding(store, row["sid"]), row, said[-1]["content"] if said else "", publish,
-                     resumed=True)
-
-    for row in await asyncio.to_thread(left):
-        try:
-            go(row)
-        except Exception as exc:  # noqa: BLE001 - one broken chat must not keep Javis from starting
-            logging.getLogger(__name__).warning("Cloud turn not resumed (%s)", type(exc).__name__)
+    for row, pick, question in await asyncio.to_thread(left):
+        start_remote(cs.Execution(store, row["sid"], row["brain"]), pick, row, question, publish, resumed=True)
 
 
 def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None):
