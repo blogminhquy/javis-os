@@ -124,7 +124,7 @@ function makeCtx(turnState, opts = {}) {
   ctx.window.JavisSteps = { nhan: (st, ev) => [...(st || []), ev.type], nhanDong: ev => ev.detail || ev.content };
   ctx.escapeHtml = x => x.replace("<", "&lt;");
   ctx.veKhoiBuoc = turn => steps.push(turn.buoc.length);
-  vm.runInContext("let cloudStepsEarly = {};" + fn("newCloudStep") + fn("drawMissedSteps"), ctx);
+  vm.runInContext("let _daChao = true, cloudStepsEarly = {};" + fn("newCloudStep") + fn("drawMissedSteps"), ctx);
   ctx.drawMissedSteps("s1", [{ type: "status" }, { type: "progress", content: "I read the code" },
     { type: "tool_call", detail: "npm test <x" }, { type: "tool_result" }]);
   assert.deepEqual(t.buoc, ["thinking", "tool_call", "tool_result"]);
@@ -144,8 +144,13 @@ function makeCtx(turnState, opts = {}) {
   ctx.drawMissedSteps("s1", [step(3), step(4), step(5)]);
   assert.equal(t.buoc.length, before + 3);
   assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(5)), false);
+  assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(9)), true);   // live, before the stored ones arrive
+  assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(7)), true);
   assert.equal(vm.runInContext("newCloudStep", ctx)(t, step(1, "B")), true);
   // Read before `hello` said that this chat's turn is running: kept until then.
+  ctx.drawMissedSteps("later", [step(1)]);
+  assert.equal(vm.runInContext("cloudStepsEarly", ctx).later, undefined);
+  vm.runInContext("_daChao = false", ctx);
   ctx.drawMissedSteps("later", [step(1)]);
   assert.equal(vm.runInContext("cloudStepsEarly", ctx).later.length, 1);
 }

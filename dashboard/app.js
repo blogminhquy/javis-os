@@ -3586,17 +3586,17 @@ function redrawRunningTurn() {
 // A step of a Cloud turn can come twice: live, and from the stored events after the page was away. Draw it once.
 function newCloudStep(t, ev) {
   if (!t || !ev.cloud_seq) return true;
-  const drawn = t.cloudStep;
-  if (drawn && drawn.run === ev.cloud_run && ev.cloud_seq <= drawn.seq) return false;
-  t.cloudStep = { run: ev.cloud_run, seq: ev.cloud_seq };
+  if (!t.cloudStep || t.cloudStep.run !== ev.cloud_run) t.cloudStep = { run: ev.cloud_run, drawn: new Set() };
+  if (t.cloudStep.drawn.has(ev.cloud_seq)) return false;
+  t.cloudStep.drawn.add(ev.cloud_seq);
   return true;
 }
 let cloudStepsEarly = {};   // steps read before `hello` said that the turn is running
 // The steps of a running Cloud turn that this page did not see, from the stored events (cloud-execution.js).
 function drawMissedSteps(sid, events) {
   const t = turns[sid];
-  if (!t) { cloudStepsEarly[sid] = (cloudStepsEarly[sid] || []).concat(events); return; }
-  if (!t.running || !window.JavisSteps) return;
+  if (!_daChao) { cloudStepsEarly[sid] = (cloudStepsEarly[sid] || []).concat(events); return; }
+  if (!t || !t.running || !window.JavisSteps) return;
   let now = "";
   events.forEach(ev => {
     if (!newCloudStep(t, ev)) return;

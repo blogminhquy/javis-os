@@ -80,7 +80,8 @@ def opening(pick, prompt):
 RECOVER = (
     "The connection was lost while you worked on my last request, so I never saw your answer. If the request is done, "
     "change nothing and repeat your final answer to it in full, word for word, with its last line. If the work stopped "
-    "before it was done, finish it now and then answer. Do not mention this message.")
+    "before it was done, I may have stopped it: do not go on with it, change nothing, and say in a few sentences what is "
+    "done and what is left. Do not mention this message.")
 
 
 def tool_name(item):
@@ -146,7 +147,7 @@ class Codex:
     def exited(self, code, text):
         self.code = code
         self.diagnostic(text)
-        self.lost = self.lost or code < 0
+        self.lost = self.lost or code not in (0, 1)  # Killed or crashed. The CLI itself ends with 0 or 1.
 
     def halted(self):
         """The turn was interrupted, here or on the page of the thread: the CLI then ends with 1 and says nothing."""

@@ -233,7 +233,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             parser, state, text = await speak(binary, flag, env, cwd, codex.RECOVER)
             if state in ("completed", "needs_input") or stop.asked.is_set():
                 return settle_stop(parser, state, text)
-            if not parser.lost:
+            if not (parser.lost or parser.failed):
                 return "canceled" if parser.halted() else state, ""
             why = codex.explain(parser.problem) if parser.problem else "connection"
             asks += parser.begun

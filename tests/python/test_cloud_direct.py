@@ -287,6 +287,14 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls()), 3)
         self.assertTrue(self.db.get()["locked_at"])
 
+    async def test_the_limit_reached_by_the_question_is_named(self):
+        failed = dict(type="turn.failed", error=dict(message="You've hit your usage limit."))
+        self.plan(dict(thread=A, **self.LOST), dict(thread=A, events=[failed], code=1))
+        result = await self.turn("lost, then the limit")
+        self.assertEqual((result["status"], self.db.recent()["error"]), ("failed", "quota"))
+        self.plan(dict(thread=A, code=101), dict(thread=A, answer="after the crash"))
+        self.assertEqual((await self.turn("the CLI crashed"))["status"], "completed")
+
     async def test_stop_around_a_restart(self):
         self.plan(dict(thread=A, answer="one"))
         await self.turn("first")
