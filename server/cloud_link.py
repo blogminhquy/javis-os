@@ -5,7 +5,7 @@ claude.ai (code.claude.com/docs/en/routines, "Add an API trigger"): one task and
 go into the same session with `claude -p --cloud <session id>` (cloud_claude.follow_up). The session reports back
 through hooks in the project's .claude/settings.json (cloud_watch), so nothing here polls."""
 import base64
-import hmac
+import hashlib
 import json
 import re
 import secrets
@@ -22,7 +22,7 @@ TASK = re.compile(r"https://api\.anthropic\.com/v1/claude_code/routines/(trig_[A
 TOKEN = re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,400}")
 FIRE = "https://api.anthropic.com/v1/claude_code/routines/{}/fire"
 HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "experimental-cc-routine-2026-04-01"}
-KEY = "*"  # The row that holds the key the hooks sign in with. Not a repository name.
+KEY = "key:"  # In front of a repository name: the row with the key its hooks sign in with.
 
 # The saved prompt of the task. Text sent to a trigger arrives marked as untrusted data, so the task has to say that
 # this text is the request.
@@ -61,31 +61,40 @@ def save(store, repo, address, token):
 
 
 def forget(store, repo):
-    store._write(lambda c: c.execute("DELETE FROM cloud_links WHERE id=?", (repo.lower(),)))
+    """The key of the hooks goes too, so an old environment can no longer report."""
+    store._write(lambda c: c.execute("DELETE FROM cloud_links WHERE id IN (?,?)", (repo.lower(), KEY + repo.lower())))
 
 
-def hook_key(store):
-    """The key a hosted session shows Javis. It lets a caller report on sessions Javis started, and nothing else."""
+def _digest(key):
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def hook_key(store, repo):
+    """The key a hosted session shows Javis. It lets a caller report on the sessions of this project, nothing else.
+    Everything that runs in the session can read it, so each project has its own."""
     def read():
-        rows = store._read("SELECT token FROM cloud_links WHERE id=?", (KEY,))
+        rows = store._read("SELECT token FROM cloud_links WHERE id=?", (KEY + repo.lower(),))
         return secrets_store.decrypt(rows[0]["token"]) if rows else ""
 
     if not read():
-        row = (KEY, "", secrets_store.encrypt("jvc_" + secrets.token_urlsafe(32)), time.time())
+        key = "jvc_" + secrets.token_urlsafe(32)
+        row = (KEY + repo.lower(), _digest(key), secrets_store.encrypt(key), time.time())
         # A key that can no longer be read (the machine's secret file changed) is replaced as well.
         store._write(lambda c: c.execute("INSERT OR REPLACE INTO cloud_links VALUES(?,?,?,?)", row))
     return read()
 
 
-def authorized(store, header):
+def reporter(store, header):
+    """The project whose key this header carries, "" when it carries none."""
     scheme, _, given = (header or "").partition(" ")
-    rows = store._read("SELECT token FROM cloud_links WHERE id=?", (KEY,))
-    key = secrets_store.decrypt(rows[0]["token"]) if rows else ""
-    return bool(key and scheme.lower() == "bearer" and hmac.compare_digest(given.strip().encode(), key.encode()))
+    if scheme.lower() != "bearer" or not given.strip().startswith("jvc_"):
+        return ""
+    rows = store._read("SELECT id FROM cloud_links WHERE trigger=?", (_digest(given.strip()),))
+    return rows[0]["id"].removeprefix(KEY) if rows else ""
 
 
-def variables(store, base):
-    return f"JAVIS_CLOUD_URL={base}\nJAVIS_CLOUD_KEY={hook_key(store)}"
+def variables(store, repo, base):
+    return f"JAVIS_CLOUD_URL={base}\nJAVIS_CLOUD_KEY={hook_key(store, repo)}"
 
 
 # ---- the hooks file of a project ----
@@ -93,6 +102,7 @@ def variables(store, base):
 # One small object per event: names and paths, never file contents. jq and curl are part of Claude's cloud image.
 _REPORT = (
     "{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,"
+    "said:(.prompt//\"\"|tostring|.[:600]),"
     "input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,"
     "pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),"
     "text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),"
@@ -182,6 +192,8 @@ def file_state(gh, repo):
     if reports(gh, repo, gh.repo(repo)["default_branch"]):
         return {"file": "ready", "pull": ""}
     pull = gh.find_pull(repo, BRANCH)
+    if (pull or {}).get("state") != "open":
+        pull = None  # Closed, or merged and taken out again: a new one is needed.
     return {"file": "pull" if pull else "missing", "pull": str((pull or {}).get("html_url") or "")}
 
 

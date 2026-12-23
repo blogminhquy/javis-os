@@ -76,8 +76,8 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
     return task
 
 
-async def late_answer(store, run, text, publish):
-    """An answer from a turn Javis no longer waited for."""
+async def extra_answer(store, run, text, publish, ring=True):
+    """An answer of a hosted session that no waiting message gets. It joins the chat as a message of its own."""
     from cloud_process import take_branch
     sid, rid = run["sid"], run["run_id"]
     db = cs.Execution(store, sid, run["brain"])
@@ -85,18 +85,20 @@ async def late_answer(store, run, text, publish):
 
     def keep():
         asked = [m["content"] for m in store.get_messages(sid) if m["role"] == "user"]
-        store.append_message(sid, "assistant", text)
-        return (asked or [""])[-1], [db.record(rid, "response", {"content": text}, status="completed", error=None),
-                                     db.record(rid, "status", {"status": "completed"})]
+        mid = store.append_message(sid, "assistant", text)
+        # Javis had given up on this turn. Now it is known how it ended.
+        late = db.recent()["status"] in ("unknown", "needs_input")
+        return (asked or [""])[-1], mid, late and db.record(rid, "status", {"status": "completed"},
+                                                          status="completed", error=None)
 
-    question, events = await asyncio.to_thread(keep)
+    question, mid, event = await asyncio.to_thread(keep)
     if publish:
-        for event in events:
+        if event:
             await publish({"type": "execution", "session_id": sid, "event": event})
-        await publish(dict(type="response", session_id=sid, content=text, engine="anthropic-cli"))
-        await publish(dict(type="turn_done", session_id=sid))
-    if turn_over:
-        await turn_over(sid, db.brain, rid, question, "completed", text, time.time() - run["created_at"])
+        await publish(dict(type="push", session_id=sid, content=text, message_id=mid))
+    if ring and turn_over:
+        await turn_over(sid, db.brain, f"{rid}-{mid}", question, "completed", text, time.time() - run["created_at"],
+                        extra=not event)
 
 
 async def resume(store, publish):

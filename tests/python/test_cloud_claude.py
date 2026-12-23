@@ -102,7 +102,7 @@ class Chat(Base):
 
     async def hook(self, event, prompt="p1", session="cse_01abc", **more):
         """One call of the hosted session. It reports itself under the other name of the same id."""
-        out = await cloud_watch.receive(self.store, dict(session=session, event=event, prompt=prompt, **more))
+        out = await cloud_watch.receive(self.store, REPO, dict(session=session, event=event, prompt=prompt, **more))
         await asyncio.sleep(0.01)
         return out
 
@@ -153,7 +153,7 @@ class Turns(Chat):
 
         second = self.send("and the logout")
         await self.waiting()
-        await self.hook("UserPromptSubmit", "p2")
+        await self.hook("UserPromptSubmit", "p2", said="and the  logout")
         await self.hook("Stop", "p2", text="Also done.")
         await second
         self.assertEqual(self.said(), ["fix the login", "Done.", "and the logout", "Also done."])
@@ -171,7 +171,7 @@ class Turns(Chat):
         second = self.send("two")
         await self.waiting()
         await self.hook("Stop", text="Done.")
-        await self.hook("UserPromptSubmit", "p2")
+        await self.hook("UserPromptSubmit", "p2", said="two")
         await self.hook("Stop", "p2", text="Second.")
         await second
         self.assertEqual(self.said(), ["one", "Done.", "two", "Second."])
@@ -189,23 +189,47 @@ class Turns(Chat):
         self.assertEqual(self.said()[-1], "Done.")
         self.assertIn(("tool_call", "/a/b.py"), self.steps())
 
-    async def test_a_turn_started_on_the_page_of_claude(self):
-        """Its answer is not the answer to our message, unless Claude took our message into it."""
-        for follows, answer in ((True, "ours"), (False, "both")):
-            with self.subTest(follows=follows):
-                task = self.send(f"start {follows}")
-                await self.waiting()
-                await self.hook("Stop", f"a{follows}", text="ok")
-                await task
-                await self.hook("UserPromptSubmit", f"page{follows}")
-                task = self.send(f"more {follows}")
-                await self.waiting()
-                await self.hook("Stop", f"page{follows}", text="both")
-                if follows:
-                    await self.hook("UserPromptSubmit", "mine")
-                    await self.hook("Stop", "mine", text="ours")
-                await task
-                self.assertEqual(self.said()[-1], answer)
+    async def first(self):
+        task = self.send("one")
+        await self.waiting()
+        await self.hook("Stop", text="Done.")
+        await task
+
+    async def test_another_turn_ends_before_ours(self):
+        """The owner typed on the page of Claude, or work in the background came back."""
+        await self.first()
+        await self.hook("UserPromptSubmit", "page", said="typed on claude.ai")
+        task = self.send("two")
+        await self.waiting()
+        await self.hook("Stop", "page", text="For the page.")
+        await self.hook("PreToolUse", "page", agent="a1", tool="Bash")
+        await self.hook("UserPromptSubmit", "mine", said="two")
+        await self.hook("Stop", "mine", text="For two.")
+        await task
+        self.assertEqual(self.said(), ["one", "Done.", "two", "For the page.", "For two."])
+        self.assertEqual([f["content"] for f in self.frames if f["type"] == "push"], ["For the page."])
+
+    async def test_claude_took_our_message_into_another_turn(self):
+        await self.first()
+        await self.hook("UserPromptSubmit", "page", said="typed on claude.ai")
+        task = self.send("two")
+        await self.waiting()
+        await self.hook("Stop", "page", text="For both.")
+        await self.hook("PreToolUse", "page", agent="a1", tool="Bash")
+        await task
+        self.assertEqual(self.said()[-2:], ["two", "For both."])
+        self.assertEqual(self.last(), ("completed", None))
+
+    async def test_work_in_the_background_reports_after_the_answer(self):
+        await self.first()
+        self.rang.reset_mock()
+        await self.hook("Stop", text="The project's own hook made me go on.")
+        await self.hook("UserPromptSubmit", "bg", said="<task-notification>")
+        await self.hook("Stop", "bg", text="The tests are green.")
+        await self.hook("Stop", "bg", text="The tests are green.")
+        self.assertEqual(self.said()[2:], ["The project's own hook made me go on.", "The tests are green."])
+        self.assertEqual([c.kwargs["extra"] for c in self.rang.await_args_list], [True, True])
+        self.assertEqual(self.last(), ("completed", None))
 
     async def test_ends_that_are_no_answer(self):
         cases = [(dict(event="StopFailure", error="rate_limit"), ("failed", "quota")),
@@ -217,6 +241,7 @@ class Turns(Chat):
             with self.subTest(event=event):
                 task = self.send(f"m{i}")
                 await self.waiting()
+                await self.hook("UserPromptSubmit", f"p{i}", said=f"m{i}")
                 await self.hook(prompt=f"p{i}", **event)
                 await task
                 self.assertEqual(self.last(), end)
@@ -232,8 +257,8 @@ class Turns(Chat):
         self.assertEqual(self.last(), ("completed", None))
         self.assertEqual(self.said(), ["one", "Took a while."])
         self.rang.assert_awaited_once()
-        await self.hook("Stop", "other", text="From the page of Claude.")
-        self.assertEqual(len(self.said()), 2)
+        out = await cloud_watch.receive(self.store, "org/other", dict(session=SID, event="Stop", text="No."))
+        self.assertEqual((out, len(self.said())), ({}, 2))
 
     async def test_a_question_box_becomes_a_question_in_the_answer(self):
         task = self.send("one")
@@ -288,7 +313,7 @@ class Stopping(Chat):
         self.assertFalse((await self.hook("PreToolUse", tool="Bash"))["continue"])
         second = self.send("two")
         await self.waiting()
-        self.assertEqual(await self.hook("UserPromptSubmit", "p2"), {})
+        self.assertEqual(await self.hook("UserPromptSubmit", "p2", said="two"), {})
         await self.hook("Stop", "p2", text="Done.")
         await second
         self.assertEqual(self.said(), ["one", "two", "Done."])
@@ -309,6 +334,9 @@ class Stopping(Chat):
             await task
         self.assertEqual(self.last(), ("unknown", "stopUnsure"))
         self.assertFalse((await self.hook("PreToolUse", tool="Bash"))["continue"])
+        self.assertFalse((await self.hook("PostToolBatch"))["continue"])
+        # What the owner types on the page of Claude after that runs.
+        self.assertEqual(await self.hook("UserPromptSubmit", "p2"), {})
 
     async def test_stop_before_anything_was_sent(self):
         pressed = threading.Event()
@@ -348,13 +376,19 @@ class Refused(Chat):
         self.reply("Error: timed out")
         task = self.send("three")
         await self.until(lambda: len(self.queued()) == 2)
-        await self.hook("UserPromptSubmit", "p3")
+        await self.hook("UserPromptSubmit", "p3", said="three")
         await self.hook("Stop", "p3", text="Got it.")
         await task
         self.assertEqual(self.said()[-1], "Got it.")
         with patch("cloud_watch.START_LIMIT", 0.05):
             await self.send("four")
         self.assertEqual(self.last(), ("unknown", "claudeUnsure"))
+        # The CLI refused before it sent anything.
+        self.reply("")
+        (self.home / "claude").write_text(CLI + "sys.stderr.write('Cloud sessions are disabled'); sys.exit(1)\n")
+        self.store._write(lambda c: c.execute("UPDATE cloud_runs SET status='completed'"))
+        await asyncio.wait_for(self.send("five"), 5)
+        self.assertEqual(self.last(), ("failed", "failed"))
 
 
 class Link(Base):
@@ -371,12 +405,15 @@ class Link(Base):
         self.assertFalse(cloud_link.linked(self.store, "org/app"))
 
     def test_the_key_of_the_hooks(self):
-        key = cloud_link.hook_key(self.store)
-        self.assertEqual(key, cloud_link.hook_key(self.store))
-        self.assertIn("JAVIS_CLOUD_KEY=" + key, cloud_link.variables(self.store, "https://j.example"))
-        self.assertTrue(cloud_link.authorized(self.store, "Bearer " + key))
-        for bad in ("", "Bearer ", "Bearer x", key, "Basic " + key):
-            self.assertFalse(cloud_link.authorized(self.store, bad))
+        key = cloud_link.hook_key(self.store, "Org/App")
+        self.assertEqual(key, cloud_link.hook_key(self.store, REPO))
+        self.assertNotEqual(key, cloud_link.hook_key(self.store, "org/other"))
+        self.assertIn("JAVIS_CLOUD_KEY=" + key, cloud_link.variables(self.store, REPO, "https://j.example"))
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), REPO)
+        for bad in ("", "Bearer ", "Bearer x", "Bearer jvc_x", key, "Basic " + key):
+            self.assertEqual(cloud_link.reporter(self.store, bad), "")
+        cloud_link.forget(self.store, REPO)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), "")
 
     def test_hooks_join_the_settings_of_the_project(self):
         own = {"model": "opus", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "make lint"}]}]}}
@@ -404,24 +441,34 @@ class Link(Base):
                 return dict(content=content, sha="blob")
 
             def post(self, path, json):
-                self.refs[json["ref"].removeprefix("refs/heads/")] = json["sha"]
+                name = json["ref"].removeprefix("refs/heads/")
+                if name in self.refs:
+                    raise github_api.GitHubError(422, "exists")
+                self.refs[name] = json["sha"]
+                self.files.pop(name, None)
 
             def put(self, path, json):
                 self.writes.append(path)
                 self.files[json["branch"]] = json["content"]
 
             def find_pull(self, _, head):
-                return next(iter(self.pulls), None)
+                return next(iter(reversed(self.pulls)), None)
 
             def create_pull(self, *a):
-                self.pulls.append(dict(html_url="https://github.com/org/app/pull/1"))
-                return self.pulls[0]
+                self.pulls.append(dict(html_url=f"https://github.com/org/app/pull/{len(self.pulls) + 1}", state="open"))
+                return self.pulls[-1]
+
+            def patch(self, path, json):
+                self.refs[cloud_link.BRANCH] = json["sha"]
 
         gh = GitHub()
         self.assertEqual(cloud_link.file_state(gh, REPO)["file"], "missing")
         self.assertEqual(cloud_link.add_file(gh, REPO), dict(file="pull", pull="https://github.com/org/app/pull/1"))
         self.assertEqual(cloud_link.add_file(gh, REPO)["file"], "pull")
         self.assertEqual((len(gh.writes), list(gh.files)), (1, [cloud_link.BRANCH]))
+        gh.pulls[0]["state"] = "closed"
+        self.assertEqual(cloud_link.file_state(gh, REPO), dict(file="missing", pull=""))
+        self.assertTrue(cloud_link.add_file(gh, REPO)["pull"].endswith("/2"))
         gh.files["main"] = gh.files[cloud_link.BRANCH]
         self.assertEqual(cloud_link.file_state(gh, REPO), dict(file="ready", pull=""))
         self.assertIn("UserPromptSubmit", json.loads(base64.b64decode(gh.files["main"]))["hooks"])

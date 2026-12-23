@@ -1,11 +1,13 @@
 """What a hosted Claude session reports to Javis, through the hooks of its project (cloud_link.hooks).
 
-The session calls Javis at each step and once with its answer, so nothing here polls. Every call waits for the reply,
+The session calls Javis at each step and once with each answer, so nothing here polls. Every call waits for the reply,
 which is how the Stop button reaches a session that has no command for it: the reply tells Claude to end the turn.
 
-A turn in Claude Code has a prompt id. The one that ran when a message was sent belongs to somebody else, for example
-to the owner typing on claude.ai/code. Its answer counts only if no other prompt follows, because Claude may also take
-a queued message into the turn it is on."""
+A turn in Claude Code has a prompt id. Not every turn comes from Javis: the owner can type on claude.ai/code, and work
+that Claude left in the background starts a turn when it reports back. So the answer to a message is the one of the
+prompt that carries its text. Claude may also take a waiting message into the turn it is on, which shows no prompt of
+its own: then the answer of that turn counts, once nothing else follows. Every other answer still goes into the chat,
+as a message of its own, because the chat and the session are one conversation."""
 import asyncio
 import logging
 import time
@@ -30,10 +32,11 @@ publish = None  # cloud_runner.resume: async (frame), to every open page
 class Session:
     """What this process knows about one hosted session. Lost at a restart, and nothing depends on it then."""
     def __init__(self):
-        self.last = ""  # the newest prompt heard of
-        self.ended = {}  # prompt -> was it stopped from Javis
+        self.repo = ""
+        self.heard = {}  # prompt -> the end it had, so that a call sent again changes nothing
+        self.halted = {}  # prompts stopped from Javis
         self.watch = None
-        self.halt = False  # Javis gave up waiting for a stop, which still holds until the next message
+        self.halt = False  # Javis gave up waiting for a stop, which still holds for the turn that goes on
 
 
 _sessions: "OrderedDict[str, Session]" = OrderedDict()
@@ -44,20 +47,33 @@ def _key(remote):
     return str(remote or "").partition("_")[2]
 
 
-def _session(remote):
+def _session(remote, repo):
     key = _key(remote)
     found = _sessions.setdefault(key, Session())
+    found.repo = repo.lower()
     _sessions.move_to_end(key)
     for old in [k for k, s in _sessions.items() if s.watch is None and k != key][:max(0, len(_sessions) - 200)]:
         del _sessions[old]
     return found
 
 
+def _keep(known, key, value):
+    known[key] = value
+    while len(known) > 50:
+        del known[next(iter(known))]
+
+
+def _plain(text):
+    return " ".join(text.split())
+
+
 class Watch:
-    """One turn that Javis waits for."""
-    def __init__(self, remote, stop):
-        self.session, self.stop = _session(remote), stop
-        self.before = self.session.last if self.session.last not in self.session.ended else ""
+    """One message whose answer Javis waits for. `alone`: nothing else can run in the session, or nobody knows any
+    more (after a restart), so the next answer is taken."""
+    def __init__(self, remote, repo, stop, text, alone, extra):
+        self.session, self.stop = _session(remote, repo), stop
+        self.text, self.alone, self.extra = _plain(text)[:200], alone, extra
+        self.mine = ""
         self.events = asyncio.Queue()
         self.session.watch, self.session.halt = self, False
 
@@ -65,9 +81,14 @@ class Watch:
         if self.session.watch is self:
             self.session.watch = None
 
-    async def follow(self, emit):
+    def ours(self, event):
+        if event["event"] == "UserPromptSubmit" and self.text and self.text in _plain(event["said"]):
+            self.mine = event["prompt"]
+        return self.alone or bool(self.mine) and event["prompt"] == self.mine
+
+    async def follow(self, emit, begun):
         """(status, error, detail, answer) of the turn."""
-        begun, held, heard, asked = False, None, time.monotonic(), None
+        held, since, heard, asked = None, 0.0, time.monotonic(), None
         while True:
             try:
                 event = await asyncio.wait_for(self.events.get(), TICK)
@@ -77,7 +98,7 @@ class Watch:
                     asked = now
                 quiet = now - (heard if asked is None else max(heard, asked))
                 if held:
-                    if quiet >= SETTLE:
+                    if now - since >= SETTLE:
                         return held
                 elif asked is not None:
                     if quiet >= STOP_LIMIT:
@@ -87,17 +108,19 @@ class Watch:
                     return "unknown", "silent" if begun else "noReport", "", ""
                 continue
             heard = time.monotonic()
-            foreign = bool(self.before) and event["prompt"] == self.before
-            if not foreign:
+            ours = self.ours(event)
+            if held and not event["agent"]:  # Helpers may still be at work, which says nothing about the next prompt.
+                if held[3]:
+                    await self.extra(held[3])  # The turn before ours had an answer of its own.
                 held = None
             if not begun and event["event"] not in ENDINGS:
                 begun = True
                 await emit("status", {"status": "running"}, status="running")
             over = await self.take(event, emit)
-            if over and foreign:
-                held = over
-            elif over:
+            if over and ours:
                 return over
+            if over:
+                held, since = over, heard
 
     async def take(self, event, emit):
         name, main = event["event"], not event["agent"]
@@ -128,7 +151,7 @@ def ending(event):
 
 # ---- the calls of a session ----
 
-FIELDS = ("session", "event", "prompt", "agent", "tool", "text", "error", "detail", "kind")
+FIELDS = ("session", "event", "prompt", "agent", "tool", "said", "text", "error", "detail", "kind")
 ASKS = ("AskUserQuestion", "ExitPlanMode")
 
 
@@ -150,31 +173,31 @@ def _halt(name):
     return reply
 
 
-async def receive(store, data):
-    """Take one call and answer it. Unknown sessions get an empty answer, which changes nothing there."""
+async def receive(store, repo, data):
+    """Take one call and answer it. Sessions Javis did not start get an empty answer, which changes nothing there."""
     event = _event(data)
-    name, prompt = event["event"], event["prompt"]
-    if not _key(event["session"]):
+    name, prompt, main = event["event"], event["prompt"], not event["agent"]
+    known = _sessions.get(_key(event["session"]))
+    if not known and not await asyncio.to_thread(_run, store, repo, event["session"]) or known and known.repo != repo:
         return {}
-    if _key(event["session"]) not in _sessions and not await asyncio.to_thread(_run, store, event["session"]):
-        return {}
-    session = _session(event["session"])
+    session = _session(event["session"], repo)
     can_halt = name in ("UserPromptSubmit", "PreToolUse", "PostToolBatch")
-    if prompt and prompt in session.ended:
-        # A call that was on its way when the turn ended, or one sent again because our reply got lost.
-        return _halt(name) if session.ended[prompt] and can_halt else {}
-    if prompt:
-        session.last = prompt
-    watch, main = session.watch, not event["agent"]
+    if prompt and prompt in session.halted:
+        return _halt(name) if can_halt else {}  # A call that was on its way when the turn ended.
+    if main and name in ENDINGS:
+        end = (name, event["text"])
+        if prompt and session.heard.get(prompt) == end:
+            return {}  # Sent again, because our reply got lost.
+        _keep(session.heard, prompt, end)
+    watch = session.watch
     event["halted"] = can_halt and (watch.stop.asked.is_set() if watch else session.halt)
-    if prompt and main and (event["halted"] or name in ENDINGS):
-        session.ended[prompt] = event["halted"]
-        while len(session.ended) > 50:
-            del session.ended[next(iter(session.ended))]
+    if event["halted"] and main:
+        _keep(session.halted, prompt, True)
+        session.halt = False
     if watch:
         watch.events.put_nowait(event)
     elif main and name == "Stop":
-        await _late(store, event)
+        await _late(store, repo, event)
     if event["halted"]:
         return _halt(name)
     if name == "PreToolUse" and main and event["tool"] in ASKS:
@@ -185,23 +208,25 @@ async def receive(store, data):
     return {}
 
 
-def _run(store, remote):
+def _run(store, repo, remote):
     key = _key(remote)
     rows = store._read("SELECT r.*,b.brain FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) WHERE "
                        "r.remote_id IN (?,?) AND b.provider='anthropic-cli' AND b.env_ref='direct' "
-                       "ORDER BY r.created_at DESC LIMIT 1", ("session_" + key, "cse_" + key))
+                       "AND lower(b.full_name)=? ORDER BY r.created_at DESC LIMIT 1",
+                       ("session_" + key, "cse_" + key, repo)) if key else ()
     return dict(rows[0]) if rows else None
 
 
-async def _late(store, event):
-    """An answer that came after Javis stopped waiting for it still belongs in the chat."""
-    from cloud_runner import late_answer
-    run = await asyncio.to_thread(_run, store, event["session"])
+async def _late(store, repo, event):
+    """An answer nobody waited for: Javis had given up, work in the background came back, or the owner typed on the page
+    of Claude."""
+    from cloud_runner import extra_answer
+    run = await asyncio.to_thread(_run, store, repo, event["session"])
     status, _, _, text = ending(event)
-    if not run or run["status"] not in ("unknown", "needs_input") or status != "completed":
+    if not run or status != "completed":
         return
     try:
-        await late_answer(store, run, text, publish)
+        await extra_answer(store, run, text, publish)
     except Conflict as exc:
         logging.getLogger(__name__).info("Late Claude answer not kept (%s)", exc)
 
@@ -211,10 +236,16 @@ async def _late(store, event):
 async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
     """Send the message and wait for the answer. `send(remote)` queues it into an existing session with the CLI, `sent`
     is called once Claude has it. Returns what `follow` returns."""
-    remote, watch, sure = run["remote_id"], None, True
+    from cloud_runner import extra_answer
+    remote, watch, sure, repo = run["remote_id"], None, True, pick["full_name"]
+
+    async def extra(text):
+        await extra_answer(db.store, dict(run, brain=db.brain), text, publish, ring=False)
+
     try:
         if remote:
-            watch = Watch(remote, stop)  # Before the message leaves, because the session can answer at once.
+            # Before the message leaves, because the session can answer at once.
+            watch = Watch(remote, repo, stop, prompt, resumed, extra)
             if not resumed:
                 try:
                     await send(remote)
@@ -225,15 +256,15 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
                 else:
                     await emit("turn", {})
         else:
-            await asyncio.to_thread(cloud_link.check_branch, pick["full_name"], pick["base_ref"])
+            await asyncio.to_thread(cloud_link.check_branch, repo, pick["base_ref"])
             stop.check()
-            remote, url = await asyncio.to_thread(cloud_link.fire, db.store, pick["full_name"],
+            remote, url = await asyncio.to_thread(cloud_link.fire, db.store, repo,
                                                   cloud_link.opening(pick, prompt))
-            watch = Watch(remote, stop)
+            watch = Watch(remote, repo, stop, prompt, True, extra)
             await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
             await emit("turn", {})
         sent(remote)
-        status, error, detail, answer = await watch.follow(emit)
+        status, error, detail, answer = await watch.follow(emit, resumed)
         return status, "claudeUnsure" if error == "noReport" and not sure else error, detail, answer
     finally:
         if watch:
@@ -243,9 +274,11 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
 async def queue(process, binary, env, cwd, remote, prompt):
     """A follow-up message, through the CLI."""
     try:
-        _, out, _ = await process(claude.follow_up(binary, remote), env, cwd, prompt)
+        code, out, err = await process(claude.follow_up(binary, remote), env, cwd, prompt)
     except (OSError, asyncio.TimeoutError):
         raise cloud_link.SendError("claudeUnsure") from None
+    if code and not out.strip():  # Refused before anything was sent: a policy, a login, an unknown option.
+        raise cloud_link.SendError("failed", clean(" ".join(err.split()))[:300])
     try:
         claude.receipt(out, remote)
     except Conflict as exc:

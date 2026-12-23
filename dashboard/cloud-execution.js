@@ -471,7 +471,11 @@
     async function draw(again) {
       let info;
       body.replaceChildren(node("p", t("checking")));
-      try { info = await json(api + params({repo})); } catch (e) { if (!gone()) fail(body, e); return; }
+      const once = () => { if (text) stepButton(body, "external-link", "linkOnce", () => { d.close(); handOff(text); }); };
+      try { info = await json(api + params({repo})); } catch (e) {
+        if (!gone()) { fail(body, e); once(); }
+        return;
+      }
       if (gone()) return;
       body.replaceChildren();
       if (info.linked && info.file === "ready" && !again) {
@@ -518,7 +522,7 @@
           await check();
         }).finally(() => { b.disabled = false; });
       }, "ex-main");
-      if (text) stepButton(body, "external-link", "linkOnce", () => { d.close(); handOff(text); });
+      once();
     }
     function step(name, number, title, hint) {
       const box = node("section", "", "ex-step"), head = node("h3");

@@ -260,6 +260,14 @@ async function places() {
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(page.note.textContent.startsWith(text("opened_copied")));
 
+  // The way to the page of Claude stays open when linking is not possible at all.
+  page = await open("anthropic-cli", store(claude), {}, {answer: () => ({ok: false, code: "linkDomain"})});
+  await page.ui.choose("org/app", "main");
+  await page.send("hi");
+  assert.ok(page.says("linkDomain"));
+  await page.press("linkOnce");
+  assert.equal(page.opened.length, 1);
+
   // Linking: the four steps, the values to copy, and what the server says when a pasted value is wrong.
   const setup = {file: "missing", pull: "", linked: false, domain: "javis.example", variables: "JAVIS_CLOUD_URL=u\nJAVIS_CLOUD_KEY=k",
     prompt: "Carry it out"};

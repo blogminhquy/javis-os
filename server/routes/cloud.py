@@ -210,7 +210,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         if not base:
             raise cs.Conflict("linkDomain")
         return dict(ok=True, linked=cloud_link.linked(store, name), domain=urlsplit(base).hostname,
-                    variables=cloud_link.variables(store, base), prompt=cloud_link.PROMPT, **file)
+                    variables=cloud_link.variables(store, name, base), prompt=cloud_link.PROMPT, **file)
 
     @r.get("/github/claude-link")
     def claude_link(repo: str):
@@ -249,7 +249,8 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         import json
         import cloud_watch
         store = await asyncio.to_thread(get_store)
-        if not await asyncio.to_thread(cloud_link.authorized, store, request.headers.get("authorization")):
+        repo = await asyncio.to_thread(cloud_link.reporter, store, request.headers.get("authorization"))
+        if not repo:
             return JSONResponse({"error": "unauthorized"}, 401)
         body = b""
         async for chunk in request.stream():
@@ -257,7 +258,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             if len(body) > cloud_watch.BODY_LIMIT:
                 return JSONResponse({"error": "too large"}, 413)
         try:
-            return await cloud_watch.receive(store, json.loads(body))
+            return await cloud_watch.receive(store, repo, json.loads(body))
         except (ValueError, cs.Conflict):
             return JSONResponse({"error": "not a report"}, 400)
 
