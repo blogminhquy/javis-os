@@ -84,18 +84,22 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
             policy.check_codex_model(pick, codex_model(route[3]) if codex_model else None)
         if policy.local_principal(mcfg, route) != pick["principal"]:
             raise cs.Conflict("account")
-    if (payload.get("voice") or payload.get("action") not in (None, "", "chat")
-            or not isinstance(payload.get("client_msg_id"), str) or payload.get("effort")):
-        raise cs.Conflict("context")
-    if not pick["locked_at"] and (coding_store.thu_muc_cua_phien(db.sid)
-                                  or set(inherited) - {pick["full_name"]}):
-        raise cs.Conflict("context")
+    if payload.get("voice"):
+        raise cs.Conflict("voice")
+    if payload.get("action") not in (None, "", "chat") or payload.get("effort"):
+        raise cs.Conflict("command")
+    if not isinstance(payload.get("client_msg_id"), str):
+        raise cs.Conflict("stale")
+    if not pick["locked_at"] and coding_store.thu_muc_cua_phien(db.sid):
+        raise cs.Conflict("folder")
+    if not pick["locked_at"] and set(inherited) - {pick["full_name"]}:
+        raise cs.Conflict("scope")
     if pick["effective_target"] == "cloud":
         if any(payload.get(k) for k in ("attachments", "files", "origin_chat", "wf_run")):
             raise cs.Conflict("context")
         if (not isinstance(payload.get("execution_text"), str)
                 or payload.get("message", "").strip() != payload["execution_text"].strip()):
-            raise cs.Conflict("context")
+            raise cs.Conflict("command")
         from cloud_codex import clean
         if len(payload["message"]) > 32000:
             raise cs.Conflict("size")

@@ -33,7 +33,7 @@ def make_pick(db, data, mcfg, route, codex_model):
     if (provider, model or "", where) != (data.get("provider"), data.get("model_id"), data.get("effective_target")):
         raise cs.Conflict("model")
     if coding_store.thu_muc_cua_phien(db.sid):
-        raise cs.Conflict("context")
+        raise cs.Conflict("folder")
     client = repos.client()
     repo = client.repo(name)
     branch = repos.norm_branch(data.get("base_ref") or repo.get("default_branch"))

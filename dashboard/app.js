@@ -2134,17 +2134,19 @@ function sendMessage(text, opts) {
     renderChips();
   }
   const queuedSid = savedSessionId, payloadBrain = window.JavisSessions?.brain();
-  if (queuedSid && turns[queuedSid]?.running && window.JavisExecution?.enqueue(msg,
-      atts.length || _tuGiong || handsFree || _slash.type !== "passthrough", (text, ready) => {
+  // Cloud takes plain typed text. Each refusal names its own cause: voiceMode alone is only the saved call engine,
+  // so it says nothing about a call being on.
+  const cloudRefusal = atts.length ? "context" : _tuGiong || handsFree ? "voice"
+    : _slash.type !== "passthrough" ? "command" : "";
+  if (queuedSid && turns[queuedSid]?.running && window.JavisExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
         if (ready && savedSessionId === queuedSid && !chatInput.value && !_tinChoLuot &&
-            !handsFree && voiceMode !== "live") {
+            !handsFree) {
           _tinChoLuot = text; _tinChoOpts = null;
           guiTinCho();
         } else keepUnsentDraft(queuedSid, payloadBrain, text, [], false);
       })) return;
   const skippedRepo = window.JavisExecution?.skipped();
-  const execution = window.JavisExecution?.beforeSend(
-    atts.length || _tuGiong || handsFree || _slash.type !== "passthrough" || voiceMode === "live",
+  const execution = window.JavisExecution?.beforeSend(cloudRefusal,
     savedSessionId && turns[savedSessionId]?.running, msg);
   if (execution === false) return;
   const firstMessage = !savedSessionId;

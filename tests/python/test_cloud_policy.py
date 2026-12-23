@@ -52,6 +52,9 @@ class PolicyTests(unittest.TestCase):
         with patch("model_routing.resting_until", return_value=0):
             with self.assertRaisesRegex(Conflict, "account"):
                 verify(None, pick, pick, ("openai", "api", "changed", "m"), m, [], {})
+            for payload, code in (({"voice": True}, "voice"), ({"action": "plan"}, "command"), ({}, "stale")):
+                with self.assertRaisesRegex(Conflict, code):
+                    verify(None, pick, pick, route, m, [], payload)
         cli = ("anthropic-cli", "cli", "", "m")
         self.assertNotEqual(policy.local_principal({}, cli),
                             policy.local_principal({"claude_auth":"api_key", "anthropic_api_key":"fixture"}, cli))
