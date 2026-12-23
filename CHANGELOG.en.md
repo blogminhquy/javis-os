@@ -8,6 +8,15 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.790.0] - 2026-12-23
+### Added
+- **A dropped connection or a restart of Javis no longer loses a Codex cloud result.** The work goes on in the cloud, and Javis brings the answer into the same chat when Codex is done.
+- **A notice when a long Codex cloud turn ends.** Like any other chat and by your bell settings, also when the turn ended early.
+### Improved
+- **See what Codex is doing while you wait.** The chat shows the command it runs, the file it edits and what Codex says along the way. The steps and the minutes are still there after you reopen the app.
+- **Stop on a cloud chat shows that it is stopping.** A message you send meanwhile waits and goes out as soon as it has stopped, instead of coming back to the box.
+- **A chat that has to wait says so.** With 6 chats running in the cloud, the next one shows that it is waiting for its turn.
+
 ## [0.789.2] - 2026-12-23
 ### Fixed
 - **Sending to the cloud no longer reports an attachment that is not there.** With a live call voice chosen in Settings, typed messages were blocked too, with no call and no file. They now go through. When a message is held back, Javis names the real reason: a file, a voice call, or a command that only runs locally.
