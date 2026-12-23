@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.790.0] - 2026-12-23
+### Thêm mới
+- **Rớt mạng hay Javis khởi động lại vẫn nhận được kết quả Codex trên cloud.** Việc vẫn chạy trên cloud, Javis tự lấy câu trả lời về đúng chat khi Codex làm xong.
+- **Lượt Codex dài trên cloud xong thì có thông báo.** Giống chat thường và theo cài đặt chuông của bạn, kể cả khi lượt dừng giữa chừng.
+### Cải thiện
+- **Lúc chờ thấy rõ Codex đang làm gì.** Khung chat hiện lệnh đang chạy, tệp đang sửa và câu Codex tự kể. Mở lại app vẫn còn các bước và số phút đã chạy.
+- **Bấm Dừng trên cloud thì thấy đang dừng.** Tin bạn gửi lúc đó được giữ lại và đi ngay khi dừng xong, không còn bị trả về ô nhập.
+- **Chat phải đợi tới lượt sẽ nói rõ.** Khi đã có 6 chat chạy trên cloud, chat tiếp theo ghi là đang đợi.
+
 ## [0.789.2] - 2026-12-23
 ### Sửa lỗi
 - **Gửi tin lên cloud không còn bị báo nhầm là có tệp đính kèm.** Trước đây ai chọn giọng gọi trực tiếp trong cài đặt thì tin gõ tay cũng bị chặn, dù không gọi và không có tệp. Nay tin đi bình thường. Khi tin bị giữ lại, Javis ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy.
