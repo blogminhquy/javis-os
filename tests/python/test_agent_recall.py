@@ -181,6 +181,7 @@ def test_voice_call_gets_the_newest_rules():
     assert small.strip() in voice_persona.identity_block("LCX", "", "", small), "a memory that fits is unchanged"
     mixed = ar.fit(PRICE + "\n" + owner_memory(20, filler(300)), 6000)
     assert loaded_rules(mixed) == [owner_rule(i) for i in range(20)] and "85.000" in mixed and len(mixed) <= 6000
+    assert ar.fit("m" * 9000, 6000) == "m" * 6000, "nowhere to cut: use the whole budget"
     assert mixed.endswith("\n...") and mixed.split("\n")[-2] in filler(300), "cut between lines, never inside a number"
 
 

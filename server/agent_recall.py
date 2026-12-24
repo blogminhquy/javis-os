@@ -330,7 +330,7 @@ def _cut(text: str, max_chars: int) -> str:
     at = head.rfind("\n")
     if at < len(head) // 2:
         at = max(head.rfind(" "), at)
-    return (head[:at] if at > 0 else head).rstrip() + "\n..."
+    return head[:at].rstrip() + "\n..." if at > 0 else text[:max_chars]
 
 
 def fit(text: str, max_chars: int) -> str:
