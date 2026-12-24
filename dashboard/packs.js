@@ -1033,6 +1033,7 @@
       m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
       m.onclick = (e) => { if (e.target === m) close(); };
       const go = async () => {
+        if (save.disabled) return;    // a second Enter: its answer would close whatever the first one opened
         err.hidden = true;
         save.disabled = true;
         const r = await saveLicenseCode(inp.value, post);
@@ -1050,13 +1051,16 @@
 
   // The cloud refused a paid pack: say why, and offer the one way forward (enter the code again, or renew).
   // One heading (the pack), the server's sentence in the red block, one button forward.
-  function licenseError(g, d) {
+  // `typed`: the owner has just typed this code, so a refused one offers "Change code" next to the shop link.
+  function licenseError(g, d, typed) {
     const kind = d.license;
     const refused = kind === "refused";
     modal(pkmDau(g || null, esc(g ? nn(g.name, g.id) : tw("store.install_from_store")), "")
       + '<div class="pkm-than"><div class="pkm-canh do kho-ma-canh"><div class="kho-ma-canh-chu">' + ic("triangle-alert")
       + '<span>' + esc(d.error || "") + '</span></div></div></div>'
-      + '<div class="pkm-chan"><button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>'
+      + '<div class="pkm-chan">' + (refused && typed
+          ? '<button class="mp-btn" id="pkNhapLai">' + esc(tw("store.paid.change")) + '</button>'
+          : '<button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>')
       + (refused
           ? '<a class="mp-btn primary" id="pkGiaHan" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
             + esc(tw("store.paid.open_shop")) + '</a>'
@@ -1064,7 +1068,7 @@
             + '</button>')
       + '</div>', true);
     const b = document.getElementById("pkNhapLai");
-    if (b) b.onclick = () => (g && g.installed ? codeForm(g).then(ok => { if (ok) redrawStore(); }) : enterCode(g));
+    if (b) b.onclick = () => enterCode(g);
   }
 
   // A link opened with `#license-code=...` (the shop's way back; console.js routes it here, after taking it out of the
@@ -1106,7 +1110,7 @@
       if (!deps.post) manHinhLoi(tw("store.paid.form_title"), r.error);
       return "failed";
     }
-    if (!deps.post) redrawStore();
+    if (!deps.post) { redrawStore(); installByKey(null); }
     return "saved";
   }
 
@@ -1438,6 +1442,10 @@
   // locked Staff page above all), which read as "the code was not saved".
   async function enterCode(g, deps) {
     if (!await codeForm(g, deps && deps.post)) return null;
+    return installByKey(g, deps);
+  }
+  // A code was just saved: ask the cloud with it, and install the pack when it is not installed yet.
+  function installByKey(g, deps) {
     const mine = newSignin(g, deps);
     mine.byKey = true;    // no account was checked on this path: the first row says the code is in
     mine.plan = { product: (isPaid(g) && String(g.paid.product)) || "", seats: 0, paid_until: 0 };
@@ -1462,12 +1470,18 @@
     mine.g = g;
     mine.slot = await lockedSlotOf(g.id);
     if (gone(mine)) return mine;
-    if (g.installed) return sgnOpen(mine);
+    if (g.installed && !mine.byKey) return sgnOpen(mine);
     const d = await mine.deps.post("/packs/install-url", { url: g.download.url, expect_sha256: g.download.sha256 || "" });
     if (gone(mine)) return mine;
     if (d && !d.ok && d.license) {    // the cloud refused the code itself: say so, with the way to change it
       signinClose();
-      licenseError(g, d);
+      licenseError(g, d, mine.byKey);
+      return mine;
+    }
+    if (g.installed) {    // a key for a pack already here: nothing to install, the code is what the owner came to save
+      signinClose();
+      refreshCards();
+      try { if (window.JavisToast) window.JavisToast(tw("store.paid.saved")); } catch (e) { /* the card says it too */ }
       return mine;
     }
     if (!d || !d.ok) {
@@ -1958,7 +1972,7 @@
       const g = theo[b.dataset.khoId];
       if (!g) return;
       const act = b.dataset.khoAct;
-      if (act === "nhapma" || act === "doima") return codeForm(g).then(ok => { if (ok) veKho(el, host, false, _kho.loai); });
+      if (act === "nhapma" || act === "doima") return enterCode(g);
       if (act === "signin") return signIn(g);
       if (act === "xoama") {
         return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),

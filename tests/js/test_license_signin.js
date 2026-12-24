@@ -347,7 +347,31 @@ function server(answers, extra) {
   srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", license: "wrong", error: "Mã chưa đúng." } });
   check("key refused by the cloud: the reason and Change code", html().indexOf("Mã chưa đúng.") >= 0 && !!els.pkNhapLai, html());
   srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", license: "refused", error: "Mã hết hạn." } });
-  check("key no longer valid: the reason and the shop link", html().indexOf("Mã hết hạn.") >= 0 && !!els.pkGiaHan, html());
+  check("key no longer valid: the reason, the shop link and Change code", html().indexOf("Mã hết hạn.") >= 0
+    && !!els.pkGiaHan && !!els.pkNhapLai, html());
+  // a pack already installed: the code is still checked, and nothing is installed again
+  const here = { get: (url) => Promise.resolve(url.indexOf("/packs/store") === 0
+    ? { ok: true, license: { code_saved: true }, packs: [pack({ installed: true })] } : { items: [], locked: [] }) };
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", license: "wrong", error: "Mã chưa đúng." } }, here);
+  check("installed pack, wrong key: never told it is open", html().indexOf("Mã chưa đúng.") >= 0 && !!els.pkNhapLai
+    && html().indexOf(say("store.signin.done_title", { name: "Javis Business" })) < 0, html());
+  let again = 0, said = "";
+  win.JavisToast = (m) => { said = m; };
+  srv = await byKey({ "/packs/install-url": READY }, Object.assign({ consent: () => { again++; } }, here));
+  check("installed pack, good key: says it is saved, installs nothing", said === VI["store.paid.saved"] && again === 0
+    && P.signinState().closed === true);
+  // Enter pressed twice while the first save is on its way
+  {
+    const v = server({ "/packs/license-code": { ok: true, code_saved: true }, "/packs/install-url": READY });
+    P.signIn(pack({}), v.deps);
+    els.sgnKey.onclick();
+    els.pkMa.value = "JB-AB12-CD34";
+    const box = els.pkMa;
+    box.onkeydown({ key: "Enter" });
+    box.onkeydown({ key: "Enter" });
+    await tick();
+    check("Enter twice saves once", v.posts.filter(p => p[0] === "/packs/license-code").length === 1, v.posts);
+  }
   srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", error: "Không tải được (502)" } });
   check("key saved, download failed: the reason stays on screen", html().indexOf("Không tải được (502)") >= 0 && !!els.sgnCloseBtn, html());
   srv = await (async () => {
