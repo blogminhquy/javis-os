@@ -22,7 +22,7 @@
         const id = "vc-wait-" + (++next);
         ready(() => {
           const node = document.getElementById(id);
-          if (node) node.outerHTML = window.mdToHtml(block, ctx.brain);
+          if (node) node.outerHTML = window.mdToHtml(block, ctx.brain, { chat: !!ctx.chat });
         });
         return "\n" + put('<span id="' + id + '" hidden></span>') + "\n";
       });

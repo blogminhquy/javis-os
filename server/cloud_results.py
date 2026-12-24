@@ -38,7 +38,14 @@ def inspect(gh, b, branch, sha, create=False):
     return dict(branch=branch, head_sha=sha, pr=pr and int(pr["number"]), ci=ci)
 
 
-def update(db, rid, branch, sha, create=False):
+def track(db, rid, branch):
+    """The branch Codex says it pushed. Believed only once GitHub shows it ahead of the starting commit."""
+    b = db.get()
+    branch = github_repos.norm_branch(branch)
+    return update(db, rid, branch, github_repos.client().branch_sha(b["full_name"], branch), moved=True)
+
+
+def update(db, rid, branch, sha, create=False, *, moved=False):
     with _guard:
         b = db.get()
         rows = db.store._read("SELECT * FROM cloud_runs WHERE binding_id=? AND run_id=?",
@@ -47,12 +54,12 @@ def update(db, rid, branch, sha, create=False):
                 or github_repos.user_id() != b["github_id"]):
             raise Conflict("scope")
         row = dict(rows[0])
-        if row["head_sha"] and (row["head_sha"], row["branch"]) != (sha, branch):
+        if row["head_sha"] and not moved and (row["head_sha"], row["branch"]) != (sha, branch):
             raise Conflict("ref_changed")
         if create and (not row["head_sha"] or row["pr"]):
             raise Conflict("stale")
         data = inspect(github_repos.client(), b, branch, sha, create)
-        if row["pr"] and row["pr"] != data["pr"]:
+        if row["pr"] and row["branch"] == branch and row["pr"] != data["pr"]:
             raise Conflict("ref_changed")
         if any(row[k] != v for k, v in data.items()):
             db.record(rid, "github", data, source="github", **data)

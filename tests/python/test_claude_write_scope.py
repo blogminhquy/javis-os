@@ -83,6 +83,24 @@ check("the folder the run works in is in scope too",
       ws.refusal_for("Write", {"file_path": "src/a.py"}, r2, str(REPO)) == ""
       and ws.refusal_for("Write", {"file_path": str(BRAIN / "drafts/b.md")}, r2, str(REPO)) == "")
 
+# ---- what a restricted run may read (2026-12-23) ----
+(BRAIN / "drafts" / "a.md").write_text("a", encoding="utf-8")
+rr = ws.read_roots(Eng(SAFE, "suggest"), [str(OTHER)])
+rd = lambda tool, **inp: ws.read_refusal_for(tool, inp, rr, str(BRAIN)) == ""   # noqa: E731
+check("read: a file of the brain", rd("Read", file_path=str(BRAIN / "drafts/a.md")) and rd("Read", file_path="drafts/a.md"))
+check("read: a folder the engine was given", rd("Read", file_path=str(OTHER / "x.md")))
+check("read: Javis's own docs", rd("Read", file_path=str(ROOT / "docs" / "quy-uoc-dev.md")))
+check("read: a long tool result Claude Code saved",
+      rd("Read", file_path="/home/x/.claude/projects/-brain/abc/tool-results/t1.txt"))
+check("read: searching the working folder", rd("Glob", pattern="**/*.md") and rd("Grep", pattern="abc") and rd("LS"))
+rr = [r for r in ws.read_roots(Eng(SAFE, "suggest")) if r != Path(tempfile.gettempdir()).resolve()]
+for tool, inp in (("Read", {"file_path": "/etc/passwd"}), ("Read", {"file_path": str(_TMP / "state" / "settings.json")}),
+                  ("Read", {"file_path": "../state/settings.json"}), ("Glob", {"pattern": "/etc/**"}),
+                  ("Glob", {"pattern": "**/../../state/*"}), ("Glob", {"pattern": "*", "path": "/etc"}),
+                  ("Grep", {"pattern": "x", "path": "/root"}), ("LS", {"path": "/"})):
+    check(f"read refused: {tool} {inp}", not rd(tool, **inp))
+check("the read refusal says what to do instead", "copy it into the brain" in ws.read_refusal_for("Read", {"file_path": "/etc/x"}, rr))
+
 # ---- team_gate.protected_rel ignores case ----
 check("protected_rel: exact spellings as before", team_gate.protected_rel("plugins/a.py")
       and team_gate.protected_rel("Javis/loops/a.md") and team_gate.protected_rel("x/CLAUDE.md")
@@ -97,6 +115,13 @@ deny = asyncio.run(hook({"tool_name": "Write", "tool_input": {"file_path": "plug
 check("hook denies a protected write", deny.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", deny)
 check("hook lets an ordinary write through",
       asyncio.run(hook({"tool_name": "Write", "tool_input": {"file_path": "drafts/a.md"}}, "t", None)) == {})
+_denied = lambda h, tool, **inp: "hookSpecificOutput" in asyncio.run(   # noqa: E731
+    h({"tool_name": tool, "tool_input": inp}, "t", None))
+check("hook denies a read outside", _denied(hook, "Read", file_path="/etc/passwd"))
+check("hook lets a read in the brain through", not _denied(hook, "Read", file_path="drafts/a.md"))
+_sh = ws.make_hook(Eng(SAFE + ["Bash"], "auto"))
+check("a job that was given a shell keeps its reads, and its write rule",
+      not _denied(_sh, "Read", file_path="/etc/hostname") and _denied(_sh, "Write", file_path="/etc/x"))
 check("hook ignores other tools",
       asyncio.run(hook({"tool_name": "Bash", "tool_input": {"command": "ls"}}, "t", None)) == {})
 

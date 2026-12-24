@@ -122,7 +122,7 @@
                  brainName: o.dataset.brainName || "", movable: !grp && !!o.dataset.brainName,
                  parent: grp ? "" : (o.dataset.parent || ""),
                  custom: !!o.dataset.custom, pending: !!o.dataset.pending, writable: o.dataset.writable || "",
-                 own: o.dataset.own || "",
+                 own: o.dataset.own || "", shared: o.dataset.shared === "1",
                  managed: !grp && !o.dataset.pending && (o.value === "brain" || !!o.dataset.brain) });
     });
     return out;
@@ -331,6 +331,8 @@
     var on = x.value === sel.value;
     var sub = countText(x);
     var tag = accessTag(x);
+    // On its own line: next to the counts it would push them out on a phone.
+    var openTag = x.shared && !isMember() ? '<span class="bp-sub">' + esc(t("bpick.shared", null, "Open to others")) + "</span>" : "";
     var tagHtml = tag ? '<span class="bp-tag bp-tag-' + tag + '">' + esc(tag === "read" ? t("bpick.read_only", null, "Read only")
       : t("bpick.yours", null, "Yours")) + "</span>" + (sub ? " \u00b7 " : "") : "";
     var label = (o.crumb ? '<span class="bp-crumb">' + esc(o.crumb) + " \u203a </span>" : "") + esc(x.label);
@@ -347,7 +349,7 @@
     return '<div class="bp-row' + (on ? " on" : "") + (o.kid ? " kid" : "") + '" role="option" tabindex="0" aria-selected="' + on + '" data-value="' + esc(x.value) + '">' +
       '<span class="bp-dot">' + esc((x.label || "?").trim().charAt(0).toUpperCase()) + "</span>" +
       '<span class="bp-name"><span class="bp-label">' + label + "</span>" +
-      (sub || tagHtml ? '<span class="bp-sub">' + tagHtml + esc(sub) + "</span>" : "") + "</span>" +
+      (sub || tagHtml ? '<span class="bp-sub">' + tagHtml + esc(sub) + "</span>" : "") + openTag + "</span>" +
       '<span class="bp-acts">' + actsHtml(x) + "</span></div>" + formHtml(x);
   }
 
@@ -371,7 +373,7 @@
       : x.parent ? "" : actBtn("default", "star", t("bpick.make_default", null, "Make this the default brain"));
     var hasKids = !!(x.brainName && withKids[x.brainName]);
     return actBtn("export", "download", t("bpick.export", null, "Export as a .zip file")) +
-      actBtn("rename", "pencil", t("bpick.rename", null, "Rename")) + star +
+      actBtn("rename", "pencil", t("bpick.rename_share", null, "Rename, share")) + star +
       actBtn("delete", "trash-2", isDefault ? t("bpick.no_delete_default", null, "The default brain cannot be deleted. Star another brain first.")
         : hasKids ? t("bpick.no_delete_main", null, "This brain still has sub brains. Delete them first.")
         : t("bpick.delete", null, "Delete"), isDefault || hasKids);
@@ -403,7 +405,7 @@
       return '<div class="bp-form">' +
         '<input class="bp-in" data-in="rename" maxlength="60" value="' + esc(edit.text) + '" aria-label="' + esc(t("bpick.rename", null, "Rename")) + '">' +
         '<div class="bp-form-msg">' + esc(t("bpick.rename_hint", null, "The folder and links stay the same; only the shown name changes.")) + "</div>" + err +
-        btnPair("cancel", "save", t("bpick.save", null, "Save"), "primary", busy) + "</div>";
+        btnPair("cancel", "save", t("bpick.save", null, "Save"), "primary", busy) + shareHtml(x) + "</div>";
     }
     if (edit.kind === "default") {
       var cur = entryOf("brain");
@@ -427,6 +429,28 @@
         btnPair("cancel", "really", t("bpick.forget", null, "Remove from the list"), "red", busy) + "</div>";
     }
     return "";
+  }
+  // The switch that opens a brain to the coworkers of the others (server/brain_wall.py), under the name. Brains are closed
+  // to each other, so it is there only when Javis has another one.
+  function shareHtml(x) {
+    if (entries().filter(function (e) { return e.managed; }).length < 2) return "";
+    return '<label class="bp-share"><input type="checkbox" data-in="share"' + ((edit.busy && edit.want !== undefined ? edit.want : x.shared) ? " checked" : "") + (edit.busy ? " disabled" : "") + "><span>" +
+      esc(t("bpick.share", null, "Let coworkers of other brains read this one")) + "</span></label>" +
+      '<div class="bp-form-msg">' + esc(t("bpick.share_hint", null, "Read only, they cannot change it. Off means closed.")) + "</div>" +
+      (sel.dataset && sel.dataset.wall === "soft" ? '<div class="bp-form-msg">' + esc(t("bpick.share_soft", null,
+        "On this machine Codex, Grok and Antigravity are only told, not stopped.")) + "</div>" : "");
+  }
+  // Takes effect at once, without Save; the name being typed stays.
+  function setShared(box) {
+    var mine = edit;
+    if (!mine || mine.busy || !root.JavisBrains || !root.JavisBrains.share) return;
+    mine.busy = true; mine.err = ""; mine.want = !!box.checked;
+    root.JavisBrains.share(mine.value, mine.want).then(function (r) {
+      mine.busy = false; mine.want = undefined;
+      if (!r || !r.ok) mine.err = (r && r.error) || t("bpick.share_failed", null, "Could not change this.");
+      if (edit === mine) drawList();
+    });
+    drawList();
   }
   // The main brains a new sub brain can go under (F1): Javis's own brains that are not sub brains themselves.
   function mainBrains() {
@@ -828,6 +852,7 @@
     if (k === "import-name") { imp.name = e.target.value; return; }
     if (!edit) return;
     if (k === "parent") { edit.parent = e.target.value; return; }
+    if (k === "share") return;      // onListChange
     edit.text = e.target.value;
     // Only the button that depends on the text changes; the whole list is not redrawn on each key.
     var b = null;
@@ -836,6 +861,7 @@
   }
   function onListChange(e) {
     if (edit && e.target.getAttribute && e.target.getAttribute("data-in") === "parent") { edit.parent = e.target.value; return; }
+    if (edit && e.target.getAttribute && e.target.getAttribute("data-in") === "share") { setShared(e.target); return; }
     if (!e.target.classList || !e.target.classList.contains("bp-file-in")) return;
     imp.file = (e.target.files && e.target.files[0]) || null;
     imp.msg = ""; imp.err = false;

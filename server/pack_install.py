@@ -77,6 +77,9 @@ STAGING_TTL = 30 * 60             # dọn thứ soi mà không cài, sau 30 phú
 _TOP_CHO_PHEP = ("connectors", "plugins", "assets", "pages", "docs")
 _TEN_CAM = (".env", ".git", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
 _DUOI_CAM = (".pem", ".p12", ".pfx", ".key", ".ppk")
+# Compiled or native code, refused in packs and in single plugins: the confirmation screen and the recorded digest read
+# `.py` sources, and Python would load a compiled file in place of the source next to it.
+BINARY_CODE = (".pyc", ".pyo", ".so", ".pyd", ".dll", ".dylib")
 
 
 def _now() -> float:
@@ -206,6 +209,25 @@ def _kiem_zip(zf: zipfile.ZipFile) -> tuple[list, str, str]:
     return infos, _goc_chung([i.filename for i in infos]), ""
 
 
+def compiled_file(d: Path) -> str:
+    """The first compiled or native code file of an extracted tree (path relative to it), "" when there is none."""
+    for f in sorted(d.rglob("*")):
+        if f.is_file():
+            rel = f.relative_to(d)
+            if f.suffix.lower() in BINARY_CODE or any(x.lower() == "__pycache__" for x in rel.parts):
+                return rel.as_posix()
+    return ""
+
+
+def compiled_refusal(d: Path) -> dict:
+    """{} when `d` holds readable sources only, else the refusal that names the file."""
+    rel = compiled_file(d)
+    if not rel:
+        return {}
+    return {"ok": False, "stage": "validate", "error": localefmt.chu(f"không nhận mã đã biên dịch: {rel}",
+                                                                     f"compiled code is not accepted: {rel}")}
+
+
 def _giai_nen(zf, infos, goc, dich: Path) -> None:
     """Giải nén thủ công, không dùng extractall: mode do MÌNH đặt, không nghe archive."""
     for i in infos:
@@ -330,6 +352,10 @@ def soi(du_lieu: bytes, ten_tep: str = "") -> dict:
     ra = extract_checked(du_lieu, kho, STAGING / f"{boc.name}.zip")
     if not ra.get("ok"):
         return ra
+    bad = compiled_refusal(kho)
+    if bad:
+        shutil.rmtree(kho, ignore_errors=True)
+        return bad
 
     manifest = next((kho / t for t in packs.MANIFEST_TEN if (kho / t).is_file()), None)
     if manifest is None:
@@ -457,6 +483,9 @@ def _install(staging_id: str, consent_sha256: str, *, enable: bool, nguon, brain
     kiem = packs._nap_mot(tam, set())
     if not kiem["ok"]:
         return {"ok": False, "stage": "validate", "error": kiem["error"]}
+    bad = compiled_refusal(tam)
+    if bad:
+        return bad
     verdict = _signature_note(boc)
 
     packs.PACKS_DIR.mkdir(parents=True, exist_ok=True)

@@ -17,6 +17,13 @@
     freshSettings, safeHref, _shield, hangTabKho, placeholder, postJson, connModal, mHead, closeConnModal,
   } = K;
 
+  // The answer of a sign-in start, refused when its address is not a plain web one. The address comes from the service
+  // being connected, and anything else (`javascript:` above all) would run in this page as the owner. The server refuses
+  // it first (oauth_mcp.usable_endpoint).
+  function webSignIn(r) {
+    return r && r.url && !/^https?:\/\//i.test(String(r.url)) ? { ok: false, error: window.t("cs.cn_error_low") } : r;
+  }
+
   // ---- Trang MCP - quản lý server công cụ ngoài cho engine Claude Code ----
   // ==== Trang Ứng dụng: kho connector + đa tài khoản (qua MCP hub) ====
   // Nhãn cách đăng nhập bằng tiếng người - dân thường không cần biết OAuth là gì
@@ -61,7 +68,7 @@
         const u = await postJson("/mcp/update", { id: c.id, auth: "oauth" });
         if (!u || u.ok === false) throw new Error((u && u.error) || window.t("cs.cn_error_low"));
       }
-      r = await postJson("/connect/oauth/start", { id: c.id, enable: true });
+      r = await postJson("/connect/oauth/start", { id: c.id, enable: true }).then(webSignIn);
     } catch (e) { r = null; }
     if (r && r.ok && r.url) {
       if (w) w.location = r.url; else window.open(r.url, "_blank");
@@ -84,7 +91,7 @@
     if (con && con.auth_type === "qr" && !con.qr_login) { closeConnModal(); return openQrFlow(el, con, false, c); }
     if (ctx && con && con.auth_type === "oauth" && hasClientFields(con)) return openOauthReKey(el, c, con, ctx);
     if ((c.auth || "") === "oauth" || (con && con.auth_type === "oauth")) {
-      postJson("/connect/oauth/start", { id: c.id }).then(r => {
+      postJson("/connect/oauth/start", { id: c.id }).then(webSignIn).then(r => {
         if (!r || r.ok === false) { alert(window.t("cs.cn_signin_fail") + " " + ((r && r.error) || window.t("cs.cn_error_low"))); return; }
         window.open(r.url, "_blank");
         if (openOauthPaste(el, r)) return;
@@ -149,7 +156,7 @@
       m.querySelectorAll("[data-f]").forEach(i => { if (i.value.trim()) fields[i.dataset.f] = i.value.trim(); });
       go.disabled = true; err.textContent = "";
       const r = await postJson("/connect/oauth/start", { id: c.id, connector_id: c.connector_id, fields: fields,
-        reuse_from: m._reuseFrom || "" });
+        reuse_from: m._reuseFrom || "" }).then(webSignIn);
       go.disabled = false;
       if (!r || r.ok === false) { err.textContent = (r && r.error) || window.t("app.err_cap"); return; }
       window.open(r.url, "_blank");
@@ -644,7 +651,7 @@
       if (missing) { err.textContent = window.t("cs.cn_missing") + " " + missing; return; }
       go.disabled = true; err.textContent = "";
       const r = await postJson("/connect/oauth/start", { connector_id: con.id, fields: fieldsVal,
-        reuse_from: m._reuseFrom || "" });
+        reuse_from: m._reuseFrom || "" }).then(webSignIn);
       go.disabled = false;
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
       window.open(r.url, "_blank");
@@ -1498,7 +1505,7 @@
           throw new Error((updated && updated.error) || window.t("cs.cn_error_low"));
         }
         oauthMode = true;
-        const r = await postJson("/connect/oauth/start", { id: editId });
+        const r = await postJson("/connect/oauth/start", { id: editId }).then(webSignIn);
         if (!r || r.ok === false) {
           // A failed start may restore header auth, or retain OAuth when a token already
           // exists. Follow the server's resulting state before the user saves again.

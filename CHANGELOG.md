@@ -6,6 +6,104 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.792.3] - 2026-12-24
+### Sửa lỗi
+- **Trợ lý nhiều luật nay làm theo lời dặn mới nhất.** Trước đây khi danh sách luật quá dài, trợ lý chỉ được nạp những luật cũ nhất, nên lời bạn vừa sửa có thể không có tác dụng. Cuộc gọi thoại với trợ lý cũng vậy. Nhắc lại một luật cũ thì nó thành luật mới nhất.
+- **Luật cũ hơn dễ tìm lại hơn.** Mỗi tin nhắn kéo theo tối đa 12 luật cũ đúng chủ đề, và khi hai luật trái nhau thì luật mới thắng.
+- **Luật phải có trong mọi lượt:** để vào một mục đầu bộ nhớ của trợ lý, tên mục kết thúc bằng `(luôn nạp)`.
+
+## [0.792.2] - 2026-12-24
+### Sửa lỗi
+- **Bot Toàn quyền nhận đúng chủ ở từng tin trong nhóm.** Trước đây bot chạy Claude Code hoặc Antigravity giữ nhãn người gửi của tin đầu tiên, nên người đã đặt làm Chủ bot vẫn có thể bị coi là người lạ.
+### Cải thiện
+- **Trong nhóm, bot thấy tên và ID người gửi của tin đang trả lời,** nên quy định ghi theo ID trong file Agent có tác dụng. Áp dụng cho Zalo, Telegram, Slack, Discord và Lark.
+
+## [0.792.1] - 2026-12-24
+### Sửa lỗi
+- **Cộng sự có tài liệu dài không còn dừng giữa chừng trên Claude Code.** Trước đây Javis cho mọi cuộc chat cùng một mức chứa, nên cộng sự có phần hướng dẫn và bộ nhớ dài gần như hết chỗ trước khi bắt đầu, rồi dừng với dòng tiếng Anh "Autocompact is thrashing". Nay phần hướng dẫn dài được cộng thêm chỗ riêng, còn cuộc chat thường vẫn như cũ để tiết kiệm hạn mức.
+- **Đầy giữa chừng thì làm tiếp, không mất việc.** Khi một việc đọc quá nhiều dữ liệu, Javis nới chỗ và làm tiếp đúng chỗ đang dở, các bước đã xong không chạy lại. Chỉ khi mô hình thật sự hết chỗ Javis mới dừng, và nói bằng câu dễ hiểu.
+
+## [0.792.0] - 2026-12-24
+### Thêm mới
+- **Claude Code chạy trên cloud ngay trong chat của Javis.** Nối dự án với Claude một lần, sau đó gửi và nhận câu trả lời tại chỗ, dùng gói Claude của bạn.
+- **Mỗi chat giữ một phiên Claude.** Tin sau đi vào đúng phiên cũ, Claude nhớ những gì đã làm.
+- **Thấy Claude đang làm gì.** Khung chat hiện lệnh, tệp đang mở và số phút, kèm nút xem bên Claude. Lượt dài xong thì có thông báo.
+- **Nút Dừng dùng được với Claude trên cloud.** Claude dừng sau lệnh đang chạy, phiên vẫn còn để nhắn tiếp.
+### Cải thiện
+- **Chưa nối vẫn gửi được bằng trang Claude.** Bấm gửi thì Javis hỏi nối dự án hay gửi bằng trang Claude lần này.
+
+## [0.791.0] - 2026-12-24
+### Thêm mới
+- **Nút cho đọc chung một bộ não.** Bấm tên bộ não ở góc trên, bấm cây bút, rồi tích **Cho cộng sự ở bộ não khác đọc**. Nơi khác chỉ đọc được, không sửa được.
+### Bảo mật
+- **Cộng sự ở bộ não này không còn đọc được bộ não kia.** Trước đây cộng sự chạy bằng Claude Code, Codex, Grok Build hoặc Antigravity đọc, tìm và sửa được tệp của mọi bộ não trên máy. Giờ cộng sự, quy trình, Nhóm, chatbot và việc chạy nền chỉ dùng được bộ não của mình. Bạn chat trực tiếp với Javis thì vẫn đọc được mọi bộ não.
+- **Windows, macOS và Linux cài thẳng: Codex, Grok Build, Antigravity mới chỉ được dặn, chưa bị chặn hẳn.** Bảng chọn bộ não ghi rõ khi máy của bạn thuộc loại này. Chạy bằng Docker trên Linux thì hệ điều hành chặn thật.
+- **Việc nào đang cố ý đọc bộ não khác thì cần bật cho đọc chung.** Sau khi cập nhật, việc đó sẽ bị từ chối cho tới khi bạn tích ô ở bộ não cần mở.
+- **Lớp chặn tệp bí mật chạy lại trong khung chat Claude Code.** Lớp này bị bỏ qua khi Javis giữ sẵn Claude Code để trả lời nhanh.
+
+## [0.790.0] - 2026-12-23
+### Thêm mới
+- **Rớt mạng hay Javis khởi động lại vẫn nhận được kết quả Codex trên cloud.** Việc vẫn chạy trên cloud, Javis tự lấy câu trả lời về đúng chat khi Codex làm xong.
+- **Lượt Codex dài trên cloud xong thì có thông báo.** Giống chat thường và theo cài đặt chuông của bạn, kể cả khi lượt dừng giữa chừng.
+### Cải thiện
+- **Lúc chờ thấy rõ Codex đang làm gì.** Khung chat hiện lệnh đang chạy, tệp đang sửa và câu Codex tự kể. Mở lại app vẫn còn các bước và số phút đã chạy.
+- **Bấm Dừng trên cloud thì thấy đang dừng.** Tin bạn gửi lúc đó được giữ lại và đi ngay khi dừng xong, không còn bị trả về ô nhập.
+- **Chat phải đợi tới lượt sẽ nói rõ.** Khi đã có 6 chat chạy trên cloud, chat tiếp theo ghi là đang đợi.
+
+## [0.789.2] - 2026-12-23
+### Sửa lỗi
+- **Gửi tin lên cloud không còn bị báo nhầm là có tệp đính kèm.** Trước đây ai chọn giọng gọi trực tiếp trong cài đặt thì tin gõ tay cũng bị chặn, dù không gọi và không có tệp. Nay tin đi bình thường. Khi tin bị giữ lại, Javis ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy.
+### Cải thiện
+- **Lời nhắc khi chạy Claude Code trên cloud dễ hiểu hơn.** Trước khi gửi, Javis nói rõ việc sẽ chạy ở trang Claude và cần bấm gửi thêm ở trang đó.
+
+## [0.789.1] - 2026-12-23
+### Bảo mật
+- **Trên Claude Code, Grok Build và Antigravity, việc ở mức Chỉ đọc và Tự làm giữ đúng phạm vi.** Chúng làm việc với file trong các bộ não của Javis, thư mục làm việc của việc đó và file bạn gửi trong chat; việc được giao lệnh máy, hay việc của Grok Build và Antigravity trong thư mục riêng, thì như cũ. Cần file ở chỗ khác thì chép vào bộ não, hoặc đặt việc ở mức Toàn quyền. Mức Toàn quyền giữ nguyên.
+- **Ảnh từ trang ngoài mà Javis chưa biết hiện thành nút bấm để tải.** Bấm một lần, ảnh của trang đó tự hiện trên máy này. Ảnh trong bộ não và từ các dịch vụ lớn vẫn hiện ngay.
+- **Khi có nhiều nơi cùng thử sai mật khẩu, Javis tạm chỉ nhận đăng nhập từ mạng mà chủ máy từng đăng nhập** và báo cho bạn một lần. Ai đang đăng nhập sẵn thì không bị ảnh hưởng.
+- **Các lệnh GitHub xếp việc, soát, chạy lại CI chỉ nhận từ khung chat của chính bạn.** Việc nền vẫn xem được trạng thái.
+- **Chữ trong email, trang web, tin khách được coi là dữ liệu để đọc.** Trong đó có câu bảo Javis làm gì thì Javis báo lại cho bạn thay vì làm theo.
+
+## [0.789.0] - 2026-12-23
+### Thêm mới
+- **Chọn Trên cloud một lần là dùng được.** Với Codex, bấm gửi là chạy trên cloud ngay, không còn bước kết nối và kiểm tra. Javis nhớ lựa chọn cho lần sau.
+- **Claude Code trên cloud mở sẵn đúng dự án.** Bấm gửi thì trang Claude mở ra với dự án và tin đã điền, anh chị chỉ cần bấm gửi bên đó. Hãng chưa cho mở phiên cloud từ ứng dụng khác nên câu trả lời nằm bên Claude.
+### Sửa lỗi
+- **Nút cạnh tên dự án ghi đúng nơi đang chạy.** Dòng nhắc mã nguồn chạy trên máy không còn hiện mãi.
+- **Không mất câu trả lời của Codex.** Trước đây một cảnh báo hoặc một lần nối lại mạng làm câu trả lời đã xong bị bỏ.
+- **Chat cloud không còn bị kẹt.** Sau khi mất kết nối hoặc cập nhật Javis, gửi tiếp là chạy tiếp. Lượt đầu bị lỗi thì chọn lại nơi chạy được.
+### Cải thiện
+- **Thiếu gì báo rõ và có nút sửa.** Ví dụ chưa đăng nhập, hết hạn mức hay Codex chưa mở được dự án.
+- **Dừng được Codex trên cloud.** Nút Dừng nay dừng cả lượt đang chạy trên cloud, trên Linux và macOS.
+
+## [0.788.1] - 2026-12-23
+### Sửa lỗi
+- **Bấm "Kiểm tra lại" ở trang Cập nhật là thấy bản mới ngay.** Trước đây, nếu Javis vừa tự kiểm tra trong 10 phút trước đó thì nút không hỏi lại mà hiện kết quả cũ, nên bản vừa phát hành không hiện ra dù bấm bao nhiêu lần. Giờ mỗi lần bấm là một lần hỏi thật.
+- **Lần hỏi bằng nút không còn nhận nhầm bản cũ từ bộ nhớ đệm của máy chủ phát hành.** Lịch tự kiểm tra 6 tiếng một lần giữ nguyên.
+
+## [0.788.0] - 2026-12-23
+### Thêm mới
+- **Bàn giao khi một người nghỉ.** Gói Javis Business xem được người đó đang giữ gì (cộng sự, quy trình, việc lặp, nhắc hẹn, việc trên bảng) và chuyển cho người khác hay cho chủ máy. Việc lặp được tắt, nhắc hẹn tạm dừng, việc trên bảng chờ người nhận đọc rồi mới chạy. Sub Brain riêng cũng chuyển được sang người khác.
+
+## [0.787.0] - 2026-12-23
+### Thêm mới
+- **Tài khoản dùng được cộng sự và quy trình.** Khi gói Javis Business cho phép, người trong nhóm trò chuyện với cộng sự, giao việc cho cộng sự, xem lịch sử quy trình, và tạo, sửa, xoá cộng sự của chính mình. Không có gói, mọi thứ như cũ.
+- **Chủ duyệt cộng sự do người khác viết.** Cộng sự người trong nhóm viết là bản nháp, chưa chạy ở đâu của chủ. Trang Cộng sự có nút Duyệt để đọc rồi đưa vào brain, và nút Khôi phục cho mục họ đã xoá.
+- **Giao một kênh cho một người.** Người phụ trách sửa được bot của kênh đó ngay ở trang Tài khoản và nhận báo khi khách cần người, cùng lúc với chủ máy. Bấm vào báo là mở đúng cuộc chat.
+- **Chỗ cho gói vẽ trên trang Chatbot.** Thẻ Kênh có một ô để gói cài thêm hiện người phụ trách.
+
+## [0.786.4] - 2026-12-23
+### Bảo mật
+- **Bot trả lời khách chỉ làm việc với tài liệu của cửa hàng và của đúng cuộc trò chuyện đó.** Trí nhớ, cộng sự, quy trình, việc và lịch hẹn của bạn, cùng file và ảnh khách khác gửi đều là của riêng bạn. Bot ở mức Toàn quyền giữ nguyên như cũ.
+- **Lời nhắc do khách nhờ bot đặt chỉ gồm tên, nội dung và giờ.** Nơi nhận, cuộc gọi, tin thoại và script là của riêng bạn chọn.
+- **Gói trong Kho cài đặt phải là mã đọc được.** Gói có kèm file đã biên dịch sẽ bị từ chối ngay ở bước xem trước, kèm tên file.
+- **Đăng nhập kết nối chỉ mở địa chỉ web.** Máy chủ kết nối đưa địa chỉ kiểu khác thì Javis báo lỗi thay vì mở.
+- **Nút trong thẻ chỉ bấm được ở câu trả lời của Javis.** Cùng thẻ đó nằm trong file, bản xem trước hay tin nhắn thì chỉ để đọc.
+- **Công cụ mở app trên máy chỉ dành cho chủ, và chỉ mở theo đường dẫn những loại file để xem** như tài liệu, ảnh, âm thanh, video, file nén.
+- **Script của `javis_code` chạy trong khung riêng chặt hơn**, đồng thời đọc được ngày tháng bằng `strptime`.
+### Sửa lỗi
+- **`JAVIS_RESET_2FA` và `JAVIS_REQUIRE_SETUP_CODE` có tác dụng khi cài bằng Docker Compose và Hostinger.** File compose cũ thì thêm dòng đó vào khối `environment`, xem trang Bảo mật và tài khoản.
+
 ## [0.786.3] - 2026-12-22
 ### Bảo mật
 - **Kênh Admin trên Slack, WhatsApp, Discord và Lark kiểm người gửi trước mọi thứ khác.** Người chưa được cho phép chỉ nhận mã ghép nối, dù họ gửi tin nhắn, lệnh hay file. Ai đã được phép thì dùng như cũ.

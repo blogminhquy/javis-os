@@ -1168,6 +1168,21 @@ class TasksFeature:
         except Exception:
             return ""
 
+    def _account_persona(self, task: dict, root: str, uid: str) -> str:
+        """The partner block of an account's job given to an agent (2026-12-22), asked as the agent question "use" on
+        the job's brain at every run (account_agents.py): only the agent's name, role and text, never its memory or
+        lessons. Not allowed, or no such agent: "" and the job runs as a plain job."""
+        slug, _key = self._assigned_agent(task)
+        if not slug:
+            return ""
+        try:
+            import account_agents
+            if not account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, slug):
+                return ""
+            return account_agents.persona_block(root, slug, uid)
+        except Exception:  # noqa: BLE001 - in doubt, a plain job
+            return ""
+
     def _base_cli(
         self,
         task: dict,
@@ -1180,8 +1195,9 @@ class TasksFeature:
             # C7: every engine run of an account's job (specifier, worker, checker) runs in the account's confined lane:
             # hub tools only, its model, its connection levels, at this step's level. Never the owner's engine.
             import account_background
-            return account_background.AccountEngine(identity.created_by(task.get("user_id")), root, mode,
-                                                    f"dispatch:{task['id']}:{tag_suffix}")
+            uid = identity.created_by(task.get("user_id"))
+            return account_background.AccountEngine(uid, root, mode, f"dispatch:{task['id']}:{tag_suffix}",
+                                                    role=self._account_persona(task, root, uid))
         system_prompt = self.deps.build_system_prompt(root)
         persona = self._persona(task, root)
         if persona:
@@ -1194,6 +1210,8 @@ class TasksFeature:
         )
         cli.javis_vault = root
         cli.javis_mode = mode
+        if tag_suffix == "acceptance" and str(task.get("execution_mode") or "") == "full":
+            cli.javis_reads_free = True      # a Full-access job may leave its result outside the brain
         if self.deps.apply_mcp and mode in ("auto", "full"):
             try:
                 self.deps.apply_mcp(cli, mode=mode, brain=root)
@@ -2365,7 +2383,8 @@ Return ONLY one line of JSON, no markdown:
             return      # issue 1483: the job answered [SILENT], nothing to tell anyone
         # A job waiting for the owner (needs_input) or for a plan to reopen (limit) is not broken (0.199.0).
         if (status == "blocked" and self.deps.incident_hook and not str(task.get("user_id") or "").strip()
-                and str(task.get("block_kind") or "") not in ("needs_input", "limit", task_store.ACCEPTANCE_FAILED)):
+                and str(task.get("block_kind") or "") not in ("needs_input", "limit", task_store.ACCEPTANCE_FAILED,
+                                                             task_store.HANDOVER)):
             try:
                 self.deps.incident_hook("kanban", str(task.get("id") or ""), brain=str(task.get("brain_root") or ""),
                                         title=str(task.get("title") or ""),
@@ -2512,6 +2531,9 @@ Return ONLY one line of JSON, no markdown:
                                  "Done, waiting for you to look at the result and approve it.")
         if st == "blocked" and kind == "needs_input":
             return ""      # the question itself is shown
+        if st == "blocked" and kind == task_store.HANDOVER:
+            return localefmt.chu("Việc của một người đã nghỉ được giao lại cho bạn. Đọc rồi bấm Chạy.",
+                                 "Work of someone who left, handed to you. Read it, then press Run.")
         if st == "blocked" and kind == task_store.ACCEPTANCE_FAILED:
             return localefmt.chu("Máy tự kiểm chưa qua. Bấm Sửa rồi chạy lại, hoặc Chấp nhận như vậy nếu kết quả đã "
                                  "dùng được.",
@@ -3000,6 +3022,13 @@ Return ONLY one line of JSON, no markdown:
             held = await asyncio.to_thread(_account_hold_reason, task.get("user_id"), task.get("brain_root") or "")
             if held:
                 return {"ok": False, "started": False, "id": id, "held": held, "error": held}
+            if task.get("status") == "blocked" and task.get("block_kind") == task_store.HANDOVER:
+                # Handed over (handover.py): the owner read it. It goes back to what it was; a question waits again.
+                back = await asyncio.to_thread(self.store.release_handover, id, task.get("user_id") or "")
+                if back not in ("triage", "ready"):
+                    await self._asnapshot(root)
+                    return {"ok": back is not None, "started": False, "id": id, "status": back}
+                task = await asyncio.to_thread(self.store.get_task, id) or task
             if task.get("status") not in ("triage", "ready"):
                 if not await asyncio.to_thread(self.store.move, id, "ready", "operator run"):
                     return {"ok": False, "error": localefmt.chu("task đang chạy", "task is running")}

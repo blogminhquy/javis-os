@@ -52,10 +52,15 @@ issue #2314), on this path only. A bot turn is held to the bot's own access on t
   they are. Anything that fails before the message is sent
 raises agy_warm.Fallback and AntigravityCLI.query tries the stream-json path, then one-shot (a bot turn reports the error instead).
 JAVIS_AGY_ACP=0 turns this path off, for the owner's chat only.
+
+A run of the owner's below Full access (`cli.hub_only`, 2026-12-23) is held the same way without the tripwire: the hub at
+the run's level is its only MCP server, every other permission request is rejected, and its working folder is an empty
+scratch folder. The parts are the ones D8 and D9 measured on 1.5.32; the whole was only run against the test double.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import secrets
@@ -295,8 +300,8 @@ def bot_servers(cli) -> list:
 def mcp_servers(cli) -> list:
     """The MCP servers Javis passes to the session (see the module docstring): the workspace mcp_config entries of
     the turn's folder, then the hub entry of this turn, which replaces a workspace "javis". A bot turn: bot_servers."""
-    if getattr(cli, "bot_turn", False):
-        return bot_servers(cli)
+    if getattr(cli, "bot_turn", False) or getattr(cli, "hub_only", False):
+        return bot_servers(cli)      # below Full access a HOME or workspace server would act past the hub's level
     out: dict = {}
     try:
         p = Path(str(cli.cwd)).expanduser() / ".agents" / "mcp_config.json"
@@ -315,6 +320,15 @@ def mcp_servers(cli) -> list:
     elif getattr(cli, "private_hub", False):
         out[HUB_NAME] = null_server(HUB_NAME)
     return list(out.values())
+
+
+def hub_alias(cli) -> str:
+    """The hub's name in the threads of one chat below Full access: nobody outside can guess it, and it stays the same."""
+    import mcp_hub
+    # A dashboard chat has a new tag every turn; its warm_key is the chat itself.
+    chat = getattr(cli, "warm_key", "") or getattr(cli, "tag", "")
+    seed = f"{mcp_hub.hub_token()}\0{chat}\0{getattr(cli, 'hub_vault', '')}"
+    return f"{HUB_NAME}_{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:8]}"
 
 
 def with_turn_key(servers: list, key: str, hub_name=HUB_NAME) -> list:
@@ -585,26 +599,39 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     loop = asyncio.get_running_loop()
     bot = bool(getattr(cli, "bot_turn", False))
     # A bot turn: a new process and thread every time, permissions by BOT_POLICY (module docstring, issue #2314).
-    warm_key = "" if bot else str(getattr(cli, "warm_key", "") or "")
+    # A turn in a scratch folder keeps no process either: the folder is emptied before the next turn. Its thread resumes.
+    scratch = bool(getattr(cli, "_in_scratch", False))
+    warm_key = "" if bot or scratch else str(getattr(cli, "warm_key", "") or "")
+    if scratch and getattr(cli, "warm_key", ""):
+        # The process parked by the chat's last turn has not seen this one: the next turn opens the thread anew.
+        warm_pool.POOL.forget(str(cli.warm_key))
     want = "" if bot else str(cli.session_id or "").strip()
-    policy = BOT_POLICY if bot else cli.mode
+    # A turn below Full access (AntigravityCLI.hub_only) is held like a bot's, without the tripwire: agy's own steps stay
+    # inside its scratch folder, everything it has to ask for is refused unless it calls the hub.
+    held = bot or bool(getattr(cli, "hub_only", False))
+    policy = BOT_POLICY if held else cli.mode
     if bot:
         cli.bot_tripped = ""
-    argv = cli.acp_args()
     env = cli.engine_env()
     cwd = str(cli.cwd)
+    import brain_wall                # in the argv, so the fingerprint and a prewarm carry it too
+    argv = cli.acp_args()
+    argv = brain_wall.command(argv, cwd, own_sandbox="--sandbox" in argv)
     servers = mcp_servers(cli)
     # #2580. Some versions resolve name collisions with a suffix. Never infer trust from a
     # suffix in model input. Register our own unambiguous name and match only that exact name.
     hub_name = HUB_NAME
-    if bot:
+    if held:
         hub_name = ""
         reserved = {s["name"].lower() for s in servers}
         for index, entry in enumerate(servers):
             if entry.get("name") == HUB_NAME and entry.get("type") == "http":
                 hub_name = HUB_NAME
+                # A bot turn is a new thread every time. Below Full access a thread may continue: the same chat keeps the
+                # same name, so the calls already in it still make sense.
+                steady = "" if bot else hub_alias(cli)
                 while hub_name in reserved:
-                    hub_name = f"{HUB_NAME}_{secrets.token_hex(4)}"
+                    hub_name, steady = steady or f"{HUB_NAME}_{secrets.token_hex(4)}", ""
                 servers[index] = dict(entry, name=hub_name)
                 servers.append(null_server(HUB_NAME))
                 break
@@ -718,8 +745,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 # folder; permission requests still go to BOT_POLICY, so nothing outside that folder is reached.
                 # native_step still runs on that path: it is what remembers a "javis" step's id (st["hub_ids"]), so
                 # a permission request agy titles generically ("Calling a tool") for that step is still allowed.
-                native = native_step(params.get("update"), st) if bot else ""
-                if native and not getattr(cli, "bot_native_ok", False):
+                native = native_step(params.get("update"), st) if held else ""
+                if native and bot and not getattr(cli, "bot_native_ok", False):
                     # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read
                     # can reach the answer; the `finally` below stops the process.
                     cli.bot_tripped = native

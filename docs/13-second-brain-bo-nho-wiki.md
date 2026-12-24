@@ -76,6 +76,33 @@ Brain khởi đầu tên **Brain Default**, không xoá được (đây là "nã
 
 Chưa sắp lần nào thì brain xếp theo tên hiển thị, số đọc theo giá trị: "2-..." đứng trước "10-...". Brain mới tạo sau khi đã sắp sẽ đứng cuối danh sách.
 
+### Các bộ não kín với nhau
+
+Mỗi bộ não là một góc riêng. Cộng sự, chatbot và việc chạy nền của bộ não nào chỉ đọc và sửa được bộ não đó, kể cả khi chạy ở Toàn quyền. Không cần bật gì, mặc định đã kín.
+
+Muốn cộng sự ở bộ não khác đọc được một bộ não:
+
+1. Bấm vào tên bộ não ở góc trái thanh trên cùng.
+2. Bấm cây bút ở hàng của bộ não muốn mở.
+3. Tích **Cho cộng sự ở bộ não khác đọc**. Có hiệu lực ngay, không cần Lưu. Bỏ tích là kín lại.
+
+Mở ra thì cộng sự nơi khác chỉ **đọc** được, không sửa được. Hàng của bộ não đó hiện dòng **Cho đọc chung**. Ô tích này là của riêng máy đang chạy Javis, không đi theo bản sao lưu GitHub: nhiều máy thì tích ở từng máy.
+
+| Ai | Đọc được bộ não nào |
+|---|---|
+| Cộng sự, quy trình, Nhóm, chatbot | Bộ não của nó, và bộ não bạn đã cho đọc chung |
+| Lịch nhắc, việc lặp, Kanban, webhook | Bộ não của việc đó, và bộ não bạn đã cho đọc chung |
+| Bộ não con | Thêm bộ não chính của nó, chỉ đọc |
+| Bạn chat trực tiếp với Javis | Mọi bộ não |
+
+Các **kết nối** (Gmail, Facebook, CRM...) vẫn dùng chung cho mọi bộ não như trước, phần này chỉ nói về tệp, ghi nhớ và lịch sử chat.
+
+**Chặn chắc tới đâu.** Chạy bằng Docker trên Linux (kernel 5.13 trở lên, Docker 23 trở lên) thì hệ điều hành tự từ chối, viết lệnh kiểu gì cũng không mở được. Máy Windows, macOS, hoặc Linux cài thẳng với bộ não nằm trong thư mục người dùng thì Javis chặn ở công cụ đọc tệp và lệnh máy của Claude Code và các model dùng API key; còn Codex, Grok Build và Antigravity mới chỉ được dặn, và bảng chọn bộ não ghi rõ điều đó. Cũng trên các máy này, lệnh máy ghi vào một bộ não đang cho đọc chung thì chưa bị chặn. Kernel cũ hơn 5.19 thì vẫn chặn, chỉ khác là cộng sự không chuyển thẳng tệp từ thư mục này sang thư mục khác bằng `git mv` được, phải chép rồi xoá.
+
+Còn vài chỗ chưa tách theo bộ não vì công cụ AI cần dùng: tệp bạn vừa gửi vào khung chat, kết quả dài của lệnh máy, lời dặn của lượt đang chạy, tệp do Việc nền làm ra, và nhật ký riêng của Claude Code, Codex... trong thư mục người dùng của máy. Plugin tự viết trong một bộ não là mã chạy trong chính Javis nên cũng không bị giới hạn.
+
+Biến `JAVIS_BRAIN_WALL` trong [Cấu hình .env](16-cau-hinh-env.md) tắt được phần này.
+
 ### Tạo brain mới
 
 1. Bấm nút ➕ ở cạnh ô chọn brain.

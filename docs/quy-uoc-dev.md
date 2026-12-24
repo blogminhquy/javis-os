@@ -513,6 +513,29 @@ nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolv
   vòng lặp do tài khoản tạo ghi tài khoản và chạy đóng dấu nó (C7), còn nhắc lịch và vòng lặp không ghi tài khoản vẫn
   là của chủ; `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
 
+## Các bộ não kín với nhau (từ 2026-12-23)
+
+Chủ repo chốt 2026-12-23: mặc định việc của một brain không đọc được brain khác; muốn dùng chung thì chủ tự bật trên
+brain cần mở, và chỉ được đọc. Luật và cách chặn nằm ở `server/brain_wall.py`.
+
+- **Ai bị giữ** (`brain_wall.walled`): lượt mang `assistant`, `coworker` hoặc `bot_id`, và các kênh việc nền
+  (`background`, `reminder`, `kanban`, `loop`, `team`, `pulse`, `scout`). Lượt của chủ với Javis Core thì không. Tài khoản
+  không phải chủ có luật riêng, chặt hơn. Thêm một đường chạy cộng sự mới mà lượt mang kênh của chủ thì đặt khoá
+  `coworker` vào lượt trước khi `turn_context.bind`; không có lượt nào thì bọc bằng `brain_wall.coworker(root)`.
+- **Thêm chỗ mở tiến trình engine hay chạy lệnh máy:** argv phải đi qua `brain_wall.command(...)`, gọi ở chỗ còn biết
+  lượt (không gọi trong luồng đọc), và phải vào vân tay của tiến trình giữ sẵn. `test_brain_wall.py` đếm từng chỗ.
+- **Hai lớp.** Lớp 1 đọc đường dẫn và chữ của lệnh, chạy trên mọi máy, chỉ là dây báo. Lớp 2 là Landlock của kernel
+  (`brain_wall_exec.py`), mới là tường thật, và chỉ bật khi không thư mục nào engine cần tạo file nằm trên đường tới
+  brain bị đóng. Đừng coi lớp 1 là đủ, cũng đừng từ chối cả engine khi thiếu lớp 2.
+- **Kho gom nội dung mọi brain** cũng đóng: mọi file `.db`, `.sqlite3` nằm thẳng trong thư mục trạng thái, cộng các tên trong
+  `_STORES` (bản git, thùng rác brain...). Thêm kho kiểu khác thì khai vào `_STORES`. Thứ engine phải đọc hay ghi thì để
+  trong một thư mục con có sẵn trước khi tiến trình mở.
+- **Điều chủ quyết nằm ngoài brain**, ở `brain-wall/brains.json` trong thư mục trạng thái: ô cho đọc chung (route của chủ,
+  `POST /brains/share`) và brain chính của từng brain như Javis thấy lần đầu. Đừng dời vào `Javis/brain.json`: việc của brain
+  ghi được file đó qua lệnh máy, nên khoá `parent` sửa tay ở đó không mở thêm gì (`parent_ok`). Mã của Javis đổi `parent`
+  thì gọi `accept_parent`; xoá brain thì gọi `forget`.
+- Kết nối (MCP, tài khoản) vẫn dùng chung cho mọi brain, không thuộc luật này.
+
 ## Chat của tài khoản không phải chủ (từ 2026-12-15)
 
 Tài khoản đã đăng nhập mà không phải chủ chat trong một làn bị nhốt. `main._chat_socket` chuyển nó sang
@@ -878,6 +901,90 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   tên.
 - Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.
 
+## Cộng sự, quy trình và kênh giao cho một người (từ 2026-12-22)
+
+Phần lõi mà Javis Business 0.10.0 chờ. Lõi không giữ quyền nào: nó hỏi nhà cấp quyền và mở vài lời gọi. Không có
+plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như trước.
+
+- Hai loại câu hỏi phải khai mới trong `access.DECLARED_KINDS`: `agent` và `channel_account` (giá trị dự phòng đều là
+  `False`). Lời hỏi `agent`: `{"kind": "agent", "what": "agent" | "workflow", "action": "use" | "edit" | "delete" |
+  "share", "brain": <tên brain trong danh sách>, "brain_kind": "main" | "sub", "item": <slug hoặc "">}`, qua
+  `access.agent_allowed`. Brain riêng của chính tài khoản: `use`, `edit`, `delete` có ngay, `share` vẫn hỏi; brain
+  riêng của người khác: không, không hỏi. Brain khác thì phải mở được (`brain_allowed`) rồi mới hỏi. Lời hỏi
+  `channel_account`: `{"kind": "channel_account", "channel_account": "<kênh>:<id>", "action": "manage"}`, qua
+  `access.channel_account_allowed`. Chủ luôn có; nhà cấp quyền lỗi thì không.
+- Một chỗ cho cộng sự: `server/account_agents.py`. Hub cho tài khoản ghi đúng `agents/<slug>.md` và
+  `workflows/<slug>.md` (phẳng, của brain đang chat) khi được `edit`, không cần `brain_write`; tên file chỉ dẫn
+  (`AGENTS.md`...), file Javis Core (mọi cách viết hoa, rộng, Unicode) và mọi thư mục khác giữ luật chỉ đọc cũ.
+- Tài khoản chỉ sửa, xoá mục **do chính nó tạo**. Người tạo ghi ngoài brain (`STATE_DIR/.agent_authors.json`, dạng
+  `{"version": 2, "items": [{brain, what, slug, id, since, ts}]}`, khoá là trường, không ghép chuỗi), ghi **sau** khi ghi
+  file thành công (`account_agents.wrote`). Sổ hỏng thì từ chối ghi, không đoán. Slug không có `|`, ký tự định dạng
+  (zero-width, bidi), ký tự điều khiển.
+- Thứ tài khoản viết là **bản nháp ngoài brain** (`STATE_DIR/account-drafts/`): hub đổi đường ghi sang bản nháp
+  (`draft_for_write`), đọc lại cũng ra bản nháp. Không đường nào của chủ đọc bản nháp (danh sách cộng sự, Kanban,
+  nhắc, loop, quy trình, team, pulse, bot khách). Chủ bấm Duyệt ở trang Cộng sự (`GET /account-items`,
+  `POST /account-items/approve` kèm hash bản đã xem; bản nháp đổi giữa chừng thì 409): bản nháp vào brain, đúng thư mục
+  app đang đọc (`Javis/agents` cũ khi chưa có `agents/`), lần duyệt ghi ở `STATE_DIR/.agent_approvals.json` kèm hash.
+  Tài khoản sửa tiếp thì thành bản nháp mới, bản đã duyệt vẫn chạy tới khi chủ duyệt lại. Chat và việc của chính tài
+  khoản dùng bản nháp của nó; bot khách chỉ chọn được mục trong brain.
+- Sub Brain: mục đọc từ brain chính chỉ thấy qua `sub_brain.readable_parent`, và hỏi `use` trên brain chính (cả Sub
+  Brain riêng của tài khoản); tạo mục trùng tên mục của brain chính thì bị từ chối.
+- Xoá (`POST /me/agents/delete`, cần `delete` và là mục của nó): bản nháp và bản đã duyệt vào thùng rác
+  `STATE_DIR/account-trash/` 30 ngày, chủ bấm Khôi phục (`POST /account-items/restore`).
+- Hỏi nhà cấp quyền: mỗi câu một lần trong một request (`account_agents.Asker`, `channel_holder.may_edit(memo)`);
+  `edit`, `delete` chỉ hỏi cho mục của chính nó.
+- `javis_workflow` vào lượt của tài khoản chỉ khi được `use` quy trình của brain đang chat
+  (`account_agents.workflow_tool_open`, hỏi ở hub và ở `plugins_host._make_call`); plugin hỏi lại `use` trên brain của
+  từng lần chạy. Chạy quy trình (`wf:`) vẫn chỉ của chủ: các bước chạy bằng engine của chủ.
+- Việc Kanban của tài khoản giao cho cộng sự chạy với tên, vai và nội dung cộng sự (không trí nhớ, không bài học) khi
+  được `use` (`tasks._account_persona`). Chat với cộng sự: `POST /me/sessions/new {"agent"}` tạo phiên kênh
+  `member-agent:<slug>` (`workflow_chat.MEMBER_AGENT_PREFIX`), không bao giờ `agent:<slug>` của chủ: kết quả việc,
+  pulse, báo và lịch sử cộng sự của chủ chọn phiên theo kênh đó. Danh sách chat của chủ bỏ họ kênh này. Mỗi lượt hỏi
+  lại `use`, bị lấy lại thì lượt không chạy.
+- Route member: `GET /me/agents`, `POST /me/agents/delete` (cần `delete`), `GET /me/channel-bots`,
+  `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
+  `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
+  sự đó. Trang Tài khoản của người đó có hai thẻ: Cộng sự và Kênh bạn phụ trách (`dashboard/member-agents.js`).
+- Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp
+  quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
+  (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;
+  slot đầu tiên là `chatbot.channel_account` ở thẻ Kênh của trang Chatbot, `dashboard/page-slots.js`). Báo của bot cho
+  chủ (khách cần người, ngoài giờ, chuyển người) cũng vào chuông người giữ kênh, bằng lời riêng không nhắc trang người
+  đó không mở được, tối đa một lần mỗi phút mỗi cặp (kênh, cuộc chat); bấm vào thì mở đúng cuộc chat trong hộp thư của
+  người đó (kênh chuông `me-inbox:<id>`).
+- Chưa làm: chủ của cộng sự theo team ("Của team", "Chia sẻ cho team") và chỗ dùng `share` (chưa có route nào cho tài
+  khoản đưa cộng sự vào team); câu hỏi đã sẵn. Test: `tests/python/test_account_agents.py`,
+  `tests/python/test_account_agents_review.py`, `tests/python/test_business_pack_agents.py` (chạy với gói thật khi
+  repo gói nằm cạnh), `tests/js/test_member_agents.js`.
+
+## Bàn giao khi một người bị khoá hay nghỉ (từ 2026-12-22)
+
+Lõi chỉ liệt kê và chuyển; ai nghỉ, ai nhận là việc của plugin. Hai lời gọi, chỉ cho plugin kèm app hay của gói đã
+cài, mỗi lần chuyển một dòng `handover` trong nhật ký bảo mật và một báo trong chuông người nhận (`server/handover.py`):
+
+- `ctx.owned_items(id)`: `{agents, workflows, loops, reminders, tasks, unsupported, errors}`. Cộng sự và quy trình
+  theo kho người tạo (chỉ bản ghi cùng `since` với tài khoản), việc lặp theo khoá `account`, nhắc hẹn theo `user_id`
+  và `user_since`, mọi việc chưa xong trên bảng (không giới hạn số). Việc đang chạy có `pending`: nó chuyển khi dừng.
+  Kho hỏng hay chưa gắn trong tiến trình này nằm ở `errors[kind]`, không giả là rỗng. Hội thoại khách chưa có người
+  nhận riêng trong lõi nên chỉ nêu ở `unsupported: ["inbox_chats"]`.
+- `ctx.hand_over(id, to="", kinds=None)`: `to` rỗng là chủ máy, còn lại phải là tài khoản đang mở. Việc lặp bị tắt,
+  nhắc hẹn bị tạm dừng, mọi kênh báo kết quả (`owner_chat`, `origin_chat`, `chat_id`) bị xoá. Việc trên bảng: việc chờ
+  duyệt giữ nguyên; mọi việc khác thành `blocked` loại `handover` (trạng thái cũ giữ trong `metadata.handover`), dù
+  người nhận là chủ hay tài khoản, để chữ người nghỉ viết không chạy bằng quyền người nhận khi chưa ai đọc. Việc đang
+  chạy được đánh dấu (`handover_to`) và chuyển khi nó dừng (xong, chờ duyệt, hỏi, chạy lại sau lỗi hay sau khởi động).
+  `handover` nằm trong `OWNER_BLOCK_KINDS`: bảng Việc xếp nó vào phần "đang hỏi bạn", nút xoá phần còn lại không xoá
+  được nó. Chủ bấm Chạy, tài khoản gạt công tắc trên thẻ Việc nền (`POST /me/background/switch` kind `task`): việc về
+  lại trạng thái cũ (`task_store.release_handover`).
+- Người nhận là tài khoản: món nằm trong brain nó không mở được, hay vượt mức tối đa (`MAX_LOOPS`, `MAX_REMINDERS`,
+  `MAX_QUEUED_JOBS`), ở lại và được nêu trong `skipped` và `errors`. Chuyển Sub Brain riêng trước thì việc lặp trong đó
+  theo sang được.
+- Kho nhắc hẹn chỉ sửa khi giữ khoá của nó: từ luồng khác thì qua vòng sự kiện, quá giờ thì huỷ hẳn, không áp sau.
+- Sub Brain riêng: `ctx.own_sub_brains().transfer(folder, to, expected_from=None)`. Sub Brain riêng cho chủ nó đọc
+  brain chính, nên người nhận phải được mở brain chính (`access.brain_allowed`) trước. Từ chối khi người nhận đã có
+  một cái dưới cùng brain chính, khi không đọc được ai giữ, khi người giữ đã khác `expected_from`. Một dòng
+  `sub_brain_transfer` ghi người cũ, người nhận và plugin gọi.
+- Chưa làm: xoá tài khoản bị khoá sau 30 ngày. Test: `tests/python/test_handover.py`.
+
 ## Nhật ký thao tác, mức dùng theo người và chủ xem như một người (C10, T9, từ 2026-12-20)
 
 Chat và Sub Brain là của riêng từng người: quản lý và Admin thấy mức dùng và nhật ký thao tác, không thấy nội dung.
@@ -999,7 +1106,13 @@ Ngày 21/12/2026 Worker sau `git.javisos.com` hết 100.000 yêu cầu một ng�
 - **Route và mã khác chỉ đọc** `release_feed.latest()`, `text()`, `stamp()`: không bao giờ ra mạng. Đừng thêm
   `httpx.get` tới `git.javisos.com` trong một route hay một vòng hỏi của dashboard; cần file mới thì thêm tên vào
   `main._release_feed_names()`.
-- Nút "Kiểm tra lại" xin một lượt sớm (`check("manual")`), cách lần hỏi trước ít nhất `MANUAL_GAP`.
+- Nút "Kiểm tra lại" ở trang Cập nhật (`/changelog?refresh=1`) hỏi NGAY (`check("manual")`). Từ 2026-12-22
+  `MANUAL_GAP` chỉ còn 3 giây, để một cú bấm đúp hay hai tab cùng bấm là
+  một yêu cầu: mốc 10 phút cũ làm nút hiện lại kết quả cũ, không thấy được bản vừa phát hành. Lượt hỏi tay gửi kèm
+  `?t=<giây>` để bản đệm của Cloudflare (đo 2026-12-22: `cf-cache-status: HIT` trên `VERSION`) không trả lời bằng
+  bản trước đó; lượt theo lịch không gửi và vẫn dùng bản đệm. Trần là `MANUAL_MAX` lượt bấm mỗi `MANUAL_WINDOW`
+  (người thật không chạm tới, một vòng lặp gọi `refresh=1` thì dừng ở đó). Lượt theo lịch nhận `VERSION` CŨ HƠN bản
+  đang giữ thì hỏi thêm một lần qua bản đệm rồi mới tin, để bản đệm cũ không xoá kết quả của một lượt bấm.
 - Hệ quả: tin trong `ANNOUNCEMENTS.json` tới máy cùng bản phát hành kế tiếp, không phải trong vài phút.
 - **Test không hỏi máy chủ thật:** `tests/python/_paths.py` và `tests/run.py` đặt `JAVIS_RELEASE_FEED_URL=""`;
   `test_release_feed.py` trỏ biến đó vào máy giả trên 127.0.0.1.

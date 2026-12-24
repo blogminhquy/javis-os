@@ -431,6 +431,7 @@
   var _choTrinhSua = false;   // dang render cho trinh sua .md (xem mdToHtml)
   var _thuMucForRender = "";  // thu muc chua file .md dang render (xem mdToHtml / ungVienAnh)
   var _anhVForRender = "";    // phien ban anh cua bong bong dang render (xem phienBanAnh)
+  var _chatForRender = false; // an AI's answer is being drawn (opts.chat): see remoteImageHost
   function fenceType(lang, code) {
     lang = (lang || "").trim().toLowerCase();
     var head = code.slice(0, 400).replace(/^\s+/, "").toLowerCase();
@@ -556,12 +557,67 @@
     if (m) return { w: +m[1], h: m[2] ? +m[2] : 0 };
     return { alias: s };
   }
+  // In an answer (opts.chat) an image from a site Javis does not know waits for one tap. After it, that site's images
+  // show by themselves on this device. The hosts below, the picture servers of the big services an owner's answers come
+  // from, show at once. Notes in the .md editor are not touched.
+  var IMAGE_HOSTS = ["fbcdn.net", "cdninstagram.com", "zdn.vn", "zadn.vn", "ytimg.com", "ggpht.com",
+    "lh3.googleusercontent.com", "lh4.googleusercontent.com", "lh5.googleusercontent.com", "lh6.googleusercontent.com",
+    "content.pancake.vn", "statics.pancake.vn", "cdn-images.kiotviet.vn", "hstatic.net", "dktcdn.net", "nvncdn.com",
+    "cdn.shopify.com", "susercontent.com", "slatic.net", "tiktokcdn.com", "twimg.com", "upload.wikimedia.org",
+    "images.unsplash.com", "images.pexels.com"];
+  var IMAGE_HOSTS_KEY = "javis.chat.imageHosts";
+  function openedImageHosts() {
+    try {
+      var a = JSON.parse(window.localStorage.getItem(IMAGE_HOSTS_KEY) || "[]");
+      return Array.isArray(a) ? a.map(String) : [];
+    } catch (e) { return []; }
+  }
+  // The other site this image would be fetched from without a tap yet, or "" when it may load now.
+  function remoteImageHost(u) {
+    var here = "", to, home;
+    try { here = String(window.location.href || ""); } catch (e) {}
+    // Read the address the way the browser will, whatever it looks like.
+    try {
+      home = new URL(/^https?:/i.test(here) ? here : "http://localhost/");
+      to = new URL(String(u || ""), home);
+    } catch (e) { return ""; }
+    if (!/^https?:$/.test(to.protocol) || to.host === home.host) return "";
+    var name = to.hostname.toLowerCase().replace(/\.$/, "");
+    var known = to.protocol === "https:" && !to.port && IMAGE_HOSTS.some(function (h) {
+      return name === h || name.slice(-h.length - 1) === "." + h;
+    });
+    return known || openedImageHosts().indexOf(to.host) >= 0 ? "" : to.host;
+  }
+  function heldImageHtml(host, u, alt) {
+    return '<button type="button" class="chat-img-held" data-img-host="' + esc(host) + '" data-img-url="' + esc(u) +
+      '" data-img-alt="' + esc(alt || "") + '" title="' + esc(tw("crender.img_held_hint")) + '">' + ic("image") + " <span>" +
+      (alt ? "<b>" + esc(alt) + "</b> " : "") + esc(tw("crender.img_held", { host: host })) + "</span></button>";
+  }
+  function openHeldImages(btn) {
+    var host = btn.getAttribute("data-img-host") || "";
+    try {
+      var a = openedImageHosts().filter(function (h) { return h !== host; });
+      a.push(host);
+      window.localStorage.setItem(IMAGE_HOSTS_KEY, JSON.stringify(a.slice(-100)));
+    } catch (e) {}
+    var all = Array.prototype.slice.call(document.querySelectorAll(".chat-img-held"));
+    if (all.indexOf(btn) < 0) all.push(btn);
+    all.forEach(function (b) {
+      if (b.getAttribute("data-img-host") !== host) return;
+      var box = b.parentNode, at = box && box.children ? Array.prototype.indexOf.call(box.children, b) : -1;
+      b.outerHTML = imgHtml(b.getAttribute("data-img-url") || "", b.getAttribute("data-img-alt") || "", "");
+      // The button that had the focus is gone: hand it to the picture's link, for a keyboard or a screen reader.
+      if (b === btn && at >= 0 && box.children[at] && box.children[at].focus) box.children[at].focus({ preventScroll: true });
+    });
+  }
   // attrs: extra attributes for the <img> tag (wiki, size, alias). data-vault-path sits ON the
   // <img> so the editor's turndown rule "wikiimg" recognizes it and saves back exactly ![[..]] /
   // ![](..); otherwise the image saves as ![x](/files/raw?brain=...) with the brain name baked in.
   function imgHtml(u, alt, rawpath, duPhong, attrs) {
     u = phienBanAnh(u);
     attrs = attrs || {};
+    var held = _chatForRender ? remoteImageHost(u) : "";
+    if (held) return heldImageHtml(held, u, alt);
     var con = (duPhong || []).map(phienBanAnh).filter(function (x) { return x && x !== u; });
     var isVault = !!(rawpath && isVaultRel(rawpath));
     var extra = "";
@@ -803,6 +859,8 @@
   // duoc, khong phai nam sau mot cai the.
   function mdToHtml(raw, brain, opts) {
     var truoc = _brainForRender, truocTS = _choTrinhSua, truocTM = _thuMucForRender, truocAV = _anhVForRender;
+    var chatBefore = _chatForRender;
+    _chatForRender = !!(opts && opts.chat);
     _anhVForRender = String((opts && opts.anhV) || "");
     _brainForRender = (brain == null || brain === "") ? null : String(brain);
     _choTrinhSua = !!(opts && opts.trinhSua);
@@ -810,7 +868,8 @@
     // dung nhu Obsidian/VS Code. Bo trong = giu hanh vi cu (phan giai theo goc brain).
     _thuMucForRender = String((opts && opts.thuMuc) || "").replace(/^\.?\//, "").replace(/\/+$/, "");
     try { return _mdToHtmlThan(raw); }
-    finally { _brainForRender = truoc; _choTrinhSua = truocTS; _thuMucForRender = truocTM; _anhVForRender = truocAV; }
+    finally { _brainForRender = truoc; _choTrinhSua = truocTS; _thuMucForRender = truocTM; _anhVForRender = truocAV;
+      _chatForRender = chatBefore; }
   }
   // ---------------------------------------------------------------- streaming: how much is settled
   // While an answer streams, app.js used to render the WHOLE text again on every flush and replace the bubble. For a
@@ -895,6 +954,7 @@
     // 0.201.0: JAVIS_CARD blocks (charts, number tiles, buttons) are drawn in place before hidden comments go (chat-card.js).
     if (typeof window !== "undefined" && window.JavisCard) raw = window.JavisCard.replaceIn(raw, put, {
       brain: brainPath(),
+      chat: _chatForRender,
       image: function (src, label) { return imgHtml(resolveSrc(src), label, src); }
     });
     raw = visibleMarkdown(raw);
@@ -1948,6 +2008,12 @@
         if (typeof window.JavisOpenTask === "function") window.JavisOpenTask(tl.getAttribute("data-task"));
         return;
       }
+      var hi = e.target.closest ? e.target.closest(".chat-img-held") : null;
+      if (hi) {
+        e.preventDefault();
+        openHeldImages(hi);
+        return;
+      }
       // The tick box of a task card under a reminder of "Mine" (#mt=...): tick it without leaving the chat.
       var mk = e.target.closest ? e.target.closest(".jv-mt-ck") : null;
       if (mk) {
@@ -2069,6 +2135,7 @@
       laLinkTaiFile: laLinkTaiFile, laIOS: laIOS,
       // Xuat them de test chay THAT chuoi du phong cua anh (xem ungVienAnh / imgGone).
       ungVienAnh: ungVienAnh, ghepDuong: ghepDuong, imgGone: imgGone,
+      remoteImageHost: remoteImageHost, openHeldImages: openHeldImages,
       lightboxPinchStep: lightboxPinchStep, lightboxClampPan: lightboxClampPan,
       lightboxGalleryStep: lightboxGalleryStep, lightboxSwipe: lightboxSwipe, lightboxFileName: _lbTenTep };
   }

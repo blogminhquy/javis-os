@@ -106,7 +106,8 @@ LENH_CAI_WIN = "irm https://x.ai/cli/install.ps1 | iex"
 # chặn. Thêm tên mới vào đây phải kiểm là Grok thật sự có tool đó (test_grok_cli canh).
 _LUAT_CHAN = {
     # suggest: CHỈ ĐỌC. Chặn cả ghi file lẫn lệnh máy.
-    "suggest": ("Write(*)", "Edit(*)", "Bash(*)"),
+    # `**` as well (2026-12-23): Grok's guide says `*` in a path rule may stop at a folder.
+    "suggest": ("Write(*)", "Edit(*)", "Bash(*)", "Write(**)", "Edit(**)"),
     # auto: ghi file nháp được, KHÔNG chạy lệnh máy.
     "auto": ("Bash(*)",),
     # full: không chặn gì ở tầng CLI.
@@ -290,6 +291,27 @@ def permission_cho_mode(mode: Optional[str]) -> list:
     return args
 
 
+# A run of the owner's below Full access with the hub at hand (2026-12-23, `hub_only`): its file work goes through the hub
+# (javis_read_file, javis_write_file...) at the level of the run. The rule names and `**` come from Grok's
+# published guide (permissions, headless mode), where `*` alone may not cross a folder; they were not run on a real CLI.
+# A build that does not know the Read rule says so and refuses the whole turn: `query` then drops that rule and asks again.
+HUB_ONLY_DENY = ("Read(*)", "Read(**)", "Write(*)", "Write(**)", "Edit(*)", "Edit(**)")
+HUB_ONLY_RULE = ("\n\n# === TOOLS FOR THIS MESSAGE ===\nThis message runs below Full access (a later one may not): "
+                 "your own file tools and terminal are refused. For the brain's files use the tools of the Javis MCP server: javis_read_file, "
+                 "javis_list_dir, javis_search_files, javis_write_file. A refusal is a permission rule, not a broken "
+                 "tool: do not try the same step another way now.")
+_UNKNOWN_RULE_RE = re.compile(r"unsupported tool prefix:?\s*[\"'`]?(\w+)", re.I)
+_unknown_rules: set = set()          # rule names this machine's Grok refused, for the life of the server
+
+
+def hub_only(g, on: bool = True):
+    """Turn the restricted level above on or off for this GrokCLI. Call it after `extra_deny` is set."""
+    g.hub_only = bool(on)
+    kept = tuple(r for r in (getattr(g, "extra_deny", ()) or ()) if r not in HUB_ONLY_DENY)
+    g.extra_deny = kept + (HUB_ONLY_DENY if on else ())
+    return g
+
+
 def permission_no_tools() -> list:
     """Flags for a turn that must run no native tool at all (the member chat, 2026-12-15).
 
@@ -324,6 +346,7 @@ def text_only(g):
     `GrokCLI.query`. For a turn that carries a stranger's words (a customer bot, another account, the judge of a group).
     Grok has no measured switch that takes ALL its tools away: a read may still run before the tripwire stops the turn,
     but nothing the turn wrote is kept."""
+    hub_only(g, False)          # the tripwire holds the turn, and it has no second ask for a build without the Read rule
     g.mode = "suggest"
     g.no_tools = True
     g.extra_deny = tuple(dict.fromkeys(tuple(getattr(g, "extra_deny", ()) or ()) + WEB_DENY))
@@ -1198,6 +1221,8 @@ class GrokCLI:
         self.tripped = ""
         # More `--deny` rules on top of the mode's own (a granted member turn adds the web tools, engine_grants.py).
         self.extra_deny = ()
+        # Below Full access with the hub at hand: see HUB_ONLY_DENY.
+        self.hub_only = False
 
     def stop(self) -> None:
         """End this turn's `grok` process (and its children) now. A turn stopped before it started never starts.
@@ -1243,7 +1268,8 @@ class GrokCLI:
         args += permission_no_tools() if self.no_tools else permission_cho_mode(self.mode)
         if self.extra_deny and co_co("--deny"):
             for r in self.extra_deny:
-                args += ["--deny", str(r)]
+                if str(r).split("(")[0] not in _unknown_rules:
+                    args += ["--deny", str(r)]
         args += co_effort(self.effort)
         if self.max_turns and co_co("--max-turns"):
             args += ["--max-turns", str(int(self.max_turns))]
@@ -1279,6 +1305,10 @@ class GrokCLI:
         seen. Not measured on a real CLI: whether Grok reports a native read before it runs it."""
         self.tripped = ""
         held = []
+        if self.hub_only and not self.no_tools:
+            async for ev in self._hub_only_query(prompt):
+                yield ev
+            return
         stream = self._query(prompt)
         try:
             async for ev in stream:
@@ -1298,6 +1328,33 @@ class GrokCLI:
             return
         for ev in held:
             yield ev
+
+    async def _hub_only_query(self, prompt: str) -> AsyncIterator[dict]:
+        """A turn below Full access. A Grok build that does not know the Read rule stops before the model is asked: the
+        rule is dropped for this machine and the turn asked once more. Only that rule: Write, Edit and Bash stay."""
+        before = self.instructions
+        self.instructions = str(before or "") + (getattr(self, "hub_only_rule", "") or HUB_ONLY_RULE)
+        try:
+            for last in (False, True):
+                again = started = False
+                stream = self._query(prompt)
+                try:
+                    async for ev in stream:
+                        m = _UNKNOWN_RULE_RE.search(str(ev.get("content") or "")) if ev.get("type") == "error" else None
+                        if m and m.group(1) == "Read" and not started and not last:
+                            _unknown_rules.add("Read")
+                            print("[grok] this build has no Read rule: its own reads stay open below Full access. "
+                                  "Update Grok Build to close them.", file=sys.stderr)
+                            again = True
+                            break
+                        started = started or ev.get("type") != "error"
+                        yield ev
+                finally:
+                    await stream.aclose()
+                if not again:
+                    return
+        finally:
+            self.instructions = before
 
     async def _query(self, prompt: str) -> AsyncIterator[dict]:
         if not self.cli_path:
@@ -1391,6 +1448,8 @@ class GrokCLI:
         """
         tep = xoa_tep
         chan["args"] = _cat_args(args)
+        import brain_wall
+        args = brain_wall.command(args, self.cwd)   # a coworker's Grok does not reach the other brains
         loop = asyncio.get_running_loop()
         hang: asyncio.Queue = asyncio.Queue()
         HET = object()

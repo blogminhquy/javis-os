@@ -1554,12 +1554,25 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[write scope] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
+        # 2026-12-23: a coworker's Claude Code does not reach the other brains (brain_wall.py). Before the secret hook too.
+        import claude_brain_wall
+        if not claude_brain_wall.install():
+            print("[brain wall] the installed claude-agent-sdk has no PreToolUse hooks", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[brain wall] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
         # 2026-11-17: Claude Code compacting its conversation drops the turn's record of repeated tool results
         # (tool_result_reuse). Installed BEFORE the secret hook, which must stay the outermost wrapper of _options.
         import claude_result_reuse
         claude_result_reuse.install()
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[result reuse] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        # 2026-12-24: more room to a run whose own system prompt is long. Before the secret hook (outermost wrapper).
+        import claude_window
+        claude_window.install_options()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[claude window] options wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
         # #2137: --chrome for an owner chat that turned on Claude in Chrome. Before the secret hook (outermost wrapper).
         import claude_chrome
@@ -1585,6 +1598,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
         cpu_yield.install()
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[cpu yield] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        # 2026-12-24: a thread that fills up goes on in the same session with a wider window. Over cpu_yield (each run
+        # gets its priority), under the exit reason wrapper for the reason above.
+        import claude_window
+        claude_window.install_query()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[claude window] query wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
         # 2026-11-12 (customer report): a `claude` that exits before answering names the reason it printed, in place
         # of the SDK's "Check stderr output for details".
@@ -1626,6 +1646,7 @@ def _claude_md_repo() -> list:
 # re-reads close to a million tokens on every turn. 200k is the classic Claude window, so a 200k
 # model behaves exactly as before and a 1M model compacts at ~180k (Claude Code keeps a 20k buffer)
 # with its own summary, keeping the thread. `JAVIS_CLAUDE_COMPACT_WINDOW=auto` restores the default.
+# 2026-12-24: claude_window.py adds what a long system prompt takes, and widens a thread that still fills up.
 CLAUDE_COMPACT_WINDOW = 200_000
 
 
@@ -2478,7 +2499,9 @@ class CodexCLI:
             return
         resume_requested = bool(self.session_id)
         t_bat_dau = time.time()
-        args = self._build_args()
+        import brain_wall
+        # A coworker's Codex does not reach the other brains.
+        args = brain_wall.command(self._build_args(), self.cwd, own_sandbox=bool(self.sandbox))
         # Codex exec không nhận system-prompt riêng → gộp instructions (vai trò agent) vào đầu prompt.
         # Prompt bơm qua STDIN (positional "-") thay vì argv - né trần command line 32767 ký tự
         # của Windows (WinError 206 khi dán bài dài).

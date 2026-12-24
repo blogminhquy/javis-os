@@ -11,6 +11,7 @@
    "args=",
    "timeout="
   ],
+  "channel_accounts": [],
   "cloud_code": [],
   "connection_audit": [
    "user_ids=",
@@ -21,6 +22,11 @@
    "account_id",
    "reset=",
    "deliver="
+  ],
+  "hand_over": [
+   "account_id",
+   "to=",
+   "kinds="
   ],
   "invite_status": [
    "account_id"
@@ -38,6 +44,12 @@
    "fn"
   ],
   "own_sub_brains": [],
+  "owned_items": [
+   "account_id"
+  ],
+  "register_channel_holder": [
+   "holder"
+  ],
   "register_event_handler": [
    "name",
    "handler",
@@ -57,6 +69,10 @@
    "methods=",
    "public=",
    "no_cookie="
+  ],
+  "register_page_slot": [
+   "slot",
+   "script"
   ],
   "register_permission_provider": [
    "provider",
@@ -190,7 +206,9 @@
    "inbox",
    "background",
    "share",
-   "spend"
+   "spend",
+   "agent",
+   "channel_account"
   ],
   "inbox_question_keys": [
    "channel_account",
@@ -219,6 +237,32 @@
   ],
   "spend_question_keys": [
    "kind"
+  ],
+  "agent_question_keys": [
+   "action",
+   "brain",
+   "brain_kind",
+   "item",
+   "kind",
+   "what"
+  ],
+  "agent_whats": [
+   "agent",
+   "workflow"
+  ],
+  "agent_actions": [
+   "use",
+   "edit",
+   "delete",
+   "share"
+  ],
+  "channel_account_question_keys": [
+   "action",
+   "channel_account",
+   "kind"
+  ],
+  "channel_account_actions": [
+   "manage"
   ]
  },
  "principal_fields": [
@@ -282,6 +326,13 @@
   ],
   "owner_of": [
    "root"
+  ],
+  "transfer": [
+   "folder",
+   "to_user",
+   "brains_dir=",
+   "expected_from=",
+   "by="
   ]
  },
  "activity": {

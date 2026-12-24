@@ -47,7 +47,7 @@
       err.textContent = tw("settings.checking");
       var res = await post("/connect/oauth/paste", { url: url });
       go.disabled = false;
-      if (res && res.retry_url) {
+      if (res && /^https?:\/\//i.test(res.retry_url || "")) {
         // The provider turned a permission down and Javis asks again without it: a new sign-in, pasted the same way.
         window.open(res.retry_url, "_blank");
         box.value = "";

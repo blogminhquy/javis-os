@@ -62,6 +62,9 @@ KENH_TEAM = ("team:", "teammate:")
 # The owner's talk with a bot's agent about one customer (`inbox@<slug>`, 2026-11-30): it lives in the side panel of the
 # Conversations page and in that agent's history, not in the Chat page's list.
 INBOX_AGENT_CHANNELS = ("inbox@",)
+# An account's chats with a partner (workflow_chat.MEMBER_AGENT_PREFIX, 2026-12-22): the account's own, listed on its
+# own pages only, never in the owner's Chat page or the owner's self-learning reads.
+MEMBER_AGENT_CHANNELS = ("member-agent:",)
 
 # Chats whose replies the owner reads on the dashboard (2026-11-06, red unread dot in every history list). A chat
 # from Telegram, Zalo or a customer bot was read where it happened, so it never shows as unread here.
@@ -1997,8 +2000,8 @@ class SessionStore:
         """Channel families a list without a named channel leaves out (shared by _list_where and _scopes)."""
         if channel == "owner":
             # Every chat the owner had: all channels but a chatbot's customer chats (self-learning, 2026-12-06).
-            return KENH_BOT
-        return KENH_CONG_SU + KENH_BOT + KENH_TEAM + INBOX_AGENT_CHANNELS
+            return KENH_BOT + MEMBER_AGENT_CHANNELS
+        return KENH_CONG_SU + KENH_BOT + KENH_TEAM + INBOX_AGENT_CHANNELS + MEMBER_AGENT_CHANNELS
 
     _SCAN_MAX = 20000    # distinct values one loose scan may walk; far above any real store, only stops a runaway loop
 

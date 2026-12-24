@@ -41,7 +41,7 @@ T.bodyHtml({ author_kind: "agent", ts: 1792000456, content: "![x](a.png)" }, fal
 check("assistant message: mdToHtml gets the message time as anhV", seen && seen.anhV === "1792000456", JSON.stringify(seen));
 seen = "unset";
 T.bodyHtml({ author_kind: "agent", content: "hi" }, false);
-check("assistant message without a time: no anhV", seen === undefined);
+check("assistant message without a time: no anhV", seen && !seen.anhV && seen.chat === true, JSON.stringify(seen));
 delete global.window;
 
 check("CSS: a failed picture shows one name, not two", /\.tm-file\.is-img \.chat-img-gone \+ span \{ display: none; \}/.test(css));

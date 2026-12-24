@@ -194,8 +194,9 @@ _MARKER = re.compile(r"\[(?:Người dùng|The user|User) (?:gửi|sent)[^\]\n]*
 
 
 def take_image_markers(text: str, root=None) -> Tuple[str, List[str]]:
-    """(text without image-download markers, image paths). Only image files, and only inside `root` when given (a bot may
-    never be shown a file outside its own brain). Non-image markers (a PDF...) stay in the text untouched."""
+    """(text without image-download markers, image paths). Only image files, and only inside `root` when given: for a bot,
+    the chat's own inbox (`bot_paths.chat_inbox`), because a customer can type such a line too. Non-image markers (a
+    PDF...) stay in the text untouched."""
     paths: List[str] = []
     base = Path(str(root)).resolve() if root else None
 

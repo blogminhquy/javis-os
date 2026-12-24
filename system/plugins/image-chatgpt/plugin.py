@@ -13,6 +13,7 @@ chuyển chữ và sáu engine API không gửi ảnh, nên ChatGPT nhìn ảnh 
 """
 from __future__ import annotations
 
+import bot_paths
 import image_gen
 import image_vision
 import openai_oauth
@@ -41,6 +42,9 @@ def register(ctx):
         if isinstance(raw, str):
             raw = [raw]
         anh = [str(x).strip() for x in raw if str(x or "").strip()]
+        refused = bot_paths.image_refusal(anh, cctx.vault_root)
+        if refused:
+            return refused
         res = await image_gen.generate_chatgpt(prompt, aspect, quality,
                                                vault_root=cctx.vault_root, images=anh)
         if not res.get("ok"):
@@ -81,6 +85,9 @@ def register(ctx):
         anh = [str(x).strip() for x in raw if str(x or "").strip()]
         if not anh:
             return "ERROR: thiếu 'images' (đường dẫn ảnh trong brain, vd attachments/abc.jpg)."
+        refused = bot_paths.image_refusal(anh, cctx.vault_root)
+        if refused:
+            return refused
         res = await image_vision.describe_images(anh, str(args.get("question") or ""),
                                                  vault_root=cctx.vault_root)
         if not res.get("ok"):

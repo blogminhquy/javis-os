@@ -410,6 +410,20 @@ def describe(vault_root: Optional[str] = None) -> List[dict]:
 # ============================================================
 # PluginContext - API cho register(ctx)
 # ============================================================
+class _OwnSubBrainsFor:
+    """own_sub_brain.py as one plugin sees it: every name as the module has it, with `transfer` logging that plugin
+    as the caller (2026-12-22)."""
+
+    def __init__(self, module, by: str):
+        self._module, self._by = module, by
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+    def transfer(self, folder, to_user, brains_dir=None, expected_from=None):
+        return self._module.transfer(folder, to_user, brains_dir, expected_from=expected_from, by=self._by)
+
+
 class PluginContext:
     """Thứ plugin nhận trong register(ctx). Đăng ký tool + hook, kèm tiện ích state/log."""
 
@@ -689,14 +703,107 @@ class PluginContext:
 
     def own_sub_brains(self):
         """Own Sub Brains of accounts (own_sub_brain.py, 2026-12-18), for the plugin that manages people: `create`,
-        `find`, `release`, `release_account`, `owner_of`, and `OwnSubBrainError`. An account opens and writes its own
+        `find`, `release`, `release_account`, `owner_of`, `transfer` (2026-12-22, handing one to another account), and
+        `OwnSubBrainError`. An account opens and writes its own
         Sub Brain without the permission provider being asked.
 
         Only for a plugin that ships with Javis or came in an installed pack, as `accounts`."""
         if self.source not in ("bundled", "pack"):
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage Sub Brains")
         import own_sub_brain
-        return own_sub_brain
+        return _OwnSubBrainsFor(own_sub_brain, f"plugin {self.slug}")
+
+    # ---- a channel account handed to one person (2026-12-22, channel_holder.py) ----
+
+    def register_channel_holder(self, holder: Callable) -> None:
+        """Tell the core who a channel account is handed to: `holder(channel_account) -> account id or ""`, with the
+        inbox's id "<channel>:<external account id>". The core then rings that person's bell too for notices about the
+        channel's customers (a bot escalating, a message outside its hours). Counted only while this plugin is the
+        permission provider and declared the kind "channel_account"; an account that is closed, or that no longer
+        sees the channel's chats (access.inbox_level), gets nothing. Must be quick and never block. One holder at a
+        time; removed when the plugin is turned off or uninstalled. Only for a bundled plugin or a plugin of an
+        installed pack."""
+        self._account_manager("say who holds a channel")
+        import channel_holder
+        channel_holder.register(self.slug, holder)
+        self.on_unload(lambda: channel_holder.unregister(self.slug))
+
+    def register_page_slot(self, slot: str, script: str) -> None:
+        """Draw a part of a core page: the page loads `script` (a .js file under this plugin's own /ext/<slug>/) once
+        and the script registers its drawing function with `window.JavisPageSlots.register(slot, fn)`, called as
+        `fn(element, data)`. Slots: "chatbot.channel_account" (one nick or Page on the Chatbot page's Channels tab,
+        data {channel_account, name, channel}). Removed when the plugin is turned off. Only for a bundled plugin or a
+        plugin of an installed pack."""
+        self._account_manager("draw on a core page")
+        import page_slots
+        page_slots.register(self.slug, slot, script)
+        self.on_unload(lambda: page_slots.unregister(self.slug))
+
+    def channel_accounts(self) -> list:
+        """Every channel account the core has, with its name: [{"id": "<channel>:<external account id>", "name",
+        "channel"}] (bot accounts, personal Zalo accounts, then any account the customer inbox has chats of). Only for
+        a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("list channel accounts")
+        import channel_holder
+        return channel_holder.names()
+
+    # ---- what an account owns, and handing it over when it is locked or leaves (2026-12-22, handover.py) ----
+
+    def owned_items(self, account_id: str) -> dict:
+        """What an account owns: {"agents": [{"brain", "slug"}], "workflows": [...], "loops": [{"brain", "path", "id",
+        "title", "enabled"}], "reminders": [{"brain", "path", "id", "title", "status"}], "tasks": [{"id", "title",
+        "status", "brain", "path"}], "unsupported": ["inbox_chats"], "errors": {kind: text}}. Damaged stores land in
+        `errors`. Raises handover.HandoverError (`code` unknown_account). Blocking: call it from a thread. Only for a
+        bundled plugin or a plugin of an installed pack."""
+        self._account_manager("list what an account owns")
+        import handover
+        return handover.owned(account_id)
+
+    def hand_over(self, account_id: str, to: str = "", kinds=None) -> dict:
+        """Hand what an account owns to `to` ("" for the owner, or another account): `kinds` is a list from
+        handover.KINDS ("agents", "workflows", "loops", "reminders", "tasks"), None for all. Loops are switched off and
+        reminders paused for the receiver to read first; queued jobs handed to the owner are blocked until the owner
+        reads them. Returns {"from", "to", "moved": {kind: [...]}, "errors": {kind: text}, "unsupported", "at"}; one
+        `handover` security log line. Raises handover.HandoverError (`code` unknown_account, bad_receiver, bad_kind).
+        Its own Sub Brain moves with `ctx.own_sub_brains().transfer(folder, to)`. Blocking: call it from a thread. Only
+        for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("hand over what an account owns")
+        import handover
+        return handover.hand_over(account_id, to, kinds, by=f"plugin {self.slug}")
+
+    # ---- a channel account handed to one person (2026-12-22, channel_holder.py) ----
+
+    def register_channel_holder(self, holder: Callable) -> None:
+        """Tell the core who a channel account is handed to: `holder(channel_account) -> account id or ""`, with the
+        inbox's id "<channel>:<external account id>". The core then rings that person's bell too for notices about the
+        channel's customers (a bot escalating, a message outside its hours). Counted only while this plugin is the
+        permission provider and declared the kind "channel_account"; an account that is closed, or that no longer
+        sees the channel's chats (access.inbox_level), gets nothing. Must be quick and never block. One holder at a
+        time; removed when the plugin is turned off or uninstalled. Only for a bundled plugin or a plugin of an
+        installed pack."""
+        self._account_manager("say who holds a channel")
+        import channel_holder
+        channel_holder.register(self.slug, holder)
+        self.on_unload(lambda: channel_holder.unregister(self.slug))
+
+    def register_page_slot(self, slot: str, script: str) -> None:
+        """Draw a part of a core page: the page loads `script` (a .js file under this plugin's own /ext/<slug>/) once
+        and the script registers its drawing function with `window.JavisPageSlots.register(slot, fn)`, called as
+        `fn(element, data)`. Slots: "chatbot.channel_account" (one nick or Page on the Chatbot page's Channels tab,
+        data {channel_account, name, channel}). Removed when the plugin is turned off. Only for a bundled plugin or a
+        plugin of an installed pack."""
+        self._account_manager("draw on a core page")
+        import page_slots
+        page_slots.register(self.slug, slot, script)
+        self.on_unload(lambda: page_slots.unregister(self.slug))
+
+    def channel_accounts(self) -> list:
+        """Every channel account the core has, with its name: [{"id": "<channel>:<external account id>", "name",
+        "channel"}] (bot accounts, personal Zalo accounts, then any account the customer inbox has chats of). Only for
+        a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("list channel accounts")
+        import channel_holder
+        return channel_holder.names()
 
     # ---- an account's way in (2026-12-20, Javis Business v4; invites.py) ----
     # The core owns the security-sensitive part: the token, its hash, expiry and one use, the temporary-password hold.
@@ -959,6 +1066,7 @@ def _pack_duoc_nap(pdir: Path) -> Tuple[bool, str]:
     if ghi and ghi != thuc:
         return False, ("mã trong gói đã đổi so với lúc bạn đồng ý cài - "
                        "cài lại ở Kho cài đặt để xem và xác nhận lại")
+    packs.drop_bytecode(pid)
     return True, ""
 
 
@@ -1316,6 +1424,27 @@ def _chatbot_turn() -> bool:
         return False
 
 
+# With one of these set, `notify_only` no longer means "only says its text": a script of the owner's runs, or the text
+# goes into the owner's private chat with an assistant.
+_NOT_A_PLAIN_REMINDER = ("script", "notify_agent")
+_PLAIN_REMINDER_ARGS = ("op", "name", "prompt", "schedule", "notify_only", "allow_no_channel")
+
+
+def _plain_reminder(args: dict) -> dict:
+    """The reminder a customer bot below Full access may leave: a name, a text and a time. Who receives it, a ringing
+    call and a voice note are the owner's to choose, so those options are dropped (the chat being answered stays), and
+    the text carries no control block (a button in it would be tapped by the owner)."""
+    import channel_context
+    out = {k: args[k] for k in _PLAIN_REMINDER_ARGS if k in args}
+    for k in ("name", "prompt"):
+        if k in out:
+            out[k] = channel_context.strip_control_blocks(str(out[k] or ""))
+    chat = str((turn_context.current() or {}).get("chat_id") or "").strip()
+    if chat and str(args.get("chat_id") or args.get("owner_chat") or "").strip() == chat:
+        out["chat_id"] = chat
+    return out
+
+
 def _chatbot_queue_refusal(name: str, args: dict, mode: str) -> str:
     """Refusal text when a chatbot below Full access tries to leave AI-run work for later, "" otherwise.
 
@@ -1339,10 +1468,14 @@ def _chatbot_queue_refusal(name: str, args: dict, mode: str) -> str:
             return ""
     a = args or {}
     op = str(a.get("op") or ("create" if name == "javis_schedule" else "")).strip().lower()
+    if op == "list" and name == "javis_schedule":
+        return ""       # it names only the reminders of this chat (javis-schedule `_list_for_customer`)
     if op == "list":
-        return ""
-    if name == "javis_schedule" and op == "create" and a.get("notify_only") in (True, "true", "True", 1, "1"):
-        return ""
+        return ("ERROR: the background jobs of this brain belong to the owner, and this chat is with a customer. Answer "
+                "without them, and do not tell the customer about them.")
+    if (name == "javis_schedule" and op == "create" and a.get("notify_only") in (True, "true", "True", 1, "1")
+            and not any(str(a.get(k) or "").strip() for k in _NOT_A_PLAIN_REMINDER)):
+        return ""       # `_plain_reminder` then drops every other option
     return ("ERROR: chatbot trả lời khách ở mức dưới Toàn quyền không được giao việc cho AI chạy sau (việc nền, loop, "
             "nhắc hẹn có AI làm hộ) và không được sửa, huỷ hay trả lời việc đã có. Đây là rào bảo mật: việc đó sẽ chạy "
             "bằng quyền của chủ, ngoài phạm vi của bot. Vẫn làm được: tạo lời nhắc CHỈ NHẮC bằng javis_schedule với "
@@ -1377,6 +1510,8 @@ def _cap_job_level(name: str, args: dict, mode: str):
                    "toàn quyền). Nhờ chủ sửa ở trang Việc, hoặc tạo việc mới.")
     if name == "javis_task" and op != "add":
         return a, ""
+    if name == "javis_schedule" and op == "create" and _chatbot_turn():
+        a = _plain_reminder(a)
     xin = str(a.get(field) or "full").strip().lower()
     if _JOB_LEVEL_RANK.get(xin, 2) > _JOB_LEVEL_RANK[tran]:
         a[field] = tran
@@ -1408,6 +1543,12 @@ def _make_call(tool: dict, ctx: PluginContext, mode: str):
         if who and who != identity.NO_ACCOUNT and not opened and account_background.is_tool_of_plugin(name, slug, source):
             import asyncio
             opened = await asyncio.to_thread(account_background.may_create_any, who)
+        if who and who != identity.NO_ACCOUNT and not opened:
+            # 2026-12-22: the workflow runs tool, while the account may use the workflows of its turn's brain.
+            import account_agents
+            if account_agents.is_tool_of_plugin(name, slug, source):
+                import asyncio
+                opened = await asyncio.to_thread(account_agents.workflow_tool_open, who)
         if who and not opened:
             return "ERROR: " + localefmt.chu(
                 f"Tài khoản của bạn chưa dùng được công cụ '{name}'. Nhờ chủ máy làm việc này.",

@@ -13,7 +13,9 @@ Brain access (2026-12-21): the turn of an account that is not the owner (`accoun
 runs whose brain it may open (`account_background.brain_open`, the same question its chat and its Kanban jobs ask).
 A run of any other brain reads as not found, so an id cannot be probed; op=runs lists nothing for a brain it may not
 open. The owner's turns (and turns that name no account) are unchanged. The tool only reads: no op changes a run.
-The hub and `plugins_host._make_call` still keep this tool out of an account's turn; this check is the second wall.
+Since 2026-12-22 the hub and `plugins_host._make_call` give the tool to an account's turn only while it may "use" the
+workflows of the turn's brain (account_agents.workflow_tool_open), and every run read here asks "use" on the run's own
+brain too (account_agents.allowed_in). This check is the second wall.
 """
 from __future__ import annotations
 
@@ -62,8 +64,9 @@ def _brain_readable(who: str, brain) -> bool:
     if not who:
         return True
     try:
-        import account_background
-        return bool(brain) and account_background.brain_open(who, str(brain))
+        import account_agents
+        # 2026-12-22: the brain open to the account AND "use" on its workflows (the agent question, account_agents).
+        return bool(brain) and account_agents.allowed_in(who, account_agents.WORKFLOW, account_agents.USE, str(brain))
     except Exception:  # noqa: BLE001
         return False
 

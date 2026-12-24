@@ -47,8 +47,6 @@ from config import STATE_DIR
 
 STAGING = STATE_DIR / "plugins-staging"
 MANIFEST_NAMES = ("plugin.yaml", "plugin.yml")
-# Compiled or native code. Refused because the confirmation shows readable sources only.
-BINARY_CODE = (".pyc", ".pyo", ".so", ".pyd", ".dll", ".dylib")
 FILES_SHOWN = 200
 
 
@@ -148,12 +146,7 @@ def declared_tools(manifest: dict, sources: dict) -> list:
 
 def _check_tree(d: Path) -> dict:
     """Plugin-shape rules on an extracted tree. {} when fine."""
-    for f in d.rglob("*"):
-        if f.is_file() and (f.suffix.lower() in BINARY_CODE or "__pycache__" in f.parts):
-            rel = str(f.relative_to(d)).replace("\\", "/")
-            return _err("validate", f"không nhận mã đã biên dịch: {rel}",
-                        f"compiled code is not accepted: {rel}")
-    return {}
+    return pack_install.compiled_refusal(d)
 
 
 def _entry(d: Path):

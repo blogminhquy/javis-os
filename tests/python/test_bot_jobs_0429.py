@@ -77,6 +77,7 @@ sched._post_reminder = fake_post
 vault = Path(tempfile.mkdtemp(prefix="javis-botjobs-"))
 asyncio.run(sched._do_create(str(vault), {"name": "Báo cáo", "prompt": "Gửi báo cáo", "schedule": "0 7 * * *"}))
 check("a reminder made in a bot turn carries bot_id", sent.get("bot_id") == "bot_vu", sent)
+check("and the chat that bot was answering", sent.get("bot_chat") == "c1", sent)
 asyncio.run(sched._do_create(str(vault), {"name": "Soi đơn", "prompt": "Soi đơn mới", "schedule": "2 tiếng",
                                           "chat_id": "zalo:c1"}))
 lp_text = (vault / "Javis" / "loops" / "soi-don.md").read_text(encoding="utf-8")
@@ -106,7 +107,7 @@ turn_context.reset(tok)
 sent.clear()
 asyncio.run(sched._do_create(str(vault), {"name": "Nhắc chủ", "prompt": "Nhắc", "schedule": "0 8 * * *"}))
 task_pl._them({"title": "Việc của chủ", "chat_id": "c9"}, SimpleNamespace(vault_root=str(vault)))
-check("the owner's own turn stamps nothing", "bot_id" not in sent and got.get("created_by") == "chat", (sent, got))
+check("the owner's own turn stamps nothing", "bot_id" not in sent and "bot_chat" not in sent and got.get("created_by") == "chat", (sent, got))
 
 # ---- reminders store ----
 rf = R.RemindersFeature.__new__(R.RemindersFeature)
@@ -122,6 +123,10 @@ bad = rf._create("b", "x", delay_min=5, bot_id="../../etc")
 view = rf._view(rem)
 check("a reminder keeps its bot and shows who made it", view["bot_id"] == "bot_vu" and view["created_by"] == "javis_schedule")
 check("a malformed bot id is dropped", "bot_id" not in bad)
+kept = rf._create("b", "x", delay_min=5, bot_id="bot_vu", bot_chat="c1")
+stray = rf._create("b", "x", delay_min=5, bot_chat="c1")
+check("the chat is kept with its bot, and only then", rf._view(kept)["bot_chat"] == "c1" and "bot_chat" not in stray
+      and view["bot_chat"] == "", (kept, stray))
 
 # ---- loops keep bot_id across a save ----
 obj = self_improve.LoopFeature.__new__(self_improve.LoopFeature)
