@@ -9222,7 +9222,7 @@
   "macc.pw_err_current": "Type your current password.",
   "pw1.err_no_token": "Open the link from your message again.",
   "mag.title": "Partners",
-  "mag.info": "Partners and workflows you may use in this brain. Tap Chat to talk to a partner. You can see a workflow's runs; only the owner runs workflows. A partner you make works in your own chats at once and waits for the owner's approval everywhere else. The owner can restore anything you delete.",
+  "mag.info": "Partners and workflows you may use. Tap Chat to talk to a partner. You can see a workflow's runs; only the owner runs workflows. A partner you make works in your own chats at once and waits for the owner's approval everywhere else. The owner can restore anything you delete.",
   "wsacc.title": "Made by accounts",
   "wsacc.info": "Partners and workflows an account writes are drafts: nothing of yours runs them. Tap Approve to read one and put it into the brain. When the account edits it again, the new version waits for you and the old one keeps running. What an account deletes stays here 30 days: tap Restore to bring it back.",
   "wsacc.sub_new": "Written by {ai}, waiting for you",

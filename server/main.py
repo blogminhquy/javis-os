@@ -26711,6 +26711,13 @@ def _member_not_found() -> JSONResponse:
         "This chat is not in your account.")}, status_code=404)
 
 
+def _member_no_item() -> JSONResponse:
+    """A partner or workflow that is gone, or that the account may not use (or delete) any more: one answer for both."""
+    return JSONResponse({"ok": False, "error": localefmt.chu(
+        "Mục này không còn, hoặc bạn không còn quyền với nó. Cần thì nhờ chủ máy cấp lại.",
+        "This item is gone, or you no longer have access to it. Ask the owner if you need it.")}, status_code=404)
+
+
 def _member_chat_row(user_id, session_id):
     """The stored chat when it belongs to exactly this account, else None (never says whose it is)."""
     sid = str(session_id or "").strip()[:64]
@@ -26802,18 +26809,17 @@ async def me_sessions_new(request: Request):
             lambda: account_agents.agent_file(root, agent, uid) is not None
             and account_agents.allowed_in(uid, account_agents.AGENT, account_agents.USE, root, agent))
         if not ok:
-            return _member_not_found()
+            return _member_no_item()
     channel = f"{workflow_chat.MEMBER_AGENT_PREFIX}{agent}" if agent else "web"
 
     def _make():
         store = get_store()
         key = _brain_key(root)
-        if not agent:
-            page = store.user_sessions_page(uid, brain=[key], limit=20)
-            for s in page["sessions"]:
-                if (not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING
-                        and not workflow_chat.persona_cua_phien(s)):
-                    return s["id"], True
+        page = store.user_sessions_page(uid, brain=[key], limit=20)
+        for s in page["sessions"]:
+            if (not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING
+                    and (s.get("channel") == channel if agent else not workflow_chat.persona_cua_phien(s))):
+                return s["id"], True
         # A partner's chat carries the partner's name, so the page says who it is with before the first message.
         name = account_agents.display_name(root, agent, uid) if agent else None
         return store.create_session(brain=key, engine="", channel=channel, user_id=uid, title=name), False
@@ -26823,15 +26829,42 @@ async def me_sessions_new(request: Request):
     return {"ok": True, "id": sid, "reused": reused, **view}
 
 
+def _member_all_items(uid) -> dict:
+    """The partners and workflows of every brain the account may open (GET /me/agents?brain=*), its own brain first."""
+    asker = account_agents.Asker(uid)
+    out = {"agents": [], "workflows": []}
+    listed = set()    # (folder of the main brain, list, slug): already listed through a Sub Brain
+    for b in _member_brains_sync(uid)["brains"]:
+        root, why = _member_brain(uid, "brain" if b.get("is_default") else b.get("path"))
+        if why:
+            continue
+        view = _member_brain_view(uid, _brain_key(root))
+        got = account_agents.items(uid, root, asker=asker)
+        for part in out:
+            for it in got[part]:
+                if (_brain_key(root), part, it["slug"]) in listed:
+                    continue
+                if it["inherited"]:
+                    parent = account_agents.inherited_from(root, part[:-1], it["slug"], uid)
+                    if parent is not None:
+                        listed.add((_brain_key(str(parent)), part, it["slug"]))
+                out[part].append({**it, "brain_ui": view["brain_ui"], "brain_name": view["brain_name"]})
+    return out
+
+
 @app.get("/me/agents")
 def me_agents(request: Request, brain: str = Query("")):
     """The partners and workflows of one brain the signed-in account may use (the agent question "use",
     account_agents.py, 2026-12-22): {"brain", "brain_ui", "agents": [{slug, name, role, edit, delete}], "workflows":
-    [...]}. `brain` left out: its own default. A brain it may not open answers 403; the owner gets 400."""
+    [...]}. `brain` left out: its own default. A brain it may not open answers 403; the owner gets 400.
+    `brain=*` (2026-12-24, the Partners page): every brain it may open, each item with its own `brain_ui` and
+    `brain_name`; an item its Sub Brain reads from a main brain is listed once, in the Sub Brain."""
     who, refusal = _member_only(request)
     if refusal is not None:
         return refusal
     uid = who.user_id
+    if brain == "*":
+        return {"ok": True, **_member_all_items(uid)}
     want = str(brain or "").strip()[:400] or _member_default_brain(uid)
     root, why = _member_brain(uid, want)
     if why:
@@ -26854,13 +26887,13 @@ async def me_agents_delete(request: Request):
     want = str(body.get("brain") or "").strip()[:400] or await asyncio.to_thread(_member_default_brain, uid)
     root, why = await asyncio.to_thread(_member_brain, uid, want)
     if why:
-        return _member_not_found()
+        return _member_no_item()
     code = await asyncio.to_thread(account_agents.delete_item, uid, root, str(body.get("what") or ""),
                                    str(body.get("slug") or ""))
     if code == "bad_request":
         return JSONResponse({"ok": False, "error": "bad request"}, status_code=400)
     if code:
-        return _member_not_found()
+        return _member_no_item()
     return {"ok": True}
 
 

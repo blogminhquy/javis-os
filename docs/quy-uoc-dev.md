@@ -945,7 +945,7 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
   `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
   sự đó. Người đó có trang Cộng sự riêng trong menu (id `workspace`, hiện
-  khi `GET /me/agents` có mục, `console.js loadMemberPages`) và thẻ Kênh bạn phụ trách ở trang Tài khoản
+  khi `GET /me/agents?brain=*`, gồm mọi brain được mở, có mục, `console.js loadMemberPages`) và thẻ Kênh bạn phụ trách ở trang Tài khoản
   (`dashboard/member-agents.js`). `brain_ui` server trả là giá trị của ô chọn brain (`path:<thư mục>`): cắt `path:` trước khi
   gửi lại cho route.
 - Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp

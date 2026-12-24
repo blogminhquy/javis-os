@@ -295,7 +295,7 @@
     };
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
-      ask("workspace", "/me/agents", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
+      ask("workspace", "/me/agents?brain=*", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _railTick();
   }

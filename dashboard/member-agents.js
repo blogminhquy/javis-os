@@ -1,8 +1,8 @@
 /* member-agents.js - the Partners page and the Account page's channel card of an account that is not the owner
    (2026-12-22; the partners moved from a card on the Account page to a page of their own on 2026-12-24).
 
-   - "Cộng sự" (JavisMemberAgents): the partners and workflows of its default brain that its permission provider lets
-     it use (the agent question "use", server/account_agents.py). A partner row has "Trò chuyện", which opens a new chat
+   - "Cộng sự" (JavisMemberAgents): the partners and workflows of every brain it may open that its permission provider
+     lets it use (the agent question "use", server/account_agents.py). A partner row has "Trò chuyện", which opens a new chat
      with that partner (POST /me/sessions/new {agent}) on the chat page; a row it made and may delete has an X that
      asks once, in place (the owner can restore it). What it wrote and the owner has not approved yet says so. The
      menu shows the page only while there is an item (console.js loadMemberPages); with none left the page says so.
@@ -18,19 +18,22 @@
 (function (root) {
   "use strict";
 
-  // The rows of the partners card: partners first, then workflows. Each {what, slug, name, role, del, pending}
+  // The rows of the partners card: partners first, then workflows. Each {what, slug, name, role, del, pending, brain,
+  // where}: the brain to send back, and its name when the rows come from more than one brain
   // ("pending": what it wrote waits for the owner; it already works in its own chats).
   function rowsOf(data) {
     data = data || {};
     var out = [];
-    (data.agents || []).forEach(function (x) {
-      out.push({ what: "agent", slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"],
-        pending: !!x.pending });
-    });
-    (data.workflows || []).forEach(function (x) {
-      out.push({ what: "workflow", slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"],
-        pending: !!x.pending });
-    });
+    function add(what) {
+      return function (x) {
+        out.push({ what: what, slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"],
+          pending: !!x.pending, brain: brainOf(x.brain_ui), where: x.brain_name || "" });
+      };
+    }
+    (data.agents || []).forEach(add("agent"));
+    (data.workflows || []).forEach(add("workflow"));
+    var many = out.some(function (r) { return r.brain !== out[0].brain; });
+    if (!many) out.forEach(function (r) { r.where = ""; });
     return out;
   }
   // The nicks and Pages of a bot, as one line.
@@ -83,16 +86,16 @@
   }
 
   // ---- partners ----
-  var A = { host: null, brain: "", rows: [], asking: "", busy: "", got: false, failed: false };
+  var A = { host: null, rows: [], asking: "", busy: "", got: false, failed: false };
 
-  function agentRow(r) {
-    var k = r.what + ":" + r.slug, off = A.busy ? " disabled" : "";
+  function agentRow(r, i) {
+    var k = String(i), off = A.busy ? " disabled" : "";
     var ask = A.asking === k
       ? '<div class="ma-pair mb-ask"><button type="button" class="ma-btn ghost" data-ano="1">' + esc(t("macc.cancel")) +
         '</button><button type="button" class="ma-btn dan" data-ago="' + esc(k) + '"' + off + ">" +
         esc(t(r.what === "agent" ? "mag.del_agent" : "mag.del_workflow")) + "</button></div>" : "";
     var chat = r.what === "agent" && A.asking !== k
-      ? '<button type="button" class="ma-btn ghost sm" data-achat="' + esc(r.slug) + '" aria-label="' + esc(t("mag.chat")) +
+      ? '<button type="button" class="ma-btn ghost sm" data-achat="' + k + '" aria-label="' + esc(t("mag.chat")) +
         '"' + off + ">" + ic("message-circle") +
         "<span>" + esc(t("mag.chat")) + "</span></button>" : "";
     var x = r.del && A.asking !== k
@@ -100,7 +103,7 @@
         '" data-ax="' + esc(k) + '"' + off + ">" + ic("x") + "</button>" : "";
     return '<div class="ma-row mb-row"><span class="mb-ic">' + ic(r.what === "agent" ? "bot" : "workflow") +
       '</span><div class="ma-tx"><b>' + esc(r.name) + "</b>" + (r.role ? "<small>" + esc(r.role) + "</small>" : "") +
-      (r.pending ? '<small class="mg-wait">' + esc(t("mag.pending")) + "</small>" : "") +
+      (r.where ? "<small>Brain " + esc(r.where) + "</small>" : "") + (r.pending ? '<small class="mg-wait">' + esc(t("mag.pending")) + "</small>" : "") +
       "</div>" + chat + x + "</div>" + ask;
   }
   function drawAgents() {
@@ -114,29 +117,29 @@
       '<div class="ma-rows">' + A.rows.map(agentRow).join("") + "</div></section>";
   }
   async function loadAgents() {
-    var r = await call("/me/agents");
-    if (r.ok || r.status === 403) { A.brain = brainOf(r.data.brain_ui); A.rows = r.ok ? rowsOf(r.data) : []; A.got = true; }
+    var r = await call("/me/agents?brain=*");
+    if (r.ok || r.status === 403) { A.rows = r.ok ? rowsOf(r.data) : []; A.asking = ""; A.got = true; }
     A.failed = !A.got;
     drawAgents();
   }
-  async function openChat(slug) {
-    A.busy = slug; drawAgents();
-    var r = await call("/me/sessions/new", { brain: A.brain, agent: slug });
+  async function openChat(row) {
+    A.busy = "1"; drawAgents();
+    var r = await call("/me/sessions/new", { brain: row.brain, agent: row.slug });
     A.busy = ""; drawAgents();
-    if (!r.ok || !r.data.id) { toast(r.data.error || t("mag.err"), true); return; }
+    if (!r.ok || !r.data.id) { toast(r.data.error || t("mag.err"), true); return loadAgents(); }
     try { if (root.JavisNav) root.JavisNav.go("chat"); } catch (e) {}
-    try { if (root.JavisSessions) await root.JavisSessions.open(r.data.id, null, { empty: true }); } catch (e) {}
+    try { if (root.JavisSessions) await root.JavisSessions.open(r.data.id); } catch (e) {}
   }
   function onAgentClick(e) {
     var b = e.target.closest("button[data-achat], button[data-ax], button[data-ago], button[data-ano]");
     if (!b || !A.host.contains(b) || b.disabled) return;
     if (b.dataset.ano) { A.asking = ""; return drawAgents(); }
     if (b.dataset.ax) { A.asking = b.dataset.ax; return drawAgents(); }
-    if (b.dataset.achat) return openChat(b.dataset.achat);
+    if (b.dataset.achat) return openChat(A.rows[+b.dataset.achat]);
     if (b.dataset.ago) {
-      var parts = b.dataset.ago.split(":");
-      A.busy = b.dataset.ago; drawAgents();
-      call("/me/agents/delete", { brain: A.brain, what: parts[0], slug: parts.slice(1).join(":") }).then(function (r) {
+      var row = A.rows[+b.dataset.ago];
+      A.busy = "1"; drawAgents();
+      call("/me/agents/delete", { brain: row.brain, what: row.what, slug: row.slug }).then(function (r) {
         A.busy = ""; A.asking = "";
         if (!r.ok) toast(r.data.error || t("mag.err"), true);
         return loadAgents();

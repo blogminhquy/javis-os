@@ -47,10 +47,17 @@ check("a Partners page of its own, in the menu once the server lists something i
   L.setMemberExtra(["workspace"]);
   assert.deepEqual(L.memberGroups([{ id: "viec", ids: ["tasks", "workspace", "teams"] }]), [{ id: "viec", ids: ["workspace"] }]);
   L.setMemberExtra([]);
-  assert.ok(src.includes('ask("workspace", "/me/agents"'));
+  assert.ok(src.includes('ask("workspace", "/me/agents?brain=*"'));
   assert.ok(src.includes('get: () => isMember() ? ["account"] : ["congviec"]'));
   assert.ok(src.includes('if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);'));
   assert.ok(!read("member-account.js").includes("JavisMemberAgents"));
+});
+check("rows of more than one brain name theirs", () => {
+  const one = A.rowsOf({ agents: [{ slug: "a", brain_ui: "path:/b/Shop", brain_name: "Shop" }] });
+  assert.deepEqual([one[0].brain, one[0].where], ["/b/Shop", ""]);
+  const two = A.rowsOf({ agents: [{ slug: "a", brain_ui: "path:/b/Shop", brain_name: "Shop" }],
+    workflows: [{ slug: "a", brain_ui: "brain", brain_name: "Kho" }] });
+  assert.deepEqual(two.map(r => [r.brain, r.where]), [["/b/Shop", "Shop"], ["brain", "Kho"]]);
 });
 check("a bot's nicks on one line", () => {
   assert.equal(A.accountsLine({ accounts: [{ id: "1", label: "@shop" }, { id: "2", label: "" }] }), "@shop, 2");
@@ -113,8 +120,8 @@ async function drawnCard() {
   const win = {
     t: (k, v) => fill(dicts[lang][k] || k, v),
     addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
-    fetch: async (url, opt) => (opt && opt.body && sent.push([url, JSON.parse(opt.body)]), answer) || ({ ok: true, status: 200, json: async () => ({ ok: true, brain_ui: "path:/b/Shop", agents: [
-      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu" }] }) }),
+    fetch: async (url, opt) => (opt && opt.body && sent.push([url, JSON.parse(opt.body)]), answer) || ({ ok: true, status: 200, json: async () => ({ ok: true, agents: [
+      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu", brain_ui: "path:/b/Shop" }] }) }),
   };
   win.window = win;
   const ctx = vm.createContext({ window: win, document: {}, fetch: win.fetch, console });
@@ -128,7 +135,7 @@ async function drawnCard() {
   (listeners["javis:i18n"] || []).forEach(f => f());
   const en = el.innerHTML;
   answer = { ok: false, status: 403, json: async () => ({ ok: false, error: "Refused, and why" }) };
-  click({ target: { closest: () => ({ dataset: { achat: "cu" }, disabled: false }) } });
+  click({ target: { closest: () => ({ dataset: { achat: "1" }, disabled: false }) } });
   await new Promise(r => setTimeout(r, 20));
   await win.JavisMemberAgents.refresh();
   return { vi, en, sent, said, none: el.innerHTML };
