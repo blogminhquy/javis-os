@@ -8,6 +8,15 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.791.0] - 2026-12-24
+### Added
+- **A switch that opens a brain to the others.** Click the brain's name at the top, press the pencil, then tick **Let coworkers of other brains read this one**. Elsewhere can read it, never change it.
+### Security
+- **Coworkers of one brain no longer read another.** A coworker running on Claude Code, Codex, Grok Build or Antigravity could read, search and change the files of every brain on the machine. Coworkers, workflows, Teams, chatbots and background work now use their own brain only. You, chatting with Javis directly, still read every brain.
+- **On Windows, macOS and Linux installed directly, Codex, Grok Build and Antigravity are only told, not stopped.** The brain picker says so when your machine is one of these. With Docker on Linux the operating system itself refuses.
+- **Work that reads another brain on purpose needs that switch.** After the update it is refused until you tick the box on the brain to open.
+- **The guard on secret files works again in Claude Code chats.** It was skipped when Javis kept Claude Code running for a faster answer.
+
 ## [0.790.0] - 2026-12-23
 ### Added
 - **A dropped connection or a restart of Javis no longer loses a Codex cloud result.** The work goes on in the cloud, and Javis brings the answer into the same chat when Codex is done.
