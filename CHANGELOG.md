@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.794.0] - 2026-12-24
+### Thêm mới
+- **Gói trả phí cài và cập nhật ngay trong Javis Store.** Thẻ của gói trả phí có nút Mua (mở trang mua kèm mã máy và đường quay về) và nút Nhập mã. Nhập mã một lần, từ đó Cài và Cập nhật chạy như mọi gói khác. Mã chỉ gửi tới api.javisos.com, không hiện lại trên trình duyệt, kể cả trong trang Cài đặt.
+- **Quay về từ trang mua tự điền mã.** Bấm nút quay về Javis sau khi trả tiền, Javis hỏi một lần rồi lưu mã.
+- **Báo lỗi rõ khi mã sai hoặc không dùng được nữa**, kèm nút Đổi mã hoặc nút mở my.javisos.com. Phiên bản chưa có trên máy chủ cũng được nói rõ.
+- **Nút Nâng cấp của mục Nhân viên** mở thẳng thẻ Javis Business trên Store khi gói được bán ở đó.
+
 ## [0.793.0] - 2026-12-24
 ### Thêm mới
 - **Nút Tôi đã mua trên thẻ gói trả phí và ở mục Nhân viên.** Nhập email đã mua, nhận mã 6 số trong hộp thư, gõ đủ 6 số là xong. Không cần key; key vẫn dùng được qua "Dùng key thay email".
