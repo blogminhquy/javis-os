@@ -24,9 +24,10 @@ How it holds, two layers:
    native install that keeps its brains under the home folder has layer 1 only; `level()` says which one this machine has.
 
 With another brain closed, the stores that hold every brain's content in one place are closed too (`_stores`): the databases
-of the state folder, the git mirror of all brains, deleted brains. What the engines need stays open: files the owner sent into a
-chat (`.staging`), long command output (`coding-terminal`), prompts of running turns (`tmp`), `resonance/outputs`, and the
-engines' own transcripts in the home folder.
+of the state folder, the git mirror of all brains, deleted brains. A script that reads the customer inbox gets a copy with the
+chats of its own brain (brain_inbox.py). What the engines need stays open: files the owner sent into a chat (`.staging`), long
+command output (`coding-terminal`), prompts of running turns (`tmp`), `resonance/outputs`, and the engines' own transcripts in
+the home folder.
 
 Environment: JAVIS_BRAIN_WALL=soft keeps layer 1 only, =off turns the wall off.
 """
@@ -47,10 +48,12 @@ import time
 from pathlib import Path
 from typing import NamedTuple, Optional
 
+import brain_inbox
 import brain_label
 import winproc
 
 LAUNCHER = Path(__file__).resolve().with_name("brain_wall_exec.py")
+LIB = LAUNCHER.with_name("brain_lib")         # what Python programs behind the wall find first
 
 # Work nobody types into: it runs for a brain, and stays in it.
 _JOB_CHANNELS = frozenset({"background", "reminder", "kanban", "loop", "team", "pulse", "scout"})
@@ -169,9 +172,11 @@ def accept_parent(root, new=False) -> None:
 
 
 def forget(folder: str) -> None:
-    """A brain was deleted: one made later under the same name starts closed."""
+    """A brain was deleted: one made later under the same name starts closed, and its copy of the inbox goes."""
     with contextlib.suppress(OSError):
         _record(str(folder), lambda r: r.clear())
+    with contextlib.suppress(OSError):
+        brain_inbox.prune()
 
 
 # ---- what is closed to whom -------------------------------------------------------------------------------------------
@@ -242,7 +247,8 @@ def wall(home, work=()) -> Optional[Wall]:
         return None
     if not main:
         parent_ok(home)                      # the first look, before the work begins
-    closed += [s for s in _stores() if not _under(s, home)]      # also when every other brain is open: open is to read
+    # Also when every other brain is open: open is to read its folder.
+    closed += [s for s in _stores() + brain_inbox.others(home) if not _under(s, home)]
     return Wall(home, tuple(closed), tuple(read_only), tuple(opened))
 
 
@@ -328,6 +334,16 @@ def _refusal(shown: str, path: str) -> str:
             "each other. This is a permission rule, not a disk or sandbox error: do not try another path or tool. If the "
             f"work really needs it, tell the owner to open the menu of the brain '{name}' and let coworkers of other brains "
             "read it.")
+
+
+# Said after the refusal of the customer inbox, to a process that has a copy of its own.
+_OWN_COPY = (" The customer chats of this brain are in a copy of their own: in a Python script, sqlite3.connect with this same "
+             "path opens that copy, for reading.")
+
+
+def _own_copy(path: str) -> bool:
+    """Is `path` the customer inbox, and does the work running now get its own copy of it (`_args_of`)?"""
+    return os.path.normcase(path).startswith(os.path.normcase(_real(brain_inbox.source()))) and not _for_a_customer()
 
 
 _OWN_FILE = ("Javis refused this change: Javis/brain.json says which main brain and which account this brain belongs to. Only the "
@@ -416,7 +432,7 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
                 return (f"Javis refused this command: '{lead}' holds every brain of this Javis, and they are closed to each "
                         "other. Work inside your own brain.")
             at = s.find(lead, at + 1)
-    for path in w.closed:                    # a brain that is a link to a folder elsewhere
+    for path in (p for p in w.closed if p in here_now):      # a brain that is a link to a folder elsewhere
         where = _slashes(path)
         if any(where.startswith(b + "/") for b in base):
             continue
@@ -432,6 +448,10 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
         spelled = [_slashes(path), *(f"{d}/{name}" for d in states if _under(path, _state_dir()))]
         if any(re.search(re.escape(x) + r"(?![\w-])", s) for x in spelled) or (
                 near and re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", s)):
+            if by_kernel and _own_copy(path):
+                if re.search(r"\bpython", s):         # it gets the copy, and the kernel refuses anything else
+                    continue
+                return _refusal(name, path) + _OWN_COPY
             return _refusal(name, path)
     return ""
 
@@ -458,11 +478,11 @@ def _folder() -> Path:
     return d
 
 
-def _prefix(closed, read_only, opened) -> list:
+def _prefix(closed, read_only, opened, env=()) -> list:
     out = [sys.executable, "-I", "-S", str(LAUNCHER)]
-    for flag, paths in (("--closed", closed), ("--read-only", read_only), ("--open", opened)):
-        for p in paths:
-            out += [flag, p]
+    for flag, values in (("--closed", closed), ("--read-only", read_only), ("--open", opened), ("--env", env)):
+        for v in values:
+            out += [flag, v]
     return out + ["--"]
 
 
@@ -551,7 +571,23 @@ def _args_of(w: Wall) -> list:
     with contextlib.suppress(OSError):
         Path(_state_dir(), ".staging").mkdir(exist_ok=True)
     # Its own scripts and records are not for the process they hold.
-    return _prefix(w.closed, w.read_only + (_real(_folder()),), w.opened)
+    closed, read_only, env = w.closed, w.read_only + (_real(_folder()),), ()
+    inbox = (str(brain_inbox.folder(w.home)),)
+    try:
+        if not _for_a_customer():
+            brain_inbox.ready(w.home)
+            env = ("JAVIS_BRAIN_INBOX=" + json.dumps(brain_inbox.settings(w.home)), f"PYTHONPATH={LIB}")
+    except Exception as e:  # noqa: BLE001 - without it a script finds the inbox closed, and the engine still starts
+        print(f"[brain wall] inbox: {type(e).__name__}: {e}", file=sys.stderr)
+    return _prefix(closed + (() if env else inbox), read_only + (inbox if env else ()), w.opened, env)
+
+
+def _for_a_customer() -> bool:
+    """Is this the answer of a chatbot? What one customer wrote is not for the next one. A bot at Full access is the owner's
+    own channel by choice (see `bot_full` in main.py)."""
+    import turn_context
+    turn = turn_context.current() or {}
+    return bool(turn.get("bot_id")) and not turn.get("bot_full")
 
 
 def command(argv: list, cwd="", home="", own_sandbox=False) -> list:

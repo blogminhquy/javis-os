@@ -101,6 +101,8 @@ An open brain can only be **read** from elsewhere, never changed. Its row shows 
 
 A few places are not split by brain yet, because the AI tools need them: files you just sent into a chat, long command output, the instructions of a running turn, files made by background work, and the transcripts Claude Code, Codex and the others keep in the machine's home folder. A plugin you write in a brain is code that runs inside Javis itself, so it is not limited either.
 
+**Scripts that read customer chats.** The chats of every brain are kept in one database, so that file is closed too. A Python script of a brain that opens it by the same path as before gets a copy with its own brain's chats only: always up to date, for reading, with nothing to change in the script. A chatbot that answers customers has no such copy, unless the bot is at Full access.
+
 `JAVIS_BRAIN_WALL` in [.env configuration](16-env-configuration.md) turns this off.
 
 ### Creating a new brain

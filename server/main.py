@@ -12,6 +12,7 @@ port_guard.claim_port()
 import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ người dùng
 import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0.219.0)
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
+import brain_inbox   # the customer chats of one brain, for its scripts (2026-12-24)
 import brain_wall   # the brains are closed to each other for coworkers and background work (2026-12-23)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
 import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
@@ -411,7 +412,8 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       "/domain/auto", "/domain/whoami",
                       # /hub/mcp: Claude CLI/Codex gọi bằng Bearer hub_token riêng (không có cookie).
                       # /connect/oauth/callback: browser redirect từ provider OAuth về.
-                      "/hub/mcp", "/connect/oauth/callback", "/callback",
+                      # /hub/inbox-copy: a script of a coworker, with the same token (brain_inbox.py).
+                      "/hub/mcp", "/hub/inbox-copy", "/connect/oauth/callback", "/callback",
                       # /whatsapp/webhook: Meta calls it with no cookie. GET is the setup
                       # handshake (verify token), POST must carry a valid X-Hub-Signature-256
                       # under a known app secret, checked in the route itself.
@@ -9370,6 +9372,29 @@ async def hub_mcp(request: Request):
     if not _direct_local_request(request):
         return JSONResponse({"error": "forbidden", "detail": "the hub only answers this machine"}, status_code=403)
     return await mcp_hub.handle_http(request)
+
+
+@app.post("/hub/inbox-copy")
+async def hub_inbox_copy(request: Request):
+    """Body {"brain": <folder>}: bring that brain's own copy of the customer inbox up to date and say where it is
+    (brain_inbox.py). Asked by scripts of a coworker or a background job. The answer is a path and nothing of the inbox:
+    the wall between brains decides who can open it. Same two locks as the hub: this machine, and the hub's token."""
+    if not _direct_local_request(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not secrets.compare_digest(request.headers.get("authorization") or "", f"Bearer {mcp_hub.hub_token()}"):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        folder = str((await request.json()).get("brain") or "")
+    except Exception:  # noqa: BLE001 - not JSON, or not an object
+        folder = ""
+    try:
+        if not folder or os.path.realpath(folder) not in await asyncio.to_thread(brain_inbox.brains):
+            return JSONResponse({"error": "no such brain"}, status_code=404)
+        path = await asyncio.to_thread(brain_inbox.refresh, folder)
+    except Exception as e:  # noqa: BLE001 - the script says why it stopped
+        print(f"[brain inbox] {type(e).__name__}: {e}", file=sys.stderr)
+        return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
+    return {"ok": True, "copy": str(path)}
 
 
 @app.get("/connect/catalog")
@@ -21969,6 +21994,7 @@ async def _start_scheduler():
                 # không tự dựng một vòng riêng: nó chỉ là một lần quét thư mục, mà mỗi vòng
                 # nền thêm vào là thêm một thứ có thể chạy lệch nhau lúc gỡ lỗi.
                 try:
+                    await asyncio.to_thread(brain_inbox.prune)
                     n_rac = await asyncio.to_thread(purge.gc_trash)
                     if n_rac:
                         print(f"[purge gc] dọn {n_rac} thư mục quá {purge.TRASH_DAYS} ngày")

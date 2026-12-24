@@ -101,6 +101,8 @@ Các **kết nối** (Gmail, Facebook, CRM...) vẫn dùng chung cho mọi bộ 
 
 Còn vài chỗ chưa tách theo bộ não vì công cụ AI cần dùng: tệp bạn vừa gửi vào khung chat, kết quả dài của lệnh máy, lời dặn của lượt đang chạy, tệp do Việc nền làm ra, và nhật ký riêng của Claude Code, Codex... trong thư mục người dùng của máy. Plugin tự viết trong một bộ não là mã chạy trong chính Javis nên cũng không bị giới hạn.
 
+**Script đọc hội thoại khách.** Hội thoại của mọi bộ não nằm chung một kho, nên kho đó cũng đóng. Script Python của một bộ não mở kho này theo đúng đường dẫn cũ thì nhận một bản chỉ có hội thoại của bộ não mình, luôn mới và chỉ đọc được, không phải sửa gì trong script. Chatbot trả lời khách thì không có bản này, trừ bot để mức Toàn quyền.
+
 Biến `JAVIS_BRAIN_WALL` trong [Cấu hình .env](16-cau-hinh-env.md) tắt được phần này.
 
 ### Tạo brain mới
