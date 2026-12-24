@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.792.1] - 2026-12-24
+### Sửa lỗi
+- **Cộng sự có tài liệu dài không còn dừng giữa chừng trên Claude Code.** Trước đây Javis cho mọi cuộc chat cùng một mức chứa, nên cộng sự có phần hướng dẫn và bộ nhớ dài gần như hết chỗ trước khi bắt đầu, rồi dừng với dòng tiếng Anh "Autocompact is thrashing". Nay phần hướng dẫn dài được cộng thêm chỗ riêng, còn cuộc chat thường vẫn như cũ để tiết kiệm hạn mức.
+- **Đầy giữa chừng thì làm tiếp, không mất việc.** Khi một việc đọc quá nhiều dữ liệu, Javis nới chỗ và làm tiếp đúng chỗ đang dở, các bước đã xong không chạy lại. Chỉ khi mô hình thật sự hết chỗ Javis mới dừng, và nói bằng câu dễ hiểu.
+
 ## [0.792.0] - 2026-12-24
 ### Thêm mới
 - **Claude Code chạy trên cloud ngay trong chat của Javis.** Nối dự án với Claude một lần, sau đó gửi và nhận câu trả lời tại chỗ, dùng gói Claude của bạn.
