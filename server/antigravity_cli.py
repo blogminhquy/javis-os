@@ -2087,6 +2087,9 @@ class AntigravityCLI:
         args = self._build_args(None if qua_stdin else prompt_argv,
                                 noi_mach=(duong != "file"), them=them_args,
                                 ct_stdin=duong.partition(":")[2])
+        import brain_wall
+        # A coworker's agy does not reach the other brains.
+        args = brain_wall.command(args, self.cwd, own_sandbox="--sandbox" in args)
         loop = asyncio.get_running_loop()
         hang: asyncio.Queue = asyncio.Queue()
         HET = object()

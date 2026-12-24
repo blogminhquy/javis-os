@@ -612,9 +612,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     policy = BOT_POLICY if held else cli.mode
     if bot:
         cli.bot_tripped = ""
-    argv = cli.acp_args()
     env = cli.engine_env()
     cwd = str(cli.cwd)
+    import brain_wall                # in the argv, so the fingerprint and a prewarm carry it too
+    argv = cli.acp_args()
+    argv = brain_wall.command(argv, cwd, own_sandbox="--sandbox" in argv)
     servers = mcp_servers(cli)
     # #2580. Some versions resolve name collisions with a suffix. Never infer trust from a
     # suffix in model input. Register our own unambiguous name and match only that exact name.

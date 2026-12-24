@@ -32,6 +32,7 @@ import account_agents
 import account_inbox
 import bot_paths
 import brain_scope
+import brain_wall
 import chatbot_doc_tools
 import coding_files
 import default_brain
@@ -1008,6 +1009,21 @@ def _main_brain_path(vault_root, p, for_bot=False):
         return None
 
 
+def _other_brain_path(vault_root, p, for_bot=False):
+    """A path in another brain that this turn may READ, resolved: the main brain of a sub brain (`_main_brain_path`), or a
+    brain the owner opened to the others (brain_wall.py), for the owner's side only. None everywhere else."""
+    main = _main_brain_path(vault_root, p, for_bot)
+    raw = str(p or "").strip()
+    if main is not None or not vault_root or not raw or for_bot or not _owner_side_turn():
+        return main
+    try:
+        q = Path(raw) if Path(raw).is_absolute() else Path(vault_root) / raw
+        root = brain_wall.shared_root(vault_root, q)
+        return None if root is None else _trong_goc(root, q.resolve().relative_to(root))
+    except (OSError, ValueError):
+        return None
+
+
 def _ten_goc(workspace_root):
     """Danh sách gốc làm việc viết thành chữ cho câu báo lỗi. Rỗng nếu không có gốc nào."""
     return ", ".join(str(g) for g in _goc_lam_viec(workspace_root))
@@ -1513,6 +1529,9 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     owner's own chat already has a shell). A gated Team step keeps its approval path below, so it is not refused here.
     """
     refused = _account_write_refusal(p, vault_root, workspace_root)
+    if not refused and vault_root:
+        why = brain_wall.own_file_refusal(vault_root, p)
+        refused = "ERROR: " + why if why else ""
     if refused:
         return refused
     if mode == team_gate.HUB_MODE:
@@ -1668,7 +1687,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _safe_read_path(vault_root, rel, cho_phep_staging=staging or named,
                                 workspace_root=workspace_root)
         except ValueError:
-            p = _main_brain_path(vault_root, rel, for_bot)
+            p = _other_brain_path(vault_root, rel, for_bot)
         if p is None:
             # Nói THẲNG đây là ranh giới brain, kèm việc-cần-làm. Bản cũ để ValueError rơi ra
             # nguyên văn "nằm ngoài vault", model đọc xong tự dựng một lời khuyên sai (bảo
@@ -1725,7 +1744,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _safe_path(vault_root, (args or {}).get("path") or ".",
                            workspace_root=workspace_root)
         except ValueError:
-            p = _main_brain_path(vault_root, (args or {}).get("path"), for_bot)
+            p = _other_brain_path(vault_root, (args or {}).get("path"), for_bot)
             if p is None:
                 raise
         refused = _account_read_refusal(p, vault_root, checked=True) or _bot_read_refusal(p, vault_root, for_bot)
@@ -1859,7 +1878,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         try:
             dich = _safe_path(vault_root, raw, workspace_root=workspace_root) if raw else Path(goc)
         except ValueError:
-            dich = _main_brain_path(vault_root, raw, for_bot)
+            dich = _other_brain_path(vault_root, raw, for_bot)
         if dich is None:
             return (f"ERROR: '{raw}' nằm ngoài nơi tool này được phép tìm"
                     + (f" (bộ não và thư mục làm việc: {_ten_goc(workspace_root)})." if workspace_root else

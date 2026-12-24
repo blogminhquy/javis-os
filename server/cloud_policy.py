@@ -41,8 +41,9 @@ def mode(provider):
     """What Cloud means for this connection when no administrator flag is set.
 
     "chat": Javis sends the message and shows the answer here (Codex).
-    "handoff": Javis opens claude.ai/code with the project and the message filled in. The Claude CLI starts a hosted
-    session from an interactive terminal only and refuses scripts, so there is no supported way to start it from here.
+    "handoff": the project has to be linked to a task on claude.ai first (cloud_link), because the Claude CLI starts a
+    hosted session from an interactive terminal only and refuses scripts. `capability` says "chat" for a project that is
+    linked. Until then Javis can open claude.ai/code with the project and the message filled in.
     "": no Cloud, or an administrator turned it off."""
     if not enabled("picker") or not supports(provider):
         return ""
@@ -57,6 +58,25 @@ def mode(provider):
 def direct(provider):
     """Codex without an administrator's list of verified environments."""
     return mode(provider) == "chat" and not enabled(PROVIDERS[provider])
+
+
+def claude_link(provider, store, repo):
+    """Is this Claude Code on a project the owner linked to a task on claude.ai?"""
+    if provider != "anthropic-cli" or mode(provider) != "handoff":
+        return False
+    import cloud_link
+    return cloud_link.linked(store, repo)
+
+
+def native(env, account):
+    """The default login in its own layout. Setting CLAUDE_CONFIG_DIR on a default install relocates .claude.json and
+    hides the account from the CLI."""
+    if (account != plan_accounts.MAIN or os.getenv("CLAUDE_CONFIG_DIR")
+            or Path(env["CLAUDE_CONFIG_DIR"]) != (Path.home() / ".claude").resolve()):
+        return env
+    env = dict(env, HOME=str(Path.home()), USERPROFILE=str(Path.home()))
+    del env["CLAUDE_CONFIG_DIR"]
+    return env
 
 
 def account_ref(mcfg, provider):
@@ -214,13 +234,10 @@ def probe(provider, account, *, dashboard=False):
     help_text = read("--help")
     if "--cloud" not in help_text.split() or "--environment" not in help_text.split():
         raise Conflict("cli")
-    # On a default install setting CLAUDE_CONFIG_DIR relocates .claude.json and hides
-    # the account metadata. Use the native layout for this status call only. The
-    # worker still uses the exact same credentials directory and an isolated HOME.
-    if (dashboard and account == plan_accounts.MAIN and not os.getenv("CLAUDE_CONFIG_DIR")
-            and Path(env["CLAUDE_CONFIG_DIR"]) == (Path.home() / ".claude").resolve()):
-        env = dict(env, HOME=str(Path.home()), USERPROFILE=str(Path.home()))
-        del env["CLAUDE_CONFIG_DIR"]
+    # Use the native layout for this status call only. The worker of an environment set up by an administrator still
+    # uses the exact same credentials directory and an isolated HOME.
+    if dashboard:
+        env = native(env, account)
     auth = json.loads(read("auth", "status") or "{}")
     if not isinstance(auth, dict) or not auth.get("loggedIn") or auth.get("authMethod") != "claude.ai":
         raise Conflict("login")
@@ -288,9 +305,10 @@ def verified(provider, account, model, repo, ref, sha="", *, store=None, bound="
     if bound and bound.startswith("ui:"):
         import cloud_setup
         return cloud_setup.resolve(store, bound, provider, account, model, repo, ref, sha, sid, repo_id)
-    if bound == DIRECT or (not bound and direct(provider)):
-        if not direct(provider):
-            raise Conflict("disabled")
+    claude = claude_link(provider, store, repo)
+    if bound == DIRECT or (not bound and (claude or direct(provider))):
+        if not claude and not direct(provider):
+            raise Conflict("unlinked" if mode(provider) == "handoff" else "disabled")
         binary, _, flag, identity = dashboard_check(provider, model or "", account)
         return binary, flag, DIRECT, identity
     name = PROVIDERS[provider]
@@ -352,6 +370,8 @@ def capability(provider, model, mcfg, repo, ref, *, store=None):
     account = account_ref(mcfg, provider)
     info = dict(cloud=cloud, mode=mode(provider), account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
+    if claude_link(provider, store, repo):
+        info["mode"] = "chat"
     if cloud and not info["mode"]:
         info["reason"] = "managed"
     elif cloud and repo and info["mode"] == "chat":

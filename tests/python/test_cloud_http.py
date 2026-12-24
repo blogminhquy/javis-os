@@ -42,6 +42,33 @@ with tempfile.TemporaryDirectory() as root:
         off = api.get("/github/execution", params=claude).json()
         assert off["modes"]["anthropic-cli"] == "" and off["reason"] == "managed", off
     assert api.post("/github/execution/setup", json={}).status_code in (404, 405)
+    # Linking a project to a task on claude.ai. Claude must be able to call this Javis, so a public address comes first.
+    link, repo = "/github/claude-link", dict(full_name="org/app")
+    task = dict(repo, address="https://api.anthropic.com/v1/claude_code/routines/trig_0123/fire", token="sk-ant-oat01-" + "k" * 30)
+    with patch("cloud_link.file_state", return_value=dict(file="missing", pull="")):
+        with patch("routes.domain.public_base_url", return_value=""):
+            assert api.get(link, params=dict(repo="org/app")).json()["code"] == "linkDomain"
+        assert api.put(link, json=task).json()["code"] == "linkFirst"
+    with patch("cloud_link.file_state", return_value=dict(file="ready", pull="")), \
+         patch("routes.domain.public_base_url", return_value="https://javis.example"):
+        assert api.put(link, json=dict(task, token="x")).json()["code"] == "linkKey"
+        assert api.put(link, json=task).json()["linked"]
+        state = api.get(link, params=dict(repo="org/app")).json()
+        assert state["linked"] and state["domain"] == "javis.example" and task["token"] not in str(state), state
+        with patch("cloud_policy.dashboard_check", return_value=("claude", "", "--environment", "me")):
+            ready = api.get("/github/execution", params=claude).json()
+        assert (ready["mode"], ready["env_ref"], ready["reason"]) == ("chat", "direct", ""), ready
+    # What a hosted session reports. The key in the header is the only check, and it opens nothing else.
+    key = state["variables"].rpartition("JAVIS_CLOUD_KEY=")[2]
+    report, auth = "/hooks/claude/event", {"Authorization": "Bearer " + key}
+    assert api.post(report, json={}).status_code == 401
+    assert api.post(report, json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    unknown = api.post(report, json=dict(session="cse_nobody", event="Stop", text="hi"), headers=auth)
+    assert (unknown.status_code, unknown.json()) == (200, {})
+    assert api.post(report, content=b"[1]", headers=auth).status_code == 400
+    assert api.post(report, content=b"{" + b" " * 300000, headers=auth).status_code == 413
+    assert not api.put(link, json=dict(repo, remove=True)).json()["linked"]
+    assert api.post(report, json={}, headers=auth).status_code == 401  # The key goes with the link.
     with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
         assert not api.get("/github/execution").json()["picker"]
     project = store.create_project("Inherited", brain=brain)

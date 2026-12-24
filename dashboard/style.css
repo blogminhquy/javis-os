@@ -6226,6 +6226,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .bp-act-star.on { color: var(--accent); cursor: default; }
 .bp-act-star.on:hover { background: none; box-shadow: none; }
 .bp-form { margin: 2px 4px 8px 50px; display: flex; flex-direction: column; gap: 8px; }
+.bp-share { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-top: 6px; border-top: 1px solid var(--border);
+  font-size: 15px; line-height: 1.4; color: var(--text); cursor: pointer; }
+.bp-share input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .bp-form.danger { margin-left: 4px; padding: 10px 12px; border-radius: 10px; background: var(--danger-wash, rgba(220,38,38,.08)); }
 .bp-form-new { margin: 4px 6px 10px; }
 .bp-form-msg { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text2); overflow-wrap: anywhere; }
@@ -6538,6 +6541,19 @@ select.bp-parent { cursor: pointer; }
 #executionDialog .ex-row { color: var(--text); }
 #executionDialog .ex-main { justify-content: center; margin-bottom: 12px; background: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
 .ex-place:hover, .ex-row:hover, #executionDialog .ex-x:hover { background: var(--bg3); }
+.ex-steps, .ex-step { display: grid; gap: 12px; }
+.ex-step { padding: 16px 14px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); }
+.ex-step h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; }
+.ex-step h3 svg, #executionDialog .ex-ok svg { color: var(--accent); }
+#executionDialog .ex-steps p { margin: 0; }
+#executionDialog .ex-ok { display: flex; align-items: center; gap: 10px; color: var(--text); }
+#executionDialog .ex-step .ex-row { border: 1px solid var(--border); background: var(--bg2); }
+#executionDialog .ex-step .ex-main { margin: 0; }
+#executionDialog button:disabled { opacity: .55; cursor: default; }
+.ex-why:empty { display: none; }
+.ex-field { display: grid; gap: 6px; color: var(--text2); }
+.ex-field input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--bg2); color: var(--text); font: inherit; }
 #executionDialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 860px) {
   #executionDialog { width: 100%; max-width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 24px 24px 0 0;
@@ -6551,6 +6567,7 @@ select.bp-parent { cursor: pointer; }
   .cp-under:has(#executionProject:not([hidden])) .mb-chip { padding: 0 3px; }
 }
 @media (pointer: coarse) {
+  #executionNote a, #executionNote button { display: inline-flex; align-items: center; min-height: 44px; }
   #executionPlace, #executionProject { min-height: 44px; }
   .hud-voice:has(#executionProject) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
 }

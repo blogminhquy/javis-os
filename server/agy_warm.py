@@ -309,7 +309,10 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     loop = asyncio.get_running_loop()
     warm_key = str(getattr(cli, "warm_key", "") or "")
     want = str(cli.session_id or "").strip()
+    import brain_wall                # in the argv, so the fingerprint and a prewarm carry it too
     base = cli.stream_args("")
+    held = brain_wall.command([], cli.cwd, own_sandbox="--sandbox" in base)      # nothing for the owner's own chat
+    base = held + base
     env = cli.engine_env()
     why: dict = {}
     slot = warm_pool.POOL.take(warm_key, KIND, fingerprint(cli, base, want), why) if (warm_key and want) else None
@@ -325,7 +328,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             proc, lines, cid = h.proc, h.lines, h.conversation_id
             lines.attach(loop, drop_stale=True)
         else:
-            argv = cli.stream_args(want)
+            argv = held + cli.stream_args(want)
             proc, lines, cid = await open_process(argv, cli.cwd, env)     # raises Fallback
             lost = bool(want) and cid != want
             if lost:
@@ -468,7 +471,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 warm_pool.POOL.release(slot, fingerprint=fp_now)
             else:
                 new = warm_pool.POOL.admit(warm_key, KIND, fp_now, AgyHandle(proc, lines, cid),
-                                           recipe=_recipe(cli, cli.stream_args(cid), env, cid))
+                                           recipe=_recipe(cli, held + cli.stream_args(cid), env, cid))
                 if new is not None:
                     warm_pool.POOL.release(new)
                 else:
@@ -480,7 +483,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 # The thread is fine, only this process had to go: the owner typing the next message
                 # still reopens one ahead of it (warm_pool.prewarm).
                 warm_pool.POOL.remember(warm_key, KIND, fingerprint(cli, base, cid),
-                                        _recipe(cli, cli.stream_args(cid), env, cid))
+                                        _recipe(cli, held + cli.stream_args(cid), env, cid))
             _hand_back_after_turn(cli, proc)
 
 

@@ -14,6 +14,12 @@
   const $ = id => document.getElementById(id);
   const t = (key, vars) => window.t(`execution.${key}`, vars);
   const CODEX = "https://chatgpt.com/codex";
+  const TASKS = "https://claude.ai/code/routines";
+  // States and problems whose text names the provider. Codex has the plain key.
+  const CLAUDE = ["submitted", "preparing", "running", "stopping", "stopUnsure", "needs_input", "login", "cli",
+    "notStarted", "unconfirmed"];
+  const claude = () => (binding.locked_at ? binding.provider : model().provider) === "anthropic-cli";
+  const say = code => t(claude() && CLAUDE.includes(code) ? "claude_" + (code === "preparing" ? "submitted" : code) : code);
   const LONG_LINK = 6000;  // Longer addresses are cut by some phones on the way to the Claude app.
   const sessions = () => window.JavisSessions;
   const sid = () => sessions()?.current() || "";
@@ -33,7 +39,8 @@
   const locked = () => active() && !!(binding.locked_at || pending);
   const cloud = () => providers.includes(model().provider);
   let modes = {};
-  const handoff = () => modes[model().provider] === "handoff";
+  // Claude Code answers here once the project is linked to a task on claude.ai (linkPanel).
+  const handoff = () => (cap.mode || modes[model().provider]) === "handoff";
   // The last place the owner picked for this kind of model, so Cloud is one choice and not one per chat.
   const PLACES = "javis.execution.place";
   function lastPlace(provider, value) {
@@ -97,12 +104,12 @@
     } catch (_) { if (n === epoch) show("network"); }
   }
   // The normal chat resync owns final messages. Replay only the latest public activity here.
-  let cursor = "", last = 0, activity = "";
+  let cursor = "", last = 0;
   const previousRuns = new Set();
   function switchRun(id) {
     if (cursor) previousRuns.add(cursor);
     if (previousRuns.size > 16) previousRuns.delete(previousRuns.values().next().value);
-    cursor = id; last = 0; activity = "";
+    cursor = id; last = 0;
     run = {run_id: id};
   }
   function consume(e) {
@@ -114,11 +121,9 @@
     if (e.seq <= last) return;
     last = e.seq;
     if (e.payload.status) {
-      Object.assign(run, {status: e.payload.status, error: e.payload.error || "", detail: e.payload.detail || ""});
-      activity = "";
+      const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
+      Object.assign(run, {status, error, detail, stopping, recovering, queued});
     }
-    if (e.type === "progress") activity = (e.payload.content || "").slice(0, 160);
-    if (e.type === "tool_call") activity = (e.payload.files || []).slice(0, 2).join(", ").slice(0, 120);
     if (e.type === "github") Object.assign(run, e.payload);
   }
   async function refresh(force, completedId) {
@@ -127,7 +132,7 @@
     if (k !== context) {
       if (context) restoreWaiting();
       previousRuns.clear();
-      cursor = ""; last = 0; activity = "";
+      cursor = ""; last = 0;
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
       editing = false; failure = null; opened = null; canStop = false;
       $("executionDialog")?.close();
@@ -150,10 +155,15 @@
         if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
-          // The reason text arrives with the live event only, so keep it when the same turn is read again.
-          run = {...state.run, detail: run.run_id === state.run.run_id ? run.detail : ""};
-          (state.events || []).forEach(consume);
+          // The reason text and these states arrive with events only, so keep them when the same turn is read again.
+          const {detail = "", stopping, recovering, queued} = run.run_id === state.run.run_id ? run : {};
+          run = {...state.run, detail, stopping, recovering, queued};
+          const missed = (state.events || []).filter(e => e.seq > last);
+          missed.forEach(consume);
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
+          // The steps this page did not see: it was closed, or the phone had switched apps.
+          if (inFlight() && !run.stopping) window.JavisCloudSteps?.(sid(), missed.map(e =>
+            ({...e.payload, type: e.type, cloud_run: e.run_id, cloud_seq: e.seq})));
           // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
           failure = !binding.locked_at && where() === "cloud" && run.status === "failed" ? run : null;
           const entry = waiting.get(sid());
@@ -214,9 +224,10 @@
     if (!enabled && !binding.locked_at) return "disabled";
     if (binding.locked_at) {
       if (where() !== "cloud") return "";
-      if (binding.provider === "anthropic-cli" && ["unknown", "needs_input"].includes(run.status)) return "look";
+      if (binding.provider === "anthropic-cli" && run.status === "unknown" && !run.error) return "look";
       if (run.error && ["failed", "unknown"].includes(run.status)) return run.error;
       if (run.status === "queued") return "ack";
+      if (inFlight()) return ["stopping", "recovering", "queued"].find(k => run[k]) || run.status;
       return run.status === "completed" ? "" : run.status || "";
     }
     if (failure) return failure.error || "failed";
@@ -248,12 +259,12 @@
     }
     button.lastChild.textContent = t("project");
     const code = active() ? reason() : "", why = failure || run;
-    note.textContent = code ? t(code) : "";
+    note.textContent = code ? say(code) : "";
     note.hidden = !code;
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
     if (active() && why.detail && code === "failed") note.append(" " + why.detail);
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
-    const [, name, fn] = known && fix(known) || [];
+    const [, name, fn] = known && fix(known) || code === "handoff" && fix("unlinked") || [];
     if (fn && name !== "retry") noteButton(note, name, fn);
     if (opened?.key === key() && code.startsWith("opened")) {
       noteButton(note, "openAgain", () => openTab(opened.url));
@@ -262,8 +273,7 @@
         $("chatInput").dispatchEvent(new Event("input", {bubbles: true})); render();
       });
     }
-    if (active() && activity && run.status === "running") note.append(" ", activity);
-    if (active() && run.url) link(note, "open", run.url);
+    if (active() && run.url) link(note, claude() ? "openClaude" : "open", run.url);
     if (active() && where() === "cloud" && run.head_sha) {
       link(note, run.pr ? "pullRequest" : "diff", changesUrl(), run.pr || "");
       if (run.ci && run.ci !== "none") note.append(" · " + t("ci_" + run.ci));
@@ -360,9 +370,11 @@
     if (["login", "account", "unavailable", "cli"].includes(code)) return ["log-in", "openModels", openModels];
     if (["model", "chooseModel", "cloudModel"].includes(code)) return ["sparkles", "models", () => $("mbOpen").click()];
     if (code === "repo") return ["git-branch", "githubAccess", () => window.JavisExecution.connect()];
+    if (["unlinked", "linkToken", "linkGone", "noReport", "taskModel"].includes(code)) return ["plug", "linkStart", () => linkPanel()];
+    if (code === "needs_input" && claude()) return null;
     if (["noProject", "needs_input"].includes(code)) return ["external-link", "openCodex", () => openTab(CODEX)];
     if (code === "noBranch") return ["git-branch", "branch", () => setTimeout(menu, 0)];
-    if (["managed", "quota"].includes(code)) return null;
+    if (["managed", "quota", "claudeUnsure", "silent", "stopUnsure"].includes(code)) return null;
     return ["refresh-cw", "retry", check];
   }
   function openModels() {
@@ -388,7 +400,7 @@
     dialog();  // Show the tick at once. The check below takes a second or two.
     done.then(() => {
       if (!open() || !active() || locked()) return;
-      if (blocked()) dialog();
+      if (blocked() || handoff()) dialog();
       else $("executionDialog").close();
     });
   }
@@ -405,16 +417,19 @@
       const group = node("div", "", "ex-group");
       group.setAttribute("role", "radiogroup"); group.setAttribute("aria-labelledby", "executionTitle");
       place(group, "local", t("localLabel"), t("localHint"), () => choosePlace("local"));
-      const hint = !cloud() ? "cloudNeedsModel" : handoff() ? "claudeHint" : "codexHint";
+      const hint = !cloud() ? "cloudNeedsModel" : claude() ? "claudeHint" : "codexHint";
       place(group, "cloud", t("cloudLabel"), t(hint),
         () => cloud() ? choosePlace("cloud") : (d.close(), $("mbOpen").click()));
       d.append(group);
       const code = blocked();
       if (where() === "cloud" && !cap.account_ref) d.append(node("p", t("checking"), "ex-why"));
       if (code) {
-        d.append(node("p", t(code), "ex-why"));
+        d.append(node("p", say(code), "ex-why"));
         const [name, label, fn] = fix(code) || [];
         if (fn) row(d, name, t(label), fn, "ex-main");
+      } else if (where() === "cloud" && claude() && cap.account_ref) {
+        if (handoff()) d.append(node("p", t("handoff"), "ex-why"));
+        row(d, "plug", t(handoff() ? "linkStart" : "linkDone"), () => linkPanel(), handoff() ? "ex-main" : "ex-row");
       }
       row(d, "git-branch", t("branch"), () => setTimeout(menu, 0));
       if (!sid()) row(d, "plus", t("multi"), async () => {
@@ -437,8 +452,110 @@
       await refresh(true);
     } catch (e) { if (k === key()) show(e.message); }
   }
-  // Claude Code starts a hosted session from its own screens only, so Send opens claude.ai/code with the project and
-  // the message filled in (documented link: code.claude.com/docs/en/web-quickstart, "Pre-fill sessions"). The draft
+  // Linking a project: a file in the project that lets Claude report back, a task on claude.ai that Javis may start,
+  // and an environment that may call Javis. Three of the steps happen on claude.ai, so each has its button to copy.
+  async function linkPanel(text = "") {
+    const k = key(), repo = binding.full_name, d = shell(t("linkTitle")), body = node("div", "", "ex-steps");
+    d.append(node("p", repo, "ex-repo"), body);
+    const api = "/github/claude-link", gone = () => body.isConnected === false || k !== key();
+    const fail = (box, e) => box.replaceChildren(node("p", t(e.message)));
+    async function act(box, url, data, method, then) {
+      try {
+        const response = await fetch(url, {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
+        const reply = await response.json();
+        if (gone()) return;
+        if (!response.ok || reply.ok === false) throw Error(reply.code || "network");
+        await then(reply);
+      } catch (e) { if (!gone()) fail(box, /^\w+$/.test(e.message) ? e : Error("network")); }
+    }
+    async function draw(again) {
+      let info;
+      body.replaceChildren(node("p", t("checking")));
+      const once = () => { if (text) stepButton(body, "external-link", "linkOnce", () => { d.close(); handOff(text); }); };
+      try { info = await json(api + params({repo})); } catch (e) {
+        if (!gone()) { fail(body, e); once(); }
+        return;
+      }
+      if (gone()) return;
+      body.replaceChildren();
+      if (info.linked && info.file === "ready" && !again) {
+        const done = node("p", "", "ex-ok");
+        done.innerHTML = icon("circle-check"); done.append(node("span", t("linkDone")));
+        body.append(done);
+        stepButton(body, "list-checks", "linkTaskOpen", () => openTab(TASKS));
+        stepButton(body, "refresh-cw", "linkAgain", () => draw(true));
+        const why = node("div", "", "ex-why");
+        stepButton(body, "unplug", "linkRemove",
+          () => act(why, api, {full_name: repo, remove: true}, "PUT", () => { d.close(); check(); }));
+        body.append(why);
+        return;
+      }
+      body.append(node("p", t("linkIntro")));
+      const file = step("file-code", 1, "linkFileTitle", "linkFileText"), filed = node("div", "", "ex-why");
+      if (info.file === "ready") {
+        const ok = node("p", "", "ex-ok");
+        ok.innerHTML = icon("circle-check"); ok.append(node("span", t("linkFileReady"))); file.append(ok);
+      } else if (info.file === "pull") {
+        rowLink(file, "external-link", t("linkFilePull"), info.pull);
+        stepButton(file, "refresh-cw", "retry", () => draw(again));
+      } else {
+        stepButton(file, "git-branch", "linkFileAdd", b => {
+          b.disabled = true;
+          return act(filed, api + "/file", {full_name: repo}, "POST", () => draw(again)).finally(() => { b.disabled = false; });
+        });
+      }
+      file.append(filed);
+      const task = step("list-checks", 2, "linkTaskTitle", "linkTaskText");
+      stepButton(task, "external-link", "linkTaskOpen", () => openTab(TASKS));
+      copyButton(task, "linkCopyPrompt", info.prompt);
+      const env = step("cloud", 3, "linkEnvTitle", "linkEnvText");
+      copyButton(env, "linkCopyDomain", info.domain);
+      copyButton(env, "linkCopyVars", info.variables);
+      const last = step("key-round", 4, "linkKeyTitle", "linkKeyText"), said = node("div", "", "ex-why");
+      const address = field(last, "linkUrlLabel", "url"), token = field(last, "linkTokenLabel", "password");
+      last.append(said);
+      stepButton(last, "plug", "linkSave", b => {
+        b.disabled = true;
+        return act(said, api, {full_name: repo, address: address.value, token: token.value}, "PUT", async () => {
+          token.value = "";
+          d.close();
+          await check();
+        }).finally(() => { b.disabled = false; });
+      }, "ex-main");
+      once();
+    }
+    function step(name, number, title, hint) {
+      const box = node("section", "", "ex-step"), head = node("h3");
+      head.innerHTML = icon(name); head.append(node("span", number + ". " + t(title)));
+      box.append(head, node("p", t(hint)));
+      body.append(box);
+      return box;
+    }
+    if (!d.open) d.showModal();
+    await draw(false);
+  }
+  function stepButton(box, name, label, fn, cls = "ex-row") {
+    const b = node("button", "", cls);
+    b.type = "button"; b.innerHTML = icon(name); b.append(node("span", t(label)));
+    b.onclick = () => fn(b);
+    box.append(b);
+    return b;
+  }
+  function copyButton(box, label, value) {
+    const b = stepButton(box, "copy", label, async () => {
+      const ok = await window.JavisActs.copy(value);
+      b.innerHTML = icon(ok ? "check" : "x"); b.append(node("span", t(ok ? "copied" : "copyFailed")));
+      setTimeout(() => { b.innerHTML = icon("copy"); b.append(node("span", t(label))); }, 2000);
+    });
+  }
+  function field(box, label, type) {
+    const wrap = node("label", "", "ex-field"), input = node("input");
+    input.type = type; input.autocomplete = "off"; input.spellcheck = false;
+    wrap.append(node("span", t(label)), input);
+    box.append(wrap);
+    return input;
+  }
+  // Without a link, a message can still go to claude.ai/code with the project and the text filled in (documented link: code.claude.com/docs/en/web-quickstart, "Pre-fill sessions"). The draft
   // stays here until the owner clears it, because this page cannot see whether it was sent there.
   function handoffUrl(text) {
     const other = binding.base_ref && cap.default_branch && binding.base_ref !== cap.default_branch;
@@ -468,11 +585,12 @@
       entry.callback(entry.text, false);
     }
   }
-  function enqueue(text, hasContext, callback) {
+  function enqueue(text, refusal, callback) {
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
-    if (hasContext || waiting.has(sid())) { show(hasContext ? "context" : "waiting"); return true; }
+    if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
-    waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id});
+    status = "";  // The refusal note belongs to the earlier message.
+    waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id, stopping: run.stopping});
     $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
     render(); return true;
   }
@@ -482,23 +600,23 @@
     if (!entry) return;
     waiting.delete(id);
     const ok = id === sid() && entry.runId === run.run_id && binding.revision === entry.revision && binding.locked_at &&
-      ["completed","queued"].includes(run.status);
+      (["completed","queued"].includes(run.status) || entry.stopping && run.status === "canceled");
     render();
     entry.callback(entry.text, ok);
   }
-  function beforeSend(hasContext, running, text) {
+  function beforeSend(refusal, running, text) {
     if (editing || (loading && enabled && (active() || project()))) return false;
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
     if (pending || running) { show("running"); return false; }
-    failure = null;
+    failure = null; status = "";
     if (where() === "cloud" && /(?:\b[A-Z0-9_]*(?:token|secret|password|api_key|cookie|authorization)\s*[:=]|\b(?:sk-|ghp_|gho_|github_pat_|xai-|gsk_)[a-z0-9_-]{10,})/i.test(text)) {
       show("sensitive"); return false;
     }
-    if (where() === "cloud" && hasContext) { show("context"); return false; }
+    if (where() === "cloud" && refusal) { show(refusal); return false; }
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
         (where() === "cloud" ? cap.reason : !cap.local))) { render(); if (blocked()) dialog(); return false; }
-    if (!binding.locked_at && where() === "cloud" && handoff()) { handOff(text); return false; }
+    if (!binding.locked_at && where() === "cloud" && handoff()) { linkPanel(text); return false; }
     pending = true; render();
     return {...snapshot(), draftKey: draftKey()};
   }
@@ -532,7 +650,13 @@
     if (!locked()) return false;
     dialog(); return true;
   }
-  window.JavisExecution = { skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
+  // Stop was pressed. The chat shows the turn as over at once; the Cloud needs a moment to end it.
+  const stopping = () => active() && where() === "cloud" && inFlight() && !!run.stopping;
+  function stopped() {
+    if (!active() || where() !== "cloud" || !canStop || !inFlight()) return;
+    run.stopping = true; render();
+  }
+  window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
     unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, release,
     check: () => { failure = null; return check(); },  // The model changed, so the last failure no longer applies.
     beforeSend, claim, render, choose,

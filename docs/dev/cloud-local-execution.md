@@ -7,10 +7,10 @@ Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi
 | Kết nối | Trên cloud nghĩa là gì |
 | --- | --- |
 | Codex qua ChatGPT, `openai-oauth` | Bấm gửi là chạy. Javis gọi `codex exec --cloud`, câu trả lời hiện ngay trong chat, gửi tiếp vào cùng phiên. |
-| Claude Code đăng nhập Claude.ai, `anthropic-cli` | Bấm gửi thì Javis mở `claude.ai/code` với dự án và tin đã điền sẵn. Việc chạy và câu trả lời nằm bên Claude. |
+| Claude Code đăng nhập Claude.ai, `anthropic-cli` | Nối dự án với Claude một lần, sau đó bấm gửi là chạy. Mỗi chat một phiên, câu trả lời hiện ngay trong chat, gửi tiếp vào cùng phiên. |
 | Các kết nối còn lại | Chỉ chạy trên máy đang cài Javis. Model vẫn có thể gọi API từ xa. |
 
-Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Tin gửi lên cloud chỉ có chữ. Tệp đính kèm, thư mục máy và brain không đi theo. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
+Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Tin gửi lên cloud chỉ có chữ. Tệp đính kèm, thư mục máy và brain không đi theo. Tin bị giữ lại luôn ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
 
 ### Codex chạy thế nào
 
@@ -18,12 +18,27 @@ Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. 
 - CLI 0.179.0 lấy dự án từ `origin` của thư mục đang đứng và không có tùy chọn chọn nhánh. Javis tạo thư mục Git trống chỉ có `origin`, rồi ghi tên dự án, nhánh và commit vào đầu tin thứ nhất (`cloud_codex.opening`). Codex tự chuyển nhánh trong bản mã của nó.
 - Nếu Codex không mở được dự án hoặc nhánh, nó trả lời bằng mã cố định `JAVIS_NO_PROJECT` hoặc `JAVIS_NO_BRANCH`. Javis đổi thành câu dễ hiểu kèm nút sửa và trả lại quyền chọn nơi chạy. Đây là câu trả lời của model, không phải kiểm chứng của hãng.
 - Khi có sửa mã, Codex đẩy lên nhánh mới và ghi `JAVIS_BRANCH: <tên nhánh>` ở dòng cuối. Javis đối chiếu nhánh đó trên GitHub rồi hiện liên kết thay đổi và CI. Nhánh gốc không bị đẩy đè.
-- Chat chỉ được mở khóa khi chắc chắn Codex không làm gì: chưa có phiên nào, hãng báo lượt kết thúc trước khi làm, hoặc Codex từ chối vì không mở được dự án. CLI chết hay rớt mạng giữa chừng không chứng minh điều đó, nên chat giữ nguyên phiên với trạng thái `unknown` và gửi tiếp vào đúng phiên đó. Nhờ vậy một yêu cầu không chạy hai lần. Nếu chưa chắc phiên đã nhận tin đầu, Javis nhắc lại tên dự án và nhánh. Javis không tự gửi lại.
-- Nút Dừng dừng được cả lúc đang kiểm tra hoặc đợi tới lượt. Khi CLI đã chạy, Javis gửi tín hiệu ngắt để dừng lượt trên cloud (Linux và macOS). Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
+- Chat chỉ được mở khóa khi chắc chắn Codex không làm gì: chưa có phiên nào, hãng báo lượt kết thúc trước khi làm, hoặc Codex từ chối vì không mở được dự án. CLI chết hay rớt mạng giữa chừng không chứng minh điều đó, nên chat giữ nguyên phiên và gửi tiếp vào đúng phiên đó. Nhờ vậy một yêu cầu không chạy hai lần. Nếu chưa chắc phiên đã nhận tin đầu, Javis nhắc lại tên dự án và nhánh. Javis không tự gửi lại yêu cầu.
+- Rớt kết nối hoặc Javis khởi động lại giữa lượt thì việc trên cloud vẫn chạy, nhưng `codex exec` không nối lại được vào lượt đang chạy và không có lệnh đọc câu trả lời cũ. Nếu Codex đã xác nhận nhận tin, Javis chờ rồi hỏi lại đúng phiên đó bằng câu cố định `cloud_codex.RECOVER`: việc xong rồi thì chép lại câu trả lời, chưa xong thì không làm tiếp mà chỉ nói đã làm tới đâu, vì có thể chủ đã dừng lượt đó trên trang Codex lúc Javis mất kết nối. Trong lúc Codex còn bận, CLI từ chối câu hỏi và không tốn hạn mức. Câu hỏi được nhận thì là một lượt ngắn, tối đa 3 lần (`cloud_process.ASKS`). Lúc khởi động, `cloud_runner.resume` làm việc này cho các lượt dở trong 24 giờ gần nhất. Lượt bị dừng, ở Javis hay ngay trên trang Codex, thì không hỏi: CLI kết thúc với mã 1 mà không báo lỗi, nên không phải rớt kết nối.
+- Lúc chờ, khung chat vẽ các bước như mọi lượt khác: lệnh, tệp, từ khóa tìm kiếm và câu Codex tự kể. Không chuyển đầu ra của lệnh, phần suy luận, và mọi dòng đều qua bộ lọc khóa bí mật. Trang vừa mở lại lấy các bước đã lỡ từ `cloud_events`. Lượt dài xong thì báo chuông và điện thoại như chat thường (`main._cloud_turn_over`).
+- Nút Dừng dừng được cả lúc đang kiểm tra hoặc đợi tới lượt. Khi CLI đã chạy, Javis gửi tín hiệu ngắt để dừng lượt trên cloud (Linux và macOS). Dòng dưới ô nhập ghi đang dừng cho tới khi CLI xác nhận, tin gửi lúc đó được giữ lại rồi gửi ngay sau. CLI báo lỗi, hoặc quá 90 giây không xác nhận, thì Javis nói là chưa chắc đã dừng. Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
 
-### Vì sao Claude Code mở sang trang khác
+### Claude Code chạy thế nào
 
-CLI 2.1.355 chỉ cho mở phiên cloud từ terminal có người ngồi: `claude --cloud` báo `requires an interactive terminal` và không dùng chung với `--print`. Javis không giả terminal để lách. Cách hãng có tài liệu là liên kết điền sẵn `https://claude.ai/code?prompt=…&repositories=owner/repo` ([Pre-fill sessions](https://code.claude.com/docs/en/web-quickstart)). Liên kết không có chỗ cho nhánh, nên nhánh khác nhánh mặc định được ghi vào đầu tin. Tin quá dài thì Javis chép vào bộ nhớ tạm và chỉ điền sẵn dự án. Tin vẫn nằm trong ô nhập cho tới khi bấm **Xoá tin ở đây**, vì Javis không biết bên kia đã gửi hay chưa.
+CLI không cho script mở phiên cloud: `claude --cloud` báo `requires an interactive terminal` và không dùng chung với `--print`. Javis không giả terminal để lách. Hãng có hai đường chính thức, Javis dùng cả hai (`cloud_link.py`, `cloud_watch.py`):
+
+- **Tin đầu** đi qua [trigger API của tác vụ](https://code.claude.com/docs/en/routines) mà chủ tạo trên claude.ai. Mỗi dự án một tác vụ, một mã. Trigger mở phiên mới và trả về ID phiên. API không có khóa chống gửi trùng, nên khi mất phản hồi Javis báo chưa rõ và không tự gửi lại.
+- **Tin sau** đi vào đúng phiên đó bằng `claude -p --cloud <ID phiên>`, đăng nhập bằng gói Claude trên máy cài Javis. Lệnh này chỉ xếp tin vào phiên, không trả câu trả lời.
+- **Câu trả lời và việc đang làm** do phiên tự gọi về `POST /hooks/claude/event`, nhờ các hook trong `.claude/settings.json` của dự án. Javis không phải hỏi định kỳ. Mỗi lần gọi chỉ có tên công cụ, lệnh hoặc đường dẫn, và câu trả lời cuối lượt, không có nội dung tệp. Hook chỉ chạy trên cloud của Claude và khi có hai biến `JAVIS_CLOUD_URL`, `JAVIS_CLOUD_KEY`. Mỗi dự án một khóa, chỉ cho báo về các phiên Javis mở cho dự án đó. Bỏ nối thì khóa hết dùng được.
+- **Nút Dừng** đi ngược theo chính các lần gọi đó: Javis trả lời `"continue": false`, Claude dừng ở bước kế tiếp. Lệnh đang chạy dở thì chạy xong đã. Phiên vẫn còn, gửi tiếp được.
+- Claude Code đánh số từng lượt (`prompt_id`). Câu trả lời của một tin là của lượt mang đúng chữ của tin đó. Claude có thể gộp tin đang chờ vào lượt đang chạy, khi đó Javis chờ thêm 45 giây rồi lấy câu trả lời của lượt ấy. Các câu trả lời khác trong phiên, từ việc chạy nền báo về hoặc chủ tự gõ trên trang Claude, vẫn vào chat thành tin riêng.
+- Javis khởi động lại thì chờ tiếp các lượt dở trong 24 giờ. Hook gửi câu trả lời thử lại trong khoảng 3 phút. Quá 10 phút không có tin nào từ một phiên mới, hoặc 30 phút giữa chừng, thì Javis nói rõ và để lại liên kết sang phiên. Câu trả lời tới muộn vẫn vào đúng chat.
+- Phiên cloud nạp hook từ nhánh đang mở, nên trước khi mở phiên Javis kiểm tra nhánh đã chọn có tệp hook. Phiên có nhiều repo không nạp hook của repo.
+- Model, môi trường và quyền của phiên là của tác vụ bên Claude, không phải model đang chọn trong Javis.
+
+Cách nối, làm trong hộp **Nối dự án với Claude**: gộp PR thêm tệp hook, tạo tác vụ với lời dặn soạn sẵn (`cloud_link.PROMPT`) và trigger API, tạo môi trường cho phép gọi tên miền của Javis cùng hai biến trên, rồi dán Fire URL và mã. Javis cần có tên miền https mà internet gọi vào được. Mã của tác vụ được mã hóa trong SQLite.
+
+Chưa nối thì vẫn gửi được bằng liên kết điền sẵn `https://claude.ai/code?prompt=…&repositories=owner/repo` ([Pre-fill sessions](https://code.claude.com/docs/en/web-quickstart)). Việc chạy và câu trả lời khi đó nằm bên Claude. Liên kết không có chỗ cho nhánh, nên nhánh khác nhánh mặc định được ghi vào đầu tin. Tin quá dài thì Javis chép vào bộ nhớ tạm. Tin vẫn nằm trong ô nhập cho tới khi bấm **Xoá tin ở đây**, vì Javis không biết bên kia đã gửi hay chưa.
 
 Chat đã kết nối bằng bước thiết lập cũ (0.782.0 đến 0.786.x) và đã khóa vẫn gửi tiếp được qua `cloud_setup.py`. Chat mới không tạo thêm bản ghi loại này.
 
@@ -108,7 +123,7 @@ Cấu hình môi trường ở [Codex](https://chatgpt.com/codex/cloud/settings/
 
 ## Khôi phục và rollback
 
-Schema SQLite bổ sung `cloud_bindings`, `cloud_runs`, `cloud_events`, `cloud_recipes`, `cloud_claims` khi mở SessionStore. Bảng cuối giữ mã băm ID phiên Claude đã cấp kể cả khi xóa chat để chặn tái sử dụng. Không chuyển đổi hàng loạt các phiên cũ. Khi khởi động lại, lượt đang xử lý chuyển sang `unknown`. Với Cloud, kiểm tra trực tiếp ở nhà cung cấp. Không tự gửi lại khi thiếu ID, cần xác nhận hoặc kết quả chưa rõ. Nếu cần tiếp tục sau khi kiểm tra kết quả chưa rõ, mở phiên mới. Xóa lịch sử trên Javis không hủy tác vụ bên nhà cung cấp. Dữ liệu sự kiện giới hạn 256 mỗi lượt, dashboard đồng bộ tối đa 64 sự kiện gần nhất và tải tin cuối qua luồng lịch sử hiện có.
+Schema SQLite bổ sung `cloud_bindings`, `cloud_runs`, `cloud_events`, `cloud_recipes`, `cloud_claims`, `cloud_links` khi mở SessionStore. `cloud_claims` giữ mã băm ID phiên Claude đã cấp kể cả khi xóa chat để chặn tái sử dụng. Không chuyển đổi hàng loạt các phiên cũ. Khi khởi động lại, lượt Codex và Claude đã được nhận thì lấy tiếp kết quả (hai mục ở trên), các lượt đang xử lý khác chuyển sang `unknown`. Với Cloud, kiểm tra trực tiếp ở nhà cung cấp. Không tự gửi lại khi thiếu ID, cần xác nhận hoặc kết quả chưa rõ. Nếu cần tiếp tục sau khi kiểm tra kết quả chưa rõ, mở phiên mới. Xóa lịch sử trên Javis không hủy tác vụ bên nhà cung cấp. Dữ liệu sự kiện giới hạn 256 mỗi lượt, dashboard đồng bộ tối đa 64 sự kiện gần nhất và tải tin cuối qua luồng lịch sử hiện có.
 
 Để dừng mở phiên mới, tắt picker và các cờ adapter, Gate rồi khởi động lại sau khi đối chiếu lượt đang chạy. Giữ SQLite, thư mục hồ sơ và bản mã có hỗ trợ khóa để đọc lịch sử. Chat Local cũ và phiên Local đã khóa vẫn dùng được. Tắt cờ không hủy tác vụ ở nhà cung cấp. Nếu phải quay về bản mã trước tính năng, dùng bản sao lưu nhất quán trước thử nghiệm ở môi trường cô lập. Bản cũ không hiểu khóa Cloud.
 

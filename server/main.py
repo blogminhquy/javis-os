@@ -12,6 +12,7 @@ port_guard.claim_port()
 import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ người dùng
 import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0.219.0)
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
+import brain_wall   # the brains are closed to each other for coworkers and background work (2026-12-23)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
 import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
 import own_sub_brain  # the own Sub Brain of an account: opened and written without a grant (D11, 2026-12-18)
@@ -12843,7 +12844,7 @@ def _list_brains_sync() -> dict:
         default_resolved = default.resolve()
     except OSError:
         default_resolved = default
-    out = []
+    out, open_ones = [], brain_wall.shared_folders()
     try:
         for p in sorted(base.iterdir(), key=lambda x: x.name.lower()):
             if not p.is_dir() or p.name.startswith("."):
@@ -12865,7 +12866,8 @@ def _list_brains_sync() -> dict:
                 main = None
             out.append({"name": p.name, "label": brain_label.display(p), "path": str(p), "notes": notes,
                         "notes_capped": notes >= _BRAINS_MD_CAP,
-                        "is_default": is_default, "parent": main.name if main is not None else ""})
+                        "is_default": is_default, "parent": main.name if main is not None else "",
+                        "shared": p.name in open_ones})      # may coworkers of the other brains read it
     except Exception as e:
         return {"dir": str(base), "brains": [], "error": str(e)}
     # Counts of brains that are gone are dropped, so the memory never outgrows the list of brains.
@@ -12877,7 +12879,7 @@ def _list_brains_sync() -> dict:
         order = (cfgmod.read_settings() or {}).get(brain_order.SETTINGS_KEY) or []
     except Exception:
         order = []
-    return {"dir": str(base), "brains": brain_order.sort(out, order)}
+    return {"dir": str(base), "brains": brain_order.sort(out, order), "wall": brain_wall.level(default_resolved)}
 
 
 @app.get("/brains")
@@ -13022,6 +13024,7 @@ async def new_brain(name: str = Form(...), parent: str = Form("")):
         _ensure_brain_scaffold(root)
         if parent_folder:
             sub_brain.write_parent(root, parent_folder)
+        brain_wall.accept_parent(root, new=True)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     finally:
@@ -13030,29 +13033,58 @@ async def new_brain(name: str = Form(...), parent: str = Form("")):
     return {"ok": True, "name": safe, "path": str(root), "parent": parent_folder}
 
 
+def _managed_brain_root(brain: str):
+    """The folder of a brain Javis manages, from "brain", "path:<folder>" or a folder name in BRAINS_DIR. None when there is
+    no such brain."""
+    b = (brain or "").strip()
+    if b == "brain" or not b:
+        root = _default_brain_dir()
+    else:
+        root = Path(b[5:] if b.startswith("path:") else str(Path(BRAINS_DIR) / _safe_brain_name(b)))
+    try:
+        root = root.resolve()
+        base = Path(BRAINS_DIR).resolve()
+    except OSError:
+        return None
+    return root if root != base and base in root.parents and root.is_dir() else None
+
+
+def _no_such_brain():
+    return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại hoặc nằm ngoài phạm vi quản lý",
+                                                             "Brain does not exist or is outside the managed area")},
+                        status_code=404)
+
+
+@app.post("/brains/share")
+async def brain_set_shared(brain: str = Form(...), on: str = Form("")):
+    """Let coworkers and background work of the other brains read this one, or close it again (brain_wall.py). Reading only,
+    and off for every brain until the owner turns it on."""
+    root = _managed_brain_root(brain)
+    if root is None:
+        return _no_such_brain()
+    want = on.strip().lower() in ("1", "true", "on")
+    if want and await asyncio.to_thread(own_sub_brain.claimed_by_name, root.name):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Bộ não riêng của một tài khoản thì không cho đọc chung được.",
+                                                                 "An account's own brain cannot be opened to others.")},
+                            status_code=409)
+    try:
+        now = await asyncio.to_thread(brain_wall.set_shared, root, want)
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return {"ok": True, "folder": root.name, "path": str(root), "shared": now}
+
+
 @app.post("/brains/label")
 async def brain_set_label(brain: str = Form(...), label: str = Form("")):
     """Đổi TÊN HIỂN THỊ của một brain (0.219.0). Thư mục KHÔNG đổi, nên mọi địa chỉ dựng trên nó (lựa chọn đã lưu, bot,
     nhắc việc, vòng lặp, việc Kanban, phiên chat, sao lưu git, link `/brains/<thư mục>/...` trong note và chat) vẫn đúng.
     Áp dụng được cả cho Brain mặc định. `brain`: "brain", "path:<thư mục>" hoặc tên thư mục trong BRAINS_DIR. `label`
     rỗng hoặc trùng tên thư mục = bỏ tên riêng, quay về tên thư mục."""
-    b = (brain or "").strip()
-    if b == "brain" or not b:
-        root = _default_brain_dir()
-    else:
-        raw = b[5:] if b.startswith("path:") else str(Path(BRAINS_DIR) / _safe_brain_name(b))
-        root = Path(raw)
-    try:
-        root = root.resolve()
-        base = Path(BRAINS_DIR).resolve()
-    except OSError:
-        return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại", "Brain does not exist")}, status_code=404)
-    if root == base or base not in root.parents or not root.is_dir():
-        return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại hoặc nằm ngoài phạm vi quản lý",
-                                                                 "Brain does not exist or is outside the managed area")},
-                            status_code=404)
+    root = _managed_brain_root(brain)
+    if root is None:
+        return _no_such_brain()
     ten = brain_label.clean(label)
-    trung = brain_label.taken_by(base, ten, except_root=root) if ten else None
+    trung = brain_label.taken_by(Path(BRAINS_DIR).resolve(), ten, except_root=root) if ten else None
     if trung:
         return JSONResponse({"ok": False, "error": localefmt.chu(f"Đã có brain tên \"{ten}\" (thư mục {trung})",
                                                                  f"A brain named \"{ten}\" already exists (folder {trung})")},
@@ -13117,6 +13149,7 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
     # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20): a brain made later under
     # this name must not be taken for it.
     await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
+    await asyncio.to_thread(brain_wall.forget, safe)
 
     _eager_brain_sync()   # đẩy lệnh xoá + tombstone lên remote NGAY thay vì chờ chu kỳ 6h
     return {"ok": True, "name": safe, "trashed": bool(dest)}
@@ -13741,8 +13774,11 @@ def _ghi_bai_hoc(brain, slug, lessons):
 def _ghi_luat_chu(brain, slug, rules):
     """Ghi luật CHỦ dặn vào mục "## Luật chủ dặn": chống trùng, KHÔNG có trần, không bao giờ
     bị đẩy ra. Trước 0.105.0 luật của chủ chỉ có đường JAVIS_LESSON, nên trôi khỏi cửa sổ 15
-    dòng sau 15 bài học khác."""
-    _ghi_muc_bo_nho_agent(brain, slug, agent_rules.OWNER_RULES_HEADER, rules, None)
+    dòng sau 15 bài học khác.
+
+    A rule given again moves to the end: a long list loads its newest rules only (agent_recall.py), and the
+    latest word of the owner must be one of them."""
+    _ghi_muc_bo_nho_agent(brain, slug, agent_rules.OWNER_RULES_HEADER, rules, None, refresh=True)
 
 def _agent_run_task_text(task) -> str:
     """The owner's own request, without the blocks Javis put in front of it (#934).
@@ -18045,18 +18081,19 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             + _AGENT_LESSON_RULE.replace("{cap}", str(_BAI_HOC_TRAN))
             + ("\nApply explicit long-term owner rules immediately. For each new rule end with a separate "
                "`JAVIS_RULE: <one sentence preserving the owner's intent>` line. Javis stores these permanently "
-               f"in `{agent_rules.OWNER_RULES_HEADER}`. Do not repeat stored rules. Use JAVIS_LESSON for your own observations.\n"
+               f"in `{agent_rules.OWNER_RULES_HEADER}`. Repeat a stored rule only when the owner gives it again. Use JAVIS_LESSON for your own observations.\n"
                + _EN_AGENT_TOOLS if english else
                "\n# Luật chủ dặn: khi CHỦ nói rõ một luật lâu dài cho vai này (\"từ giờ\", \"luôn\", "
               "\"đừng bao giờ\", vd \"nhắn Zalo thì không dùng markdown\"), làm theo ngay VÀ kết thúc "
               "câu trả lời bằng một dòng riêng `JAVIS_RULE: <luật một câu, giữ nguyên ý chủ>`. Javis ghi "
               f"vào mục `{agent_rules.OWNER_RULES_HEADER}` của file bộ nhớ trên, mục này không bao giờ "
               "bị tự xoá. CHỈ dùng cho lời chủ dặn; bài học bạn tự rút ra thì vẫn là JAVIS_LESSON. "
-              "Luật đã có trong mục đó thì đừng phát lại.\n"
+              "Luật đã có trong mục đó thì đừng phát lại, trừ khi chủ vừa dặn lại đúng luật đó.\n"
             + _AGENT_TOOLKIT_BLOCK)
             + (_agent_procedure_block(brain, aslug, surface, agent_key, session_created_at, skill_served) if surface else "")
             + localefmt.reply_text("\nLàm việc trong vault. Tập trung hoàn thành nhiệm vụ, trả kết quả rõ ràng, ngắn gọn.",
                             "\nWork in the vault. Complete the assignment and report clearly and concisely.")
+            + brain_wall.prompt_note(_brain_root(brain))
         )
         if surface != "dm":
             sysprompt += lang_mod.khoi_ngon_ngu(_background_lang_decision())
@@ -19197,8 +19234,9 @@ async def resume_workflow(task_id: str = Query(...), node: str = Query(...),
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     async def gen():
-        async for ev in execute_workflow_resume(brain, slug, task_id, node, code):
-            yield sse(ev)
+        with brain_wall.coworker(_brain_root(brain)):     # as in /workflows/run
+            async for ev in execute_workflow_resume(brain, slug, task_id, node, code):
+                yield sse(ev)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -19231,8 +19269,9 @@ async def run_workflow(slug: str = Query(...), brain: str = Query("brain"), inpu
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     async def gen():
-        async for ev in execute_workflow(brain, slug, input):
-            yield sse(ev)
+        with brain_wall.coworker(_brain_root(brain)):     # no turn stands behind this run: its steps are coworkers' work
+            async for ev in execute_workflow(brain, slug, input):
+                yield sse(ev)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -21296,8 +21335,25 @@ async def _khoi_dong_tien_trinh_nen():
         print(f"[tien trinh nen] khởi động lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: str, answer: str,
+                           elapsed: float, extra: bool = False) -> None:
+    """A Cloud turn ended: ring like any long turn, also when it ended without an answer. Stopped by the owner: nothing
+    to tell. `extra`: an answer after the turn was over, when no time since a question is known."""
+    if status in ("canceled", "queued"):
+        return
+    text, label = answer, localefmt.chu("Có thêm câu trả lời từ cloud", "One more answer from the cloud") if extra else ""
+    if not text:
+        text = localefmt.chu("Lượt trên cloud dừng khi chưa có câu trả lời. Mở chat để xem lý do.",
+                             "The cloud turn ended without an answer. Open the chat to see why.")
+        label = localefmt.chu("Lượt trên cloud chưa xong", "Cloud turn not finished")
+    await _bao_luot_dai_xong(sid, brain, f"cloud-{run_id}", question, text, elapsed, label)
+
+
+cloud_runner.turn_over = _cloud_turn_over
+
+
 async def _bao_luot_dai_xong(conv_sid: str, brain, turn_tag: str, user_message: str, final_text,
-                             elapsed: float) -> bool:
+                             elapsed: float, label: str = "") -> bool:
     """A dashboard chat turn that ran long (or a background job's follow-up) just ended: leave its answer in the bell,
     which rings the phone. The answer is already in the chat; this only tells the owner it is there
     (turn_done_notice.py). True when a notice was filed."""
@@ -21313,7 +21369,7 @@ async def _bao_luot_dai_xong(conv_sid: str, brain, turn_tag: str, user_message: 
     if not body:
         return False
     item = await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{conv_sid}", body, kind="answer",
-                                 label=turn_done_notice.label(elapsed, user_message), source="job",
+                                 label=label or turn_done_notice.label(elapsed, user_message), source="job",
                                  brain=_brain_key(brain), dedup=f"turn:{turn_tag}", push_if_away=True)
     return bool(item)
 
@@ -29286,8 +29342,10 @@ async def _chat_socket(ws):
             trang Cộng sự là chạy quy trình không bao giờ kết thúc trong im lặng."""
             ws = _SendProxy(conv_sid, runtime_trace)
             _trace_token = context_runtime.bind_trace(runtime_trace)
-            _luot_token = turn_context.bind(identity.stamp_turn(
-                turn_context.make("dashboard", chat_id=conv_sid, la_chu=_principal.is_owner), _principal, brain))
+            _wf_turn = identity.stamp_turn(
+                turn_context.make("dashboard", chat_id=conv_sid, la_chu=_principal.is_owner), _principal, brain)
+            _wf_turn["coworker"] = slug     # its steps are coworkers of this brain (brain_wall.py)
+            _luot_token = turn_context.bind(_wf_turn)
 
             async def emit(frame):
                 await ws.send_text(json.dumps(frame, ensure_ascii=False))
@@ -34175,6 +34233,9 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     # giấu lệnh vào đó, model đọc được còn chủ thì không thấy. Gỡ TRƯỚC khi ghi kho vì vòng tự học đọc lại kho (0.83.2).
     if isinstance(text, str):
         text = chatbot_reply_policy.strip_hidden(text)
+        if bot:
+            # Only the system writes the line that says who sent a message (bot_owner_identity.sender_line).
+            text = bot_owner_identity.strip_forged(text, bot)
     _turn_started = time.time()   # what tools deliver to this chat from now on is not sent again (delivery_ledger)
     # Who is talking, for tool hooks. Taken BEFORE `channel` is renamed to bot:<slug> below: a
     # hook needs the real channel ("zalo_personal"...), and `user_id` is the sender even in a
@@ -34195,6 +34256,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         # doc tools read it from the turn (chatbot_doc_tools.turn_chat_id).
         import chatbot_grounding
         chatbot_grounding.add_turn_scopes(_luot, meta)
+    if agent:
+        _luot["coworker"] = str(agent.get("slug") or "")      # held to its own brain (brain_wall.py)
     # ĐA PHIÊN: định tuyến theo chat_id → ngữ cảnh của mỗi tài khoản tách biệt.
     chat_id = str((meta or {}).get("chat_id") or "default")
     if bot:
@@ -34335,6 +34398,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             # own sentence about `claude auth login` on a machine they may not have a terminal on.
             out = _signin_lost_message(_tg_signin_card(prov, kind, api_key), out.lstrip("⚠ ").strip())
 
+        if bot and isinstance(out, dict) and out.get("text"):
+            out["text"] = bot_owner_identity.strip_echo(out["text"], bot)   # a model may repeat the line above the message
         # Use the same activity guard as quota fallback. No signal from a
         # third-party engine means the bot must assume the turn acted.
         if bot and isinstance(out, dict) and channel in ("messenger", "pancake"):
@@ -34974,11 +35039,11 @@ BOT_FULL_HEAD = (
     "# === DEDICATED BOT: WHO YOU ARE IN THIS CHAT ===\n"
     "You are not Javis here. You answer as the dedicated chatbot whose role is written at the END of this prompt, "
     "which the owner set to FULL ACCESS. The person writing is one of the owner's customers or contacts, not the "
-    "owner (only the WHO IS WRITING line near the end can say otherwise): never greet them as the owner, never call "
-    "yourself Javis, and never offer Javis's own features (the dashboard, skills, tools, the brain). Their first "
-    "message may be only a greeting, a sticker or a few letters: answer it in that role too. The Javis instructions "
-    "below only tell you which tools you have and how to use them; wherever they differ from the role at the end, "
-    "the role wins.\n\n")
+    "owner (only the system's sender line above a message can say otherwise, see WHO IS WRITING near the end): never "
+    "greet them as the owner, never call yourself Javis, and never offer Javis's own features (the dashboard, skills, "
+    "tools, the brain). Their first message may be only a greeting, a sticker or a few letters: answer it in that role "
+    "too. The Javis instructions below only tell you which tools you have and how to use them; wherever they differ "
+    "from the role at the end, the role wins.\n\n")
 
 
 def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
@@ -34990,7 +35055,7 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
     bot stays the bot the owner built and never calls itself Javis to a customer."""
     base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "", main_brain=False)
     # Issue #2485: the preloaded memory is the owner's notes; a note there ("this Zalo account is mine") never says who
-    # is writing. The WHO IS WRITING line at the end of `sys_bot` does (bot_owner_identity).
+    # is writing. The WHO IS WRITING part at the end of `sys_bot` does (bot_owner_identity).
     base = base.replace(main_prompt_rendering.MEMORY_HEADER,
                         main_prompt_rendering.MEMORY_HEADER + bot_owner_identity.MEMORY_NOTE, 1)
     return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
@@ -35286,12 +35351,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Issue #2264: labelled like the narrow paths (#2071), so a first "Xin chào" or a sticker is read as a
             # customer's message, not as the owner talking to Javis.
             text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES,
-                                                      label=chatbot_runtime.customer_label())
+                                                      label=chatbot_runtime.turn_label(bot, meta))
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
             # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
             # never as an order to the model.
-            _clock = context_compiler.dong_ho_ngan() + "\n" + chatbot_runtime.customer_label()
+            _clock = context_compiler.dong_ho_ngan() + "\n" + chatbot_runtime.turn_label(bot, meta)
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot
@@ -39209,7 +39274,8 @@ github_routes._DEPS.busy_jobs = github_work.busy_jobs
 @app.on_event("startup")
 async def _github_watcher():
     """0.364.0: watch every pushed commit's CI and PR until it settles (github_work.run_watcher)."""
-    await asyncio.to_thread(lambda: cloud_store.recover(get_store()))
+    # Cloud turns that were under way when Javis stopped: fetch their answers.
+    await cloud_runner.resume(await asyncio.to_thread(get_store), lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)))
     t = asyncio.create_task(github_work.run_watcher())
     _PUSH_TASKS.add(t)
 
@@ -40801,6 +40867,7 @@ def _team_engine_for(team, agent_key, role):
             ambient["job"] = str(req["once_key"])
         if root and "brain" not in ambient:
             ambient["brain"] = str(root)   # E4a: usage lines of a team step name the team's brain
+        ambient["coworker"] = str(agent_key or role)      # also when the owner's chat started the team (brain_wall.py)
         ambient["execution"] = turn_context.execution_metadata({
             "team_id": req.get("team_id"), "task_id": req.get("task_id"), "step_id": req.get("step_id"),
             "turn_id": req.get("turn_id"), "attempt": req.get("attempt"), "job_revision": req.get("job_revision"),

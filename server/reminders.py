@@ -1360,6 +1360,10 @@ class RemindersFeature:
             argv = [str(rp)]   # file thực thi có shebang (đã kiểm tra os.X_OK lúc tạo)
         env = dict(os.environ)
         env["JAVIS_BRAIN_ROOT"] = str(self.deps.brain_root(brain))
+        import brain_wall                # a script of one brain is that brain's work, whoever scheduled it
+        root = str(self.deps.brain_root(brain))
+        with brain_wall.coworker(root):
+            argv = await asyncio.to_thread(brain_wall.command, argv, root, root)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, cwd=self.deps.brain_root(brain), env=env,

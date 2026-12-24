@@ -8,6 +8,56 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.792.3] - 2026-12-24
+### Fixed
+- **Assistants with many rules now follow your newest ones.** When the list grew too long, only the oldest rules were loaded, so a correction you had just given could have no effect. Voice calls with an assistant are fixed too. Say an old rule again and it becomes the newest one.
+- **Older rules are easier to find again.** Each message brings along up to 12 older rules on its topic, and when two rules disagree the newer one wins.
+- **Rules needed on every turn:** put them in a section at the top of the assistant's memory whose name ends with `(always)`.
+
+## [0.792.2] - 2026-12-24
+### Fixed
+- **A full-access bot recognizes its owner on every message in a group.** A bot on Claude Code or Antigravity used to keep the sender label of the first message, so a person set as bot owner could still be treated as a stranger.
+### Improved
+- **In a group, the bot sees the name and ID of the person it is answering,** so rules written by ID in the Agent file work. Applies to Zalo, Telegram, Slack, Discord and Lark.
+
+## [0.792.1] - 2026-12-24
+### Fixed
+- **Coworkers with a long guide no longer stop midway on Claude Code.** Javis used to give every chat the same amount of room, so a coworker with a long guide and memory was almost full before it started, then stopped with "Autocompact is thrashing". A long guide now gets room of its own, and an ordinary chat stays as it was to save quota.
+- **A run that fills up carries on, and no work is lost.** When a request reads too much data, Javis makes more room and goes on from where it stopped, and the steps already done do not run again. Javis stops only when the model really has no more room, and says so in plain words.
+
+## [0.792.0] - 2026-12-24
+### Added
+- **Claude Code runs in the cloud right inside a Javis chat.** Link a project to Claude once, then send and get the answers in place, on your Claude plan.
+- **Each chat keeps one Claude session.** Later messages go into the same session, so Claude remembers what it did.
+- **See what Claude is doing.** The chat shows the command, the open file and the minutes, with a link to view it on Claude. A notice comes when a long turn ends.
+- **Stop works for Claude in the cloud.** Claude stops after the current command, and the session stays for your next message.
+### Improved
+- **Without a link you can still use the Claude page.** Send asks whether to link the project or to send on the Claude page this time.
+
+## [0.791.0] - 2026-12-24
+### Added
+- **A switch that opens a brain to the others.** Click the brain's name at the top, press the pencil, then tick **Let coworkers of other brains read this one**. Elsewhere can read it, never change it.
+### Security
+- **Coworkers of one brain no longer read another.** A coworker running on Claude Code, Codex, Grok Build or Antigravity could read, search and change the files of every brain on the machine. Coworkers, workflows, Teams, chatbots and background work now use their own brain only. You, chatting with Javis directly, still read every brain.
+- **On Windows, macOS and Linux installed directly, Codex, Grok Build and Antigravity are only told, not stopped.** The brain picker says so when your machine is one of these. With Docker on Linux the operating system itself refuses.
+- **Work that reads another brain on purpose needs that switch.** After the update it is refused until you tick the box on the brain to open.
+- **The guard on secret files works again in Claude Code chats.** It was skipped when Javis kept Claude Code running for a faster answer.
+
+## [0.790.0] - 2026-12-23
+### Added
+- **A dropped connection or a restart of Javis no longer loses a Codex cloud result.** The work goes on in the cloud, and Javis brings the answer into the same chat when Codex is done.
+- **A notice when a long Codex cloud turn ends.** Like any other chat and by your bell settings, also when the turn ended early.
+### Improved
+- **See what Codex is doing while you wait.** The chat shows the command it runs, the file it edits and what Codex says along the way. The steps and the minutes are still there after you reopen the app.
+- **Stop on a cloud chat shows that it is stopping.** A message you send meanwhile waits and goes out as soon as it has stopped, instead of coming back to the box.
+- **A chat that has to wait says so.** With 6 chats running in the cloud, the next one shows that it is waiting for its turn.
+
+## [0.789.2] - 2026-12-23
+### Fixed
+- **Sending to the cloud no longer reports an attachment that is not there.** With a live call voice chosen in Settings, typed messages were blocked too, with no call and no file. They now go through. When a message is held back, Javis names the real reason: a file, a voice call, or a command that only runs locally.
+### Improved
+- **Clearer notes when Claude Code runs in the cloud.** Before you send, Javis says that the work runs on the Claude page and that you press send there too.
+
 ## [0.789.1] - 2026-12-23
 ### Security
 - **On Claude Code, Grok Build and Antigravity, Read-only and Auto jobs keep to their scope.** They work on files in Javis's brains, in the folder the job works in and on files you sent in a chat; jobs that were given a shell, and Grok Build or Antigravity jobs in a folder of their own, are as before. For a file elsewhere, copy it into a brain or set the job to Full access. Full access is unchanged.

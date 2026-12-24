@@ -1628,6 +1628,8 @@ class GrokCLI:
         """
         tep = xoa_tep
         chan["args"] = _cat_args(args)
+        import brain_wall
+        args = brain_wall.command(args, self.cwd)   # a coworker's Grok does not reach the other brains
         loop = asyncio.get_running_loop()
         hang: asyncio.Queue = asyncio.Queue()
         HET = object()

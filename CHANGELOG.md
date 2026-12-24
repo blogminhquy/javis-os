@@ -6,6 +6,56 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.792.3] - 2026-12-24
+### Sửa lỗi
+- **Trợ lý nhiều luật nay làm theo lời dặn mới nhất.** Trước đây khi danh sách luật quá dài, trợ lý chỉ được nạp những luật cũ nhất, nên lời bạn vừa sửa có thể không có tác dụng. Cuộc gọi thoại với trợ lý cũng vậy. Nhắc lại một luật cũ thì nó thành luật mới nhất.
+- **Luật cũ hơn dễ tìm lại hơn.** Mỗi tin nhắn kéo theo tối đa 12 luật cũ đúng chủ đề, và khi hai luật trái nhau thì luật mới thắng.
+- **Luật phải có trong mọi lượt:** để vào một mục đầu bộ nhớ của trợ lý, tên mục kết thúc bằng `(luôn nạp)`.
+
+## [0.792.2] - 2026-12-24
+### Sửa lỗi
+- **Bot Toàn quyền nhận đúng chủ ở từng tin trong nhóm.** Trước đây bot chạy Claude Code hoặc Antigravity giữ nhãn người gửi của tin đầu tiên, nên người đã đặt làm Chủ bot vẫn có thể bị coi là người lạ.
+### Cải thiện
+- **Trong nhóm, bot thấy tên và ID người gửi của tin đang trả lời,** nên quy định ghi theo ID trong file Agent có tác dụng. Áp dụng cho Zalo, Telegram, Slack, Discord và Lark.
+
+## [0.792.1] - 2026-12-24
+### Sửa lỗi
+- **Cộng sự có tài liệu dài không còn dừng giữa chừng trên Claude Code.** Trước đây Javis cho mọi cuộc chat cùng một mức chứa, nên cộng sự có phần hướng dẫn và bộ nhớ dài gần như hết chỗ trước khi bắt đầu, rồi dừng với dòng tiếng Anh "Autocompact is thrashing". Nay phần hướng dẫn dài được cộng thêm chỗ riêng, còn cuộc chat thường vẫn như cũ để tiết kiệm hạn mức.
+- **Đầy giữa chừng thì làm tiếp, không mất việc.** Khi một việc đọc quá nhiều dữ liệu, Javis nới chỗ và làm tiếp đúng chỗ đang dở, các bước đã xong không chạy lại. Chỉ khi mô hình thật sự hết chỗ Javis mới dừng, và nói bằng câu dễ hiểu.
+
+## [0.792.0] - 2026-12-24
+### Thêm mới
+- **Claude Code chạy trên cloud ngay trong chat của Javis.** Nối dự án với Claude một lần, sau đó gửi và nhận câu trả lời tại chỗ, dùng gói Claude của bạn.
+- **Mỗi chat giữ một phiên Claude.** Tin sau đi vào đúng phiên cũ, Claude nhớ những gì đã làm.
+- **Thấy Claude đang làm gì.** Khung chat hiện lệnh, tệp đang mở và số phút, kèm nút xem bên Claude. Lượt dài xong thì có thông báo.
+- **Nút Dừng dùng được với Claude trên cloud.** Claude dừng sau lệnh đang chạy, phiên vẫn còn để nhắn tiếp.
+### Cải thiện
+- **Chưa nối vẫn gửi được bằng trang Claude.** Bấm gửi thì Javis hỏi nối dự án hay gửi bằng trang Claude lần này.
+
+## [0.791.0] - 2026-12-24
+### Thêm mới
+- **Nút cho đọc chung một bộ não.** Bấm tên bộ não ở góc trên, bấm cây bút, rồi tích **Cho cộng sự ở bộ não khác đọc**. Nơi khác chỉ đọc được, không sửa được.
+### Bảo mật
+- **Cộng sự ở bộ não này không còn đọc được bộ não kia.** Trước đây cộng sự chạy bằng Claude Code, Codex, Grok Build hoặc Antigravity đọc, tìm và sửa được tệp của mọi bộ não trên máy. Giờ cộng sự, quy trình, Nhóm, chatbot và việc chạy nền chỉ dùng được bộ não của mình. Bạn chat trực tiếp với Javis thì vẫn đọc được mọi bộ não.
+- **Windows, macOS và Linux cài thẳng: Codex, Grok Build, Antigravity mới chỉ được dặn, chưa bị chặn hẳn.** Bảng chọn bộ não ghi rõ khi máy của bạn thuộc loại này. Chạy bằng Docker trên Linux thì hệ điều hành chặn thật.
+- **Việc nào đang cố ý đọc bộ não khác thì cần bật cho đọc chung.** Sau khi cập nhật, việc đó sẽ bị từ chối cho tới khi bạn tích ô ở bộ não cần mở.
+- **Lớp chặn tệp bí mật chạy lại trong khung chat Claude Code.** Lớp này bị bỏ qua khi Javis giữ sẵn Claude Code để trả lời nhanh.
+
+## [0.790.0] - 2026-12-23
+### Thêm mới
+- **Rớt mạng hay Javis khởi động lại vẫn nhận được kết quả Codex trên cloud.** Việc vẫn chạy trên cloud, Javis tự lấy câu trả lời về đúng chat khi Codex làm xong.
+- **Lượt Codex dài trên cloud xong thì có thông báo.** Giống chat thường và theo cài đặt chuông của bạn, kể cả khi lượt dừng giữa chừng.
+### Cải thiện
+- **Lúc chờ thấy rõ Codex đang làm gì.** Khung chat hiện lệnh đang chạy, tệp đang sửa và câu Codex tự kể. Mở lại app vẫn còn các bước và số phút đã chạy.
+- **Bấm Dừng trên cloud thì thấy đang dừng.** Tin bạn gửi lúc đó được giữ lại và đi ngay khi dừng xong, không còn bị trả về ô nhập.
+- **Chat phải đợi tới lượt sẽ nói rõ.** Khi đã có 6 chat chạy trên cloud, chat tiếp theo ghi là đang đợi.
+
+## [0.789.2] - 2026-12-23
+### Sửa lỗi
+- **Gửi tin lên cloud không còn bị báo nhầm là có tệp đính kèm.** Trước đây ai chọn giọng gọi trực tiếp trong cài đặt thì tin gõ tay cũng bị chặn, dù không gọi và không có tệp. Nay tin đi bình thường. Khi tin bị giữ lại, Javis ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy.
+### Cải thiện
+- **Lời nhắc khi chạy Claude Code trên cloud dễ hiểu hơn.** Trước khi gửi, Javis nói rõ việc sẽ chạy ở trang Claude và cần bấm gửi thêm ở trang đó.
+
 ## [0.789.1] - 2026-12-23
 ### Bảo mật
 - **Trên Claude Code, Grok Build và Antigravity, việc ở mức Chỉ đọc và Tự làm giữ đúng phạm vi.** Chúng làm việc với file trong các bộ não của Javis, thư mục làm việc của việc đó và file bạn gửi trong chat; việc được giao lệnh máy, hay việc của Grok Build và Antigravity trong thư mục riêng, thì như cũ. Cần file ở chỗ khác thì chép vào bộ não, hoặc đặt việc ở mức Toàn quyền. Mức Toàn quyền giữ nguyên.

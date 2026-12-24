@@ -513,6 +513,29 @@ nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolv
   vòng lặp do tài khoản tạo ghi tài khoản và chạy đóng dấu nó (C7), còn nhắc lịch và vòng lặp không ghi tài khoản vẫn
   là của chủ; `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
 
+## Các bộ não kín với nhau (từ 2026-12-23)
+
+Chủ repo chốt 2026-12-23: mặc định việc của một brain không đọc được brain khác; muốn dùng chung thì chủ tự bật trên
+brain cần mở, và chỉ được đọc. Luật và cách chặn nằm ở `server/brain_wall.py`.
+
+- **Ai bị giữ** (`brain_wall.walled`): lượt mang `assistant`, `coworker` hoặc `bot_id`, và các kênh việc nền
+  (`background`, `reminder`, `kanban`, `loop`, `team`, `pulse`, `scout`). Lượt của chủ với Javis Core thì không. Tài khoản
+  không phải chủ có luật riêng, chặt hơn. Thêm một đường chạy cộng sự mới mà lượt mang kênh của chủ thì đặt khoá
+  `coworker` vào lượt trước khi `turn_context.bind`; không có lượt nào thì bọc bằng `brain_wall.coworker(root)`.
+- **Thêm chỗ mở tiến trình engine hay chạy lệnh máy:** argv phải đi qua `brain_wall.command(...)`, gọi ở chỗ còn biết
+  lượt (không gọi trong luồng đọc), và phải vào vân tay của tiến trình giữ sẵn. `test_brain_wall.py` đếm từng chỗ.
+- **Hai lớp.** Lớp 1 đọc đường dẫn và chữ của lệnh, chạy trên mọi máy, chỉ là dây báo. Lớp 2 là Landlock của kernel
+  (`brain_wall_exec.py`), mới là tường thật, và chỉ bật khi không thư mục nào engine cần tạo file nằm trên đường tới
+  brain bị đóng. Đừng coi lớp 1 là đủ, cũng đừng từ chối cả engine khi thiếu lớp 2.
+- **Kho gom nội dung mọi brain** cũng đóng: mọi file `.db`, `.sqlite3` nằm thẳng trong thư mục trạng thái, cộng các tên trong
+  `_STORES` (bản git, thùng rác brain...). Thêm kho kiểu khác thì khai vào `_STORES`. Thứ engine phải đọc hay ghi thì để
+  trong một thư mục con có sẵn trước khi tiến trình mở.
+- **Điều chủ quyết nằm ngoài brain**, ở `brain-wall/brains.json` trong thư mục trạng thái: ô cho đọc chung (route của chủ,
+  `POST /brains/share`) và brain chính của từng brain như Javis thấy lần đầu. Đừng dời vào `Javis/brain.json`: việc của brain
+  ghi được file đó qua lệnh máy, nên khoá `parent` sửa tay ở đó không mở thêm gì (`parent_ok`). Mã của Javis đổi `parent`
+  thì gọi `accept_parent`; xoá brain thì gọi `forget`.
+- Kết nối (MCP, tài khoản) vẫn dùng chung cho mọi brain, không thuộc luật này.
+
 ## Chat của tài khoản không phải chủ (từ 2026-12-15)
 
 Tài khoản đã đăng nhập mà không phải chủ chat trong một làn bị nhốt. `main._chat_socket` chuyển nó sang

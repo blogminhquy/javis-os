@@ -11,6 +11,8 @@ Pure functions, no I/O: main.py reads the files and passes the text in.
 from __future__ import annotations
 import os
 
+import agent_recall
+
 # Every voice prompt opens with this clause (voice_live.SYSTEM_PROMPT, GPT_LIVE_PROMPT,
 # CHATGPT_LIVE_PROMPT, voice_brain.SYSTEM_PROMPT); test_voice_persona.py keeps them in step.
 OPENING = "Bạn là Javis, trợ lý cá nhân,"
@@ -86,7 +88,7 @@ def identity_block(name: str, role: str = "", body: str = "", memory: str = "") 
     if str(body or "").strip():
         parts += ["", "# Hướng dẫn riêng của bạn (file cộng sự)", _cut(_priority_body(body), BODY_CHARS)]
     if str(memory or "").strip():
-        parts += ["", "# Bộ nhớ của bạn (luật chủ dặn, bài học)", _cut(memory, MEMORY_CHARS)]
+        parts += ["", "# Bộ nhớ của bạn (luật chủ dặn, bài học)", agent_recall.fit(memory, MEMORY_CHARS)]
     return "\n".join(parts)
 
 

@@ -240,7 +240,9 @@ def _warm_options(cli, opts, handle: ClaudeHandle):
             opts.mcp_servers = {**servers, "javis": hub}
     if getattr(opts, "hooks", None):
         from claude_agent_sdk import HookMatcher
-        hooks = {}
+        # The guards that judge a call before it runs stay on: Javis's secret files (claude_secret_hook.py) and the wall
+        # between brains (claude_brain_wall.py). They hold nothing of one turn. Until 2026-12-23 they were dropped here.
+        hooks = {"PreToolUse": opts.hooks["PreToolUse"]} if opts.hooks.get("PreToolUse") else {}
         for event in opts.hooks:
             if event in ("PostToolUse", "PostToolUseFailure"):
                 hooks[event] = [HookMatcher(matcher=None, hooks=[handle.steer_hook])]
@@ -422,13 +424,19 @@ async def query(cli, prompt, key: str) -> AsyncIterator[dict]:
         async for ev in cold_query(cli, prompt):
             yield ev
         return
-    try:
-        async for ev in _query(cli, prompt, key, allow_warm=True):
-            yield ev
-    except _WarmStartFailed as e:
-        print(f"[claude warm] the warm process failed before the turn started ({e}), running it cold", file=sys.stderr)
-        async for ev in _query(cli, prompt, key, allow_warm=False):
-            yield ev
+
+    async def _run(text):
+        try:
+            async for ev in _query(cli, text, key, allow_warm=True):
+                yield ev
+        except _WarmStartFailed as e:
+            print(f"[claude warm] the warm process failed before the turn started ({e}), running it cold",
+                  file=sys.stderr)
+            async for ev in _query(cli, text, key, allow_warm=False):
+                yield ev
+    import claude_window     # a thread that fills up goes on in the same session with a wider window
+    async for ev in claude_window.carry_on(cli, prompt, _run):
+        yield ev
 
 
 def _warm_event(warm: bool, why: dict, opened_ahead: bool = False) -> dict:
