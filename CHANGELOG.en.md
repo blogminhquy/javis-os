@@ -8,6 +8,15 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.792.0] - 2026-12-24
+### Added
+- **Claude Code runs in the cloud right inside a Javis chat.** Link a project to Claude once, then send and get the answers in place, on your Claude plan.
+- **Each chat keeps one Claude session.** Later messages go into the same session, so Claude remembers what it did.
+- **See what Claude is doing.** The chat shows the command, the open file and the minutes, with a link to view it on Claude. A notice comes when a long turn ends.
+- **Stop works for Claude in the cloud.** Claude stops after the current command, and the session stays for your next message.
+### Improved
+- **Without a link you can still use the Claude page.** Send asks whether to link the project or to send on the Claude page this time.
+
 ## [0.791.0] - 2026-12-24
 ### Added
 - **A switch that opens a brain to the others.** Click the brain's name at the top, press the pencil, then tick **Let coworkers of other brains read this one**. Elsewhere can read it, never change it.
