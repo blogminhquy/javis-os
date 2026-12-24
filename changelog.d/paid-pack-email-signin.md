@@ -20,4 +20,4 @@ title: Open a paid Store pack with the purchase email and a 6-digit code
 - **Coming back from the shop** opens the pack on this machine after one question, nothing to type.
 - **Javis Business is in the Javis Store** even though the public catalog does not list it: its card has a Buy button that opens the shop. After sign-in, Javis takes the newest release from the Javis server.
 - **New versions of a paid pack** show in the bell and on the Update button in the Store. More than 7 days after the plan ends they stop, with no nagging.
-- **A paid pack installs only with Javis's signature.** Free packs install as before.
+- **A paid pack from the Store installs only with Javis's signature.** Free packs install as before.

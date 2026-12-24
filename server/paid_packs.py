@@ -130,7 +130,8 @@ def _clean(pid: str, d) -> Optional[dict]:
 
 
 def _tag(code: str) -> str:
-    return hashlib.sha256(code.encode("utf-8")).hexdigest()[:16]
+    # Slow on purpose: the tag sits in a plain cache file, so it must not be cheap to turn back into the code.
+    return hashlib.pbkdf2_hmac("sha256", code.encode("utf-8"), b"javis-paid-latest", 100_000)[:8].hex()
 
 
 def _read() -> dict:

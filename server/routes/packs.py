@@ -220,8 +220,13 @@ async def _signature_verdict(inspected: dict, url: str, from_store: bool) -> dic
 
 async def _paid_install_entry(inspected: dict, url: str) -> tuple:
     """(is_paid, entry) of a downloaded pack, from the index (cache when fresh) and the built-in paid catalog."""
-    d = await packs_store.lay()
-    return await paid_packs.install_entry(inspected, url, d.get("packs") or [])
+    # Only a download from the Javis cloud or a built-in paid id may wait on the network; any other install reads the
+    # cached index as it is, so a free install never blocks on the Store.
+    if paid_packs.is_api_url(url) or str((inspected or {}).get("id") or "") in paid_packs.CATALOG:
+        index = (await packs_store.lay()).get("packs") or []
+    else:
+        index = packs_store._doc_cache().get("packs") or []
+    return await paid_packs.install_entry(inspected, url, index)
 
 
 async def _paid_signature_verdict(inspected: dict, url: str, entry) -> dict:
