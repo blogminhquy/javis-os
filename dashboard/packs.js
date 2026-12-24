@@ -1033,6 +1033,7 @@
       m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
       m.onclick = (e) => { if (e.target === m) close(); };
       const go = async () => {
+        if (save.disabled) return;    // a second Enter: its answer would close whatever the first one opened
         err.hidden = true;
         save.disabled = true;
         const r = await saveLicenseCode(inp.value, post);
@@ -1050,13 +1051,17 @@
 
   // The cloud refused a paid pack: say why, and offer the one way forward (enter the code again, or renew).
   // One heading (the pack), the server's sentence in the red block, one button forward.
-  function licenseError(g, d) {
+  // `typed` (the sign-in's deps): the owner has just typed this code, so a refused one offers "Change code" next to
+  // the shop link.
+  function licenseError(g, d, typed) {
     const kind = d.license;
     const refused = kind === "refused";
     modal(pkmDau(g || null, esc(g ? nn(g.name, g.id) : tw("store.install_from_store")), "")
       + '<div class="pkm-than"><div class="pkm-canh do kho-ma-canh"><div class="kho-ma-canh-chu">' + ic("triangle-alert")
       + '<span>' + esc(d.error || "") + '</span></div></div></div>'
-      + '<div class="pkm-chan"><button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>'
+      + '<div class="pkm-chan">' + (refused && typed
+          ? '<button class="mp-btn" id="pkNhapLai">' + esc(tw("store.paid.change")) + '</button>'
+          : '<button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>')
       + (refused
           ? '<a class="mp-btn primary" id="pkGiaHan" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
             + esc(tw("store.paid.open_shop")) + '</a>'
@@ -1064,7 +1069,7 @@
             + '</button>')
       + '</div>', true);
     const b = document.getElementById("pkNhapLai");
-    if (b) b.onclick = () => codeForm(g).then(ok => { if (ok) redrawStore(); });
+    if (b) b.onclick = () => enterCode(g, typed);
   }
 
   // A link opened with `#license-code=...` (the shop's way back; console.js routes it here, after taking it out of the
@@ -1107,6 +1112,7 @@
       return "failed";
     }
     if (!deps.post) redrawStore();
+    if (!deps.post || deps.get) installByKey(null, deps);
     return "saved";
   }
 
@@ -1241,7 +1247,7 @@
     const inp = byId("sgnEmail");
     const send = byId("sgnSend");
     byId("sgnCancel").onclick = signinClose;
-    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); codeForm(g).then(ok => { if (ok) refreshCards(); }); };
+    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); return enterCode(g, mine.deps); };
     const go = async () => {
       if (mine.busy) return;
       const email = emailShape(inp.value);
@@ -1409,7 +1415,7 @@
     const rows = STEPS.map(k => {
       const s = st[k] || "todo";
       return '<li class="sgn-row ' + s + '" data-sgn-step="' + k + '" data-sgn-state="' + s + '"><span class="sgn-mark">' + mark[s]
-        + '</span><span>' + esc(tw(STEP_WORDS[k], { name: signinName() })) + '</span></li>';
+        + '</span><span>' + esc(tw(k === "account" && S.byKey ? "store.paid.saved" : STEP_WORDS[k], { name: signinName() })) + '</span></li>';
     }).join("");
     sgnFrame(tw("store.signin.title", { name: signinName() }),
       '<ul class="sgn-list">' + rows + '</ul>'
@@ -1434,6 +1440,20 @@
     return hit ? String(hit.slot || "") : "";
   }
 
+  // The key form, then the same checklist as the email sign-in. Saving alone left the owner on an unchanged page (the
+  // locked Staff page above all), which read as "the code was not saved".
+  async function enterCode(g, deps) {
+    if (!await codeForm(g, deps && deps.post)) return null;
+    return installByKey(g, deps);
+  }
+  // A code was just saved: ask the cloud with it, and install the pack when it is not installed yet.
+  function installByKey(g, deps) {
+    const mine = newSignin(g, deps);
+    mine.byKey = true;    // no account was checked on this path: the first row says the code is in
+    mine.plan = { product: (isPaid(g) && String(g.paid.product)) || "", seats: 0, paid_until: 0 };
+    return sgnInstall();
+  }
+
   // Signed in: the token is saved. Install the pack the usual way, then wait for its page.
   async function sgnInstall() {
     const mine = S;
@@ -1441,10 +1461,14 @@
     refreshCards();
     const cat = await mine.deps.get("/packs/store?refresh=1" + brainQuery("&"));
     if (gone(mine)) return mine;
-    if (cat) markPaid(cat);
-    const packs = (cat && cat.packs) || [];
+    if (!cat) {    // no answer at all: the pack may well be listed, so do not say it is not
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.network"));
+      return mine;
+    }
+    markPaid(cat);
+    const packs = cat.packs || [];
     const g = packs.find(x => isPaid(x) && x.paid.product === mine.plan.product)
-      || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : null);
+      || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : mine.plan.product ? null : packs.find(isPaid));
     if (!g || !g.download || !g.download.url) {
       sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.not_listed"));
       return mine;
@@ -1452,9 +1476,20 @@
     mine.g = g;
     mine.slot = await lockedSlotOf(g.id);
     if (gone(mine)) return mine;
-    if (g.installed) return sgnOpen(mine);
+    if (g.installed && !mine.byKey) return sgnOpen(mine);
     const d = await mine.deps.post("/packs/install-url", { url: g.download.url, expect_sha256: g.download.sha256 || "" });
     if (gone(mine)) return mine;
+    if (mine.byKey && d && !d.ok && d.license) {    // the cloud refused the typed code: say so, with the way to change it
+      signinClose();
+      licenseError(g, d, mine.deps);
+      return mine;
+    }
+    if (g.installed && d && d.ok) {    // a key for a pack already here: nothing to install, the code is what the owner came to save
+      signinClose();
+      refreshCards();
+      try { if (window.JavisToast) window.JavisToast(tw("store.paid.saved")); } catch (e) { /* the card says it too */ }
+      return mine;
+    }
     if (!d || !d.ok) {
       sgnSteps({ account: "done", download: "fail", open: "todo" }, (d && d.error) || tw("store.download_failed"));
       return mine;
@@ -1943,7 +1978,7 @@
       const g = theo[b.dataset.khoId];
       if (!g) return;
       const act = b.dataset.khoAct;
-      if (act === "nhapma" || act === "doima") return codeForm(g).then(ok => { if (ok) veKho(el, host, false, _kho.loai); });
+      if (act === "nhapma" || act === "doima") return enterCode(g);
       if (act === "signin") return signIn(g);
       if (act === "xoama") {
         return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),

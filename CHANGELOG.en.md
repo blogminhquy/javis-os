@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.1] - 2026-12-24
+### Added
+- **Staff accounts have a Log out button.** It sits right under the profile picture on the Account page.
+### Fixed
+- **Saving a Javis Business code now installs the pack.** The form used to close and nothing followed, as if the code was not saved. Javis now downloads the pack and asks to install it.
+- **A wrong or expired code is now explained.** With a button to change the code or open my.javisos.com.
+
 ## [0.795.0] - 2026-12-24
 ### Added
 - **AI accounts for staff.** Every AI account on the Models page now has a holder. With a Javis Business version that supports it turned on, the owner picks who may use each account right on its card, staff see the accounts they may use on their Account page, and sign in their own when allowed. Each person's turns rotate only over the accounts that person may use. Without the pack nothing changes.

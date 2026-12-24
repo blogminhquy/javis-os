@@ -92,4 +92,42 @@ check("sizes: body 17px, nothing under 16px, buttons 48px", () => {
   assert.ok(/\.ma-btn \{[^}]*min-height: 48px/.test(css));
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(css.replace(/\/\*[\s\S]*?\*\//g, "")), "colours only from variables");
 });
-process.exit(failed ? 1 : 0);
+// 2026-12-24: a staff account had no way to sign out. The real page code runs on a small fake page.
+async function signOutPage(answer) {
+  const log = [], toasts = [];
+  let click = null, html = "";
+  const page = { isConnected: true, contains: () => true, querySelector: () => null, setAttribute() {},
+    addEventListener(kind, fn) { if (kind === "click") click = fn; },
+    get innerHTML() { return html; }, set innerHTML(h) { html = h; } };
+  const root = { t: (k) => k, ic: (n) => "<svg " + n + ">", JavisToast: (m, bad) => toasts.push([m, bad]),
+    JavisChatCache: { leave: async () => { log.push("chats"); } }, location: { reload: () => log.push("reload") } };
+  const fetch = async (url, o) => {
+    if (url !== "/auth/logout") return { ok: true, json: async () => ({ ok: true, name: "Lan", links: [], channels: {} }) };
+    log.push(o.method + " " + url);
+    if (answer === "offline") throw new Error("offline");
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  new Function("window", "document", "fetch", "module", read("member-account.js"))(root,
+    { createElement: () => page, activeElement: null }, fetch, undefined);
+  await root.JavisMemberAccount.render({ appendChild() {} });
+  const b = { disabled: false, dataset: { out: "1" } };
+  click({ target: { closest: (sel) => (sel.includes("button[data-out]") ? b : null) } });
+  await new Promise(r => setTimeout(r, 5));
+  return { html, log, toasts, b };
+}
+(async () => {
+  const done = await signOutPage("ok");
+  check("a staff account has a Sign out button near the top of the page", () => {
+    assert.ok(done.html.includes('data-out="1"') && done.html.includes("cs.ac_logout"));
+    assert.ok(done.html.indexOf('data-out="1"') < done.html.indexOf('class="ma-st"'), "above the channel cards");
+  });
+  check("signing out ends the session, then drops the kept chats, then shows the sign-in screen", () =>
+    assert.deepEqual(done.log, ["POST /auth/logout", "chats", "reload"]));
+  const off = await signOutPage("offline");
+  check("a failed sign-out stays on the page, says so and can be pressed again", () => {
+    assert.deepEqual(off.log, ["POST /auth/logout"]);
+    assert.deepEqual(off.toasts, [["macc.net_err", true]]);
+    assert.equal(off.b.disabled, false);
+  });
+  process.exit(failed ? 1 : 0);
+})();

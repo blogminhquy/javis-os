@@ -322,6 +322,102 @@ function server(answers, extra) {
   els.sgnKey.onclick();
   check("Use a key instead opens the existing key form", html().indexOf('id="pkMa"') >= 0 && html().indexOf("JB-XXXX-XXXX") >= 0);
 
+  // a saved key goes on to the install, the same checklist as the email sign-in (0.795.0 closed the form and stopped)
+  const byKey = async (answers, extra) => {
+    const v = server(Object.assign({ "/packs/license-code": { ok: true, code_saved: true } }, answers), extra);
+    P.signIn(pack({}), v.deps);
+    const flow = els.sgnKey.onclick();
+    els.pkMa.value = "jb-ab12-cd34";
+    await els.pkMaLuu.onclick();
+    await flow;
+    return v;
+  };
+  const READY = { ok: true, id: "javis.business", sha256: "a".repeat(64), tier: "code" };
+  let agree = null;
+  srv = await byKey({ "/packs/install-url": READY }, { consent: (d, el, t, o) => { agree = o; } });
+  check("key: the code is saved, then the pack is fetched with the catalog fingerprint",
+    srv.posts.map(p => p[0]).join() === "/packs/license-code,/packs/install-url" && srv.posts[0][1].code === "JB-AB12-CD34"
+    && srv.posts[1][1].expect_sha256 === "a".repeat(64), srv.posts);
+  check("key: the usual consent screen is asked", !!agree && typeof agree.sauKhiCai === "function");
+  check("key: the first row says the code is in, not that an account was checked",
+    html().indexOf(VI["store.paid.saved"]) >= 0 && html().indexOf(VI["store.signin.step.account"]) < 0, html());
+  await agree.sauKhiCai();
+  check("key: installed, the page the pack opens is offered", !!els.sgnOpenPage, html());
+
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", license: "wrong", error: "Mã chưa đúng." } });
+  check("key refused by the cloud: the reason and Change code", html().indexOf("Mã chưa đúng.") >= 0 && !!els.pkNhapLai, html());
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", license: "refused", error: "Mã hết hạn." } });
+  check("key no longer valid: the reason, the shop link and Change code", html().indexOf("Mã hết hạn.") >= 0
+    && !!els.pkGiaHan && !!els.pkNhapLai, html());
+  // a pack already installed: the code is still checked, and nothing is installed again
+  const here = { get: (url) => Promise.resolve(url.indexOf("/packs/store") === 0
+    ? { ok: true, license: { code_saved: true }, packs: [pack({ installed: true })] } : { items: [], locked: [] }) };
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", license: "wrong", error: "Mã chưa đúng." } }, here);
+  check("installed pack, wrong key: never told it is open", html().indexOf("Mã chưa đúng.") >= 0 && !!els.pkNhapLai
+    && html().indexOf(say("store.signin.done_title", { name: "Javis Business" })) < 0, html());
+  let again = 0, said = "";
+  win.JavisToast = (m) => { said = m; };
+  srv = await byKey({ "/packs/install-url": READY }, Object.assign({ consent: () => { again++; } }, here));
+  check("installed pack, good key: says it is saved, installs nothing", said === VI["store.paid.saved"] && again === 0
+    && P.signinState().closed === true);
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", error: "Không tải được (502)" } }, here);
+  check("installed pack, key not checked: the reason is shown, not only that it is saved",
+    html().indexOf("Không tải được (502)") >= 0 && P.signinState().closed === false, html());
+  srv = await byKey({}, { get: () => Promise.resolve(null) });
+  check("no answer from the catalog: reads network, not that the Store lacks the pack",
+    html().indexOf(VI["store.signin.err.network"]) >= 0 && html().indexOf(VI["store.signin.err.not_listed"]) < 0, html());
+  // "Change code" after a refusal goes on to the install too
+  {
+    let first = true, asked = false;
+    const v = await byKey({ "/packs/install-url": () => {
+      if (!first) return READY;
+      first = false;
+      return { ok: false, stage: "download", license: "wrong", error: "Mã chưa đúng." };
+    } }, { consent: () => { asked = true; } });
+    const flow = els.pkNhapLai.onclick();
+    els.pkMa.value = "JB-CD34-EF56";
+    await els.pkMaLuu.onclick();
+    await flow;
+    check("Change code after a refusal: the new code is saved and the install asked", asked
+      && v.posts.filter(p => p[0] === "/packs/license-code").pop()[1].code === "JB-CD34-EF56", v.posts);
+  }
+  // the shop's #license-code= link goes on to the install
+  {
+    let asked = false;
+    const v = server({ "/packs/license-code": { ok: true, code_saved: true }, "/packs/install-url": READY });
+    await P.acceptLicenseLink("#license-code=JB-AB12-CD34", Object.assign({}, v.deps, { saved: false,
+      ask: () => Promise.resolve(true), consent: () => { asked = true; } }));
+    for (let i = 0; i < 5; i++) await tick();
+    check("the shop's code link: saved, then the install is asked", asked, v.posts);
+  }
+  check("the card's Enter and Change code run the same flow",
+    /act === "nhapma" \|\| act === "doima"\) return enterCode\(g\);/.test(SRC));
+  // Enter pressed twice while the first save is on its way
+  {
+    const v = server({ "/packs/license-code": { ok: true, code_saved: true }, "/packs/install-url": READY });
+    P.signIn(pack({}), v.deps);
+    els.sgnKey.onclick();
+    els.pkMa.value = "JB-AB12-CD34";
+    const box = els.pkMa;
+    box.onkeydown({ key: "Enter" });
+    box.onkeydown({ key: "Enter" });
+    await tick();
+    check("Enter twice saves once", v.posts.filter(p => p[0] === "/packs/license-code").length === 1, v.posts);
+  }
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", error: "Không tải được (502)" } });
+  check("key saved, download failed: the reason stays on screen", html().indexOf("Không tải được (502)") >= 0 && !!els.sgnCloseBtn, html());
+  srv = await (async () => {
+    const v = server({ "/packs/license-code": { ok: false, error: "Cần đăng nhập" } });
+    P.signIn(pack({}), v.deps);
+    els.sgnKey.onclick();
+    els.pkMa.value = "JB-AB12-CD34";
+    await els.pkMaLuu.onclick();
+    return v;
+  })();
+  check("key not saved: the form stays with the reason, the button works again, nothing is fetched",
+    els.pkMaLoi.textContent === "Cần đăng nhập" && els.pkMaLoi.hidden === false && els.pkMaLuu.disabled === false
+    && srv.posts.length === 1, srv.posts);
+
   // ---- the shop's way back ----
   const replaced = [];
   globalThis.history = { replaceState: (a, b, url) => { replaced.push(url); globalThis.location.hash = ""; } };
