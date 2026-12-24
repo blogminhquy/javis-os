@@ -227,8 +227,12 @@ check("Remove deletes everything Javis downloaded for it", r.get("ok") and not l
 src = (SERVER / "main.py").read_text(encoding="utf-8")
 body = src[src.index("async def _stt_nghe("):]
 body = body[:body.index("\n\n\n")]
-check("CANARY: _stt_nghe uses every ear, not Groq only", "stt.listen_any(" in body and "openai_api_key" in body
-      and "gemini_api_key" in body and "local_stt.transcribe if local_stt.installed()" in body)
+# 2026-12-22: the keys come through aux_engine.api_key_for (the owner's keys as before; a team member's turn only
+# those that person may use).
+check("CANARY: _stt_nghe uses every ear, not Groq only", "stt.listen_any(" in body
+      and ("openai_api_key" in body or 'aux_engine.api_key_for(p, _cfg) for p in ("groq", "openai", "gemini")' in body)
+      and ("gemini_api_key" in body or '"gemini": _keys["gemini"]' in body)
+      and "local_stt.transcribe if local_stt.installed()" in body)
 check("keys are still read at the time of listening", "cfgmod.read_settings()" in body)
 
 # ============================================================

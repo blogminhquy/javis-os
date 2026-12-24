@@ -308,8 +308,14 @@ try:
             return dict(answer)
         return f
     cu.ensure_for_signin = ensure({"ok": True, "updated": True, "from": "2.1.40", "to": "2.1.332"})
-    main.auth_login_ui_start = lambda env=None: calls.append(("login", env)) or {"ok": True, "url": "https://x/oauth/authorize?a"}
-    claude_setup_token.start = lambda cli, env=None: calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
+    class _Alive:
+        def poll(self):
+            return None
+
+    # Like the real one, the fake takes the `claude auth login` slot for the sign-in `who` (2026-12-22).
+    main.auth_login_ui_start = lambda env=None, who="", preempt=False: calls.append(("login", env)) or claude_cli._LOGIN.update(
+        who=who, proc=_Alive(), claim=None, born=time.time()) or {"ok": True, "url": "https://x/oauth/authorize?a"}
+    claude_setup_token.start = lambda cli, env=None, who="", preempt=False: calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
     main._PROV_MODELS_CACHE["anthropic-cli"] = {"ids": ["old"]}
     d = main.claude_login_start()
     check("CANARY: the sign-in starts after the update and says it ran",
@@ -334,7 +340,8 @@ try:
     cu.ensure_for_signin = ensure({"ok": True, "version": "2.1.332"})
     check("an up-to-date CLI: no update note", "cli_updated" not in main.claude_login_start())
 
-    # Extra Claude accounts
+    # Extra Claude accounts. The card's own sign-in above is over: its process slot is free again.
+    claude_cli._LOGIN.update(proc=None, who="", claim=None, born=0.0)
     from fastapi.testclient import TestClient
     c = TestClient(main.app, base_url="http://127.0.0.1:8080")
     CLAUDE = "anthropic-cli"
@@ -351,7 +358,7 @@ try:
     check("its version check is strict (it is `claude auth login`)", strict_seen == [True], strict_seen)
 
     got = {}
-    main.auth_login_ui_code = lambda code: got.setdefault("code", code) and {"ok": True}
+    main.auth_login_ui_code = lambda code, who=None: got.setdefault("code", code) and {"ok": True}
     (Path(folder) / ".credentials.json").write_text('{"claudeAiOauth": {"accessToken": "a"}}', encoding="utf-8")
     d = c.post("/plan-accounts/login-code", json={"provider": CLAUDE, "account_id": aid, "code": "abc#1"}).json()
     ids = [a["id"] for a in plan_accounts.accounts(cfgmod.read_settings()["model"], CLAUDE)]
@@ -360,10 +367,10 @@ try:
 
     r = c.post("/plan-accounts/login-start", json={"provider": CLAUDE, "label": "Win2"}).json()
     aid2 = r.get("account_id")
-    claude_cli.auth_login_ui_poll = lambda: {"ok": True, "waiting": True, "connected": False}
+    claude_cli.auth_login_ui_poll = lambda who=None: {"ok": True, "waiting": True, "connected": False}
     p1 = c.get(f"/plan-accounts/login-poll?provider={CLAUDE}&account_id={aid2}").json()
     (Path(plan_accounts.home(CLAUDE, aid2)) / ".credentials.json").write_text("{}", encoding="utf-8")
-    claude_cli.auth_login_ui_poll = lambda: {"ok": True, "connected": True}
+    claude_cli.auth_login_ui_poll = lambda who=None: {"ok": True, "connected": True}
     p2 = c.get(f"/plan-accounts/login-poll?provider={CLAUDE}&account_id={aid2}").json()
     check("a sign-in finished in the browser is caught by the poll", p1.get("connected") is False
           and p2.get("connected") is True, (p1, p2))

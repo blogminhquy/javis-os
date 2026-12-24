@@ -1139,7 +1139,7 @@
   <script src="/static/fetch-gop.js?v=2"></script>
   <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
        file that calls the server: a member's page never sends an owner route (2026-12-17). -->
-  <script src="/static/account-mode.js?v=3"></script>
+  <script src="/static/account-mode.js?v=4"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
@@ -1256,13 +1256,17 @@
   "/static/profile-picture.js?v=1",
   "/static/set-password.js?v=1",
   "/static/member-background.js?v=2",
+  "/static/ai-share-slot.css?v=1",
+  "/static/ai-share-slot.js?v=1",
   "/static/member-agents.js?v=4",
-  "/static/member-account.js?v=3"
+  "/static/member-account.js?v=4"
  ],
  "models": [
   "/static/provider-presets.js?v=1",
   "/static/cli-updates.js?v=1",
-  "/static/console-models.js?v=2"
+  "/static/ai-share-slot.css?v=1",
+  "/static/ai-share-slot.js?v=1",
+  "/static/console-models.js?v=3"
  ],
  "browser": [
   "/static/browser-panel.css?v=1",
@@ -1488,7 +1492,7 @@
   <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
   <link rel="stylesheet" href="/static/star-nudge.css?v=3">
   <script src="/static/star-nudge.js?v=2"></script>
-  <script src="/static/notifications.js?v=23"></script>
+  <script src="/static/notifications.js?v=24"></script>
   <script src="/static/rail-unread.js?v=1"></script>
   <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
        (setOrbState -> JavisPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->

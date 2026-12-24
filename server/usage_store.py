@@ -172,7 +172,8 @@ def _brain_label(raw) -> str:
 
 
 def who() -> dict:
-    """{"user", "brain", "conversation", "channel"} of the turn running now, only the keys it has. {} outside a turn.
+    """{"user", "brain", "conversation", "channel", "ai_account"} of the turn running now, only the keys it has. {}
+    outside a turn. `ai_account` is "<card>|<account id>" of a person's turn (ai_accounts.track).
     Never raises."""
     try:
         import identity
@@ -193,6 +194,13 @@ def who() -> dict:
         channel = str(turn.get("kenh") or "").strip()[:40]
         if channel:
             out["channel"] = channel
+        import ai_accounts
+        ai_key = ai_accounts.current_key()[:200]   # the AI account a person's turn runs on (2026-12-22)
+        if ai_key:
+            out["ai_account"] = ai_key
+            turn_id = ai_accounts.current_turn()[:40]
+            if turn_id:
+                out["ai_turn"] = turn_id      # one turn per account, however many calls (tool rounds) it made
         return out
     except Exception:  # noqa: BLE001
         return {}

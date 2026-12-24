@@ -160,8 +160,8 @@ async def chatgpt_creds() -> dict:
     `openai_oauth.valid_creds` may refresh over the network with a blocking call, so it runs in a thread."""
     import asyncio
     try:
-        import openai_oauth
-        return (await asyncio.to_thread(openai_oauth.valid_creds)) or {}
+        import ai_accounts   # 2026-12-22: a person's call hears with that person's own ChatGPT account, or none
+        return (await asyncio.to_thread(ai_accounts.chatgpt_creds)) or {}
     except Exception:   # noqa: BLE001 - a broken login is one ear less, never a lost sentence
         return {}
 

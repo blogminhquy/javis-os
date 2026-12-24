@@ -239,6 +239,14 @@
       try { Alpine.store("nav").go("lock:" + mLock[1]); } catch (e) {}
       return;
     }
+    // 2026-12-22: a plugin's notice for the owner (ctx.notify_owner) opens that plugin's page, at the part it names.
+    var mExt = /^ext:\/ext\/([a-z0-9][a-z0-9._-]{0,63})\/[^\s#]*(#[^\s]{0,300})?$/.exec(String(item.channel || ""));
+    if (mExt && window.Alpine) {
+      closePanel();
+      window.JavisExtHash = { id: "ext:" + mExt[1], hash: mExt[2] || "" };
+      try { Alpine.store("nav").go("ext:" + mExt[1]); } catch (e) {}
+      return;
+    }
     // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
     var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
     if (mMine && window.Alpine) {

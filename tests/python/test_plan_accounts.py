@@ -307,10 +307,10 @@ asyncio.run(main.oauth_openai_browser_finish(type("Req", (), {"json": staticmeth
 check("ChatGPT account 1 sign-in finished (browser): the mark goes", not main._pin_limited_until("openai-oauth"))
 
 main._note_pin_limit("claude-code", account="main")
-main.auth_login_ui_code = lambda code: {"ok": False}
+main.auth_login_ui_code = lambda code, who=None: {"ok": False}
 main.claude_login_code("bad")
 check("Claude wrong code: the mark stays", main._pin_limited_until("anthropic-cli") > 0)
-main.auth_login_ui_code = lambda code: {"ok": True}
+main.auth_login_ui_code = lambda code, who=None: {"ok": True}
 main.claude_login_code("good")
 check("Claude account 1 sign-in finished: the mark goes", not main._pin_limited_until("anthropic-cli"))
 

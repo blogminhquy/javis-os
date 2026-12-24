@@ -184,7 +184,7 @@ def plan_view(m: dict, provider: str) -> dict:
         rows.append({"id": a["id"], "label": a.get("label") or "", "email": a.get("email") or "",
                      "plan": a.get("plan") or "", "enabled": a.get("enabled", True),
                      "signed_in": a.get("signed_in", True), "resting_until": a.get("resting_until") or 0,
-                     "locked": bool(a.get("locked")), "current": a["id"] == cur})
+                     "locked": bool(a.get("locked")), "current": a["id"] == cur, "held": bool(a.get("held"))})
     return {"kind": "plan", "accounts": rows, "current": cur}
 
 

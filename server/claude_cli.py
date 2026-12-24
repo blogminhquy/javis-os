@@ -1177,7 +1177,66 @@ def auth_login():
 # ghi vào stdin. Trạng thái giữ ở _LOGIN (1 phiên 1 lúc là đủ). KHÔNG mở browser trên server.
 import re as _re_login
 _LOGIN = {"proc": None, "url": "", "done": False, "error": "", "lines": [], "env": None, "verified": None,
-          "finalized": False}
+          "finalized": False, "who": "", "claim": None, "born": 0.0}
+# 2026-12-22: `who` is the sign-in the process belongs to ("" for the card's account 1, else an extra account id);
+# `claim` holds the slot for a start still launching (taken under _LOGIN_LOCK before the process runs); `born` is when
+# that sign-in first started, kept by its restarts, so it holds the slot LOGIN_MAX_S at most.
+_LOGIN_LOCK = threading.Lock()
+LOGIN_MAX_S = 15 * 60
+
+
+def login_live() -> bool:
+    """A `claude auth login` runs (or is being launched) and its sign-in has not outlived LOGIN_MAX_S."""
+    proc = _LOGIN.get("proc")
+    alive = bool(proc and proc.poll() is None) or _LOGIN.get("claim") is not None
+    return alive and time.time() - float(_LOGIN.get("born") or 0) <= LOGIN_MAX_S
+
+
+def login_holder() -> str:
+    """`who` of the LIVE `claude auth login`, None when none runs: for starting, busy checks and taking the slot over."""
+    with _LOGIN_LOCK:
+        return _LOGIN.get("who", "") if login_live() else None
+
+
+def login_owner():
+    """Whose sign-in the slot's state (link, lines, done, error) belongs to: `who` while a process or a launch is in
+    the slot, running or not; None when the slot is empty. `claude auth login` exits once the sign-in is saved, and
+    that sign-in must still finish then, so polls and codes ask this, not `login_holder` (2026-12-22)."""
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is None and _LOGIN.get("claim") is None:
+            return None
+        return _LOGIN.get("who", "")
+
+
+def _login_take(who):
+    """The process in the slot, when it is the sign-in `who`'s (any, with None); else None."""
+    with _LOGIN_LOCK:
+        proc = _LOGIN.get("proc")
+        if proc is None or (who is not None and _LOGIN.get("who", "") != str(who or "")):
+            return None
+        return proc
+
+
+def _login_busy() -> dict:
+    return {"ok": False, "busy": True, "connected": False, "error": localefmt.chu(
+        "Đang có người khác đăng nhập Claude trên máy này. Đợi vài phút rồi thử lại.",
+        "Someone else is signing in to Claude on this machine. Wait a few minutes and try again.")}
+
+
+def login_stop(who=None) -> bool:
+    """Kill the `claude auth login` of the sign-in `who` (any, with None). True when one was stopped."""
+    with _LOGIN_LOCK:
+        if who is not None and _LOGIN.get("who", "") != str(who or ""):
+            return False
+        proc = _LOGIN.get("proc")
+        had = bool(proc and proc.poll() is None) or _LOGIN.get("claim") is not None
+        _LOGIN.update(proc=None, claim=None, who="", born=0.0, url="", done=False, error="", lines=[])
+    if proc is not None and proc.poll() is None:
+        try:
+            _kill_tree(proc)
+        except Exception:  # noqa: BLE001
+            pass
+    return had
 _LOGIN_URL_RE = _re_login.compile(r"https?://\S+")
 # Lines the CLI prints for a code it will not take. It keeps waiting after them, so the user can paste again.
 _LOGIN_BAD_CODE = ("invalid code", "wasn't accepted", "login failed", "oauth error")
@@ -1200,7 +1259,7 @@ def _login_tail(n: int = 3) -> str:
     return " ".join(keep[-n:])[:400]
 
 
-def _login_verify() -> dict:
+def _login_verify(env=None) -> dict:
     """Ask `claude auth status` whether the sign-in really landed.
 
     `claude auth login` prints "Login successful." and exits 0 even when it could not SAVE the credentials (it
@@ -1208,7 +1267,7 @@ def _login_verify() -> dict:
     leaves the CLI signed out while the login flow said yes, and the Models card went straight back to
     "Not signed in" with no word of why (customer report 28/10/2026, MacBook, 4-5 attempts).
     """
-    env = _LOGIN.get("env") or {}
+    env = (_LOGIN.get("env") if env is None else env) or {}
     folder = env.get("CLAUDE_CONFIG_DIR")
     if folder:
         st = auth_status_folder(folder)
@@ -1238,30 +1297,73 @@ def _login_verify() -> dict:
     return {"ok": False, "error": msg + (f" ({tail})" if tail else "")}
 
 
-def auth_login_ui_start(env: Optional[dict] = None):
+
+def _may_take(preempt, holder) -> bool:
+    """May a start take the slot from the live sign-in `holder`: `preempt` True, or a function saying yes for it (the
+    owner's start over a team member's sign-in, 2026-12-22)."""
+    try:
+        return preempt is True or (callable(preempt) and bool(preempt(holder)))
+    except Exception:  # noqa: BLE001
+        return False
+
+def auth_login_ui_start(env: Optional[dict] = None, who: str = "", preempt: bool = False):
     """`env`: extra variables for the login process; an extra Claude account passes its CLAUDE_CONFIG_DIR
-    (plan_accounts, 0.353.0) so the login lands in that account's folder."""
+    (plan_accounts, 0.353.0) so the login lands in that account's folder. `who`: the sign-in it belongs to; a
+    start is refused while another sign-in's process runs, and that process is left alone, unless `preempt` (the
+    owner's start over a team member's, which the caller cancels)."""
     cli = find_claude_cli()
     if not cli:
         return {"ok": False, "error": cau_thieu_cli("claude", "Claude")}
+    who = str(who or "")
+    busy = {"ok": False, "busy": True, "error": localefmt.chu(
+        "Đang có người khác đăng nhập Claude trên máy này. Đợi vài phút rồi thử lại.",
+        "Someone else is signing in to Claude on this machine. Wait a few minutes and try again.")}
+    claim = object()
+    with _LOGIN_LOCK:
+        live = login_live()
+        if live and _LOGIN.get("who", "") != who and not _may_take(preempt, _LOGIN.get("who", "")):
+            return busy
+        old = _LOGIN.get("proc")
+        born = float(_LOGIN.get("born") or 0) if live and _LOGIN.get("who", "") == who else time.time()
+        _LOGIN.update({"proc": None, "url": "", "done": False, "error": "", "lines": [], "env": dict(env or {}),
+                       "verified": None, "finalized": False, "who": who, "claim": claim, "born": born})
     try:
-        if _LOGIN["proc"] and _LOGIN["proc"].poll() is None:
-            _kill_tree(_LOGIN["proc"])
+        if old and old.poll() is None:
+            _kill_tree(old)
     except Exception:
         pass
-    _LOGIN.update({"proc": None, "url": "", "done": False, "error": "", "lines": [], "env": dict(env or {}),
-                   "verified": None, "finalized": False})
+    # Everything from here to the process running releases the slot if it fails (2026-12-22). There is no flag to
+    # keep `claude auth login` from opening a browser on this machine; an extra account's caller passes an
+    # environment that stops it on Linux only (main._signin_env).
+    proc, err = None, None
     try:
+        penv = {**os.environ, **env} if env else None
         proc = subprocess.Popen(
             [cli, "auth", "login", "--claudeai"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
             creationflags=_no_window(), start_new_session=(os.name != "nt"),
-            env=({**os.environ, **env} if env else None),
+            env=penv,
         )
-    except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
-    _LOGIN["proc"] = proc
+    except Exception as e:  # noqa: BLE001
+        err = e
+    finally:
+        if proc is None:
+            with _LOGIN_LOCK:
+                if _LOGIN.get("claim") is claim:
+                    _LOGIN.update(claim=None, who="", born=0.0)
+    if proc is None:
+        return {"ok": False, "error": f"{type(err).__name__}: {err}"}
+    with _LOGIN_LOCK:
+        raced = _LOGIN.get("claim") is not claim
+        if not raced:
+            _LOGIN.update(proc=proc, claim=None)
+    if raced:
+        try:
+            _kill_tree(proc)
+        except Exception:
+            pass
+        return busy
 
     def _reader():
         try:
@@ -1271,37 +1373,63 @@ def auth_login_ui_start(env: Optional[dict] = None):
                 line = line.replace("Paste code here if prompted >", "").strip()
                 if not line:
                     continue
-                _LOGIN["lines"].append(line)
-                if not _LOGIN["url"]:
-                    m = _LOGIN_URL_RE.search(line)
-                    if m:
-                        _LOGIN["url"] = m.group(0)
+                with _LOGIN_LOCK:      # checked and written together: a sign-in that took the slot gets none of it
+                    if _LOGIN.get("proc") is not proc:
                         continue
-                low = line.lower()
-                if _login_line_done(low):
-                    _LOGIN["done"] = True
-                elif _login_line_error(low):
-                    _LOGIN["error"] = line
+                    _LOGIN["lines"].append(line)
+                    if not _LOGIN["url"]:
+                        m = _LOGIN_URL_RE.search(line)
+                        if m:
+                            _LOGIN["url"] = m.group(0)
+                            continue
+                    low = line.lower()
+                    if _login_line_done(low):
+                        _LOGIN["done"] = True
+                    elif _login_line_error(low):
+                        _LOGIN["error"] = line
         except Exception as e:
-            _LOGIN["error"] = f"{type(e).__name__}: {e}"
+            with _LOGIN_LOCK:
+                if _LOGIN.get("proc") is proc:
+                    _LOGIN["error"] = f"{type(e).__name__}: {e}"
         finally:
             try:
-                if proc.poll() is not None and proc.returncode == 0:
-                    _LOGIN["done"] = True
+                if proc.poll() is None:
+                    proc.wait(timeout=5)
+            except Exception:
+                pass
+            try:
+                with _LOGIN_LOCK:
+                    if proc.poll() is not None and proc.returncode == 0 and _LOGIN.get("proc") is proc:
+                        _LOGIN["done"] = True
             except Exception:
                 pass
     threading.Thread(target=_reader, daemon=True).start()
     for _ in range(60):   # đợi tối đa ~12s để có URL / xong sớm / lỗi
+        if _LOGIN.get("proc") is not proc:
+            return busy
         if _LOGIN["url"] or _LOGIN["done"] or _LOGIN["error"]:
             break
         time.sleep(0.2)
-    if not (_LOGIN["url"] or _LOGIN["done"] or _LOGIN["error"]):
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is not proc:
+            return busy
+        got = {"ok": True, "url": _LOGIN["url"], "done": _LOGIN["done"], "error": _LOGIN["error"]}
+        failed = not (got["url"] or got["done"] or got["error"])
+        if failed:
+            # 2026-12-22: a start that failed stops its own process and frees the slot, so it never holds the slot
+            # for LOGIN_MAX_S with no one able to use or take it.
+            _LOGIN.update(proc=None, claim=None, who="", born=0.0, url="", done=False, error="", lines=[])
+    if failed:
+        try:
+            _kill_tree(proc)
+        except Exception:  # noqa: BLE001
+            pass
         return {"ok": False, "error": localefmt.chu("Không lấy được link đăng nhập (claude CLI không in URL).",
                                                     "Could not get the sign-in link (the claude CLI printed no URL).")}
-    return {"ok": True, "url": _LOGIN["url"], "done": _LOGIN["done"], "error": _LOGIN["error"]}
+    return got
 
 
-def auth_login_ui_poll() -> dict:
+def auth_login_ui_poll(who=None) -> dict:
     """Has the sign-in started by auth_login_ui_start finished WITHOUT a pasted code?
 
     `claude auth login` opens the browser itself on a machine that has one, with a link whose answer goes back to
@@ -1312,24 +1440,40 @@ def auth_login_ui_poll() -> dict:
 
     Returns {connected: True} once (it verifies with a fresh `claude auth status`), {waiting: True} while the CLI
     is still waiting, or {ended: True, error} when it exited without signing in.
+
+    `who` (2026-12-22): only the sign-in `who`'s process answers; another's, or one that takes the slot meanwhile,
+    gives {busy: True}. None: whatever runs (older callers).
     """
-    proc = _LOGIN.get("proc")
+    if who is not None and _LOGIN.get("proc") is not None and login_owner() != str(who or ""):
+        return _login_busy()
+    proc = _login_take(who)
     if not proc:
         return {"ok": True, "waiting": False, "connected": False}
+    env = dict(_LOGIN.get("env") or {})
     if _LOGIN.get("verified"):
-        return dict(_LOGIN["verified"])
+        return dict(_LOGIN["verified"]) if _LOGIN.get("proc") is proc else _login_busy()
     if not _LOGIN["done"] and proc.poll() is not None:
         time.sleep(0.3)   # let the reader take the last line
-        if proc.returncode == 0:
-            _LOGIN["done"] = True
+        with _LOGIN_LOCK:
+            if _LOGIN.get("proc") is not proc:
+                return _login_busy()
+            if proc.returncode == 0:
+                _LOGIN["done"] = True
+    if _LOGIN.get("proc") is not proc:
+        return _login_busy()
     if _LOGIN["done"]:
-        v = _login_verify()
+        v = _login_verify(env)
         res = ({"ok": True, "connected": True} if v.get("ok")
                else {"ok": False, "connected": False, "ended": True, "error": v.get("error", "")})
-        _LOGIN["verified"] = res
+        with _LOGIN_LOCK:
+            if _LOGIN.get("proc") is not proc:
+                return _login_busy()
+            _LOGIN["verified"] = res
         return dict(res)
     if proc.poll() is not None:
         tail = _login_tail()
+        if _LOGIN.get("proc") is not proc:
+            return _login_busy()
         return {"ok": False, "connected": False, "ended": True,
                 "error": localefmt.chu("Phiên đăng nhập này đã kết thúc. Bấm Đăng nhập Claude để lấy link mới.",
                                        "This sign-in has ended. Click Sign in to Claude for a new link.")
@@ -1337,37 +1481,53 @@ def auth_login_ui_poll() -> dict:
     return {"ok": True, "waiting": True, "connected": False}
 
 
-def auth_login_ui_code(code):
-    proc = _LOGIN.get("proc")
+def auth_login_ui_code(code, who=None):
+    """Type the code the sign-in page showed into the running `claude auth login`. `who` (2026-12-22): only into the
+    process of the sign-in `who`; another sign-in's process, or one that takes the slot meanwhile, gives {busy: True}
+    and is left alone (its error is not touched). None: whatever runs (older callers)."""
+    if who is not None and _LOGIN.get("proc") is not None and login_owner() != str(who or ""):
+        return _login_busy()
+    proc = _login_take(who)
     if not proc:
         return {"ok": False, "error": localefmt.chu("Chưa bắt đầu đăng nhập (bấm Đăng nhập trước).",
                                                     "Sign-in has not started (click Sign in first).")}
+    env = dict(_LOGIN.get("env") or {})
     if proc.poll() is not None and not _LOGIN["done"]:
         return {"ok": False, "error": localefmt.chu(
             "Phiên đăng nhập này đã kết thúc. Bấm Đăng nhập Claude để lấy link mới.",
             "This sign-in has ended. Click Sign in to Claude for a new link.")
             + (f" ({_login_tail()})" if _login_tail() else "")}
     # A wrong code leaves the CLI waiting for another one; the old error must not answer the new code.
-    _LOGIN["error"] = ""
-    if not _LOGIN["done"]:
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is not proc:
+            return _login_busy()
+        _LOGIN["error"] = ""
+        done = _LOGIN["done"]
+    if not done:
         try:
             proc.stdin.write((code or "").strip() + "\n")
             proc.stdin.flush()
         except Exception as e:
             return {"ok": False, "error": localefmt.chu(f"Không gửi được code: {e}", f"Could not send the code: {e}")}
     for _ in range(120):   # ~24s
+        if _LOGIN.get("proc") is not proc:
+            return _login_busy()
         if _LOGIN["done"]:
-            return _login_verify()
+            return _login_verify(env)
         if _LOGIN["error"]:
             return {"ok": False, "error": _LOGIN["error"]}
         if proc.poll() is not None:
             time.sleep(0.3)   # let the reader take the last line
+            if _LOGIN.get("proc") is not proc:
+                return _login_busy()
             if proc.returncode == 0 or _LOGIN["done"]:
-                return _login_verify()
+                return _login_verify(env)
             tail = _login_tail()
             return {"ok": False, "error": localefmt.chu("Đăng nhập thất bại - thử lại.", "Sign-in failed - try again.")
                     + (f" ({tail})" if tail else "")}
         time.sleep(0.2)
+    if _LOGIN.get("proc") is not proc:
+        return _login_busy()
     return {"ok": False, "error": _LOGIN.get("error") or localefmt.chu(
         "Claude chưa trả lời sau 24 giây. Bấm Kiểm tra lại, hoặc lấy link mới.",
         "Claude has not answered after 24 seconds. Click Check again, or get a new link.")}

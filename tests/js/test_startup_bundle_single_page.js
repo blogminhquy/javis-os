@@ -188,7 +188,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    `#license-handoff=` from the address bar on first paint, the locked page gains "I have bought it", and a pack
 //    installed from the sign-in checklist brings its menu item in at once (window.JavisReloadPluginMenu). The
 //    sign-in box itself stays in the lazy group "packs" (packs.js).
-const CEILING = 2889 * 1024;
+//    2890 (2026-12-24, +0.2 KB): paid packs (2888, 2889) and the staff AI accounts landed together; each fit alone, both
+//    together pass 2889 by a few hundred bytes. Both live in start-up scripts that every page needs.
+const CEILING = 2890 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

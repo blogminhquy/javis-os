@@ -179,7 +179,10 @@ check("sign-in: link and code, a pasted code for Claude, polling for ChatGPT and
   /\/plan-accounts\/login-start/.test(B) && /\/plan-accounts\/login-code/.test(B) && /\/plan-accounts\/login-poll/.test(B)
   && /setTimeout\(tick, 3000\)/.test(B));
 check("account 1 can be turned off but not removed or re-signed here",
-  /if \(!a\.main\) rows\.push\(\{ ic: "log-in", label: t\("models\.pacct_relogin"\)/.test(B) && /a\.main \? \[\] : \[\{ ic: "trash-2"/.test(B));
+  /if \(!a\.main && !a\.held\) rows\.push\(\{ ic: "log-in", label: t\("models\.pacct_relogin"\)/.test(B) && /a\.main \|\| a\.held \? \[\] : \[\{ ic: "trash-2"/.test(B));
+// 2026-12-22: an account a person on the team signed in (`held`) is theirs: no name, rename, sign-in or removal here.
+check("a team member's account shows no label and offers no rename, sign-in or removal",
+  /a\.held \? t\("models\.pacct_held"\)/.test(B) && /if \(!a\.held\) rows\.push\(\{ ic: "pencil"/.test(B));
 check("plan accounts reorder by drag and by Move up / Move down in the sheet", /key\.indexOf\("pacct:"\) === 0/.test(B)
   && /saveAcc\(pid, MO\.move\(items\(pid\), idx\(\), idx\(\) - 1\)\)/.test(B));
 check("cancel stops a sign-in that never finished", /\/plan-accounts\/login-cancel/.test(B));

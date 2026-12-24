@@ -1,0 +1,16 @@
+/* ai-share-slot.css - the place a plugin draws AI accounts for staff (ai-share-slot.js, 2026-12-22): at the end of a
+   Models page card, and as a card of a member's Account page. Sizes follow docs/dev/design-style.md: body 17px,
+   nothing under 16px, one left edge, no horizontal overflow at 390px. Colours only from the variables of style.css;
+   the plugin's own part (window.JBAI) brings its own styles. */
+.ais-slot { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 17px; min-width: 0; }
+.ais-part { min-width: 0; }
+.ais-code { margin: 10px 0 0; font-size: 17px; color: var(--text2); overflow-wrap: anywhere; }
+.ais-code[hidden] { display: none; }
+.ais-code-v { color: var(--text); font-size: 19px; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+.ais-m .ais-none { margin: 12px 0 0; color: var(--text2); font-size: 17px; }
+.ais-cards { display: flex; flex-direction: column; gap: 18px; margin-top: 14px; }
+.ais-card { min-width: 0; }
+.ais-card + .ais-card { padding-top: 18px; border-top: 1px solid var(--border); }
+.ais-card-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 17px; }
+.ais-logo { flex: none; width: 28px; height: 28px; display: grid; place-items: center; }
+.ais-logo svg { width: 24px; height: 24px; }

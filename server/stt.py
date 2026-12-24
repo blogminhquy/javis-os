@@ -439,7 +439,8 @@ async def chatgpt_nghe(data, ten_file, access_token, account_id="", ngon_ngu=Non
             ly = ((err.get("message") if isinstance(err, dict) else err)
                   or (d.get("detail") if isinstance(d, dict) else "") or f"chatgpt HTTP {r.status_code}")
             print(f"[stt chatgpt] {ly}", file=sys.stderr)
-            plan_ban.note_error("openai-oauth", str(ly))   # callers pass account 1's token (openai_oauth.valid_creds)
+            import ai_accounts   # the account the token was handed out for (a person's own on that person's call)
+            plan_ban.note_error("openai-oauth", str(ly), ai_accounts.chatgpt_account_of(access_token))
             return {"ok": False, "ly_do": "loi", "noi_voi_javis": loi_thanh_dong("loi", str(ly)[:200])}
         text = loc_ao_giac(d.get("text") if isinstance(d, dict) else "")
         if not text:

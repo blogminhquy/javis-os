@@ -612,7 +612,7 @@
       const useChat = R.chat_in_use === p.id, useBg = !!bgUse && bgUse.provider === p.id;
       const rows = n < 2 ? "" : list.map((a, i) => {
         const isCur = !!cur && cur.id === a.id;
-        const name = a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i + 1 }));
+        const name = a.held ? t("models.pacct_held") : a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i + 1 }));
         // A Claude account on a long-lived token (2026-11-22) also shows when the token ends (Anthropic gives a year).
         const tokEnd = a.signed_in && a.token_expires_at
           ? " · " + (a.token_expired ? t("models.tok_expired")
@@ -1026,6 +1026,9 @@
     bindOrderCards(el, { order, connList, offList, prof, accts, bgCfg, effName, multiKey, multiPlan, limited: limitedAt,
                          fast: m.fast === true, kindTag,
                          again: () => renderModelsCloudTab(el) });
+    // AI accounts for staff (2026-12-22): a plugin that runs it draws who may use each account at the end of the card
+    // (ai-share-slot.js). Nothing is drawn without one.
+    if (window.JavisAiSlot) window.JavisAiSlot.mountCards(el);
     // Nguồn xác thực của gói Claude Code. Vẽ lại cả trang sau khi lưu vì cảnh báo phụ thuộc
     // cả lựa chọn này LẪN model việc nền - chỉ server mới ghép được hai thứ đó.
     el.querySelectorAll('input[name="claudeAuth"]').forEach((r) => {
@@ -1210,7 +1213,13 @@
       try { r = await (await fetch("/grok/login-start", { method: "POST" })).json(); }
       catch (e) { r = { ok: false, error: t("common.net_err") }; }
       gkl.disabled = false; gkl.textContent = cu;
-      if (!r || !r.ok) { if (msg) msg.innerHTML = Icons.warn((r && r.error) || t("models.cant_open")); return; }
+      if (!r || !r.ok) {
+        // 2026-12-22: the CLI's last lines too, so a start that printed no link still says where `grok login` stopped.
+        const tail = (r && Array.isArray(r.nhat_ky)) ? r.nhat_ky.slice(-8) : [];
+        if (msg) msg.innerHTML = Icons.warn((r && r.error) || t("models.cant_open"))
+          + (tail.length ? `<br>${esc(t("models.diag_last"))}<br><code style="white-space:pre-wrap">${esc(tail.join("\n"))}</code>` : "");
+        return;
+      }
       if (r.xong) { renderModelsCloudTab(el); return; }
       // Link + mã hiện ra để người dùng mở trên MÁY CỦA HỌ - đây là cả lý do tồn tại của
       // đường device code: máy chạy Javis (VPS) không cần có trình duyệt.
@@ -1967,7 +1976,7 @@
       li.querySelector("[data-acct-menu]").onclick = (ev) => {
         const btn = ev.currentTarget, a = (c.accts[pid] || []).find(x => x.id === id) || {};
         const i0 = idx(), n = items(pid).length;
-        const name = a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i0 + 1 }));
+        const name = a.held ? t("models.pacct_held") : a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i0 + 1 }));
         const rows = [{ ic: a.enabled ? "pause" : "play", label: t(a.enabled ? "models.acct_disable" : "models.acct_enable"),
           sub: a.enabled ? t("models.acct_disable_d") : "", run: () => {
             const l = items(pid);
@@ -1975,11 +1984,12 @@
             saveAcc(pid, l);
           } }];
         // Account 1 is the machine's own sign-in: it can be turned off here, not removed or signed in again.
-        rows.push({ ic: "pencil", label: t("models.acct_rename"), run: () => renamePlan(btn, pid, id, name, a.label) });
-        if (!a.main) rows.push({ ic: "log-in", label: t("models.pacct_relogin"), run: () => planSheet(btn, pid, id, a.label || "") });
+        // An account a person on the team signed in (a.held, 2026-12-22) is theirs: no rename, sign-in or removal here.
+        if (!a.held) rows.push({ ic: "pencil", label: t("models.acct_rename"), run: () => renamePlan(btn, pid, id, name, a.label) });
+        if (!a.main && !a.held) rows.push({ ic: "log-in", label: t("models.pacct_relogin"), run: () => planSheet(btn, pid, id, a.label || "") });
         if (i0 > 0) rows.push({ ic: "arrow-up", label: t("models.move_up"), run: () => saveAcc(pid, MO.move(items(pid), idx(), idx() - 1)) });
         if (i0 < n - 1) rows.push({ ic: "arrow-down", label: t("models.move_down"), run: () => saveAcc(pid, MO.move(items(pid), idx(), idx() + 1)) });
-        menuSheet(btn, name, [rows, a.main ? [] : [{ ic: "trash-2", label: t("models.acct_rm"), danger: true, run: () =>
+        menuSheet(btn, name, [rows, a.main || a.held ? [] : [{ ic: "trash-2", label: t("models.acct_rm"), danger: true, run: () =>
           confirmSheet(btn, t("models.rm_t", { ten: name }), t("models.pacct_rm_q", { ten: name }), t("models.acct_rm"), "trash-2", () => {
             const l = items(pid), i = idx();
             const gone = l.splice(i, 1)[0];
