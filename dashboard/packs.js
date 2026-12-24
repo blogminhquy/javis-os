@@ -1064,7 +1064,7 @@
             + '</button>')
       + '</div>', true);
     const b = document.getElementById("pkNhapLai");
-    if (b) b.onclick = () => codeForm(g).then(ok => { if (ok) redrawStore(); });
+    if (b) b.onclick = () => (g && g.installed ? codeForm(g).then(ok => { if (ok) redrawStore(); }) : enterCode(g));
   }
 
   // A link opened with `#license-code=...` (the shop's way back; console.js routes it here, after taking it out of the
@@ -1241,7 +1241,7 @@
     const inp = byId("sgnEmail");
     const send = byId("sgnSend");
     byId("sgnCancel").onclick = signinClose;
-    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); codeForm(g).then(ok => { if (ok) refreshCards(); }); };
+    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); return enterCode(g, mine.deps); };
     const go = async () => {
       if (mine.busy) return;
       const email = emailShape(inp.value);
@@ -1409,7 +1409,7 @@
     const rows = STEPS.map(k => {
       const s = st[k] || "todo";
       return '<li class="sgn-row ' + s + '" data-sgn-step="' + k + '" data-sgn-state="' + s + '"><span class="sgn-mark">' + mark[s]
-        + '</span><span>' + esc(tw(STEP_WORDS[k], { name: signinName() })) + '</span></li>';
+        + '</span><span>' + esc(tw(k === "account" && S.byKey ? "store.paid.saved" : STEP_WORDS[k], { name: signinName() })) + '</span></li>';
     }).join("");
     sgnFrame(tw("store.signin.title", { name: signinName() }),
       '<ul class="sgn-list">' + rows + '</ul>'
@@ -1434,6 +1434,16 @@
     return hit ? String(hit.slot || "") : "";
   }
 
+  // The key form, then the same checklist as the email sign-in. Saving alone left the owner on an unchanged page (the
+  // locked Staff page above all), which read as "the code was not saved".
+  async function enterCode(g, deps) {
+    if (!await codeForm(g, deps && deps.post)) return null;
+    const mine = newSignin(g, deps);
+    mine.byKey = true;    // no account was checked on this path: the first row says the code is in
+    mine.plan = { product: (isPaid(g) && String(g.paid.product)) || "", seats: 0, paid_until: 0 };
+    return sgnInstall();
+  }
+
   // Signed in: the token is saved. Install the pack the usual way, then wait for its page.
   async function sgnInstall() {
     const mine = S;
@@ -1444,7 +1454,7 @@
     if (cat) markPaid(cat);
     const packs = (cat && cat.packs) || [];
     const g = packs.find(x => isPaid(x) && x.paid.product === mine.plan.product)
-      || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : null);
+      || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : mine.plan.product ? null : packs.find(isPaid));
     if (!g || !g.download || !g.download.url) {
       sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.not_listed"));
       return mine;
@@ -1455,6 +1465,11 @@
     if (g.installed) return sgnOpen(mine);
     const d = await mine.deps.post("/packs/install-url", { url: g.download.url, expect_sha256: g.download.sha256 || "" });
     if (gone(mine)) return mine;
+    if (d && !d.ok && d.license) {    // the cloud refused the code itself: say so, with the way to change it
+      signinClose();
+      licenseError(g, d);
+      return mine;
+    }
     if (!d || !d.ok) {
       sgnSteps({ account: "done", download: "fail", open: "todo" }, (d && d.error) || tw("store.download_failed"));
       return mine;
