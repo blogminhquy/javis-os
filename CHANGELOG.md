@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.791.0] - 2026-12-24
+### Thêm mới
+- **Nút cho đọc chung một bộ não.** Bấm tên bộ não ở góc trên, bấm cây bút, rồi tích **Cho cộng sự ở bộ não khác đọc**. Nơi khác chỉ đọc được, không sửa được.
+### Bảo mật
+- **Cộng sự ở bộ não này không còn đọc được bộ não kia.** Trước đây cộng sự chạy bằng Claude Code, Codex, Grok Build hoặc Antigravity đọc, tìm và sửa được tệp của mọi bộ não trên máy. Giờ cộng sự, quy trình, Nhóm, chatbot và việc chạy nền chỉ dùng được bộ não của mình. Bạn chat trực tiếp với Javis thì vẫn đọc được mọi bộ não.
+- **Windows, macOS và Linux cài thẳng: Codex, Grok Build, Antigravity mới chỉ được dặn, chưa bị chặn hẳn.** Bảng chọn bộ não ghi rõ khi máy của bạn thuộc loại này. Chạy bằng Docker trên Linux thì hệ điều hành chặn thật.
+- **Việc nào đang cố ý đọc bộ não khác thì cần bật cho đọc chung.** Sau khi cập nhật, việc đó sẽ bị từ chối cho tới khi bạn tích ô ở bộ não cần mở.
+- **Lớp chặn tệp bí mật chạy lại trong khung chat Claude Code.** Lớp này bị bỏ qua khi Javis giữ sẵn Claude Code để trả lời nhanh.
+
 ## [0.790.0] - 2026-12-23
 ### Thêm mới
 - **Rớt mạng hay Javis khởi động lại vẫn nhận được kết quả Codex trên cloud.** Việc vẫn chạy trên cloud, Javis tự lấy câu trả lời về đúng chat khi Codex làm xong.
