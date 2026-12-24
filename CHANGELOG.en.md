@@ -8,6 +8,23 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.794.0] - 2026-12-24
+### Added
+- **Paid packs install and update right in the Javis Store.** A paid pack's card has Buy (the shop, with this install's id and the way back) and Enter code. Enter the code once, then Install and Update work like any other pack. The code goes only to api.javisos.com and never back to the browser, the Settings page included.
+- **Coming back from the shop fills in the code.** After paying, the shop's button back to Javis brings the code; Javis asks once, then saves it.
+- **Clear words when the code is wrong or no longer works**, with a Change code button or a link to my.javisos.com. A version the server does not have is named as such.
+- **Upgrade on the Staff item** opens the Javis Business card in the Store when the pack is sold there.
+
+## [0.793.0] - 2026-12-24
+### Added
+- **"I already bought it" on a paid pack's card and on the Staff item.** Type the email you bought with, get a 6-digit code by mail, type it and you are done. No key needed; a key still works through "Use a key instead".
+- **The pack installs right after sign-in**, with three steps on screen: account confirmed, pack downloaded, opening. Then a button opens the Staff page.
+- **Moving machines:** when the plan runs on another machine, Javis asks "Move to this machine?" with when that machine was last seen and the moves left.
+- **Coming back from the shop** opens the pack on this machine after one question, nothing to type.
+- **Javis Business is in the Javis Store** even though the public catalog does not list it: its card has a Buy button that opens the shop. After sign-in, Javis takes the newest release from the Javis server.
+- **New versions of a paid pack** show in the bell and on the Update button in the Store. More than 7 days after the plan ends they stop, with no nagging.
+- **A paid pack from the Store installs only with Javis's signature.** Free packs install as before.
+
 ## [0.792.3] - 2026-12-24
 ### Fixed
 - **Assistants with many rules now follow your newest ones.** When the list grew too long, only the oldest rules were loaded, so a correction you had just given could have no effect. Voice calls with an assistant are fixed too. Say an old rule again and it becomes the newest one.
