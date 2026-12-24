@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.1] - 2026-12-24
+### Thêm mới
+- **Nhân viên có nút Đăng xuất.** Nút nằm ngay dưới ảnh đại diện ở trang Tài khoản.
+### Sửa lỗi
+- **Lưu mã Javis Business xong là cài luôn.** Trước đây hộp nhập mã đóng lại rồi đứng yên, trông như chưa lưu được. Giờ Javis tải gói và hỏi cài ngay.
+- **Mã sai hoặc hết hạn được báo rõ.** Có sẵn nút để đổi mã hoặc mở my.javisos.com.
+
 ## [0.795.0] - 2026-12-24
 ### Thêm mới
 - **Tài khoản AI cho nhân viên.** Mỗi tài khoản AI trên trang Models giờ có người giữ. Khi bật một bản Javis Business có hỗ trợ việc này, chủ máy chọn ai được dùng từng tài khoản ngay trên thẻ, nhân viên thấy tài khoản mình được dùng ở trang Tài khoản, và tự đăng nhập tài khoản riêng khi được phép. Lượt chat của mỗi người chỉ xoay vòng trên tài khoản người đó được dùng. Không có gói thì mọi thứ như cũ.
