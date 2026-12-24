@@ -1033,7 +1033,7 @@ class LearnFeature:
             text = fp.read_text(encoding="utf-8") if fp.exists() else ""
         except OSError:
             text = ""
-        moi = agent_rules.merge_bullets(text, agent_rules.OWNER_RULES_HEADER, rules, refresh=True)
+        moi = agent_rules.merge_bullets(text, agent_rules.OWNER_RULES_HEADER, rules)
         if agent_rules.missing_owner_lines(text, moi, _AGENT_MEMORY_MANAGED):
             rep["blocked"].append(f"agent '{slug}': ghi luật chủ dặn làm rơi dòng cũ → không ghi")
             return

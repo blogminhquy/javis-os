@@ -17631,14 +17631,14 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             + _AGENT_LESSON_RULE.replace("{cap}", str(_BAI_HOC_TRAN))
             + ("\nApply explicit long-term owner rules immediately. For each new rule end with a separate "
                "`JAVIS_RULE: <one sentence preserving the owner's intent>` line. Javis stores these permanently "
-               f"in `{agent_rules.OWNER_RULES_HEADER}`. Do not repeat stored rules. Use JAVIS_LESSON for your own observations.\n"
+               f"in `{agent_rules.OWNER_RULES_HEADER}`. Repeat a stored rule only when the owner gives it again. Use JAVIS_LESSON for your own observations.\n"
                + _EN_AGENT_TOOLS if english else
                "\n# Luật chủ dặn: khi CHỦ nói rõ một luật lâu dài cho vai này (\"từ giờ\", \"luôn\", "
               "\"đừng bao giờ\", vd \"nhắn Zalo thì không dùng markdown\"), làm theo ngay VÀ kết thúc "
               "câu trả lời bằng một dòng riêng `JAVIS_RULE: <luật một câu, giữ nguyên ý chủ>`. Javis ghi "
               f"vào mục `{agent_rules.OWNER_RULES_HEADER}` của file bộ nhớ trên, mục này không bao giờ "
               "bị tự xoá. CHỈ dùng cho lời chủ dặn; bài học bạn tự rút ra thì vẫn là JAVIS_LESSON. "
-              "Luật đã có trong mục đó thì đừng phát lại.\n"
+              "Luật đã có trong mục đó thì đừng phát lại, trừ khi chủ vừa dặn lại đúng luật đó.\n"
             + _AGENT_TOOLKIT_BLOCK)
             + (_agent_procedure_block(brain, aslug, surface, agent_key, session_created_at, skill_served) if surface else "")
             + localefmt.reply_text("\nLàm việc trong vault. Tập trung hoàn thành nhiệm vụ, trả kết quả rõ ràng, ngắn gọn.",

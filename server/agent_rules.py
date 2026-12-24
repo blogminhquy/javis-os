@@ -94,8 +94,9 @@ def merge_bullets(text: str, header: str, items: Iterable[str],
     `key` maps a bullet's text to what makes two bullets the same (default: the whole text). With
     `refresh`, an item already there moves to the newest place and takes the new wording instead of
     being skipped, so a lesson confirmed again by a later run outlives the cap rather than being
-    pushed out by newer, unconfirmed ones. An item with bullets nested under it stays in place:
-    moving its line alone would leave them under another rule.
+    pushed out by newer, unconfirmed ones. Without a `cap` the section holds the owner's rules: one
+    copy moves, and a nested bullet or a rule with bullets nested under it stays where it is, because
+    a line moved out of its list means something else.
     """
     before, bullets, after = split_section(text, header)
 
@@ -111,10 +112,15 @@ def merge_bullets(text: str, header: str, items: Iterable[str],
         b = "- " + item
         k = same(b)
         if k in seen:
-            nested = any(same(b0) == k and b1[:1].isspace() for b0, b1 in zip(bullets, bullets[1:]))
-            if not refresh or nested:
+            if not refresh:
                 continue
-            bullets = [x for x in bullets if same(x) != k]
+            if cap is None:
+                i = max(n for n, x in enumerate(bullets) if same(x) == k)
+                if any(x[:1].isspace() for x in bullets[i:i + 2]):
+                    continue
+                del bullets[i]
+            else:
+                bullets = [x for x in bullets if same(x) != k]
         bullets.append(b)
         seen.add(k)
     if cap is not None:

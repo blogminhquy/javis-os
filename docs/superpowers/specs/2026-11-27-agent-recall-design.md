@@ -180,10 +180,12 @@ trên xuống, mà luật mới được ghi thêm ở cuối, nên 62 luật c�
 chỉ lấy hai đoạn mỗi mục, mà cả phần vượt trần chung một mục, nên phần lớn luật liên quan cũng không hiện ra.
 
 - **Tầng 0:** mục do Javis ghi mà vượt trần thì giữ các luật MỚI NHẤT (cuối danh sách), đúng thứ tự. Phần chủ viết tay
-  dưới danh sách và các mục luật khác vẫn cắt từ dưới lên như cũ. Riêng phần mở đầu dài phải chừa lại tối đa
-  3.000 ký tự cho luật mới (`OWNER_RULES_MIN`), trước đó nó có thể đẩy hết luật ra ngoài. Mục `(luôn nạp)` không bị chừa.
-- **Nhắc lại một luật cũ** thì luật đó chuyển xuống cuối danh sách, thành luật mới nhất (`refresh=True` ở `_ghi_luat_chu`
-  và `learn.py`). Không có bước này thì lời dặn sau cùng vẫn thua luật nằm sau nó.
+  dưới danh sách và các mục luật khác vẫn cắt từ dưới lên như cũ. Phần mở đầu dài phải chừa lại tối đa
+  3.000 ký tự cho luật mới (`OWNER_RULES_MIN`), trước đó nó có thể đẩy hết luật ra ngoài. Các mục luật khác, kể cả mục
+  `(luôn nạp)`, chỉ phải chừa 1.200 ký tự (`OWNER_RULES_FEW`).
+- **Nhắc lại một luật cũ** thì luật đó chuyển xuống cuối danh sách, thành luật mới nhất (`refresh=True` ở `_ghi_luat_chu`).
+  Không có bước này thì lời dặn sau cùng vẫn thua luật nằm sau nó. Lượt học nền (`learn.py`) không làm vậy, vì nó đọc
+  lại các lượt chat cũ hơn.
 - **Cuộc gọi thoại** không tìm được trong bộ nhớ, nên dùng `agent_recall.fit`: luật mới nhất trước, rồi tới các mục khác.
 - **Tầng 2:** mỗi luật cũ là một đoạn riêng (loại `older_rule`), có hạn mức riêng: tối đa 12 luật mỗi tin, và khi
   có ghi chú khác cùng khớp thì chỉ chiếm nửa khối gợi nhớ. Mỗi luật ghi số dòng trong file: hai luật trái nhau thì dòng

@@ -63,6 +63,7 @@ RECALL_MAX = 6000          # layer 2
 CHUNK_MAX = 1200           # one passage
 RECALL_LIMIT = 8           # passages per message, at most
 OWNER_RULES_MIN = 3000     # layer 0 room kept for the newest owner rules when the opening text is long
+OWNER_RULES_FEW = 1200     # the same when other rule sections are long
 DOC_MAX_CHARS = 2_000_000  # an attached document larger than this is indexed up to here
 FOLDER_FILES_MAX = 200     # files indexed from one attached folder
 ENRICH_DAILY = 60          # background model calls per day for enrichment
@@ -203,29 +204,47 @@ def _split_newest(s: Section, room: int) -> Optional[tuple]:
     """(layer 0 parts, overflow parts) of an owner-rules section that is over the cap: the newest rules go to layer 0.
 
     Javis appends each new rule at the end of the section's run of bullets (agent_rules.merge_bullets), so the newest
-    are the last ones. They keep their order. None when the section is not the one Javis writes, or when its bullets
-    fit and only the owner's own text below them does not: then it is cut from the end like any other section."""
+    are the last ones. They keep their order, and bullets nested under a rule stay with it. None when the section is
+    not the one Javis writes, or when its bullets fit and only the owner's own text below them does not: then it is
+    cut from the end like any other section."""
     lines = s.text.split("\n")
     if lines[0].strip() != agent_rules.OWNER_RULES_HEADER:
         return None
     end = agent_rules.section_end(lines, 0)
-    cut, left = end, room - 120 - len(lines[0]) - 1
-    while cut > 1 and len(lines[cut - 1]) + 1 <= left:
-        cut -= 1
-        left -= len(lines[cut]) + 1
-    if cut <= 1 or cut >= end:
+    starts = [i for i in range(1, end) if lines[i].strip() and not lines[i][:1].isspace()] + [end]
+    left, n = room - 120 - len(lines[0]) - 1, len(starts) - 1
+
+    def size(a: int, b: int) -> int:
+        return sum(len(x) + 1 for x in lines[a:b])
+
+    while n > 0 and size(starts[n - 1], starts[n]) <= left:
+        n -= 1
+        left -= size(starts[n], starts[n + 1])
+    if n == 0:
         return None
-    whole = next((i for i in range(cut, end) if not lines[i][:1].isspace()), end)
-    if sum(len(x) + 1 for x in lines[cut:whole]) <= room // 4:
-        cut = whole         # nested bullets stay with their rule, unless that would leave much of the room empty
+    cut = starts[n]
+    first = stop = starts[n - 1]
+    if left >= room // 4:
+        # The next rule is too long to fit whole. When that is a nested list, load its first line and what fits of it.
+        while stop < cut and size(first, stop + 1) <= left:
+            stop += 1
+        if stop - first < 2:
+            stop = first
+    if cut == end and stop == first:
+        return None
 
     def part(a: int, b: int, one_by_one: bool = False) -> Section:
         return Section(s.title, "\n".join(lines[a:b]).rstrip(), s.line_start + a, True, one_by_one=one_by_one)
 
-    overflow = [part(1, cut, one_by_one=True)]
-    if "".join(lines[end:]).strip():
-        overflow.append(part(end, len(lines)))
-    return [part(0, 1), part(cut, end)], overflow
+    if stop > first:
+        core = [part(first, stop), part(cut, end)]
+        rest = Section(s.title, "\n".join([lines[first]] + lines[stop:cut]), s.line_start + stop - 1, True,
+                       one_by_one=True)
+        overflow = [part(1, first, one_by_one=True), rest, part(end, len(lines))]
+    else:
+        core = [part(cut, end)]
+        overflow = [part(1, cut, one_by_one=True), part(end, len(lines))]
+    return [part(0, 1)] + [x for x in core if x.text.strip()], [x for x in overflow if x.text.strip()]
 
 
 def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = None) -> MemoryPlan:
@@ -236,13 +255,16 @@ def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = 
         return MemoryPlan(True, text, sections, [], [], len(text))
     core_parts, overflow, rest, used = [], [], [], 0
     owner = next((s for s in sections if s.text.split("\n", 1)[0].strip() == agent_rules.OWNER_RULES_HEADER), None)
-    # Only the opening text gives way. A rule section the owner put on top ("(luôn nạp)") still loads before the rest.
-    reserve = min(len(owner.text) + 2, OWNER_RULES_MIN) if owner else 0
+    reserve = min(len(owner.text) + 2, OWNER_RULES_MIN, core_max // 2) if owner else 0
     for s in sections:
         if not s.core:
             rest.append(s)
             continue
-        cap = core_max - (0 if s.title else reserve)
+        if s is owner:
+            reserve = 0
+        # A long opening text gives way first. Another rule section, such as one marked "(luôn nạp)", gives way only
+        # as far as a few of the newest rules need.
+        cap = core_max - (min(reserve, OWNER_RULES_FEW) if s.title else reserve)
         size = len(s.text) + 2
         if used + size <= cap:
             core_parts.append(s)
@@ -283,8 +305,10 @@ def fit(text: str, max_chars: int) -> str:
         return text
     plan = plan_memory(text, core_max=max_chars, whole_max=max_chars)
     if not plan.core:
-        return text[:max_chars].rstrip()
-    return (plan.core + "\n\n" + "\n\n".join(s.text for s in plan.rest))[:max_chars].rstrip()
+        return text[:max_chars].rstrip() + " ..."
+    out = "\n\n".join([plan.core] + [s.text for s in plan.rest])
+    # Whole lines only: a price cut in the middle is another price.
+    return out if len(out) <= max_chars else out[:max_chars - 3].rsplit("\n", 1)[0].rstrip() + "\n..."
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -351,9 +375,17 @@ def _section_passages(s: Section, kind: str) -> list:
                 out[-1].line_end = n
             elif line.strip():
                 out.append(Passage(kind, title, line.strip(), n, n))
-        # A rule with a long nested list is still found by any of its lines.
-        return [q for p in out for q in ([p] if len(p.body) <= CHUNK_MAX else [
-            Passage(kind, title, b, a, z) for b, a, z in _paragraph_chunks(p.body, p.line_start)])]
+        # A rule with a long nested list is found by any of its lines, and each piece opens with the rule itself.
+        pieces = []
+        for p in out:
+            lead = p.body.split("\n", 1)[0]
+            chunks = _paragraph_chunks(p.body, p.line_start, CHUNK_MAX - min(len(lead), CHUNK_MAX // 2) - 1)
+            if len(p.body) <= CHUNK_MAX or len(chunks) < 2:
+                pieces.append(p)
+                continue
+            for n, (b, a, z) in enumerate(chunks):
+                pieces.append(Passage(kind, title, b if n == 0 else f"{lead[:CHUNK_MAX // 2]}\n  {b}", a, z))
+        return pieces
     sub = title
     # Keep "### " headings as part of the passage title, so a hit says where it is.
     part, part_start = [], first
@@ -783,7 +815,8 @@ def _rules_note(hits: list) -> list:
     """The line that settles two recalled older rules that disagree; nothing with fewer than two."""
     if sum(h.kind == OLDER_RULE for h in hits) < 2:
         return []
-    return ["When two notes marked \"older rule\" here disagree, the one on the higher line is newer and wins."]
+    return ["When two notes marked \"older rule\" here disagree, the one with the larger line number is newer and "
+            "wins."]
 
 
 def strip_block(message: str) -> str:
@@ -817,17 +850,23 @@ def render_recall(hits: list, max_chars: int = RECALL_MAX) -> str:
     top, size, rules = len(out), sum(map(len, out)), 0
     # Older rules rank first. With other notes to show, they take at most half of the room.
     rules_max = max_chars // 2 if any(h.kind != OLDER_RULE for h in hits) else max_chars
+    waiting = []
     for h in hits:
         body = h.body if len(h.body) <= CHUNK_MAX else h.body[:CHUNK_MAX].rstrip() + "..."
         item = f"- ({_label(h)}, id {h.id}) {body}"
         if h.kind == OLDER_RULE:
-            rules += len(item) + 1
-            if rules > rules_max:
+            if rules + len(item) + 1 > rules_max:
+                waiting.append(item)
                 continue
+            rules += len(item) + 1
         if size + len(item) + 1 > max_chars:
             break
         out.append(item)
         size += len(item) + 1
+    for item in waiting:        # the other notes left some room
+        if size + len(item) + 1 <= max_chars:
+            out.append(item)
+            size += len(item) + 1
     if len(out) == top:
         return ""
     out.append(RECALL_END)
