@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.792.1] - 2026-12-24
+### Fixed
+- **Coworkers with a long guide no longer stop midway on Claude Code.** Javis used to give every chat the same amount of room, so a coworker with a long guide and memory was almost full before it started, then stopped with "Autocompact is thrashing". A long guide now gets room of its own, and an ordinary chat stays as it was to save quota.
+- **A run that fills up carries on, and no work is lost.** When a request reads too much data, Javis makes more room and goes on from where it stopped, and the steps already done do not run again. Javis stops only when the model really has no more room, and says so in plain words.
+
 ## [0.792.0] - 2026-12-24
 ### Added
 - **Claude Code runs in the cloud right inside a Javis chat.** Link a project to Claude once, then send and get the answers in place, on your Claude plan.
