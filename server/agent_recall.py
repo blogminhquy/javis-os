@@ -15,7 +15,9 @@ message, where the question was. The cost of a turn grew with the memory. Here i
 
 The owner's rules never depend on a search hit: they are layer 0. Rules that do not fit the cap are not cut silently:
 they are indexed as kind "rule" (ranked first), the map says how many are not shown, and `constitution_overflow`
-lets the dashboard warn the owner.
+lets the dashboard warn the owner. Javis appends each new owner rule under the older ones, so when that section is over
+the cap the NEWEST rules are loaded and the older ones are searched (2026-12-24). Before that the oldest were loaded:
+a correction given today never reached the prompt, while the rule it replaced always did.
 
 Memory at or under `min_chars()` (12,000 characters by default) is loaded whole, exactly as before: no change for a
 small assistant. Any error falls back to the whole memory for that turn.
@@ -43,7 +45,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import agent_rules
+
 SCHEMA_VERSION = "agent-recall-v1"
+# Part of the memory fingerprint. Bump it when the same memory text is split differently: an unchanged file is then
+# indexed again. SCHEMA_VERSION would also drop the usage counts, and the wiki index that shares this class.
+PLAN_VERSION = "newest-rules-1"
 ENV_SWITCH = "JAVIS_AGENT_RECALL"
 ENV_MIN = "JAVIS_AGENT_RECALL_MIN"
 ENV_ENRICH = "JAVIS_AGENT_RECALL_ENRICH"
@@ -55,6 +62,7 @@ MAP_MAX = 1500             # layer 1
 RECALL_MAX = 6000          # layer 2
 CHUNK_MAX = 1200           # one passage
 RECALL_LIMIT = 8           # passages per message, at most
+OWNER_RULES_MIN = 3000     # layer 0 room kept for the newest owner rules when the sections before them are long
 DOC_MAX_CHARS = 2_000_000  # an attached document larger than this is indexed up to here
 FOLDER_FILES_MAX = 200     # files indexed from one attached folder
 ENRICH_DAILY = 60          # background model calls per day for enrichment
@@ -66,7 +74,8 @@ ALWAYS_MARKS = ("(luôn nạp)", "(luon nap)", "(always)", "(always on)")
 # A section whose name starts with one of these (diacritics removed) is a rule section: always loaded.
 RULE_PREFIXES = ("luat", "quy tac", "nguyen tac", "rule", "rules")
 
-KIND_WEIGHT = {"rule": 1.35, "memory": 1.0, "doc": 0.95, "lesson": 0.85}
+OLDER_RULE = "older_rule"  # an owner rule that did not fit layer 0: one passage per rule
+KIND_WEIGHT = {"rule": 1.35, OLDER_RULE: 1.35, "memory": 1.0, "doc": 0.95, "lesson": 0.85}
 
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -133,6 +142,7 @@ class Section:
     line_start: int       # 1-based
     core: bool = False
     lessons: bool = False
+    one_by_one: bool = False   # one passage per bullet: owner rules Javis wrote, each complete in one sentence
 
 
 def _clean_title(title: str) -> str:
@@ -189,6 +199,34 @@ class MemoryPlan:
         return sum(len(s.text) for s in self.overflow)
 
 
+def _split_newest(s: Section, room: int) -> Optional[tuple]:
+    """(layer 0 parts, overflow parts) of an owner-rules section that is over the cap: the newest rules go to layer 0.
+
+    Javis appends each new rule at the end of the section's run of bullets (agent_rules.merge_bullets), so the newest
+    are the last ones. They keep their order. None when the section is not the one Javis writes, or when its bullets
+    fit and only the owner's own text below them does not: then it is cut from the end like any other section."""
+    lines = s.text.split("\n")
+    if lines[0].strip() != agent_rules.OWNER_RULES_HEADER:
+        return None
+    end = agent_rules.section_end(lines, 0)
+    cut, left = end, room - 120 - len(lines[0]) - 1
+    while cut > 1 and len(lines[cut - 1]) + 1 <= left:
+        cut -= 1
+        left -= len(lines[cut]) + 1
+    while cut < end and lines[cut][:1].isspace():
+        cut += 1            # a nested bullet stays with the rule it belongs to
+    if cut <= 1 or cut >= end:
+        return None
+
+    def part(a: int, b: int, one_by_one: bool = False) -> Section:
+        return Section(s.title, "\n".join(lines[a:b]).rstrip(), s.line_start + a, True, one_by_one=one_by_one)
+
+    overflow = [part(1, cut, one_by_one=True)]
+    if "".join(lines[end:]).strip():
+        overflow.append(part(end, len(lines)))
+    return [part(0, 1), part(cut, end)], overflow
+
+
 def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = None) -> MemoryPlan:
     text = str(text or "")
     whole_max = min_chars() if whole_max is None else whole_max
@@ -196,16 +234,27 @@ def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = 
     if len(text) <= whole_max:
         return MemoryPlan(True, text, sections, [], [], len(text))
     core_parts, overflow, rest, used = [], [], [], 0
+    owner = next((s for s in sections if s.text.split("\n", 1)[0].strip() == agent_rules.OWNER_RULES_HEADER), None)
+    reserve = min(len(owner.text) + 2, OWNER_RULES_MIN) if owner else 0
     for s in sections:
         if not s.core:
             rest.append(s)
             continue
+        if s is owner:
+            reserve = 0
+        cap = core_max - reserve
         size = len(s.text) + 2
-        if used + size <= core_max:
+        if used + size <= cap:
             core_parts.append(s)
             used += size
             continue
-        room = core_max - used
+        room = cap - used
+        newest = _split_newest(s, room) if room >= 1000 else None
+        if newest:
+            core_parts += newest[0]
+            overflow += newest[1]
+            used = cap
+            continue
         if room >= 1000:
             # Take whole lines up to the cap, keep the tail searchable as a rule.
             head, taken = [], 0
@@ -219,7 +268,7 @@ def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = 
                 core_parts.append(Section(s.title, "\n".join(head).rstrip(), s.line_start, True))
                 tail = "\n".join(lines[len(head):])
                 overflow.append(Section(s.title, tail, s.line_start + len(head), True))
-                used = core_max
+                used = cap
                 continue
         overflow.append(s)
     core = "\n\n".join(s.text for s in core_parts).strip()
@@ -232,7 +281,7 @@ def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = 
 
 @dataclass
 class Passage:
-    kind: str           # core | rule | memory | lesson | doc
+    kind: str           # core | rule | older_rule | memory | lesson | doc
     title: str
     body: str
     line_start: int
@@ -283,6 +332,14 @@ def _section_passages(s: Section, kind: str) -> list:
         first += 1
     title = s.title or "(mở đầu)"
     out = []
+    if s.one_by_one:
+        for n, line in enumerate(body.split("\n"), first):
+            if out and line[:1].isspace() and line.strip():
+                out[-1].body += "\n" + line.rstrip()
+                out[-1].line_end = n
+            elif line.strip():
+                out.append(Passage(kind, title, line.strip(), n, n))
+        return out
     sub = title
     # Keep "### " headings as part of the passage title, so a hit says where it is.
     part, part_start = [], first
@@ -304,10 +361,12 @@ def _section_passages(s: Section, kind: str) -> list:
 
 def memory_passages(plan: MemoryPlan) -> list:
     out = []
+    # Overflow before core: ids follow this order, and an older owner rule must get a lower id than a newer one
+    # (`_OLDER_RULES_NOTE`).
+    for s in plan.overflow:
+        out += _section_passages(s, OLDER_RULE if s.one_by_one else "rule")
     for s in plan.core_parts:
         out += _section_passages(s, "core")
-    for s in plan.overflow:
-        out += _section_passages(s, "rule")
     for s in plan.rest:
         out += _section_passages(s, "lesson" if s.lessons else "memory")
     return out
@@ -482,7 +541,9 @@ class RecallIndex:
     def search(self, scope_key: str, query: str, limit: int = RECALL_LIMIT,
                exclude_kinds: Iterable[str] = (), per_title: int = 2,
                weights: Optional[dict] = None) -> list:
-        """`weights`: kind -> score factor, for an index whose kinds are not an assistant's (wiki_recall)."""
+        """At most `limit` passages. Older owner rules are one sentence each and share one title, so they have their
+        own count (half as many again) and never push the matching knowledge out. `weights`: kind -> score factor, for
+        an index whose kinds are not an assistant's (wiki_recall)."""
         weights = KIND_WEIGHT if weights is None else weights
         t = terms(query)
         if not t:
@@ -491,14 +552,22 @@ class RecallIndex:
         match = " OR ".join('"' + w + '"' + ("*" if len(w) >= 4 else "") for w in t)
         db = self._conn()
         exclude = set(exclude_kinds or ())
+
+        def best(where: str = "", args: tuple = ()) -> list:
+            return db.execute(
+                "SELECT c.*, bm25(chunks_fts, 0.0, 3.0, 1.0, 1.5) AS rank, chunks_fts.extra AS extra, "
+                "COALESCE(u.used, 0) AS used FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid "
+                "LEFT JOIN usage u ON u.scope = c.scope AND u.chunk_hash = c.chunk_hash "
+                f"WHERE chunks_fts MATCH ? {where} ORDER BY rank LIMIT 80",
+                (f"scope:{scope} AND ({match})", *args)).fetchall()
+
         with self._lock:
             try:
-                rows = db.execute(
-                    "SELECT c.*, bm25(chunks_fts, 0.0, 3.0, 1.0, 1.5) AS rank, chunks_fts.extra AS extra, "
-                    "COALESCE(u.used, 0) AS used FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid "
-                    "LEFT JOIN usage u ON u.scope = c.scope AND u.chunk_hash = c.chunk_hash "
-                    "WHERE chunks_fts MATCH ? ORDER BY rank LIMIT 80",
-                    (f"scope:{scope} AND ({match})",)).fetchall()
+                rows = best()
+                older = [r for r in rows if r["kind"] == OLDER_RULE]
+                if older and len(rows) >= 80:
+                    # Hundreds of short rules can fill the candidates by themselves: rank the rest on its own.
+                    rows = older + best("AND c.kind != ?", (OLDER_RULE,))
             except sqlite3.OperationalError:
                 return []
         need = 1 if len(t) <= 2 else 2
@@ -517,15 +586,19 @@ class RecallIndex:
             scored.append(Hit(r["id"], r["source"], r["kind"], r["title"], r["body"], r["line_start"],
                               r["line_end"], r["chunk_hash"], round(score, 6), matched))
         scored.sort(key=lambda h: (-h.score, h.id))
-        out, per = [], {}
+        out, per, passages, older = [], {}, 0, 0
         for h in scored:
+            if h.kind == OLDER_RULE:
+                if older < limit + limit // 2:
+                    older += 1
+                    out.append(h)
+                continue
             key = (h.source, h.title)
-            if per.get(key, 0) >= per_title:
+            if passages >= limit or per.get(key, 0) >= per_title:
                 continue
             per[key] = per.get(key, 0) + 1
+            passages += 1
             out.append(h)
-            if len(out) >= limit:
-                break
         return out
 
     def get(self, scope_key: str, chunk_id: int, around: int = 1) -> list:
@@ -604,8 +677,9 @@ class RecallIndex:
             rows = db.execute(
                 "SELECT c.chunk_hash, c.title, c.body, c.kind FROM chunks c LEFT JOIN enrich e "
                 f"ON e.chunk_hash = c.chunk_hash WHERE e.chunk_hash IS NULL AND c.kind != 'core' {where} "
-                "GROUP BY c.chunk_hash ORDER BY CASE c.kind WHEN 'rule' THEN 0 WHEN 'memory' THEN 1 "
-                "WHEN 'lesson' THEN 2 ELSE 3 END, c.id DESC LIMIT ?", (*args, int(limit))).fetchall()
+                "GROUP BY c.chunk_hash ORDER BY CASE c.kind WHEN 'rule' THEN 0 WHEN 'older_rule' THEN 0 "
+                "WHEN 'memory' THEN 1 WHEN 'lesson' THEN 2 ELSE 3 END, c.id DESC LIMIT ?",
+                (*args, int(limit))).fetchall()
         return [dict(r) for r in rows]
 
     def store_enrichment(self, chunk_hash: str, extra: str, summary: str = ""):
@@ -653,7 +727,8 @@ def render_map(outline: list, plan: Optional[MemoryPlan], summaries: Optional[di
         total += n
         if source == "memory":
             for r in rows:
-                tag = " (rules not shown above)" if r["kind"] == "rule" else ""
+                tag = {"rule": " (rules not shown above)",
+                       OLDER_RULE: " (older rules, not shown above)"}.get(r["kind"], "")
                 lines.append(f"- {r['title']}: {r['n']} notes{tag}")
         else:
             hint = f" - {summaries[source]}" if summaries.get(source) else ""
@@ -673,11 +748,20 @@ def render_map(outline: list, plan: Optional[MemoryPlan], summaries: Optional[di
     if plan is not None and plan.overflow:
         out.append(f"Warning: {plan.overflow_chars:,} characters of your rules did not fit above. Search them "
                    "(`javis_recall`) before acting on anything they may cover.")
+        if any(s.one_by_one for s in plan.overflow):
+            out.append(f"\"{OWNER_RULES_TITLE}\" above holds the newest rules only. An older rule that disagrees with "
+                       "a newer one no longer applies.")
     return "\n".join(out)
 
 
 RECALL_HEAD = "[RECALLED MEMORY:"
 RECALL_END = "[END RECALLED MEMORY]"
+_OLDER_RULES_NOTE = f"When two \"{OWNER_RULES_TITLE}\" notes disagree, the higher id is the newer rule and wins."
+
+
+def _rules_note(hits: list) -> list:
+    """The line that settles two recalled rules that disagree; nothing with fewer than two."""
+    return [_OLDER_RULES_NOTE] if sum(h.kind == OLDER_RULE for h in hits) > 1 else []
 
 
 def strip_block(message: str) -> str:
@@ -707,7 +791,8 @@ def render_recall(hits: list, max_chars: int = RECALL_MAX) -> str:
         return ""
     head = (RECALL_HEAD + " notes from your long-term memory that match this message. Your rules in the system "
             "prompt still come first. Search for more with `javis_recall` if these are not enough.]")
-    out, size = [head], len(head)
+    out = [head] + _rules_note(hits)
+    top, size = len(out), sum(map(len, out))
     for h in hits:
         body = h.body if len(h.body) <= CHUNK_MAX else h.body[:CHUNK_MAX].rstrip() + "..."
         item = f"- ({h.title}, id {h.id}) {body}"
@@ -715,7 +800,7 @@ def render_recall(hits: list, max_chars: int = RECALL_MAX) -> str:
             break
         out.append(item)
         size += len(item) + 1
-    if len(out) == 1:
+    if len(out) == top:
         return ""
     out.append(RECALL_END)
     return "\n".join(out)
@@ -732,6 +817,11 @@ class Prepared:
     indexed: bool          # something is searchable for this assistant (large memory or documents)
     memory_text: str       # what goes under "# Your memory" in the system prompt
     doc_sources: int = 0
+
+
+def memory_fingerprint(memory_text: str) -> str:
+    """Changes when the memory, or the way it is split into passages, changes."""
+    return _sha(SCHEMA_VERSION + PLAN_VERSION + str(CORE_MAX) + str(min_chars()) + memory_text)
 
 
 class AgentRecall:
@@ -756,7 +846,7 @@ class AgentRecall:
                 stats.append((str(source_id), Path(path), f"{st.st_mtime_ns}:{st.st_size}"))
             except OSError:
                 continue
-        mem_fp = _sha(SCHEMA_VERSION + str(CORE_MAX) + str(min_chars()) + memory_text)
+        mem_fp = memory_fingerprint(memory_text)
         key = (mem_fp, tuple((s, fp) for s, _, fp in stats), self._generation)
         hit = self._cache.get(scope_key)
         if hit and hit[0] == key:
@@ -965,7 +1055,7 @@ def run_tool(vault_root: str, args: dict) -> str:
         return (f"Nothing in the memory of '{slug}' matches \"{query[:120]}\". Try other words (a product name, a "
                 "customer name, a number), or say plainly that it is not recorded.")
     engine.index.record(scope, [h.chunk_hash for h in hits], used=True)
-    out = [f"{len(hits)} passages from the memory of '{slug}':"]
+    out = [f"{len(hits)} passages from the memory of '{slug}':"] + _rules_note(hits)
     for h in hits:
         body = h.body if len(h.body) <= CHUNK_MAX else h.body[:CHUNK_MAX].rstrip() + "..."
         out.append(f"[{h.id}] {h.title} ({h.kind})\n{body}")

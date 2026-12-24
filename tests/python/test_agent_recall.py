@@ -11,6 +11,7 @@ import time
 import pytest
 
 import agent_recall as ar
+import agent_rules
 
 RULES = ("## Luật chủ dặn\n"
          "- Nhắn Zalo thì không dùng markdown.\n"
@@ -94,6 +95,115 @@ def test_rules_over_the_cap_are_searchable_and_flagged(recall):
     assert recall.constitution_overflow(big_memory()) == 0
 
 
+def owner_rule(i, text="khi khách hỏi mã SP{i:04d} thì báo kho trước khi chốt, không tự hứa ngày giao"):
+    return f"- Luật số {i}: " + text.replace("{i:04d}", f"{i:04d}") + "."
+
+
+def owner_memory(count, extra="", before=""):
+    """Rules appended one after another by `agent_rules.merge_bullets`, as Javis does."""
+    text = before
+    for start in range(0, count, 50):
+        rules = [owner_rule(i)[2:] for i in range(start, min(count, start + 50))]
+        text = agent_rules.merge_bullets(text, agent_rules.OWNER_RULES_HEADER, rules)
+    return text + "\n\n" + extra
+
+
+def loaded_rules(text):
+    return [line for line in text.split("\n") if line.startswith("- Luật số ")]
+
+
+def test_newest_owner_rules_are_loaded_and_the_older_ones_searchable(recall):
+    text = owner_memory(300, PRICE)
+    prep = recall.prepare("b::owner", text)
+    loaded = loaded_rules(prep.memory_text)
+    assert loaded and loaded == [owner_rule(i) for i in range(300 - len(loaded), 300)], "the newest, in their order"
+    assert len(prep.plan.core) <= ar.CORE_MAX
+    assert prep.memory_text.count(agent_rules.OWNER_RULES_HEADER) == 1
+    assert "holds the newest rules only" in prep.memory_text
+    older = loaded_rules("\n".join(s.text for s in prep.plan.overflow))
+    assert older + loaded == [owner_rule(i) for i in range(300)], "no rule is lost or repeated"
+    block, hits = recall.recall(prep, "khách hỏi mã SP0003")
+    assert owner_rule(3) in block and hits[0].kind == ar.OLDER_RULE
+    assert (hits[0].line_start, hits[0].line_end) == (5, 5), "the passage knows its line in the file"
+
+
+def test_a_new_rule_replaces_the_old_one_in_the_prompt(recall):
+    old = "Xin chào khách bằng từ quý khách."
+    text = agent_rules.merge_bullets("", agent_rules.OWNER_RULES_HEADER, [old])
+    text = agent_rules.merge_bullets(text, agent_rules.OWNER_RULES_HEADER, [owner_rule(i)[2:] for i in range(200)])
+    text = agent_rules.merge_bullets(text, agent_rules.OWNER_RULES_HEADER, ["Xin chào khách bằng từ anh chị."])
+    prep = recall.prepare("b::fix", text)
+    assert "bằng từ anh chị" in prep.memory_text, "the correction the owner just gave"
+    assert old not in prep.memory_text
+
+
+def test_small_owner_section_keeps_its_full_text(recall):
+    text = owner_memory(20, filler(300))
+    prep = recall.prepare("b::few", text)
+    assert loaded_rules(prep.memory_text) == [owner_rule(i) for i in range(20)]
+    assert not prep.plan.overflow
+
+
+def test_long_opening_text_leaves_room_for_the_newest_rules(recall):
+    opening = "\n".join(f"Dòng mở đầu {i} do chủ viết tay cho vai này." for i in range(400))
+    prep = recall.prepare("b::opening", owner_memory(200, before=opening))
+    assert owner_rule(199) in prep.memory_text, "an opening over the cap no longer pushes every rule out"
+    assert "Dòng mở đầu 0 " in prep.memory_text
+    assert len(prep.plan.core) <= ar.CORE_MAX
+
+
+def test_owner_text_below_the_rules_is_kept_and_cut_from_its_end(recall):
+    note = "\n".join(f"Ghi chú tay {i} của chủ về cách làm việc." for i in range(400))
+    prep = recall.prepare("b::note", owner_memory(20, note))
+    assert loaded_rules(prep.memory_text) == [owner_rule(i) for i in range(20)]
+    assert "Ghi chú tay 0 " in prep.memory_text and "Ghi chú tay 399 " not in prep.memory_text
+    prep = recall.prepare("b::note2", owner_memory(200, note))
+    assert owner_rule(199) in prep.memory_text
+    assert "Ghi chú tay 399 " in "".join(s.text for s in prep.plan.overflow)
+
+
+def test_nested_bullets_stay_with_their_rule():
+    lines = [agent_rules.OWNER_RULES_HEADER]
+    for i in range(200):
+        lines += [owner_rule(i), f"  - chi tiết của luật {i}"]
+    plan = ar.plan_memory("\n".join(lines))
+    first = plan.core.split("\n\n", 1)[1].split("\n")[0]
+    assert first.startswith("- Luật số "), "layer 0 never opens in the middle of a rule"
+    older = [p for p in ar.memory_passages(plan) if p.kind == ar.OLDER_RULE]
+    assert older[0].body == owner_rule(0) + "\n  - chi tiết của luật 0" and older[0].line_end == 3
+
+
+def test_more_than_two_older_rules_are_recalled_and_do_not_hide_knowledge(recall):
+    shipping = [f"Đơn giao tỉnh loại {i} tính phí ship theo bảng số {i}." for i in range(100)]
+    rules = shipping + [owner_rule(i)[2:] for i in range(150)]
+    text = agent_rules.merge_bullets("", agent_rules.OWNER_RULES_HEADER, rules) + "\n\n" + SHIP + "\n" + filler(10)
+    prep = recall.prepare("b::ship", text)
+    block, hits = recall.recall(prep, "phí ship giao đơn nội thành")
+    older = [h for h in hits if h.kind == ar.OLDER_RULE]
+    assert len(older) == ar.RECALL_LIMIT + ar.RECALL_LIMIT // 2, "one rule each, so more than two fit"
+    assert "đơn trên 500.000đ miễn phí" in block, "a hundred matching rules do not hide the matching note"
+    assert len(block) <= ar.RECALL_MAX + 100
+    assert "the higher id is the newer rule" in block
+    ids = {h.body: h.id for h in recall.index.search("b::ship", "phí ship giao tỉnh loại bảng số", limit=20)
+           if h.kind == ar.OLDER_RULE}
+    order = [ids["- " + r] for r in shipping if "- " + r in ids]
+    assert len(order) > 2 and order == sorted(order), "a newer rule has a higher id"
+    core = recall.index.search("b::ship", "SP0149 báo kho", limit=20)
+    assert [h for h in core if h.kind == "core"][0].id > max(ids.values()), "the loaded rules are newer still"
+
+
+def test_a_new_split_reindexes_an_unchanged_memory(recall, monkeypatch):
+    text = owner_memory(300)
+    recall.prepare("b::plan", text)
+    first = recall.index.outline("b::plan")[0]["first"]
+    recall._cache.clear()
+    recall.prepare("b::plan", text)
+    assert recall.index.outline("b::plan")[0]["first"] == first, "the same split is not indexed twice"
+    monkeypatch.setattr(ar, "PLAN_VERSION", "another")
+    recall.prepare("b::plan", text)
+    assert recall.index.outline("b::plan")[0]["first"] > first
+
+
 def test_marked_section_is_always_loaded(recall):
     text = big_memory("## Cách chào khách (luôn nạp)\n- Mở đầu bằng 'Dạ LCX xin chào'.\n\n")
     prep = recall.prepare("b::mark", text)
@@ -113,7 +223,7 @@ def test_incremental_only_changed_sources(recall, tmp_path):
     r1 = recall.prepare("b::inc", text, docs)
     assert recall.prepare("b::inc", text, docs) is r1, "an unchanged assistant is served from the cache"
     again = recall.index.sync("b::inc", [
-        ar.Source("memory", ar._sha(ar.SCHEMA_VERSION + str(ar.CORE_MAX) + str(ar.min_chars()) + text), lambda: 1 / 0),
+        ar.Source("memory", ar.memory_fingerprint(text), lambda: 1 / 0),
         ar.Source("bang-gia.md", f"{doc.stat().st_mtime_ns}:{doc.stat().st_size}", lambda: 1 / 0),
         ar.Source("quy-trinh.md", f"{other.stat().st_mtime_ns}:{other.stat().st_size}", lambda: 1 / 0),
     ])

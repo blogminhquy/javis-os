@@ -42,7 +42,7 @@ def normalize(line: str) -> str:
     return re.sub(r"\W+", "", line or "").casefold()
 
 
-def _section_end(lines: List[str], i0: int) -> int:
+def section_end(lines: List[str], i0: int) -> int:
     """Index just past the managed section whose header is `lines[i0]`.
 
     The section is the header, any blank lines right under it, then ONE run of contiguous
@@ -68,14 +68,14 @@ def _section_end(lines: List[str], i0: int) -> int:
 def split_section(text: str, header: str) -> Tuple[List[str], List[str], List[str]]:
     """(lines before the section, bullet lines inside it, lines after it).
 
-    See `_section_end` for where the section stops. Every line after it comes back in the third
+    See `section_end` for where the section stops. Every line after it comes back in the third
     part untouched (leading blank lines dropped), so nothing the owner wrote there is lost.
     """
     lines = (text or "").splitlines()
     i0 = next((i for i, l in enumerate(lines) if l.strip() == header), None)
     if i0 is None:
         return lines, [], []
-    i1 = _section_end(lines, i0)
+    i1 = section_end(lines, i0)
     bullets = [l.rstrip() for l in lines[i0 + 1:i1] if l.strip().startswith("- ")]
     after = lines[i1:]
     while after and not after[0].strip():
@@ -141,7 +141,7 @@ def extract_rules(out: str) -> Tuple[List[str], str]:
 def owner_lines(text: str, managed_headers: Sequence[str]) -> List[str]:
     """Non-blank lines outside every Javis-managed section, i.e. what the owner wrote.
 
-    A managed section stops where `split_section` stops (see `_section_end`), so anything the
+    A managed section stops where `split_section` stops (see `section_end`), so anything the
     owner wrote after its bullets counts as the owner's and the guard notices when it goes.
     """
     managed = {h.strip() for h in managed_headers}
@@ -150,7 +150,7 @@ def owner_lines(text: str, managed_headers: Sequence[str]) -> List[str]:
     while i < len(lines):
         s = lines[i].strip()
         if lines[i].startswith("## ") and s in managed:
-            i = _section_end(lines, i)
+            i = section_end(lines, i)
             continue
         if s:
             out.append(s)
