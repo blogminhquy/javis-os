@@ -242,8 +242,7 @@ def wall(home, work=()) -> Optional[Wall]:
         return None
     if not main:
         parent_ok(home)                      # the first look, before the work begins
-    if closed:
-        closed += [s for s in _stores() if not _under(s, home)]
+    closed += [s for s in _stores() if not _under(s, home)]      # also when every other brain is open: open is to read
     return Wall(home, tuple(closed), tuple(read_only), tuple(opened))
 
 
@@ -387,7 +386,8 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
     reading of the text finds. `by_kernel`: the process is behind the wall itself, so only what is certain is refused here;
     `../docs` may well be a folder of its own brain."""
     s = _slashes(_HOME.sub(lambda m: os.path.expanduser("~"), _plain(text)))
-    folders = {_slashes(folder): path for path, folder in brains().items()}
+    here_now = brains()
+    folders = {_slashes(folder): path for path, folder in here_now.items()}
     opened = [_slashes(o) for o in w.opened]
 
     def brain_at(rest: str) -> str:
@@ -412,7 +412,7 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
                 hit = brain_at(rest.lstrip("/"))
                 if hit in w.closed:
                     return _refusal(lead + "/" + os.path.basename(hit), hit)
-            if lead != ".." and _WHOLE.match(rest) and w.closed:
+            if lead != ".." and _WHOLE.match(rest) and any(c in here_now for c in w.closed):
                 return (f"Javis refused this command: '{lead}' holds every brain of this Javis, and they are closed to each "
                         "other. Work inside your own brain.")
             at = s.find(lead, at + 1)
@@ -425,12 +425,13 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
             return _refusal(path, path)
     from config import STATE_DIR
     states = [_slashes(d).rstrip("/") for d in dict.fromkeys((str(STATE_DIR), _state_dir()))]
-    at_state = any(d in s for d in states)
-    for path in (p for p in w.closed if p not in brains()):      # a store: by its path, or by its name next to its folder
+    # A store: by its path, or by its name where the command names the state folder or leads out of this one.
+    near = not by_kernel and (".." in s or any(d in s for d in states))
+    for path in (p for p in w.closed if p not in here_now):
         name = _slashes(os.path.basename(path))
         spelled = [_slashes(path), *(f"{d}/{name}" for d in states if _under(path, _state_dir()))]
         if any(re.search(re.escape(x) + r"(?![\w-])", s) for x in spelled) or (
-                at_state and re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", s)):
+                near and re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", s)):
             return _refusal(name, path)
     return ""
 

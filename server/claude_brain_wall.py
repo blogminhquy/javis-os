@@ -46,7 +46,8 @@ def refusal_for(name: str, tool_input, wall, cwd="", by_kernel=False) -> str:
     return brain_wall.path_refusal(wall, str(where), shown, writing=name in _WRITE_TOOLS, recursive=name in _SEARCH_TOOLS)
 
 
-def make_hook(home, cwd="", work=(), by_kernel=False):
+def make_hook(home, cwd="", work=(), held=()):
+    """`held`: what the kernel closed to this process when it started, () when it runs without that."""
     async def brain_wall_hook(input_data, tool_use_id, context):
         """PreToolUse. The brains and their switches are read at every call: a warm process outlives a change of them.
         Fails closed for the file tools."""
@@ -56,6 +57,7 @@ def make_hook(home, cwd="", work=(), by_kernel=False):
         try:
             import brain_wall
             wall = brain_wall.wall(home, work)
+            by_kernel = bool(held) and wall is not None and set(wall.closed) <= set(held)     # none closed since then
             why = refusal_for(name, (input_data or {}).get("tool_input"), wall, cwd, by_kernel) if wall else ""
         except Exception as e:  # noqa: BLE001
             print(f"[brain wall] {name}: {type(e).__name__}: {e}", file=sys.stderr)
@@ -87,15 +89,15 @@ def add_to_options(engine, opts):
     wall = brain_wall.current(home, work)
     if wall is None:
         return opts
-    by_kernel = False
+    closed = ()
     if hasattr(opts, "cli_path"):
         real = str(getattr(opts, "cli_path", None) or "") or _sdk_program()
         held = brain_wall.program(real, cwd, home)
         if held != real:
-            opts.cli_path, by_kernel = held, True
+            opts.cli_path, closed = held, wall.closed
     from claude_agent_sdk import HookMatcher
     hooks = dict(getattr(opts, "hooks", None) or {})
-    hook = make_hook(wall.home, cwd, (*work, *wall.opened), by_kernel)
+    hook = make_hook(wall.home, cwd, (*work, *wall.opened), closed)
     hooks["PreToolUse"] = [HookMatcher(matcher=None, hooks=[hook])] + list(hooks.get("PreToolUse") or [])
     opts.hooks = hooks
     return opts

@@ -150,6 +150,14 @@ bw.set_shared(B, True)
 w = bw.wall(A)
 check("a shared brain is read only", str(B) in w.read_only and str(B) not in w.closed and str(C) in w.closed)
 bw.set_shared(B, False)
+bw.set_shared(B, True)
+bw.set_shared(C, True)
+w = bw.wall(A)
+check("with every other brain open, what holds them all stays closed", not {str(B), str(C)} & set(w.closed)
+      and {str(STATE / "conversations.db"), str(BRAINS / ".javis-tombstones")} <= set(w.closed))
+check("and no command is refused for naming the folder of all brains", bw.text_refusal(w, f"ls {BRAINS}") == "")
+bw.set_shared(B, False)
+bw.set_shared(C, False)
 sub_brain.write_parent(C, B.name)
 check("a sub brain reads its main brain", str(B) in bw.wall(C).read_only and str(A) in bw.wall(C).closed)
 check("a main brain does not read its sub brain", str(C) in bw.wall(B).closed)
@@ -183,6 +191,7 @@ w = bw.wall(A)
 for cmd in (f"cat {B}/notes/x.md", f'cat "{C}/notes/x.md"', "cat " + str(C).replace(" ", "\\ ") + "/notes/x.md",
             'cat "../Shop Notes/notes/x.md"', "grep -r word ../Brain", f"ls {BRAINS}", f"grep -r word {BRAINS}/*",
             f"sqlite3 {STATE}/conversations.db .dump", f"cat {STATE}/conversations.db-wal", f"cd {STATE}; cat inbox.json",
+            "sqlite3 ../../state/conversations.db .dump", "cd ../../state && sqlite3 conversations.db .dump",
             f"cat {STATE}/{COPIES[0]}", f"ls {STATE}/brains-backup", f"ls {BRAINS}/.javis-tombstones"):
     check(f"refused: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) != "")
 for cmd in (f'cat "{A}/notes/x.md"', "ls notes", "cat ../notes/x.md", 'cat "../Brain Default/notes/x.md"', "git status",
@@ -194,7 +203,17 @@ check("the refusal names the brain and says what the owner can do",
       "Kho 2" in bw.text_refusal(w, f"cat {B}/notes/x.md") and "owner" in bw.text_refusal(w, f"cat {B}/notes/x.md"))
 r = lambda name, cwd=str(A), **inp: cw.refusal_for(name, inp, bw.wall(A), cwd)   # noqa: E731
 check("what the kernel holds is not guessed from the text", bw.text_refusal(w, "cat ../Brain/readme.md", True) == ""
-      and bw.text_refusal(w, f"cat {B}/notes/x.md", True) != "")
+      and bw.text_refusal(w, f"cat {B}/notes/x.md", True) != ""
+      and bw.text_refusal(w, f"tail {STATE}/coding-terminal/s1/out.log | grep inbox.json", True) == "")
+
+
+def hooked(command, held):
+    call = {"tool_name": "Bash", "tool_input": {"command": command}}
+    return asyncio.run(cw.make_hook(str(A), str(A), (), held)(call, "t", None)) != {}
+
+
+check("a process the kernel holds: no guess", not hooked("cat ../Brain/readme.md", w.closed))
+check("a brain closed since it started is guessed again", hooked("cat ../Brain/readme.md", [c for c in w.closed if c != str(B)]))
 _home = os.environ.get("HOME")
 os.environ["HOME"] = str(BRAINS.parent)
 if os.name != "nt":
@@ -303,6 +322,12 @@ else:
     bw.set_shared(B, True)
     check("a shared brain is read, not changed", run("cat", str(B / "notes/x.md"))[0] == 0
           and run("sh", "-c", f"echo x > '{B}/new.md'")[0] != 0 and not (B / "new.md").exists())
+    bw.set_shared(C, True)
+    TOMBS = BRAINS / ".javis-tombstones"
+    TOMBS.mkdir(exist_ok=True)
+    check("nor deleted through the sync, with every other brain open", run("sh", "-c", f"echo x > '{TOMBS}/Brain.json'")[0] != 0
+          and not list(TOMBS.iterdir()) and run("cat", str(STATE / "conversations.db"))[0] != 0)
+    bw.set_shared(C, False)
     bw.set_shared(B, False)
     check("a folder the owner attached", run("sh", "-c", "cat x.md && echo 1 > y && rm y", cwd=C / "notes")[0] == 0
           and run("cat", str(C / "Javis" / "brain.json"), cwd=C / "notes")[0] != 0)
