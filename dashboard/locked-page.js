@@ -6,6 +6,8 @@
 //   flag is saved on the server (POST /ui/locked-slots/notify); the Store update check rings the bell once.
 // - state "upgrade" (the Store lists it): pill "Javis Business", "Upgrade" opens the pack's page in a new tab and
 //   "Later" goes back to the page before.
+//   When the pack is sold from its Store card (`item.store`, 2026-12-22), "Buy" opens that card in the app instead and
+//   "I have bought it" opens the purchase email sign-in (packs.js signInPack).
 // - state "installed" (the pack is installed but its plugin does not unlock the slot: turned off or failed to load):
 //   one line saying so and a button to the Packs page, never "Upgrade" again.
 // One centred column, card and buttons at most 460px wide, on phone and computer alike.
@@ -45,6 +47,18 @@
       actions.innerHTML = '<p class="lockpg-lead">' + esc(t("lock.installed")) + "</p>" +
         '<button type="button" class="s-btn lockpg-btn lockpg-packs">' + esc(t("lock.open_packs")) + "</button>";
       actions.querySelector(".lockpg-packs").onclick = () => { if (opts.packs) opts.packs(); };
+      return;
+    }
+    // 2026-12-22: a paid pack sold from its Store card: "Buy" opens that card (the shop link there carries this install's
+    // id), "I have bought it" opens the purchase email sign-in right here.
+    if (item.state === "upgrade" && item.store && item.pack && opts.store) {
+      actions.innerHTML = '<button type="button" class="s-btn lockpg-btn lockpg-store">' + esc(t("lock.buy")) + "</button>" +
+        (opts.signin ? '<button type="button" class="s-btn-ghost lockpg-btn lockpg-signin">' + ic("mail") + "<span>" +
+          esc(t("store.signin.have_bought")) + "</span></button>" : "") +
+        '<button type="button" class="s-btn-ghost lockpg-btn lockpg-later">' + esc(t("lock.later")) + "</button>";
+      actions.querySelector(".lockpg-store").onclick = () => opts.store(item.pack, t(k("title")));
+      if (opts.signin) actions.querySelector(".lockpg-signin").onclick = () => opts.signin(item.pack);
+      actions.querySelector(".lockpg-later").onclick = () => { if (opts.back) opts.back(); };
       return;
     }
     if (upgrade) {
