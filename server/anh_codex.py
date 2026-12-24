@@ -101,7 +101,8 @@ def chep_vao_brain(src: Path, vault_root: str) -> Optional[str]:
         adir = image_gen._attachments_dir(vault)
         ten = f"codex-{src.parent.name[:8]}-{src.stem}{src.suffix.lower()}"
         ten = re.sub(r"[^\w.-]", "-", ten)
-        dst = adir / ten
+        import bot_paths
+        dst = bot_paths.new_picture_folder(adir, adir) / ten
         if not dst.exists():
             if src.stat().st_size > TRAN_BYTE:
                 return None

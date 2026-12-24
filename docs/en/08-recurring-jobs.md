@@ -97,7 +97,7 @@ Reminders are different: once created they are already queued, with nothing to s
 | Button in the form | Label on the card | What Javis may do |
 |---|---|---|
 | **Full power** | full power | Everything open: every tool and every MCP, **real outside actions** without asking: create orders, run ads, publish posts, send messages. **The default** since 0.55.62. |
-| **Auto (drafts)** | auto (drafts) | Reads MCP and **can write files** in the brain (creating or editing draft notes). The hub blocks outside actions. Adds a self-verification step after each iteration. |
+| **Auto (drafts)** | auto (drafts) | Reads MCP and **can write files** in the brain (creating or editing draft notes). The hub blocks outside actions. On Claude Code, Grok Build and Antigravity it reads only files in the brains, in its own working folder and files you sent in a chat. Adds a self-verification step after each iteration. |
 | **Suggest (read-only)** | suggest | Read-only tools, including reading real data through MCP. **No file writes**. Each iteration gives 2 to 3 concrete suggested actions. |
 
 Before 0.55.62 Javis had a safety rule: background jobs could never spend money, create orders, publish or message customers on their own, so the default was Suggest and picking Full power went through two confirmation dialogs. The project owner removed that rule: Javis now acts on its own, and the two lighter levels remain as options for a specific loop you want read-only or drafts-only. A full-power loop runs in the background on a schedule with nobody approving each step, so describe its task with a clear scope.

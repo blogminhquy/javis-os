@@ -239,6 +239,18 @@
       try { Alpine.store("nav").go("lock:" + mLock[1]); } catch (e) {}
       return;
     }
+    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
+    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
+    if (mMine && window.Alpine) {
+      closePanel();
+      var want = +mMine[1];
+      var nap = window.JavisNapCham;
+      var open = function () { if (window.JavisMemberInbox) window.JavisMemberInbox.openId(want); };
+      if (window.JavisMemberInbox) open();
+      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
+      try { Alpine.store("nav").go("conversations"); } catch (e) {}
+      return;
+    }
     // #1864: a bot's "needs a human" opens that customer chat.
     var mChat = /^chatbot-chat:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
     if (mChat && window.JavisOpenConv) { closePanel(); window.JavisOpenConv(+mChat[1]); return; }

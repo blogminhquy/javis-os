@@ -30,6 +30,7 @@ try:
 except Exception:
     pass
 
+import bot_paths  # noqa: E402
 import chatbot_runtime  # noqa: E402
 import chatbot_store  # noqa: E402
 import conversations  # noqa: E402
@@ -144,7 +145,7 @@ check("two groups save their files in two folders", d1 != d2, (d1, d2))
 check("... each under inbox/khach, named after the chat",
       Path(d1).parent == Path(_STATE) / "inbox" / "khach" and Path(d1).name == "-1001", d1)
 for bad, want in (("../../etc", "_.._etc"), ("a/b", "a_b"), ("", "chat"), ("..", "chat"), (".", "chat")):
-    got = chatbot_runtime.chat_folder(bad)
+    got = bot_paths.chat_folder(bad)
     check(f"chat folder of {bad!r} stays one safe name", got == want and "/" not in got and got not in (".", ".."),
           got)
 anh = f"[Người dùng gửi ảnh qua Telegram, gateway đã tải về: {d1}/photo_12.jpg]\nhoa don"

@@ -2,7 +2,8 @@
 
        node tests/js/test_member_background.js
 
-   - rows come in the order loops, reminders, jobs; a loop or reminder has a switch, a job does not;
+   - rows come in the order loops, reminders, jobs; a loop or reminder has a switch, a job does not unless it was
+     handed over and waits to be read;
    - a paused item shows as off whatever its stored state, and a finished job cannot be cancelled;
    - the card is drawn when the account may make background work or still has items;
    - the module is in the lazy group "account" before member-account.js, its routes are in the member list, and every
@@ -44,6 +45,13 @@ check("a loop's switch follows its own on/off; a hold shows its reason under the
   assert.equal(rows[1].why, "Paused: locked");
   assert.equal(rows[3].on, false);
   assert.equal(rows[3].why, "Paused: level");
+});
+check("a job handed over from someone who left has a switch, off, and says so (2026-12-22)", () => {
+  const rows = B.rowsOf({ tasks: [{ id: "t_9", brain: "Shop", title: "Gom", status: "blocked", handover: true }] });
+  assert.equal(rows[0].sw, true);
+  assert.equal(rows[0].on, false);
+  assert.equal(rows[0].handover, true);
+  assert.ok(read("member-background.js").includes('"mbg.handover"'));
 });
 check("each kind has its own cancel label", () => {
   const src = read("member-background.js");

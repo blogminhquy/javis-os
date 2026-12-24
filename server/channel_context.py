@@ -889,5 +889,13 @@ def strip_control_blocks(text: str) -> str:
         return ""
 
     import glitch_tokens
-    out = glitch_tokens.strip(_CTRL_RE.sub(_sub, text or ""))
+    # A card's own words can spell another block (its JSON may write "<" as an escape), and the text written here is drawn
+    # again later: go over it until none is left.
+    out = text or ""
+    for _ in range(20):
+        out = glitch_tokens.strip(_CTRL_RE.sub(_sub, out))
+        if not _CTRL_RE.search(out):
+            break
+    else:
+        out = out.replace("<!--", "")
     return re.sub(r"\n{3,}", "\n\n", out).strip()

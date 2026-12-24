@@ -457,6 +457,7 @@ class Pool:
             s = self._slots.pop(key, None)
             self._recipes.pop(key, None)
             self._gone.pop(key, None)
+            self._gen[key] = self._gen.get(key, 0) + 1      # a prewarm still under way belongs to what is forgotten
         if s is not None and not s.busy:
             self._close_soon(s)
         # A busy slot is no longer in the table, so its turn's release() closes it.

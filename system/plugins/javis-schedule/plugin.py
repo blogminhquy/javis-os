@@ -515,6 +515,15 @@ def _turn_bot() -> str:
     return str(t.get("bot_id") or "").strip()
 
 
+def _bot_fields() -> dict:
+    """`bot_id` and `bot_chat` of the job created in a chatbot's turn, {} on every other turn. Set by the host."""
+    bot = _turn_bot()
+    if not bot:
+        return {}
+    import turn_context
+    return {"bot_id": bot, "bot_chat": str((turn_context.current() or {}).get("chat_id") or "").strip()}
+
+
 def _turn_origin(vault_root: str) -> tuple:
     """(chat, assistant) of the turn creating the job, read from what the host set, never from the model.
 
@@ -639,8 +648,7 @@ async def _do_create(vault_root: str, args: dict) -> str:
         payload["speak"] = True
     if args.get("call"):
         payload["call"] = True
-    if _turn_bot():
-        payload["bot_id"] = _turn_bot()
+    payload.update(_bot_fields())
     if assistant:
         payload["agent"] = assistant
     payload.update(_reminder_time_payload(schedule))
@@ -815,7 +823,34 @@ def _recipient_note(chat):
     return f", reports to {parts[2]}" if len(parts) == 4 and parts[:2] == ["web", "agent-dm"] else ""
 
 
+def _customer_chat():
+    """(bot id, chat id) of a customer bot's turn below Full access, None for every other turn."""
+    try:
+        import bot_paths
+        import turn_context
+    except ImportError:     # outside the server (tests of the plugin alone)
+        return None
+    if not bot_paths.limited_turn():
+        return None
+    return _turn_bot(), str((turn_context.current() or {}).get("chat_id") or "").strip()
+
+
+async def _list_for_customer(vault_root: str, bot: str, chat: str) -> str:
+    """op=list in a customer's chat: the reminders this bot set for this very chat. The owner's jobs and the reminders
+    of other customers are not named."""
+    rem = await _get_reminders(vault_root)
+    mine = [r for r in rem.get("pending") or []
+            if chat and str(r.get("bot_id") or "") == bot and str(r.get("bot_chat") or r.get("chat_id") or "") == chat]
+    if not mine:
+        return "No reminder is set for this chat."
+    return "Reminders set for this chat:\n" + "\n".join(
+        f"- {r.get('label') or r.get('text')} - {r.get('due_human')}" for r in mine)
+
+
 async def _do_list(vault_root: str) -> str:
+    customer = _customer_chat()
+    if customer:
+        return await _list_for_customer(vault_root, *customer)
     lines = []
     loops = _list_loops(vault_root)
     if loops:

@@ -30,7 +30,7 @@ OLDEST = 1
 ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove",
                      "set_temporary_password", "must_change_password")
 # What a plugin may call on `ctx.own_sub_brains()` (own_sub_brain.py).
-OWN_SUB_BRAIN_FUNCTIONS = ("create", "find", "release", "release_account", "owner_of")
+OWN_SUB_BRAIN_FUNCTIONS = ("create", "find", "release", "release_account", "owner_of", "transfer")
 
 
 def required_api(manifest) -> int:
@@ -138,6 +138,13 @@ def contract() -> dict:
             "share_whats": list(access.SHARE_WHATS),
             # The daily spend limit (access.spend_limit): the answer is a number of USD a day, or True for none.
             "spend_question_keys": ["kind"],
+            # 2026-12-22: an agent or a workflow of a brain (access.agent_allowed) and the bot of a channel account
+            # (access.channel_account_allowed), both declared kinds.
+            "agent_question_keys": ["action", "brain", "brain_kind", "item", "kind", "what"],
+            "agent_whats": list(access.AGENT_WHATS),
+            "agent_actions": list(access.AGENT_ACTIONS),
+            "channel_account_question_keys": ["action", "channel_account", "kind"],
+            "channel_account_actions": list(access.CHANNEL_ACCOUNT_ACTIONS),
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
@@ -198,6 +205,12 @@ def broken_promises(stored: dict, now: dict) -> list:
     gone("access share question key", a.get("share_question_keys"), b.get("share_question_keys"))
     gone("access share what", a.get("share_whats"), b.get("share_whats"))
     gone("access spend question key", a.get("spend_question_keys"), b.get("spend_question_keys"))
+    gone("access agent question key", a.get("agent_question_keys"), b.get("agent_question_keys"))
+    gone("access agent what", a.get("agent_whats"), b.get("agent_whats"))
+    gone("access agent action", a.get("agent_actions"), b.get("agent_actions"))
+    gone("access channel account question key", a.get("channel_account_question_keys"),
+         b.get("channel_account_question_keys"))
+    gone("access channel account action", a.get("channel_account_actions"), b.get("channel_account_actions"))
     if a.get("question_version") != b.get("question_version"):
         out.append(f"the access question version changed from {a.get('question_version')} to {b.get('question_version')}")
     before, after = a.get("allowed") or [], b.get("allowed") or []

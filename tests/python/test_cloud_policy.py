@@ -1,7 +1,11 @@
 from _paths import ROOT  # noqa: F401 - initialize test paths
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 import cloud_policy as policy
+from cloud_store import Conflict
 
 
 class PolicyTests(unittest.TestCase):
@@ -48,6 +52,9 @@ class PolicyTests(unittest.TestCase):
         with patch("model_routing.resting_until", return_value=0):
             with self.assertRaisesRegex(Conflict, "account"):
                 verify(None, pick, pick, ("openai", "api", "changed", "m"), m, [], {})
+            for payload, code in (({"voice": True}, "voice"), ({"action": "plan"}, "command"), ({}, "stale")):
+                with self.assertRaisesRegex(Conflict, code):
+                    verify(None, pick, pick, route, m, [], payload)
         cli = ("anthropic-cli", "cli", "", "m")
         self.assertNotEqual(policy.local_principal({}, cli),
                             policy.local_principal({"claude_auth":"api_key", "anthropic_api_key":"fixture"}, cli))
@@ -196,7 +203,46 @@ class PolicyTests(unittest.TestCase):
         with patch.dict("os.environ", {"JAVIS_CLOUD_CODEX": "0"}):
             cap = policy.capability("openai-oauth", "m", {}, "org/app", "main")
             self.assertTrue(cap["cloud"])
-            self.assertEqual(cap["reason"], "disabled")
+            self.assertEqual((cap["mode"], cap["reason"]), ("", "managed"))
+            with self.assertRaises(Conflict):
+                policy.verified("openai-oauth", "main", "m", "org/app", "main", bound=policy.DIRECT)
+
+    def test_what_cloud_means_without_flags(self):
+        """Codex answers in this chat, Claude opens on claude.ai/code. Neither needs a flag or a check beforehand."""
+        with patch.dict("os.environ"), patch("cloud_policy.supports", side_effect=lambda p: p in policy.PROVIDERS):
+            for name in ("PICKER", "CODEX", "CLAUDE", "VERIFIED"):
+                os.environ.pop("JAVIS_CLOUD_" + name, None)
+            self.assertEqual([policy.mode(p) for p in ("openai-oauth", "anthropic-cli", "gemini")],
+                             ["chat", "handoff", ""])
+            with patch("cloud_policy.dashboard_check", return_value=("codex", "1", "--env", "me")) as check:
+                self.assertEqual(policy.verified("openai-oauth", "main", "", "org/app", "dev"),
+                                 ("codex", "--env", policy.DIRECT, "me"))
+                self.assertEqual(policy.capability("openai-oauth", "m", {}, "org/app", "dev")["reason"], "")
+                check.side_effect = Conflict("login")
+                self.assertEqual(policy.capability("openai-oauth", "m", {}, "org/app", "dev")["reason"], "login")
+                check.reset_mock()
+                self.assertEqual(policy.capability("anthropic-cli", "opus", {}, "org/app", "dev")["reason"], "")
+                check.assert_not_called()
+            with self.assertRaises(Conflict):
+                policy.verified("anthropic-cli", "main", "opus", "org/app", "dev")
+
+    def test_cli_help_is_read_once_until_the_cli_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log, exe = Path(tmp) / "log", Path(tmp) / "codex"
+            script = ("#!/bin/sh\necho \"$*\" >> " + str(log) + "\ncase \"$*\" in\n--version) echo codex-cli 1;;\n"
+                      "login*) echo Logged in using ChatGPT;;\n*) echo --cloud --json --env;;\nesac\n")
+            exe.write_text(script)
+            exe.chmod(0o700)
+            with patch.dict("os.environ", JAVIS_CODEX_BIN=str(exe)), \
+                 patch("cloud_policy.profile", return_value={"PATH": os.environ["PATH"], "CODEX_HOME": tmp}), \
+                 patch("codex_steer._codex_account", return_value="me"):
+                for _ in range(2):
+                    self.assertEqual(policy.probe("openai-oauth", "main")[2], "--env")
+                self.assertEqual(log.read_text().count("exec --help"), 1)
+                self.assertEqual(log.read_text().count("login status"), 2)
+                exe.write_text(script + "# newer\n")
+                policy.probe("openai-oauth", "main")
+                self.assertEqual(log.read_text().count("exec --help"), 2)
 
 
     def test_account_changed_in_same_slot_or_ref_moved(self):

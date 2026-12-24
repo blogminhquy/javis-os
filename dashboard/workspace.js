@@ -684,10 +684,115 @@
     loadResonance().then(function (ok) { if (ok && active && S.loai === "agent") { if (S.el) veThanhNhom(S.el); listSoon(); veAuto(dangChon()); } });
     loadJobCounts().then(function (ok) { if (ok && active && S.loai === "agent") listSoon(); });
     loadUnread().then(function (ok) { if (ok && active) { if (S.el) drawTabUnread(S.el); listSoon(); } });
+    loadAcc();
     S.agents = sapXep(r[0].agents, "last_chat_at");
     S.workflows = sapXep(r[1].workflows.filter(function (w) { return w.status === "active"; }), "last_run_at");
     daTai = true;
     return true;
+  }
+
+  // ---------- what accounts made (server/account_agents.py, 2026-12-22) ----------
+  // A partner or workflow an account writes is a draft outside the brain: nothing of the owner's runs it until the
+  // owner reads it here and taps "Duyệt". What an account deletes waits here too, to be put back. Nothing: no section.
+  var ACC = { pending: [], trash: [], busy: "", open: null, err: "" };
+  async function loadAcc() {
+    var b0 = brain(), r = null;
+    try { r = await api("/account-items?brain=" + encodeURIComponent(b0)); } catch (e) { return; }
+    if (b0 !== brain() || !r || r.ok === false) return;
+    ACC.pending = r.pending || []; ACC.trash = r.trash || [];
+    drawAcc();
+  }
+  function accRow(x, i, kind) {
+    var sub = kind === "p"
+      ? t(x.update ? "wsacc.sub_update" : "wsacc.sub_new", { ai: x.account || t("wsacc.someone") })
+      : t("wsacc.sub_deleted", { ai: x.account || t("wsacc.someone") });
+    return '<div class="ws-acc-row"><span class="ws-acc-ic">' + ic(x.what === "workflow" ? "workflow" : "bot") + '</span>' +
+      '<div class="ws-acc-tx"><b>' + esc(x.name || x.slug) + '</b><small>' + esc(sub) + '</small></div>' +
+      '<button type="button" class="ws-acc-btn' + (kind === "p" ? " pri" : "") + '" data-acc="' + kind + i + '"' +
+      (ACC.busy ? " disabled" : "") + '>' + esc(t(kind === "p" ? "wsacc.approve" : "wsacc.restore")) + '</button></div>';
+  }
+  function drawAcc() {
+    var host = S.el && S.el.querySelector("#wsAcc");
+    if (!host) return;
+    if (!ACC.pending.length && !ACC.trash.length) { host.hidden = true; host.innerHTML = ""; return; }
+    host.hidden = false;
+    host.innerHTML = '<div class="ws-acc-h"><span>' + esc(t("wsacc.title")) + '</span>' + infoBtn() + '</div>' +
+      infoBody(esc(t("wsacc.info"))) +
+      ACC.pending.map(function (x, i) { return accRow(x, i, "p"); }).join("") +
+      ACC.trash.map(function (x, i) { return accRow(x, i, "t"); }).join("");
+    host.onclick = onAccClick;
+  }
+  function onAccClick(e) {
+    var b = e.target.closest("button[data-acc]");
+    if (!b || b.disabled) return;
+    var kind = b.dataset.acc.charAt(0), i = +b.dataset.acc.slice(1);
+    if (kind === "p" && ACC.pending[i]) return openApprove(ACC.pending[i]);
+    if (kind === "t" && ACC.trash[i]) return restoreAcc(ACC.trash[i]);
+  }
+  async function postAcc(url, body) {
+    try {
+      var r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      var d = await r.json().catch(function () { return {}; });
+      return { ok: r.ok && d.ok !== false, error: d.error || "" };
+    } catch (e) { return { ok: false, error: "" }; }
+  }
+  function toastAcc(msg, bad) { try { if (window.JavisToast) window.JavisToast(msg, bad); } catch (e) {} }
+  async function restoreAcc(x) {
+    ACC.busy = "t"; drawAcc();
+    var r = await postAcc("/account-items/restore", { brain: brain(), id: x.id });
+    ACC.busy = "";
+    toastAcc(r.ok ? t("wsacc.restored") : (r.error || t("wsacc.err")), !r.ok);
+    await loadAcc();
+    if (r.ok) loadListFresh();
+  }
+  // The draft to read, in a popup: centered on a wide screen, a sheet from the bottom on a phone (.ws-acc-pop).
+  function closeApprove() {
+    var p = document.getElementById("wsAccPop");
+    if (p) p.remove();
+    ACC.open = null; ACC.err = "";
+  }
+  function openApprove(x) {
+    closeApprove();
+    ACC.open = x;
+    var wrap = document.createElement("div");
+    wrap.id = "wsAccPop";
+    wrap.className = "ws-acc-bg";
+    wrap.innerHTML = '<div class="ws-acc-pop" role="dialog" aria-modal="true" aria-labelledby="wsAccPopT">' +
+      '<div class="ws-acc-pop-h"><b id="wsAccPopT">' + esc(x.name || x.slug) + '</b>' +
+      '<button type="button" class="ws-acc-x" data-accx="1" aria-label="' + esc(t("wsacc.close")) + '">' + ic("x") + '</button></div>' +
+      '<small class="ws-acc-who">' + esc(t(x.update ? "wsacc.sub_update" : "wsacc.sub_new", { ai: x.account || t("wsacc.someone") })) + '</small>' +
+      '<pre class="ws-acc-text">' + esc(x.text || "") + '</pre>' +
+      '<div class="ws-acc-err" role="alert"></div>' +
+      '<div class="ws-acc-pair"><button type="button" class="ws-acc-btn" data-accx="1">' + esc(t("wsacc.later")) + '</button>' +
+      '<button type="button" class="ws-acc-btn pri" data-accok="1">' + esc(t("wsacc.approve")) + '</button></div></div>';
+    document.body.appendChild(wrap);
+    wrap.addEventListener("click", function (e) {
+      if (e.target === wrap || e.target.closest("[data-accx]")) return closeApprove();
+      if (e.target.closest("[data-accok]")) approveAcc(wrap);
+    });
+    wrap.addEventListener("keydown", function (e) { if (e.key === "Escape") closeApprove(); });
+    var ok = wrap.querySelector("[data-accok]");
+    if (ok) ok.focus();
+  }
+  async function approveAcc(wrap) {
+    var x = ACC.open;
+    if (!x || ACC.busy) return;
+    ACC.busy = "p";
+    var btn = wrap.querySelector("[data-accok]");
+    if (btn) btn.disabled = true;
+    var r = await postAcc("/account-items/approve", { brain: brain(), what: x.what, slug: x.slug, hash: x.hash });
+    ACC.busy = "";
+    if (!r.ok) {
+      var box = wrap.querySelector(".ws-acc-err");
+      if (box) box.textContent = r.error || t("wsacc.err");
+      if (btn) btn.disabled = false;
+      loadAcc();
+      return;
+    }
+    closeApprove();
+    toastAcc(t("wsacc.approved"));
+    await loadAcc();
+    loadListFresh();
   }
 
   // A small "Loading..." line with a spinner (.pg-loading in console.css), shared look with the Teams page.
@@ -739,6 +844,8 @@
           '</div>' +
           // 2026-11-09 (owner): "Đang tải" while the list is on its way, instead of an empty column people took for
           // a frozen page. veDanhSach replaces it with the list (or the empty-state text once loaded).
+          // 2026-12-22: partners and workflows that accounts wrote (drafts to approve) or deleted (to restore).
+          '<div class="ws-acc" id="wsAcc" hidden></div>' +
           '<div class="ws-list" id="wsList">' + dangTaiHtml("ws.loading_list") + '</div>' +
           '<div class="ws-resize ws-resize-left" data-resize="left" role="separator" aria-orientation="vertical" tabindex="0" ' +
             'aria-label="' + esc(t("ws.resize_list")) + '" title="' + esc(t("ws.resize_hint")) + '"></div>' +

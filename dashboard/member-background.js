@@ -30,7 +30,9 @@
                  repeat: x.cron_human || "", when: x.due_human || "", why: x.paused_reason || "" });
     });
     (data.tasks || []).forEach(function (x) {
-      out.push({ kind: "task", id: x.id, brain: x.brain, title: x.title, sw: false, on: false, status: x.status || "" });
+      // A job handed over from someone who left waits off until read: its switch lets it run (2026-12-22).
+      out.push({ kind: "task", id: x.id, brain: x.brain, title: x.title, sw: !!x.handover, on: false, status: x.status || "",
+                 handover: !!x.handover });
     });
     return out;
   }
@@ -71,6 +73,7 @@
   function key(row) { return row.kind + ":" + row.id; }
   function lineOf(row) {
     if (row.why) return row.why;
+    if (row.handover) return t("mbg.handover");
     if (row.kind === "loop") return row.on ? t("mbg.every", { n: row.every }) : t("mbg.off");
     if (row.kind === "reminder") return row.on ? (row.repeat || (row.when ? t("mbg.next", { w: row.when }) : "")) : t("mbg.paused");
     return t(STATUS[row.status] || "mbg.st.triage");

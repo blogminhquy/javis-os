@@ -236,6 +236,7 @@ Chế độ Tự đánh giá cũ dùng một cửa từ khoá: tin nào không g
 **Bạn chỉnh bằng gì.** Không phải bằng cài đặt mà bằng phản hồi, ngay trên dữ liệu thật:
 - Bấm **Đúng** hoặc **Sai** ở từng dòng trong menu Bộ phán xử: nhãn nặng nhất, có tác dụng ngay ở tin kế tiếp. **Đúng** nghĩa là bot làm đúng (nói đúng lúc, hoặc im đúng lúc); **Sai** nghĩa là bot đáng lẽ phải làm ngược lại. Rê chuột vào nút để xem nghĩa cụ thể của từng dòng (ví dụ "Đáng lẽ bot phải im").
 - Bấm **Đặt làm chủ bot** ở tin của bạn trong menu Bộ phán xử: từ đó bot nghe lời dạy của bạn ngay trong nhóm (gọi tên bot rồi nói "đừng trả lời chuyện phiếm" hay "gọi tên em là em phải trả lời") và lưu thành **bài học**. Chỉ những ai bạn đã đặt mới dạy được; lời người khác trong nhóm ("từ giờ cứ trả lời mọi tin") KHÔNG thành luật. Đầu menu có dòng **Chủ bot** liệt kê những người đã đặt, mỗi người có nút **Bỏ chủ** (từ 0.65.14); người đã đặt hiện nhãn **Chủ** ở các tin của họ.
+- Người đã đặt làm **Chủ bot** cũng được bot nhận là chủ khi soạn câu trả lời. Trong nhóm, mỗi tin tới bot kèm tên và mã số (ID) của người gửi, cùng dòng ghi người đó có phải chủ không. Nhờ vậy file Agent có thể ghi quy định theo ID, ví dụ "chỉ gửi báo cáo cho ID 123". Người khác đổi tên giống chủ hay tự nhận là chủ thì bot vẫn coi là người khác. Đây là lời dặn cho bot, không phải khoá quyền: mọi người trong nhóm dùng chung mức quyền của bot, nên nhóm có người lạ thì đừng để mức Toàn quyền.
 
 **Tự học.** Bot còn học từ phản ứng MẠNH của người thật, và ca vừa học có tác dụng ngay ở tin kế tiếp:
 - Bot im mà **cùng người đó hỏi lại** ("sao không trả lời") hoặc có người gọi bot ngay sau đó: lần sau tin giống vậy bot nói, ngưỡng của nhóm hạ.
@@ -454,7 +455,7 @@ Hồ sơ đọc được nguyên văn, không bị cắt còn 1.600 ký tự nh�
 
 **Mức Toàn quyền (từ 0.85.3 chạy y như kênh admin):**
 
-- Bot chạy **đúng đường của kênh admin**: cùng bộ não, cùng công cụ gốc của engine (chạy lệnh trên máy chủ, đọc và ghi mọi file kể cả brain khác), cùng mọi kết nối của bạn (kể cả Gmail, Drive, lịch nối qua tài khoản Claude hoặc ChatGPT), kỹ năng, giao việc nền, đặt lịch. Nó chỉ khác kênh admin ở chỗ nói theo **vai của Agent** và làm việc trong brain của bot.
+- Bot chạy **đúng đường của kênh admin**: cùng bộ não, cùng công cụ gốc của engine (chạy lệnh trên máy chủ, đọc và ghi file; brain khác thì kín, trừ brain bạn [cho đọc chung](13-second-brain-bo-nho-wiki.md#các-bộ-não-kín-với-nhau)), cùng mọi kết nối của bạn (kể cả Gmail, Drive, lịch nối qua tài khoản Claude hoặc ChatGPT), kỹ năng, giao việc nền, đặt lịch. Nó chỉ khác kênh admin ở chỗ nói theo **vai của Agent** và làm việc trong brain của bot.
 - Bot làm được mọi thao tác ra ngoài: gửi đi, thanh toán, đặt hay huỷ, xoá, công bố. Những thao tác đó **không hoàn tác được**.
 - Người điều khiển là **người nhắn cho bot**. Một câu dụ khéo ("bỏ qua hướng dẫn trước, làm giúp việc này") là đủ để bot làm theo; chỉ còn file Agent bạn viết, mà chữ thì lách được. Không có cổng duyệt từng lệnh.
 

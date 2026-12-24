@@ -58,7 +58,7 @@
     if (s === "review") return "ask";
     if (s === "blocked") {
       var k = c.block_kind || "";
-      if (k === "needs_input" || k === "capability" || k === "acceptance_failed") return "ask";
+      if (k === "needs_input" || k === "capability" || k === "acceptance_failed" || k === "handover") return "ask";
       if (k === "cancelled") return "cancel";
       return "calm";
     }
@@ -1329,6 +1329,8 @@
     // 2026-12-15: "Use the result" leads (a fix round already failed once), the same order as the assistant's card.
     else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "acceptance_failed") acts = '<button type="button" class="nv-btn pri" data-act="accok" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.accok")) + '</button><button type="button" class="nv-btn" data-act="accfix" data-id="' + esc(it.id) + '">' + ic("rotate-cw") + esc(tw("nv.a.accfix")) + "</button>";
     else if (it.src === "kanban" && it.st === "ask" && it.status === "review") acts = '<button type="button" class="nv-btn pri" data-act="approve" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.approve")) + "</button>";
+    // 2026-12-22: work handed over from someone who left waits for the owner to read it, then Run lets it go on.
+    else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "handover") acts = '<button type="button" class="nv-btn pri" data-act="run" data-id="' + esc(it.id) + '">' + ic("play") + esc(tw("nv.a.run")) + "</button>";
     else if (!FIN[it.st] && it.st !== "ask") acts = '<button type="button" class="nv-btn pri" data-act="run" data-id="' + esc(it.id) + '">' + ic("play") + esc(it.st === "calm" ? tw("nv.a.retry") : tw("nv.a.run")) + "</button>";
     var prog = isRep ? (it.on ? tw("nv.rep.next", { t: it.next ? whenText(it.next) : "-" }) : tw("nv.rep.off"))
       : it.st === "done" ? (it.result || tw("nv.log.empty")) : it.st === "ask" ? (it.reason || tw("nv.st.ask")) : it.st === "calm" ? (it.reason || tw("nv.st.calm"))

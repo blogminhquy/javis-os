@@ -3557,7 +3557,7 @@
     if (hasMedia) {
       body = window.JavisHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
     } else if (t.sender_type === "ai" && window.mdToHtml) {
-      try { body = window.mdToHtml(t.text || "", ""); } catch (e) { body = esc(t.text || ""); }
+      try { body = window.mdToHtml(t.text || "", "", { chat: true }); } catch (e) { body = esc(t.text || ""); }
     } else {
       body = esc(t.text || "");
     }

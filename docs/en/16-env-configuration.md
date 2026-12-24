@@ -6,7 +6,7 @@ This page lists the environment variables Javis OS reads at startup, with their 
 
 The most important thing to remember: **everything runs with every line left empty**. On a personal machine you barely ever need to touch `.env`. Editing it is mainly for putting Javis on a VPS or public server, or for changing the voice, the port or the data paths.
 
-If you install through **Hostinger Docker Manager**, you do not need the full advanced list below. The Hostinger compose file surfaces only 3 user fields in the Environment box: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, plus one optional `JAVIS_AUTO_UPDATE`. The internal variables for ports, state, brains and the working folder are already inside the Docker image.
+If you install through **Hostinger Docker Manager**, you do not need the full advanced list below. The Hostinger compose file surfaces only 3 user fields in the Environment box: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, plus one optional `JAVIS_AUTO_UPDATE` and two to leave empty unless needed, `JAVIS_REQUIRE_SETUP_CODE` and `JAVIS_RESET_2FA` (see the table below). The internal variables for ports, state, brains and the working folder are already inside the Docker image.
 
 ## What this feature is
 
@@ -95,6 +95,7 @@ About custom domains and HTTPS: on a Caddy VPS you enter the domain right in **S
 |---|---|---|---|
 | `CLAUDE_CWD` | Fallback folder for a few side jobs of the Claude engine (source ingest, the terminal before a brain is chosen). Since 0.55.58 **chat always runs inside the selected brain folder** and no longer reads this variable, so files Javis creates from chat land inside the brain | The project root (Docker: `/app`) | Almost never needed. |
 | `BRAINS_DIR` | The parent folder holding every brain, one subfolder per Second Brain. The default brain is `<BRAINS_DIR>/Brain Default` | `brains/` in the project (Docker: `/brains`) | You want the brains elsewhere (a separate data disk, a git-backup mount). |
+| `JAVIS_BRAIN_WALL` | Brains are closed to each other: coworkers, chatbots and background work read their own brain only. `soft` = stopped at the tools, without the operating system; `off` = turned off | Empty = on, as strong as this machine allows | An engine that no longer starts after an update: try `soft`. To open one brain, use the tick in the brain picker instead of turning everything off. See [Brains are closed to each other](13-second-brain.md#brains-are-closed-to-each-other). |
 | `OBSIDIAN_VAULT_PATH` | The path of the main Second Brain vault | `vault/` in the project (Docker: `/data/vault`) | If the server already has a real Obsidian vault, point this at it. Left empty, Javis uses the sample vault in the repo (so a fresh machine runs immediately). |
 | `BRAIN_PATH` | The old-style brain folder from the single-brain era. Kept only to migrate old data | `brain/` in the project (Docker: `/data/brain`) | Almost never needed. Do not use it for a new install. |
 | `SOURCES_PATH` | Where chat attachments are stored (as sources for the Second Brain) | `brain/01 - Sources/` in the project | You want the source folder somewhere else. |

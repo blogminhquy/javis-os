@@ -50,7 +50,7 @@ function updateStopBtn() {
   // đang làm để không tốn thêm diện tích"): Stop and the add-on send share ONE spot. Text or an attachment in the box
   // turns Stop into send; emptying the box brings Stop back.
   const boSung = coTheGuiBoSung();
-  stopBtn.style.display = active && !boSung && !window.JavisExecution?.remote() ? "flex" : "none";
+  stopBtn.style.display = active && !boSung && !window.JavisExecution?.unstoppable() ? "flex" : "none";
   // With Stop gone, the send in its spot must be pressable: text that arrives without a keystroke (dictation, an
   // attachment) only reaches this function, not syncActiveUI, so the lock is refreshed here too.
   if (isProcessing) sendBtn.disabled = !boSung || (sendBtn.dataset || {}).wsLock === "1";
@@ -85,7 +85,7 @@ function syncActiveUI() {
 }
 
 function stopCurrent() {
-  if (window.JavisExecution?.remote()) return;
+  if (window.JavisExecution?.unstoppable()) return;
   try { ketThucTheoLoi(false); } catch (e) {}
   voice.stopSpeaking();
   const sid = savedSessionId;
@@ -108,6 +108,7 @@ function stopCurrent() {
       body: JSON.stringify({ session_id: sid }),
     }).catch(() => {});
   }
+  window.JavisExecution?.stopped();
   hideActivity();
   // Nhớ lượt vừa dừng: turn_done của nó có thể về SAU khi lượt mới đã chạy (xem _luotDaDung).
   if (sid && turns[sid] && turns[sid].running && turns[sid].id) _luotDaDung[sid] = turns[sid].id;
@@ -1285,6 +1286,9 @@ function handleMessage(data) {
         spoke: !!old.spoke,
         running: true,
       };
+      // A Cloud turn runs for a long time without this page: keep its steps and its clock (cloud-execution.js adds the
+      // steps that were missed).
+      if (job.cloud) Object.assign(turns[sid], { buoc: old.buoc, buocEl: old.buocEl, cloudStep: old.cloudStep, since: Date.now() - (job.elapsed || 0) * 1000 });
       setSessionRunning(sid, true);
     });
     // Typed messages the old socket may have swallowed go out again now (the server drops a copy it already has).
@@ -1299,6 +1303,9 @@ function handleMessage(data) {
     runActions(turn.wsUp());   // socket đã nối: orb thôi "ĐANG KẾT NỐI LẠI"
     baoDutMang(false);
     redrawRunningTurn();       // after baoDutMang: it removes the shared chip, the running turn's included
+    const early = cloudStepsEarly;
+    cloudStepsEarly = {};
+    Object.keys(early).forEach(id => { if (turns[id]) drawMissedSteps(id, early[id]); });
     if(adaptiveCapable) adaptiveOutbox.forEach(p=>ws.send(JSON.stringify(p.payload)));
     guiTinDutMang();           // và những câu nói lúc mất mạng được gửi đi, không bốc hơi
     return;
@@ -1324,6 +1331,7 @@ function handleMessage(data) {
   }
   if (data.type === "execution") { window.JavisExecution?.event(data); return; }
   if (data.type === "chat_ack") { _onChatAck(data); return; }
+  if (data.cloud_seq && !newCloudStep(turns[data.session_id], data)) return;
   if (data.type === "ui_action") {
     // Tool javis_ui (server) bảo dashboard mở trang / file / việc. ui-actions.js kiểm rồi làm
     // và tự trả ui_result về server để tool trả lời model ngay trong lượt.
@@ -2134,17 +2142,19 @@ function sendMessage(text, opts) {
     renderChips();
   }
   const queuedSid = savedSessionId, payloadBrain = window.JavisSessions?.brain();
-  if (queuedSid && turns[queuedSid]?.running && window.JavisExecution?.enqueue(msg,
-      atts.length || _tuGiong || handsFree || _slash.type !== "passthrough", (text, ready) => {
+  // Cloud takes plain typed text. Each refusal names its own cause: voiceMode alone is only the saved call engine,
+  // so it says nothing about a call being on.
+  const cloudRefusal = atts.length ? "context" : _tuGiong || handsFree ? "voice"
+    : _slash.type !== "passthrough" ? "command" : "";
+  if (queuedSid && (turns[queuedSid]?.running || window.JavisExecution?.stopping()) && window.JavisExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
         if (ready && savedSessionId === queuedSid && !chatInput.value && !_tinChoLuot &&
-            !handsFree && voiceMode !== "live") {
+            !handsFree) {
           _tinChoLuot = text; _tinChoOpts = null;
           guiTinCho();
         } else keepUnsentDraft(queuedSid, payloadBrain, text, [], false);
       })) return;
   const skippedRepo = window.JavisExecution?.skipped();
-  const execution = window.JavisExecution?.beforeSend(
-    atts.length || _tuGiong || handsFree || _slash.type !== "passthrough" || voiceMode === "live",
+  const execution = window.JavisExecution?.beforeSend(cloudRefusal,
     savedSessionId && turns[savedSessionId]?.running, msg);
   if (execution === false) return;
   const firstMessage = !savedSessionId;
@@ -3460,7 +3470,7 @@ function createStreamingBubble() {
 // tin mới luôn tải ảnh mới, còn tin cũ giữ URL cũ nên không tải lại vô cớ.
 function markdownToHtml(text, brain, anhV) {
   // Render đầy đủ (markdown + tô màu code + artifact) nằm ở chat-render.js.
-  if (typeof window.mdToHtml === "function") return window.mdToHtml(text, brain, anhV ? { anhV: String(anhV) } : undefined);
+  if (typeof window.mdToHtml === "function") return window.mdToHtml(text, brain, { chat: true, anhV: anhV ? String(anhV) : "" });
   // Fallback nếu chat-render.js chưa nạp: bộ render gọn cũ (không có artifact).
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const safeHref = (x) => /^(https?:\/\/|mailto:|\/)/i.test((x || "").trim()) ? x : "";
@@ -3530,7 +3540,7 @@ function showActivity(html) {
     activityEl.innerHTML =
       '<div class="act-bubble"><span class="act-dots"><i></i><i></i><i></i></span>' +
       '<span class="act-text"></span><span class="act-time"></span></div>';
-    activityT0 = Date.now();
+    activityT0 = turns[savedSessionId]?.since || Date.now();   // a Cloud turn may be older than this page
     activityTimer = setInterval(() => {
       if (!activityEl) return;
       const s = Math.floor((Date.now() - activityT0) / 1000);
@@ -3547,7 +3557,7 @@ function showActivity(html) {
 // nay GIU lai du buoc va song qua F5. Luot khong goi cong cu nao thi khong dung khoi nao.
 function veKhoiBuoc(t, dangChay) {
   if (!t || !window.JavisSteps || !window.JavisSteps.tomTat(t.buoc).hien) return null;
-  const moi = !t.buocEl;
+  const moi = !t.buocEl?.isConnected;
   t.buocEl = window.JavisSteps.ve(t.buocEl, t.buoc, dangChay);
   if (moi) { chatAppend(t.buocEl); scrollBottom(); }
   return t.buocEl;
@@ -3573,6 +3583,33 @@ function redrawRunningTurn() {
   else chatAppend(activityEl);   // keep the chip under the bubble
   scrollBottom();
 }
+// A step of a Cloud turn can come twice: live, and from the stored events after the page was away. Draw it once.
+function newCloudStep(t, ev) {
+  if (!t || !ev.cloud_seq) return true;
+  if (!t.cloudStep || t.cloudStep.run !== ev.cloud_run) t.cloudStep = { run: ev.cloud_run, drawn: new Set() };
+  if (t.cloudStep.drawn.has(ev.cloud_seq)) return false;
+  t.cloudStep.drawn.add(ev.cloud_seq);
+  return true;
+}
+let cloudStepsEarly = {};   // steps read before `hello` said that the turn is running
+// The steps of a running Cloud turn that this page did not see, from the stored events (cloud-execution.js).
+function drawMissedSteps(sid, events) {
+  const t = turns[sid];
+  if (!_daChao) { cloudStepsEarly[sid] = (cloudStepsEarly[sid] || []).concat(events); return; }
+  if (!t || !t.running || !window.JavisSteps) return;
+  let now = "";
+  events.forEach(ev => {
+    if (!newCloudStep(t, ev)) return;
+    const step = ev.type === "progress" ? { ...ev, type: "thinking" } : ev;
+    if (!["thinking", "tool_call", "tool_result"].includes(step.type)) return;
+    t.buoc = window.JavisSteps.nhan(t.buoc, step);
+    if (step.type !== "tool_result") now = window.JavisSteps.nhanDong(step);
+  });
+  if (!now || sid !== savedSessionId) return;
+  veKhoiBuoc(t, true);
+  showActivity(escapeHtml(now));
+}
+window.JavisCloudSteps = drawMissedSteps;
 function setProcessing(s) { isProcessing = s; sendBtn.disabled = s || sendBtn.dataset.wsLock === "1"; }
 // workspace.js calls this after changing its lock, so send ends up disabled for the right reason.
 window.JavisSyncActiveUI = syncActiveUI;

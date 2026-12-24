@@ -1,10 +1,12 @@
 """Execution routes share the existing GitHub connection and dashboard owner policy."""
 import asyncio
+import os
 import re
 
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import JSONResponse
 
+import cloud_link
 import cloud_policy as policy
 import cloud_store as cs
 import coding_store
@@ -15,10 +17,8 @@ from sessions import get_store
 
 
 def public(b):
-    if not b.get("locked_at") and (b.get("env_ref") or "").startswith("ui:"):
-        b = dict(b, setup_id=b["env_ref"][3:])
     return {k: b[k] for k in ("full_name", "base_ref", "provider", "model_id", "revision", "locked_at",
-                              "target_preference", "effective_target", "account_ref", "setup_id") if k in b}
+                              "target_preference", "effective_target", "account_ref") if k in b}
 
 
 def error(e, current=None):
@@ -34,7 +34,7 @@ def make_pick(db, data, mcfg, route, codex_model):
     if (provider, model or "", where) != (data.get("provider"), data.get("model_id"), data.get("effective_target")):
         raise cs.Conflict("model")
     if coding_store.thu_muc_cua_phien(db.sid):
-        raise cs.Conflict("context")
+        raise cs.Conflict("folder")
     client = repos.client()
     repo = client.repo(name)
     branch = repos.norm_branch(data.get("base_ref") or repo.get("default_branch"))
@@ -48,13 +48,10 @@ def make_pick(db, data, mcfg, route, codex_model):
     env = identity = ""
     if where == "cloud":
         try:
-            setup = data.get("setup_id") or ""
             _, _, env, identity = policy.verified(provider, account, model, name, branch, sha, store=db.store,
-                                                  bound="ui:" + setup if setup else "", repo_id=repo["id"])
+                                                  repo_id=repo["id"])
         except cs.Conflict:
-            if setup:
-                raise
-            # A draft can outlive a login. Recheck before dispatch.
+            pass  # A draft can outlive a login. Recheck before dispatch.
     else:
         identity = policy.local_principal(mcfg, route)
         if provider == "openai-oauth" and not model:
@@ -69,28 +66,18 @@ def make_pick(db, data, mcfg, route, codex_model):
 def register(app, brain_key, resolve, ready, busy, codex_model):
     r = APIRouter()
 
-    @r.post("/github/execution/setup")
-    async def setup(data: dict):
-        import cloud_setup
-        try:
-            def available():
-                provider = data.get("provider")
-                if isinstance(provider, str) and provider in policy.PROVIDERS and data.get("action") != "forget":
-                    if not ready(config.read_settings().get("model", {}), provider):
-                        raise cs.Conflict("unavailable")
-                return get_store()
-            return await cloud_setup.handle(await asyncio.to_thread(available), data)
-        except cs.Conflict as exc:
-            return error(exc)
-        except (repos.RepoError, GitHubError) as exc:
-            return error(exc)
-
     @r.get("/github/execution")
     def capability(provider: str = "", model: str = "", repo: str = "", branch: str = "",
-                   project: str = "", brain: str = "", setup: str = ""):
+                   project: str = "", brain: str = ""):
         m = config.read_settings().get("model", {})
-        cap = policy.capability(provider, model, m, repo, branch, store=get_store(), setup=setup)
-        if provider and not ready(m, provider):
+        cap = policy.capability(provider, model, m, repo, branch, store=get_store())
+        if cap["mode"] == "handoff":
+            # claude.ai/code takes the project from a link, but no branch. The page names another branch in words.
+            try:
+                cap["default_branch"] = repos.client().repo(repo)["default_branch"] if repo else ""
+            except (repos.RepoError, GitHubError, KeyError):
+                cap["default_branch"] = ""
+        elif provider and not cap["reason"] and not ready(m, provider):
             cap["reason"] = "unavailable"
         if project and policy.enabled("picker"):
             store = get_store()
@@ -105,7 +92,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         cap["history"] = bool(get_store()._read("SELECT 1 FROM cloud_bindings WHERE full_name IS NOT NULL LIMIT 1", ()))
         providers = [p for p in policy.PROVIDERS if policy.supports(p)]
         return dict(cap, picker=policy.enabled("picker"), local=not provider or ready(m, provider),
-                    providers=providers, cloud_defaults=[p for p in providers if policy.default_preference(p) == "auto"])
+                    providers=providers, modes={p: policy.mode(p) for p in providers}, cloud_defaults=[p for p in providers if policy.default_preference(p) == "auto"])
 
     @r.get("/github/session/{sid}/execution")
     def read(sid: str, brain: str, after: int = 0, run_id: str = "", cursor: str = ""):
@@ -129,7 +116,11 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                         b["base_ref"] = repos.norm_branch(repos.client().repo(name)["default_branch"])
                     except (repos.RepoError, GitHubError):
                         pass
-            return dict(ok=True, binding=public(b), run=run, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
+            # Codex takes the Stop button through its CLI (cloud_process.interrupt), a linked Claude session through
+            # the hooks of the project (cloud_watch). Other hosted Claude sessions have no such command.
+            stop = (os.name == "posix" if b.get("provider") == "openai-oauth" else
+                    (b.get("provider"), b.get("env_ref")) == ("anthropic-cli", policy.DIRECT))
+            return dict(ok=True, binding=public(b), run=run, stop=stop, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
@@ -141,7 +132,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         current = {}
         try:
             if any(not isinstance(value, str) or len(value) > 512 for key, value in data.items()
-                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference", "setup_id")):
+                   if key in ("brain", "provider", "account_ref", "model_id", "full_name", "base_ref", "target_preference")):
                 raise cs.Conflict("stale")
             if not policy.enabled("picker") and data.get("full_name"):
                 raise cs.Conflict("disabled")
@@ -163,12 +154,13 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                 if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
                         or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
                     raise cs.Conflict("scope")
-                pref = policy.default_preference(route[0])
+                # The new chat stays where the old one ran unless that is no longer offered for this model.
+                pref = original.get("target_preference") or policy.default_preference(route[0])
                 data.update(provider=route[0], model_id=route[3] or "", account_ref=policy.account_ref(m, route[0]),
                             target_preference=pref, effective_target=policy.target(route[0], pref))
             pick = make_pick(db, data, m, route, codex_model) if data.get("full_name") else None
             recipe = ""
-            if pick and pick["effective_target"] == "cloud" and pick["env_ref"] and not pick["env_ref"].startswith("ui:"):
+            if pick and pick["effective_target"] == "cloud" and pick["env_ref"] not in ("", policy.DIRECT):
                 from cloud_results import remember_setup
                 recipe = remember_setup(db, pick)
             return dict(ok=True, recipe=recipe, binding=public(db.select(pick, data["revision"])))
@@ -205,6 +197,70 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             return dict(ok=True, counts=counts)
         except (cs.Conflict, OSError) as exc:
             return error(exc)
+
+    # ---- a project linked to a task on claude.ai (cloud_link) ----
+
+    def link_error(exc):
+        return JSONResponse({"ok": False, "code": str(exc) if isinstance(exc, cs.Conflict) else "repo"}, 409)
+
+    def link_state(store, name, file):
+        from urllib.parse import urlsplit
+        from routes.domain import public_base_url
+        base = public_base_url()
+        if not base:
+            raise cs.Conflict("linkDomain")
+        return dict(ok=True, linked=cloud_link.linked(store, name), domain=urlsplit(base).hostname,
+                    variables=cloud_link.variables(store, name, base), prompt=cloud_link.PROMPT, **file)
+
+    @r.get("/github/claude-link")
+    def claude_link(repo: str):
+        try:
+            name = repos.norm_full_name(repo)
+            return link_state(get_store(), name, cloud_link.file_state(repos.client(), name))
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return link_error(exc)
+
+    @r.put("/github/claude-link")
+    def save_claude_link(data: dict):
+        try:
+            name = repos.norm_full_name(str(data.get("full_name") or ""))
+            if data.get("remove") is True:
+                cloud_link.forget(get_store(), name)
+            else:
+                if cloud_link.file_state(repos.client(), name)["file"] != "ready":
+                    raise cs.Conflict("linkFirst")
+                cloud_link.save(get_store(), name, str(data.get("address") or "")[:4000],
+                                str(data.get("token") or "")[:1000])
+            return dict(ok=True, linked=cloud_link.linked(get_store(), name))
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return link_error(exc)
+
+    @r.post("/github/claude-link/file")
+    def add_claude_file(data: dict):
+        try:
+            name = repos.norm_full_name(str(data.get("full_name") or ""))
+            return dict(ok=True, **cloud_link.add_file(repos.client(), name))
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return link_error(exc)
+
+    @r.post(cloud_link.EVENT_PATH)
+    async def claude_event(request: Request):
+        """A hosted Claude session reports a step. No cookie: the key in the header is the check."""
+        import json
+        import cloud_watch
+        store = await asyncio.to_thread(get_store)
+        repo = await asyncio.to_thread(cloud_link.reporter, store, request.headers.get("authorization"))
+        if not repo:
+            return JSONResponse({"error": "unauthorized"}, 401)
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > cloud_watch.BODY_LIMIT:
+                return JSONResponse({"error": "too large"}, 413)
+        try:
+            return await cloud_watch.receive(store, repo, json.loads(body))
+        except (ValueError, cs.Conflict):
+            return JSONResponse({"error": "not a report"}, 400)
 
     app.include_router(r)
 

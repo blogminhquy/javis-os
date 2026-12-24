@@ -1416,15 +1416,17 @@ class LearnFeature:
             return ""
         out = ""
         real = 0
-        async for ev in gcli.query(prompt):
-            if ev["type"] == "final":
-                out = ev.get("content", "") or out
-                # Claude Agent SDK: tokens_in already includes cache read + cache creation.
-                real += int(ev.get("tokens_in") or 0) + int(ev.get("tokens_out") or 0)
-            elif ev["type"] == "usage":
-                real += int(ev.get("input") or 0) + int(ev.get("output") or 0)
-            elif ev["type"] == "error":
-                out = out or ("__ERROR__ " + ev["content"][:200])
+        import brain_wall                # it reads this brain, not the others
+        with brain_wall.coworker(self.deps.brain_root(brain)):
+            async for ev in gcli.query(prompt):
+                if ev["type"] == "final":
+                    out = ev.get("content", "") or out
+                    # Claude Agent SDK: tokens_in already includes cache read + cache creation.
+                    real += int(ev.get("tokens_in") or 0) + int(ev.get("tokens_out") or 0)
+                elif ev["type"] == "usage":
+                    real += int(ev.get("input") or 0) + int(ev.get("output") or 0)
+                elif ev["type"] == "error":
+                    out = out or ("__ERROR__ " + ev["content"][:200])
         # Every fork counts, the verify and curator ones too (before 0.107.0 only the main
         # pass was counted, and only as len(text)/4). No usage reported -> fall back to the
         # rough estimate rather than counting zero.

@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+import brain_wall
 import winproc         # cờ CREATE_NO_WINDOW: lệnh con không nháy cửa sổ đen trên Windows
 from coding_ctx import AUTO, FULL, SUGGEST, CodingToolContext
 
@@ -246,6 +247,10 @@ def chay(command: str, ctx: CodingToolContext, cwd: str = ".",
     if loi:
         return KetQua(False, command=cmd, error=loi)
 
+    loi = brain_wall.command_refusal(cmd, work=[thu_muc])
+    if loi:
+        return KetQua(False, command=cmd, error=loi)
+
     try:
         tran = float(timeout_s) if timeout_s else TIMEOUT_MAC_DINH
     except (TypeError, ValueError):
@@ -255,7 +260,7 @@ def chay(command: str, ctx: CodingToolContext, cwd: str = ".",
     t0 = time.time()
     try:
         r = subprocess.run(
-            argv, cwd=thu_muc, env=_env_sach(), timeout=tran,
+            brain_wall.command(argv, thu_muc), cwd=thu_muc, env=_env_sach(), timeout=tran,
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             shell=False,          # KHÔNG BAO GIỜ bật cờ này: xem docstring đầu file.
             # Javis trên Windows chạy không có console (start-javis.vbs), nên mỗi lệnh con
