@@ -877,7 +877,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 88,
@@ -887,7 +887,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 89,
@@ -897,7 +897,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 90,
@@ -907,7 +907,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 91,
@@ -917,7 +917,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 92,
@@ -927,7 +927,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 93,
@@ -937,7 +937,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 94,
@@ -947,7 +947,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 95,
@@ -957,7 +957,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 96,
@@ -967,7 +967,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 97,
@@ -977,7 +977,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 98,
@@ -987,7 +987,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 99,
@@ -997,7 +997,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 85
+  "trong": 86
  },
  {
   "order": 100,
@@ -1015,7 +1015,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 99
+  "trong": 100
  },
  {
   "order": 102,
@@ -1025,7 +1025,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 99
+  "trong": 100
  },
  {
   "order": 103,
@@ -1035,7 +1035,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 99
+  "trong": 100
  },
  {
   "order": 104,
@@ -1551,7 +1551,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 152
+  "trong": 153
  },
  {
   "order": 155,
@@ -1561,7 +1561,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 152
+  "trong": 153
  },
  {
   "order": 156,
@@ -1569,7 +1569,7 @@
   "path": "/ws/graph",
   "name": "ws_graph",
   "methods": [],
-  "trong": 152
+  "trong": 153
  },
  {
   "order": 157,
@@ -2657,7 +2657,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 266,
@@ -2667,7 +2667,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 267,
@@ -2677,7 +2677,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 268,
@@ -2687,7 +2687,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 269,
@@ -2697,7 +2697,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 270,
@@ -2707,7 +2707,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 271,
@@ -2717,7 +2717,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 272,
@@ -2727,7 +2727,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 273,
@@ -2737,7 +2737,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 274,
@@ -2747,7 +2747,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 275,
@@ -2757,7 +2757,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 276,
@@ -2767,7 +2767,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 277,
@@ -2777,7 +2777,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 263
+  "trong": 264
  },
  {
   "order": 278,
@@ -2795,7 +2795,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 280,
@@ -2805,7 +2805,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 281,
@@ -2815,7 +2815,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 282,
@@ -2825,7 +2825,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 283,
@@ -2835,7 +2835,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 284,
@@ -2845,7 +2845,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 285,
@@ -2855,7 +2855,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 286,
@@ -2865,7 +2865,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 287,
@@ -2875,7 +2875,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 288,
@@ -2885,7 +2885,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 277
+  "trong": 278
  },
  {
   "order": 289,
@@ -2903,7 +2903,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 291,
@@ -2913,7 +2913,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 292,
@@ -2923,7 +2923,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 293,
@@ -2933,7 +2933,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 294,
@@ -2943,7 +2943,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 295,
@@ -2953,7 +2953,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 296,
@@ -2963,7 +2963,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 297,
@@ -2973,7 +2973,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 298,
@@ -2983,7 +2983,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 299,
@@ -2993,7 +2993,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 300,
@@ -3003,7 +3003,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 301,
@@ -3013,7 +3013,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 302,
@@ -3023,7 +3023,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 303,
@@ -3033,7 +3033,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 304,
@@ -3043,7 +3043,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 305,
@@ -3053,7 +3053,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 306,
@@ -3063,7 +3063,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 307,
@@ -3073,7 +3073,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 308,
@@ -3083,7 +3083,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 309,
@@ -3093,7 +3093,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 310,
@@ -3103,7 +3103,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 311,
@@ -3113,7 +3113,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 288
+  "trong": 289
  },
  {
   "order": 312,
@@ -3131,7 +3131,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 314,
@@ -3141,7 +3141,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 315,
@@ -3151,7 +3151,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 316,
@@ -3161,7 +3161,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 317,
@@ -3171,7 +3171,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 318,
@@ -3181,7 +3181,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 319,
@@ -3191,7 +3191,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 320,
@@ -3201,7 +3201,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 321,
@@ -3211,7 +3211,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 322,
@@ -3221,7 +3221,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 323,
@@ -3231,7 +3231,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 324,
@@ -3241,7 +3241,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 325,
@@ -3251,7 +3251,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 311
+  "trong": 312
  },
  {
   "order": 326,
@@ -3269,7 +3269,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 328,
@@ -3279,7 +3279,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 329,
@@ -3289,7 +3289,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 330,
@@ -3299,7 +3299,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 331,
@@ -3309,7 +3309,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 332,
@@ -3319,7 +3319,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 333,
@@ -3329,7 +3329,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 334,
@@ -3339,7 +3339,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 335,
@@ -3349,7 +3349,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 336,
@@ -3359,7 +3359,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 337,
@@ -3369,7 +3369,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 338,
@@ -3379,7 +3379,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 325
+  "trong": 326
  },
  {
   "order": 339,
@@ -3644,7 +3644,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 362
+  "trong": 363
  },
  {
   "order": 365,
@@ -3654,7 +3654,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 362
+  "trong": 363
  },
  {
   "order": 366,
@@ -3664,7 +3664,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 362
+  "trong": 363
  },
  {
   "order": 367,
@@ -3682,7 +3682,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 366
+  "trong": 367
  },
  {
   "order": 369,
@@ -3700,7 +3700,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 368
+  "trong": 369
  },
  {
   "order": 371,
@@ -3710,7 +3710,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 368
+  "trong": 369
  },
  {
   "order": 372,
@@ -3728,7 +3728,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 371
+  "trong": 372
  },
  {
   "order": 374,
@@ -3738,7 +3738,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 371
+  "trong": 372
  },
  {
   "order": 375,
@@ -3748,7 +3748,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 371
+  "trong": 372
  },
  {
   "order": 376,
@@ -4356,7 +4356,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 434
+  "trong": 435
  },
  {
   "order": 437,
@@ -4366,7 +4366,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 434
+  "trong": 435
  },
  {
   "order": 438,
@@ -4376,7 +4376,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 434
+  "trong": 435
  },
  {
   "order": 439,
@@ -4386,7 +4386,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 434
+  "trong": 435
  },
  {
   "order": 440,
@@ -4396,7 +4396,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 434
+  "trong": 435
  },
  {
   "order": 441,
@@ -4406,7 +4406,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 434
+  "trong": 435
  },
  {
   "order": 442,
@@ -6228,7 +6228,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 625,
@@ -6238,7 +6238,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 626,
@@ -6248,7 +6248,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 627,
@@ -6258,7 +6258,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 628,
@@ -6268,7 +6268,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 629,
@@ -6278,7 +6278,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 630,
@@ -6288,7 +6288,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 631,
@@ -6298,7 +6298,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 632,
@@ -6308,7 +6308,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 633,
@@ -6318,7 +6318,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 634,
@@ -6328,7 +6328,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 622
+  "trong": 623
  },
  {
   "order": 635,
@@ -6346,7 +6346,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 637,
@@ -6356,7 +6356,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 638,
@@ -6366,7 +6366,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 639,
@@ -6376,7 +6376,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 640,
@@ -6386,7 +6386,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 641,
@@ -6396,7 +6396,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 642,
@@ -6406,7 +6406,7 @@
   "methods": [
    "DELETE"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 643,
@@ -6416,7 +6416,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 644,
@@ -6426,7 +6426,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 645,
@@ -6436,7 +6436,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 646,
@@ -6446,7 +6446,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 647,
@@ -6456,7 +6456,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 648,
@@ -6466,7 +6466,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 649,
@@ -6476,7 +6476,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 650,
@@ -6486,7 +6486,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 651,
@@ -6496,7 +6496,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 652,
@@ -6506,7 +6506,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 653,
@@ -6516,7 +6516,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 654,
@@ -6526,7 +6526,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 655,
@@ -6536,7 +6536,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 656,
@@ -6546,7 +6546,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 657,
@@ -6556,7 +6556,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 658,
@@ -6566,7 +6566,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 659,
@@ -6576,7 +6576,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 660,
@@ -6586,7 +6586,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 661,
@@ -6596,7 +6596,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 662,
@@ -6606,7 +6606,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 663,
@@ -6616,7 +6616,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 664,
@@ -6626,7 +6626,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 665,
@@ -6636,7 +6636,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 666,
@@ -6646,7 +6646,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 667,
@@ -6656,7 +6656,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 668,
@@ -6666,7 +6666,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 669,
@@ -6676,7 +6676,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 670,
@@ -6686,7 +6686,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 671,
@@ -6696,7 +6696,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 672,
@@ -6706,7 +6706,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 634
+  "trong": 635
  },
  {
   "order": 673,
@@ -6754,7 +6754,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 678,
@@ -6764,7 +6764,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 679,
@@ -6774,7 +6774,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 680,
@@ -6784,7 +6784,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 681,
@@ -6794,7 +6794,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 682,
@@ -6804,7 +6804,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 683,
@@ -6814,7 +6814,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 684,
@@ -6824,7 +6824,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 685,
@@ -6834,7 +6834,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 686,
@@ -6844,7 +6844,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 687,
@@ -6854,7 +6854,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 688,
@@ -6864,7 +6864,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 675
+  "trong": 676
  },
  {
   "order": 689,
@@ -6882,7 +6882,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 691,
@@ -6892,7 +6892,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 692,
@@ -6902,7 +6902,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 693,
@@ -6912,7 +6912,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 694,
@@ -6922,7 +6922,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 695,
@@ -6932,7 +6932,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 696,
@@ -6942,7 +6942,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 697,
@@ -6952,7 +6952,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 698,
@@ -6962,7 +6962,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 699,
@@ -6972,7 +6972,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 700,
@@ -6982,7 +6982,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 701,
@@ -6992,7 +6992,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 702,
@@ -7002,7 +7002,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 703,
@@ -7012,7 +7012,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 704,
@@ -7022,7 +7022,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 705,
@@ -7032,7 +7032,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 706,
@@ -7042,7 +7042,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 707,
@@ -7052,7 +7052,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 708,
@@ -7062,7 +7062,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 709,
@@ -7072,7 +7072,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 710,
@@ -7082,7 +7082,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 711,
@@ -7092,7 +7092,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 712,
@@ -7102,7 +7102,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 713,
@@ -7112,7 +7112,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 714,
@@ -7122,7 +7122,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 715,
@@ -7132,7 +7132,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 716,
@@ -7142,7 +7142,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 717,
@@ -7152,7 +7152,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 718,
@@ -7162,7 +7162,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 688
+  "trong": 689
  },
  {
   "order": 719,
@@ -7180,7 +7180,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 721,
@@ -7190,7 +7190,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 722,
@@ -7200,7 +7200,7 @@
   "methods": [
    "PUT"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 723,
@@ -7210,7 +7210,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 724,
@@ -7220,7 +7220,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 725,
@@ -7230,7 +7230,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 726,
@@ -7240,7 +7240,7 @@
   "methods": [
    "PUT"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 727,
@@ -7250,7 +7250,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 728,
@@ -7260,7 +7260,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 718
+  "trong": 719
  },
  {
   "order": 729,
@@ -8658,7 +8658,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 866
+  "trong": 867
  },
  {
   "order": 869,
@@ -8668,7 +8668,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 866
+  "trong": 867
  },
  {
   "order": 870,
@@ -8678,7 +8678,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 866
+  "trong": 867
  },
  {
   "order": 871,
@@ -9716,7 +9716,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 972
+  "trong": 973
  },
  {
   "order": 975,
@@ -9726,7 +9726,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 972
+  "trong": 973
  },
  {
   "order": 976,
@@ -9744,7 +9744,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 975
+  "trong": 976
  },
  {
   "order": 978,
@@ -9754,7 +9754,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 975
+  "trong": 976
  },
  {
   "order": 979,
@@ -9832,7 +9832,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 984
+  "trong": 985
  },
  {
   "order": 987,
@@ -9842,7 +9842,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 984
+  "trong": 985
  },
  {
   "order": 988,
@@ -9852,7 +9852,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 984
+  "trong": 985
  },
  {
   "order": 989,
@@ -9862,7 +9862,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 984
+  "trong": 985
  },
  {
   "order": 990,
@@ -9872,7 +9872,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 984
+  "trong": 985
  },
  {
   "order": 991,
@@ -9882,7 +9882,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 984
+  "trong": 985
  },
  {
   "order": 992,
@@ -9898,7 +9898,7 @@
   "path": "/ws/browser",
   "name": "browser_ws",
   "methods": [],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 994,
@@ -9908,7 +9908,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 995,
@@ -9918,7 +9918,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 996,
@@ -9928,7 +9928,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 997,
@@ -9938,7 +9938,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 998,
@@ -9948,7 +9948,7 @@
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 999,
@@ -9958,7 +9958,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 1000,
@@ -9968,7 +9968,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 1001,
@@ -9978,7 +9978,7 @@
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
   "order": 1002,

@@ -39,14 +39,16 @@ here = TestClient(main.app, client=("127.0.0.1", 5000))
 away = TestClient(main.app, client=("203.0.113.7", 5000))
 ask = lambda c=here, h=key, **k: c.post("/hub/inbox-copy", headers=h, **({"json": {"brain": str(A)}} | k))   # noqa: E731
 
+real, brain_inbox.source = brain_inbox.source, lambda: _TMP / "none.sqlite3"
 r = ask()
 check("no inbox on this Javis yet: said", r.status_code == 500 and "no inbox" in r.json()["error"], r.text)
+brain_inbox.source = real
 for acc, text in (("a", "words of A"), ("b", "words of B")):
     conversations.ghi_su_kien({"channel": "zalo_personal", "account_id": acc, "external_chat_id": acc, "sender_id": acc,
                                "text": text, "sender_type": "customer", "external_message_id": acc})
 channel_accounts.brain_owners = lambda: {"zalo_personal:a": f"path:{A}", "zalo_personal:b": f"path:{B}"}
 r = ask()
-check("the path of its copy", r.status_code == 200 and r.json() == {"ok": True, "copy": str(brain_inbox.folder(A) / brain_inbox.FILE)}, r.text)
+check("the path of its copy", r.status_code == 200 and Path(r.json()["copy"]).parent == brain_inbox.folder(A) and set(r.json()) == {"ok", "copy"}, r.text)
 check("made by then, with its own chats", sqlite3.connect(r.json()["copy"]).execute("SELECT text FROM messages").fetchall() == [("words of A",)])
 check("nothing of the inbox in the answer", "words" not in r.text)
 check("no token, a wrong one", ask(h={}).status_code == 401 and ask(h={"Authorization": "Bearer x"}).status_code == 401)

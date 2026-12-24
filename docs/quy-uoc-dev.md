@@ -534,6 +534,8 @@ brain cần mở, và chỉ được đọc. Luật và cách chặn nằm ở `
   mỗi brain có một bản chỉ gồm hội thoại của mình ở `brain-inbox/<mã>/`. `server/brain_lib/` nằm đầu `PYTHONPATH` của tiến
   trình sau tường, đổi `sqlite3.connect(<kho>)` sang bản đó sau khi hỏi `POST /hub/inbox-copy` cho mới. Thêm bảng mà script
   cần đọc thì khai vào `_TABLES`, và bảng đó phải có trigger ghi vào `inbox_changes`. Chatbot dưới mức Toàn quyền không có bản nào.
+  Kênh nào của brain nào là do ba file trong `owner_files()` nói, nên tiến trình sau tường chỉ được đọc ba file đó. Thêm nguồn
+  khác vào `channel_accounts.brain_owners` thì khai thêm ở đây.
 - **Điều chủ quyết nằm ngoài brain**, ở `brain-wall/brains.json` trong thư mục trạng thái: ô cho đọc chung (route của chủ,
   `POST /brains/share`) và brain chính của từng brain như Javis thấy lần đầu. Đừng dời vào `Javis/brain.json`: việc của brain
   ghi được file đó qua lệnh máy, nên khoá `parent` sửa tay ở đó không mở thêm gì (`parent_ok`). Mã của Javis đổi `parent`

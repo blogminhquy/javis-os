@@ -570,8 +570,8 @@ def _args_of(w: Wall) -> list:
     # A folder made in the state folder later is closed to the process, and a file the owner sends lands in this one.
     with contextlib.suppress(OSError):
         Path(_state_dir(), ".staging").mkdir(exist_ok=True)
-    # Its own scripts and records are not for the process they hold.
-    closed, read_only, env = w.closed, w.read_only + (_real(_folder()),), ()
+    # Its own scripts and records are not for the process they hold, nor the files that say whose a channel is.
+    closed, read_only, env = w.closed, (*w.read_only, _real(_folder()), *brain_inbox.owner_files()), ()
     inbox = (str(brain_inbox.folder(w.home)),)
     try:
         if not _for_a_customer():

@@ -509,7 +509,8 @@ def _kich_ban_posix(command: str, sid: str, cwd: str, goc0: str, ghi_trang_thai:
     if ghi_trang_thai:
         dong += ["__javis_rc=$?",
                  f"pwd -P > {q(str(d / 'cwd'))} 2>/dev/null",
-                 f"export -p > {q(str(d / 'env.sh.tmp'))} 2>/dev/null && "
+                 # Not the variable of the wall between brains (brain_wall.py): it is set anew for each command behind it.
+                 f"(unset JAVIS_BRAIN_INBOX; export -p) > {q(str(d / 'env.sh.tmp'))} 2>/dev/null && "
                  f"mv -f {q(str(d / 'env.sh.tmp'))} {q(str(snap))}",
                  "exit $__javis_rc"]
     f = d / f"cmd-{uuid.uuid4().hex[:8]}.sh"
