@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.793.0] - 2026-12-24
+### Thêm mới
+- **Nút Tôi đã mua trên thẻ gói trả phí và ở mục Nhân viên.** Nhập email đã mua, nhận mã 6 số trong hộp thư, gõ đủ 6 số là xong. Không cần key; key vẫn dùng được qua "Dùng key thay email".
+- **Tự cài gói sau khi đăng nhập**, với ba bước hiện rõ: đúng tài khoản, đã tải gói, đang mở. Xong là có nút mở trang Nhân viên.
+- **Đổi máy:** gói đang chạy ở máy khác thì Javis hỏi "Chuyển sang máy này?", kèm lần cuối máy kia chạy và số lần chuyển còn lại.
+- **Quay về từ trang mua** mở gói luôn trên máy này sau một câu hỏi, không phải nhập gì.
+- **Javis Business có sẵn trong Javis Store** dù danh mục công khai không liệt kê: thẻ có nút Mua dẫn tới trang mua. Đăng nhập xong, Javis lấy bản mới nhất từ máy chủ Javis để cài.
+- **Báo bản mới của gói trả phí** vào chuông và nút Cập nhật trong Store. Gói hết hạn quá 7 ngày thì thôi báo, không làm phiền.
+- **Gói trả phí phải mang chữ ký của Javis** mới cài được. Gói miễn phí vẫn cài như cũ.
+
 ## [0.792.3] - 2026-12-24
 ### Sửa lỗi
 - **Trợ lý nhiều luật nay làm theo lời dặn mới nhất.** Trước đây khi danh sách luật quá dài, trợ lý chỉ được nạp những luật cũ nhất, nên lời bạn vừa sửa có thể không có tác dụng. Cuộc gọi thoại với trợ lý cũng vậy. Nhắc lại một luật cũ thì nó thành luật mới nhất.
