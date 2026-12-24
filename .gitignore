@@ -74,6 +74,8 @@ server/connector-home/
 server/connector-files/
 server/connector-cred/
 server/purge-trash/
+# Which brains the owner opened to the others, and the start scripts of the wall between brains (brain_wall.py).
+server/brain-wall/
 # Sign-in folders of extra plan accounts (plan_accounts.py): Codex auth.json, Grok and Claude logins, and the Google
 # token file of an extra Antigravity account. install.sh points JAVIS_STATE_DIR at server/, so they sit in the checkout.
 server/accounts/

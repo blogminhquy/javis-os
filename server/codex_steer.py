@@ -447,7 +447,8 @@ def _args(cli, turn_key: Optional[str]) -> List[str]:
         for c in cc.codex_http_config():
             args += ["-c", c]
     args.append("app-server")
-    return args
+    import brain_wall                # in the argv, so the fingerprint and a prewarm carry it too
+    return brain_wall.command(args, cli.cwd, own_sandbox=bool(cli.sandbox))
 
 
 def _turn_key(cli, lane) -> Optional[str]:

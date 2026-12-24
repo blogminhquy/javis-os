@@ -1008,6 +1008,9 @@ def _apply_back(mirror: str, brains_dir: str, changed: set, sync_start: float,
                     tmp = dst.parent / (dst.name + ".javis-sync.tmp")
                     shutil.copy2(src, tmp)
                     os.replace(tmp, dst)
+                    if Path(rel).parts[1:] == ("Javis", "brain.json"):
+                        import brain_wall      # another machine of the owner named this brain's main brain
+                        brain_wall.accept_parent(brains / Path(rel).parts[0])
                     rep["applied"] += 1
                     if len(rep["applied_sample"]) < 20:
                         rep["applied_sample"].append(rel)
@@ -1132,7 +1135,9 @@ def _apply_tombstones(brains_dir: str, mirror_dir: str, trash_dir: str,
         if ok:
             # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20).
             try:
+                import brain_wall
                 import own_sub_brain
+                brain_wall.forget(name)          # its open switch too: one made later under this name starts closed
                 own_sub_brain.forget_folder(bp)
             except Exception as e:  # noqa: BLE001 - never stop a sync for it
                 print(f"[tombstone] record of {name}: {type(e).__name__}: {e}", file=__import__('sys').stderr)

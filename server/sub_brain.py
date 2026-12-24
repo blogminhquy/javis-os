@@ -126,7 +126,9 @@ def readable_parent(root, account=None) -> Optional[Path]:
         return None
     who = _acting_account() if account is None else str(account or "")
     if not who:
-        return main
+        # The work of the brain itself could name another brain as its main brain (brain_wall.py).
+        import brain_wall
+        return main if not brain_wall.held() or brain_wall.parent_ok(root) else None
     try:
         import access
         import own_sub_brain
@@ -181,6 +183,8 @@ def write_parent(root, main_folder) -> None:
             os.replace(tmp, p)
         elif p.exists():
             p.unlink()
+    import brain_wall
+    brain_wall.accept_parent(root)
 
 
 def check_parent(brains_dir, main_folder) -> str:

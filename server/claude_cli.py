@@ -1554,6 +1554,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[write scope] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
+        # 2026-12-23: a coworker's Claude Code does not reach the other brains (brain_wall.py). Before the secret hook too.
+        import claude_brain_wall
+        if not claude_brain_wall.install():
+            print("[brain wall] the installed claude-agent-sdk has no PreToolUse hooks", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[brain wall] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
         # 2026-11-17: Claude Code compacting its conversation drops the turn's record of repeated tool results
         # (tool_result_reuse). Installed BEFORE the secret hook, which must stay the outermost wrapper of _options.
         import claude_result_reuse
@@ -2478,7 +2485,9 @@ class CodexCLI:
             return
         resume_requested = bool(self.session_id)
         t_bat_dau = time.time()
-        args = self._build_args()
+        import brain_wall
+        # A coworker's Codex does not reach the other brains.
+        args = brain_wall.command(self._build_args(), self.cwd, own_sandbox=bool(self.sandbox))
         # Codex exec không nhận system-prompt riêng → gộp instructions (vai trò agent) vào đầu prompt.
         # Prompt bơm qua STDIN (positional "-") thay vì argv - né trần command line 32767 ký tự
         # của Windows (WinError 206 khi dán bài dài).

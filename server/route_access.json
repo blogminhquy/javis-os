@@ -449,6 +449,7 @@
 "POST /brains/label": "owner",
 "POST /brains/new": "owner",
 "POST /brains/order": "owner",
+"POST /brains/share": "owner",
 "POST /branding/logo": "owner",
 "POST /branding/logo/reset": "owner",
 "POST /browser/close": "owner",

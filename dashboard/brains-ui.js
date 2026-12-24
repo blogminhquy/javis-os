@@ -124,6 +124,7 @@
     // brain) instead of a second fetch later.
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; restoreSaved = true; }
     const brains = data.brains;
+    if (sel.dataset) sel.dataset.wall = data.wall || "";   // how this machine holds coworkers to their brain: "hard", "soft", "off", ""
     const member = await isMember();
     // Redrawing the list is not a brain switch: the brain in use before is selected again afterwards, silently.
     const before = sel.value;
@@ -146,6 +147,8 @@
       opt.dataset.notes = String(b.notes || 0) + (b.notes_capped ? "+" : "");
       // F1: the folder of the main brain a sub brain sits under ("" = a main brain); the picker nests rows by it.
       opt.dataset.parent = b.parent || "";
+      // May coworkers of the other brains read it (server/brain_wall.py)? Every brain is closed until the owner says so.
+      opt.dataset.shared = b.shared ? "1" : "";
       // E2: for an account, whether it may write there ("1") or only read ("0"); the picker says which.
       if (member) opt.dataset.writable = b.writable ? "1" : "0";
       // D11 (2026-12-18): the account's own Sub Brain, listed first by the server; a new chat opens there.
@@ -242,6 +245,15 @@
     return r;
   }
 
+  // Let coworkers of the other brains read this one, or close it again (2026-12-23). Takes effect at once.
+  async function share(value, on) {
+    const r = await post("/brains/share", { brain: value, on: on ? "1" : "" });
+    if (!r.ok) return { ok: false, error: r.error || window.t("bpick.share_failed") };
+    const opt = optionOf(value);
+    if (opt) opt.dataset.shared = r.shared ? "1" : "";
+    return r;
+  }
+
   // Delete = to the local trash for 30 days, and the delete spreads to every synced machine. The panel asks for the
   // folder name typed exactly; the server checks it again.
   async function remove(value, typed) {
@@ -308,5 +320,5 @@
 
   loadBrains(null, true);
 
-  window.JavisBrains = { reload: () => loadBrains(null, false), create, rename, remove, forget, adopt, setDefault };
+  window.JavisBrains = { reload: () => loadBrains(null, false), create, rename, remove, forget, adopt, setDefault, share };
 })();

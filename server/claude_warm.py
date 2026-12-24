@@ -240,7 +240,9 @@ def _warm_options(cli, opts, handle: ClaudeHandle):
             opts.mcp_servers = {**servers, "javis": hub}
     if getattr(opts, "hooks", None):
         from claude_agent_sdk import HookMatcher
-        hooks = {}
+        # The guards that judge a call before it runs stay on: Javis's secret files (claude_secret_hook.py) and the wall
+        # between brains (claude_brain_wall.py). They hold nothing of one turn. Until 2026-12-23 they were dropped here.
+        hooks = {"PreToolUse": opts.hooks["PreToolUse"]} if opts.hooks.get("PreToolUse") else {}
         for event in opts.hooks:
             if event in ("PostToolUse", "PostToolUseFailure"):
                 hooks[event] = [HookMatcher(matcher=None, hooks=[handle.steer_hook])]
