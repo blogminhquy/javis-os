@@ -1568,6 +1568,12 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[result reuse] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
+        # 2026-12-24: more room to a run whose own system prompt is long. Before the secret hook (outermost wrapper).
+        import claude_window
+        claude_window.install_options()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[claude window] options wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
         # #2137: --chrome for an owner chat that turned on Claude in Chrome. Before the secret hook (outermost wrapper).
         import claude_chrome
         claude_chrome.install()
@@ -1592,6 +1598,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
         cpu_yield.install()
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[cpu yield] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        # 2026-12-24: a thread that fills up goes on in the same session with a wider window. Over cpu_yield (each run
+        # gets its priority), under the exit reason wrapper for the reason above.
+        import claude_window
+        claude_window.install_query()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[claude window] query wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
         # 2026-11-12 (customer report): a `claude` that exits before answering names the reason it printed, in place
         # of the SDK's "Check stderr output for details".
@@ -1633,6 +1646,7 @@ def _claude_md_repo() -> list:
 # re-reads close to a million tokens on every turn. 200k is the classic Claude window, so a 200k
 # model behaves exactly as before and a 1M model compacts at ~180k (Claude Code keeps a 20k buffer)
 # with its own summary, keeping the thread. `JAVIS_CLAUDE_COMPACT_WINDOW=auto` restores the default.
+# 2026-12-24: claude_window.py adds what a long system prompt takes, and widens a thread that still fills up.
 CLAUDE_COMPACT_WINDOW = 200_000
 
 
