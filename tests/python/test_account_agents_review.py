@@ -385,6 +385,27 @@ check("11. a renamed partner: its empty chat follows", r.json().get("reused") is
 few = minh_cl.get("/me/agents?brain=*&first=1", headers=H).json()
 check("11. first=1 stops at the first brain with an item", few["agents"]
       and len({a["brain_path"] for a in few["agents"] + few["workflows"]}) == 1, few)
+kho, tro = _BRAINS / "Kho kin", _BRAINS / "Tro kho"
+(kho / "agents").mkdir(parents=True)
+(kho / "agents" / "bi-mat.md").write_text("---\nname: Bi mat\n---\nx\n", encoding="utf-8")
+try:
+    tro.symlink_to(kho, target_is_directory=True)
+except OSError:
+    tro = None    # no right to make links (Windows)
+if tro:
+    BRAIN.add(("minh", "Tro kho"))
+    rows = minh_cl.get("/me/agents?brain=*", headers=H).json()["agents"]
+    dead = [a for a in rows if minh_cl.post("/me/sessions/new", json={"brain": a["brain_path"], "agent": a["slug"]},
+                                            headers=H).status_code != 200]
+    check("11. a brain linked to one the account may not open lists no row that is then refused", rows and not dead, dead)
+    BRAIN.discard(("minh", "Tro kho"))
+import unicodedata    # noqa: E402
+_nfd = unicodedata.normalize("NFD", "vi\u1ebft")
+(SHOP / "agents" / f"{_nfd}.md").write_text("---\nname: Tu Mac\n---\nx\n", encoding="utf-8")
+account_agents.set_author("Shop", "agent", _nfd, "minh")
+out = hub_call("minh", SHOP, "javis_write_file", {"path": f"agents/{_nfd}.md", "content": "---\nname: Tu Mac\n---\ny\n"})
+rows = [a for a in minh_cl.get("/me/agents?brain=*", headers=H).json()["agents"] if a["name"] == "Tu Mac"]
+check("11. a decomposed file name with a draft is listed once", len(rows) == 1 and rows[0]["pending"], (out, rows))
 BRAIN.discard(("minh", account_agents.brain_name(DEF)))
 r = minh_cl.get("/me/agents?brain=*", headers=H)
 check("11. a brain taken back: none of its items", not [a for a in r.json()["agents"]

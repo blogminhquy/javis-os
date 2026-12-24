@@ -26842,12 +26842,15 @@ def _member_all_items(uid, first=False) -> dict:
         if why:
             continue
         key = _brain_key(root)
+        if _member_brain(uid, key)[1]:
+            continue    # a link to a folder the account may not name: its Chat and Delete would be refused
         name = _member_brain_view(uid, key)["brain_name"]
         got = account_agents.items(uid, root, asker=asker)
         for part in ("agents", "workflows"):
             for it in got[part]:
                 parent = (account_agents.inherited_from(root, part[:-1], it["slug"], uid) if it["inherited"] else None)
-                at = (part, _brain_key(str(parent)) if parent is not None else key, it["slug"])
+                at = (part, _brain_key(str(parent)) if parent is not None else key,
+                      account_agents._nfc(it["slug"]))    # a file synced from a Mac is decomposed, a draft never
                 rank = 0 if it["mine"] or it["pending"] else 1 if b.get("own") else 2
                 if at not in best:
                     order.append(at)
