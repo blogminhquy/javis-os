@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.0] - 2026-12-24
+### Added
+- **AI accounts for staff.** Every AI account on the Models page now has a holder. With a Javis Business version that supports it turned on, the owner picks who may use each account right on its card, staff see the accounts they may use on their Account page, and sign in their own when allowed. Each person's turns rotate only over the accounts that person may use. Without the pack nothing changes.
+
 ## [0.794.0] - 2026-12-24
 ### Added
 - **Paid packs install and update right in the Javis Store.** A paid pack's card has Buy (the shop, with this install's id and the way back) and Enter code. Enter the code once, then Install and Update work like any other pack. The code goes only to api.javisos.com and never back to the browser, the Settings page included.
