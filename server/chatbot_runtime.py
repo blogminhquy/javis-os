@@ -255,10 +255,9 @@ def customer_label() -> str:
 
 def turn_label(cfg: dict, meta: dict) -> str:
     """What goes right in front of the words of a bot turn, on every engine: the system's line saying who wrote them
-    (`bot_owner_identity.sender_line`, where the turn needs one), then whose message it is. The bot's owner is not
-    labelled a customer."""
-    label = (localefmt.chu("[Tin nhắn của chủ bot]", "[Bot owner's message]")
-             if bot_owner_identity.sender_is_owner(cfg, meta) else customer_label())
+    (`bot_owner_identity.sender_line`, where the turn needs one), then a label. The bot's owner is not labelled a
+    customer; their label claims nothing, so a customer who types it gains nothing."""
+    label = "[Chat message]" if bot_owner_identity.sender_is_owner(cfg, meta) else customer_label()
     line = bot_owner_identity.sender_line(cfg, meta)
     return line + "\n" + label if line else label
 

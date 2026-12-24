@@ -357,11 +357,11 @@ for prov, kind in [(d["id"], d["kind"]) for d in main.PROVIDER_DEFS]:
     for uid in ("900002", "900001", "900002"):
         chay(prov, kind, _owned, sess=_s, hoi="[An] báo cáo hôm nay",
              meta={"chat_id": "g1", "chat_type": "group", "user_id": uid, "user_name": "An"})
-    _asked = [str(g.get("hoi")).rsplit("[JAVIS_SENDER]", 1)[-1] for g in _goi]
+    _asked = [str(g.get("hoi")).rsplit("[JAVIS_SENDER ", 1)[-1] for g in _goi]
     _said = ["OWNER wrote" in q for q in _asked]
     if _said != [False, True, False] or not all("báo cáo hôm nay" in q for q in _asked):
         _wrong.append(f"{prov} {_said}")
-    elif any(main.bot_owner_identity.THREAD_LINE not in str(g.get("prompt")) for g in _goi):
+    elif any(main.bot_owner_identity.thread_line(_owned) not in str(g.get("prompt")) for g in _goi):
         _wrong.append(prov + " (prompt names a sender)")
 check("full access in a group: on every engine each message says whether ITS sender is the owner", _wrong == [])
 if _wrong:
