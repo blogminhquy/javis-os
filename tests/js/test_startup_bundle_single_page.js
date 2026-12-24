@@ -180,7 +180,11 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    gained the one sign-out step, the check every writer of chat data makes before it stores (app.js, fetch-gop.js,
 //    chat-goal.js) and the listener that makes other tabs leave. The check must exist before the first message is
 //    stored and the listener before another tab signs out, so this is start-up code by nature.
-const CEILING = 2887 * 1024;
+//    2888 (2026-12-24, +1.9 KB): paid Store packs. console.js takes the activation code out of the address bar
+//    (`#license-code=`) before any module loads, and the locked page's Upgrade opens the pack's Store card
+//    (locked-page.js, rail-layout.js). The code must leave the address bar on the first paint, so this is start-up
+//    code by nature; the Store card, Buy and Enter code stay in the lazy group "packs" (packs.js).
+const CEILING = 2888 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");
