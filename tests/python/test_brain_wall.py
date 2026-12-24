@@ -79,6 +79,10 @@ check("off", not bw.set_shared(B, False) and not bw.shared(B))
 bw.set_shared(B, True)
 bw.forget("Brain")
 check("a deleted brain leaves nothing for a later one of its name", not bw.shared(B))
+_stamp = bw._records_file().stat().st_mtime_ns if bw._records_file().is_file() else 0
+bw.forget("Never")
+check("nothing to forget, nothing written", (bw._records_file().stat().st_mtime_ns if bw._records_file().is_file() else 0) == _stamp)
+check("the folder is no part of the code", "server/brain-wall/" in (Path(__file__).resolve().parents[2] / ".gitignore").read_text("utf-8"))
 check("a folder outside the list has no switch", not bw.set_shared(HOME, True))
 
 # ---- the main brain a brain names ----

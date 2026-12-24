@@ -99,6 +99,8 @@ def _record(folder: str, change) -> None:
         change(d.setdefault(folder, {}))
         here = set(brains().values()) | {folder}
         d = {k: v for k, v in d.items() if v and k in here}
+        if d == _records():
+            return
         p = _records_file()
         tmp = p.with_name(p.name + ".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
