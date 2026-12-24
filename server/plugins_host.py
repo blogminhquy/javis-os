@@ -636,6 +636,16 @@ class PluginContext:
         import account_activity
         return account_activity.usage_for(user_ids, days)
 
+    def cloud_code(self) -> str:
+        """The activation code the owner saved on the Javis Store for paid packs (the token of api.javisos.com), or "".
+        A paid pack's plugin activates itself with it instead of asking again. Never log it or put it in a URL. After a
+        purchase email sign-in (license_signin.py) it is the machine token `JM-...` instead of a `JB-` key.
+        Only for a bundled plugin or a plugin of an installed pack."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may read the activation code")
+        import packs_fetch
+        return packs_fetch.cloud_code()
+
     def register_permission_provider(self, provider: Callable, kinds=None) -> None:
         """Answer "may this account do this" for accounts that are not the owner (access.py).
 

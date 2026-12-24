@@ -13,6 +13,7 @@
    "timeout="
   ],
   "channel_accounts": [],
+  "cloud_code": [],
   "connection_audit": [
    "user_ids=",
    "since=",
