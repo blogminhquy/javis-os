@@ -147,9 +147,13 @@ def test_a_rule_given_again_becomes_the_newest(recall):
     assert loaded.index("quý khách") < loaded.index("anh chị"), "the owner's latest word is the last one"
     assert text.count("anh chị") == 1
     nested = f"{header}\n- Khi giao hàng:\n  - gọi trước\n- Luật khác."
-    assert agent_rules.merge_bullets(nested, header, ["Khi giao hàng:"], refresh=True) == nested, "details keep their rule"
+    again = agent_rules.merge_bullets(nested, header, ["Khi giao hàng:"], refresh=True)
+    assert again == f"{header}\n- Luật khác.\n- Khi giao hàng:\n  - gọi trước", "details move with their rule"
     detail = f"{header}\n- Khách sỉ:\n  - Giảm 10%.\n- Luật khác."
-    assert agent_rules.merge_bullets(detail, header, ["Giảm 10%."], refresh=True) == detail
+    assert agent_rules.merge_bullets(detail, header, ["Giảm 10%."]) == detail
+    alone = agent_rules.merge_bullets(detail, header, ["Giảm 10%."], refresh=True)
+    assert alone == detail + "\n- Giảm 10%.", "a detail stays with its rule; the owner's new words are their own rule"
+    assert agent_rules.merge_bullets(alone, header, ["Giảm 10%."], refresh=True) == alone
     twice = f"{header}\n- Luật A.\n- Luật A.\n- Luật B."
     moved = agent_rules.merge_bullets(twice, header, ["Luật A.", "Luật C."], refresh=True)
     assert moved == f"{header}\n- Luật A.\n- Luật B.\n- Luật A.\n- Luật C."
@@ -227,6 +231,24 @@ def test_a_long_nested_list_keeps_its_rule_and_is_found_by_any_line(recall):
     assert "SP220" in block and "- Khi trả lời khách:" in block
     alone = recall.prepare("b::nested2", "\n".join(lines))
     assert "SP060" in alone.plan.core and "- Khi trả lời khách:" in alone.plan.core
+    deep = ["## Luật chủ dặn", "- Bảng giá:", "  - Khách sỉ:"] + [
+        f"    - Mã SP{i:03d} giá {i}.000đ một thùng, giao trong ngày ở nội thành." for i in range(250)]
+    prep = recall.prepare("b::deep", "\n".join(deep + [owner_rule(1)]))
+    block = recall.recall(prep, "mã SP220 giá thùng")[0]
+    assert "- Bảng giá:\n  - Khách sỉ:\n    - Mã SP" in block, "a price keeps the customers it is for"
+
+
+def test_indented_rules_and_very_long_rules_still_load_the_newest(recall):
+    lines = ["## Luật chủ dặn"] + ["  " + owner_rule(i) for i in range(200)]
+    text = agent_rules.merge_bullets("\n".join(lines), agent_rules.OWNER_RULES_HEADER, ["KHÔNG freeship nữa."])
+    prep = recall.prepare("b::indented", text)
+    assert "KHÔNG freeship nữa." in prep.plan.core and owner_rule(199) in prep.plan.core
+    assert owner_rule(0) not in prep.plan.core
+    assert "KHÔNG freeship nữa." in ar.fit(text, 6000)
+    pinned = "## Quy tắc chung\n" + "\n".join(f"- Quy tắc {i}: giữ lời hứa với khách hàng." for i in range(250))
+    long_rule = "\n- LUẬT MỚI: " + "chi tiết " * 200
+    prep = recall.prepare("b::long", owner_memory(100, before=pinned).strip() + long_rule)
+    assert "LUẬT MỚI" in prep.plan.core and len(prep.plan.core) <= ar.CORE_MAX
 
 
 def test_more_than_two_older_rules_are_recalled_and_do_not_hide_knowledge(recall):

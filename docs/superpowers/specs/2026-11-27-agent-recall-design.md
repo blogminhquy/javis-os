@@ -182,7 +182,7 @@ chỉ lấy hai đoạn mỗi mục, mà cả phần vượt trần chung một 
 - **Tầng 0:** mục do Javis ghi mà vượt trần thì giữ các luật MỚI NHẤT (cuối danh sách), đúng thứ tự. Phần chủ viết tay
   dưới danh sách và các mục luật khác vẫn cắt từ dưới lên như cũ. Phần mở đầu dài phải chừa lại tối đa
   3.000 ký tự cho luật mới (`OWNER_RULES_MIN`), trước đó nó có thể đẩy hết luật ra ngoài. Các mục luật khác, kể cả mục
-  `(luôn nạp)`, chỉ phải chừa 1.200 ký tự (`OWNER_RULES_FEW`).
+  `(luôn nạp)`, chỉ phải chừa 1.200 ký tự (`OWNER_RULES_FEW`), hoặc đủ cho luật mới nhất nếu luật đó dài hơn (không quá 3.000).
 - **Nhắc lại một luật cũ** thì luật đó chuyển xuống cuối danh sách, thành luật mới nhất (`refresh=True` ở `_ghi_luat_chu`).
   Không có bước này thì lời dặn sau cùng vẫn thua luật nằm sau nó. Lượt học nền (`learn.py`) không làm vậy, vì nó đọc
   lại các lượt chat cũ hơn.
