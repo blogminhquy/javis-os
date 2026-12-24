@@ -360,6 +360,38 @@ function server(answers, extra) {
   srv = await byKey({ "/packs/install-url": READY }, Object.assign({ consent: () => { again++; } }, here));
   check("installed pack, good key: says it is saved, installs nothing", said === VI["store.paid.saved"] && again === 0
     && P.signinState().closed === true);
+  srv = await byKey({ "/packs/install-url": { ok: false, stage: "download", error: "Không tải được (502)" } }, here);
+  check("installed pack, key not checked: the reason is shown, not only that it is saved",
+    html().indexOf("Không tải được (502)") >= 0 && P.signinState().closed === false, html());
+  srv = await byKey({}, { get: () => Promise.resolve(null) });
+  check("no answer from the catalog: reads network, not that the Store lacks the pack",
+    html().indexOf(VI["store.signin.err.network"]) >= 0 && html().indexOf(VI["store.signin.err.not_listed"]) < 0, html());
+  // "Change code" after a refusal goes on to the install too
+  {
+    let first = true, asked = false;
+    const v = await byKey({ "/packs/install-url": () => {
+      if (!first) return READY;
+      first = false;
+      return { ok: false, stage: "download", license: "wrong", error: "Mã chưa đúng." };
+    } }, { consent: () => { asked = true; } });
+    const flow = els.pkNhapLai.onclick();
+    els.pkMa.value = "JB-CD34-EF56";
+    await els.pkMaLuu.onclick();
+    await flow;
+    check("Change code after a refusal: the new code is saved and the install asked", asked
+      && v.posts.filter(p => p[0] === "/packs/license-code").pop()[1].code === "JB-CD34-EF56", v.posts);
+  }
+  // the shop's #license-code= link goes on to the install
+  {
+    let asked = false;
+    const v = server({ "/packs/license-code": { ok: true, code_saved: true }, "/packs/install-url": READY });
+    await P.acceptLicenseLink("#license-code=JB-AB12-CD34", Object.assign({}, v.deps, { saved: false,
+      ask: () => Promise.resolve(true), consent: () => { asked = true; } }));
+    for (let i = 0; i < 5; i++) await tick();
+    check("the shop's code link: saved, then the install is asked", asked, v.posts);
+  }
+  check("the card's Enter and Change code run the same flow",
+    /act === "nhapma" \|\| act === "doima"\) return enterCode\(g\);/.test(SRC));
   // Enter pressed twice while the first save is on its way
   {
     const v = server({ "/packs/license-code": { ok: true, code_saved: true }, "/packs/install-url": READY });

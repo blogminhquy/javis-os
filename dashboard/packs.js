@@ -1051,7 +1051,8 @@
 
   // The cloud refused a paid pack: say why, and offer the one way forward (enter the code again, or renew).
   // One heading (the pack), the server's sentence in the red block, one button forward.
-  // `typed`: the owner has just typed this code, so a refused one offers "Change code" next to the shop link.
+  // `typed` (the sign-in's deps): the owner has just typed this code, so a refused one offers "Change code" next to
+  // the shop link.
   function licenseError(g, d, typed) {
     const kind = d.license;
     const refused = kind === "refused";
@@ -1068,7 +1069,7 @@
             + '</button>')
       + '</div>', true);
     const b = document.getElementById("pkNhapLai");
-    if (b) b.onclick = () => enterCode(g);
+    if (b) b.onclick = () => enterCode(g, typed);
   }
 
   // A link opened with `#license-code=...` (the shop's way back; console.js routes it here, after taking it out of the
@@ -1110,7 +1111,8 @@
       if (!deps.post) manHinhLoi(tw("store.paid.form_title"), r.error);
       return "failed";
     }
-    if (!deps.post) { redrawStore(); installByKey(null); }
+    if (!deps.post) redrawStore();
+    if (!deps.post || deps.get) installByKey(null, deps);
     return "saved";
   }
 
@@ -1459,8 +1461,12 @@
     refreshCards();
     const cat = await mine.deps.get("/packs/store?refresh=1" + brainQuery("&"));
     if (gone(mine)) return mine;
-    if (cat) markPaid(cat);
-    const packs = (cat && cat.packs) || [];
+    if (!cat) {    // no answer at all: the pack may well be listed, so do not say it is not
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.network"));
+      return mine;
+    }
+    markPaid(cat);
+    const packs = cat.packs || [];
     const g = packs.find(x => isPaid(x) && x.paid.product === mine.plan.product)
       || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : mine.plan.product ? null : packs.find(isPaid));
     if (!g || !g.download || !g.download.url) {
@@ -1473,12 +1479,12 @@
     if (g.installed && !mine.byKey) return sgnOpen(mine);
     const d = await mine.deps.post("/packs/install-url", { url: g.download.url, expect_sha256: g.download.sha256 || "" });
     if (gone(mine)) return mine;
-    if (d && !d.ok && d.license) {    // the cloud refused the code itself: say so, with the way to change it
+    if (mine.byKey && d && !d.ok && d.license) {    // the cloud refused the typed code: say so, with the way to change it
       signinClose();
-      licenseError(g, d, mine.byKey);
+      licenseError(g, d, mine.deps);
       return mine;
     }
-    if (g.installed) {    // a key for a pack already here: nothing to install, the code is what the owner came to save
+    if (g.installed && d && d.ok) {    // a key for a pack already here: nothing to install, the code is what the owner came to save
       signinClose();
       refreshCards();
       try { if (window.JavisToast) window.JavisToast(tw("store.paid.saved")); } catch (e) { /* the card says it too */ }
