@@ -97,8 +97,7 @@ check("console.js hands a member's Chatbot page to member-inbox.js, in its own l
   const src = read("console.js");
   assert.ok(src.indexOf('get: () => isMember() ? ["memberinbox"] : ["hoithoai"]') > 0);
   assert.ok(src.includes('if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);'));
-  assert.ok(src.indexOf('fetch("/me/customer-inbox?limit=1"') > 0);
-  assert.ok(src.includes('L.setMemberExtra(d && d.ok && (d.accounts || []).length ? ["conversations"] : []);'));
+  assert.ok(src.includes('ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0)'));
   const html = read("index.html");
   const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.ok(lazy.memberinbox.some((f) => f.indexOf("/static/member-inbox.js") === 0));

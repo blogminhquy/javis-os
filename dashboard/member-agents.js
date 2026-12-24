@@ -1,16 +1,18 @@
-/* member-agents.js - two cards on the Account page of an account that is not the owner (2026-12-22).
+/* member-agents.js - the Partners page and the Account page's channel card of an account that is not the owner
+   (2026-12-22; the partners moved from a card on the Account page to a page of their own on 2026-12-24).
 
    - "Cộng sự" (JavisMemberAgents): the partners and workflows of its default brain that its permission provider lets
      it use (the agent question "use", server/account_agents.py). A partner row has "Trò chuyện", which opens a new chat
      with that partner (POST /me/sessions/new {agent}) on the chat page; a row it made and may delete has an X that
-     asks once, in place (the owner can restore it). What it wrote and the owner has not approved yet says so. No
-     item: the card is not drawn.
+     asks once, in place (the owner can restore it). What it wrote and the owner has not approved yet says so. The
+     menu shows the page only while there is an item (console.js loadMemberPages); with none left the page says so.
    - "Kênh bạn phụ trách" (JavisMemberBots): the bots of the channel accounts handed to it (channel_holder.py). Each
      row: the bot's name, its nicks or Pages, a switch (the bot answers or not), and which partner answers. Nothing
      handed: the card is not drawn.
 
    Routes: GET /me/agents, POST /me/agents/delete, POST /me/sessions/new, GET /me/channel-bots,
-   POST /me/channel-bots/{bot_id}. member-account.js mounts both and keeps their hosts across its redraws. The pure
+   POST /me/channel-bots/{bot_id}. console.js draws the page (render), member-account.js mounts the card and keeps its
+   host across its redraws. The pure
    helpers are tested in node (tests/js/test_member_agents.js), and so is the card drawn with the vi dictionary. Both
    cards redraw on "javis:i18n". No em dash here. */
 (function (root) {
@@ -43,7 +45,13 @@
     return list;
   }
 
-  var api = { rowsOf: rowsOf, accountsLine: accountsLine, agentChoices: agentChoices };
+  // The brain to send back: the server names it as the picker does ("path:<dir>"), its routes take the folder itself.
+  function brainOf(ui) {
+    var v = String(ui || "");
+    return v.indexOf("path:") === 0 ? v.slice(5) : v;
+  }
+
+  var api = { rowsOf: rowsOf, accountsLine: accountsLine, agentChoices: agentChoices, brainOf: brainOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
@@ -59,7 +67,7 @@
       var r = await fetch(url, body ? { method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin" });
       var d = await r.json().catch(function () { return {}; });
-      return { ok: r.ok && d && d.ok !== false, data: d || {} };
+      return { ok: r.ok && d && d.ok !== false, status: r.status, data: d || {} };
     } catch (e) { return { ok: false, data: {} }; }
   }
   // The explanation behind the closed (i): callers pass infoBody(t(key)) so the (i) rule test sees it wrapped.
@@ -75,7 +83,7 @@
   }
 
   // ---- partners ----
-  var A = { host: null, brain: "", rows: [], asking: "", busy: "" };
+  var A = { host: null, brain: "", rows: [], asking: "", busy: "", got: false, failed: false };
 
   function agentRow(r) {
     var k = r.what + ":" + r.slug, off = A.busy ? " disabled" : "";
@@ -97,20 +105,25 @@
   }
   function drawAgents() {
     if (!A.host) return;
-    if (!A.rows.length) { A.host.innerHTML = ""; return; }
+    if (!A.rows.length) {
+      A.host.innerHTML = '<section class="ma-card mg-card"><p class="ma-muted">' +
+        esc(t(A.got ? "mag.none" : A.failed ? "mag.err" : "common.loading")) + "</p></section>";
+      return;
+    }
     A.host.innerHTML = '<section class="ma-card mb-card mg-card">' + cardHead("users", t("mag.title"), infoBody(t("mag.info"))) +
       '<div class="ma-rows">' + A.rows.map(agentRow).join("") + "</div></section>";
   }
   async function loadAgents() {
     var r = await call("/me/agents");
-    if (r.ok) { A.brain = r.data.brain_ui || ""; A.rows = rowsOf(r.data); }
+    if (r.ok || r.status === 403) { A.brain = brainOf(r.data.brain_ui); A.rows = r.ok ? rowsOf(r.data) : []; A.got = true; }
+    A.failed = !A.got;
     drawAgents();
   }
   async function openChat(slug) {
     A.busy = slug; drawAgents();
     var r = await call("/me/sessions/new", { brain: A.brain, agent: slug });
     A.busy = ""; drawAgents();
-    if (!r.ok || !r.data.id) { toast(t("mag.err"), true); return; }
+    if (!r.ok || !r.data.id) { toast(r.data.error || t("mag.err"), true); return; }
     try { if (root.JavisNav) root.JavisNav.go("chat"); } catch (e) {}
     try { if (root.JavisSessions) await root.JavisSessions.open(r.data.id, null, { empty: true }); } catch (e) {}
   }
@@ -125,7 +138,7 @@
       A.busy = b.dataset.ago; drawAgents();
       call("/me/agents/delete", { brain: A.brain, what: parts[0], slug: parts.slice(1).join(":") }).then(function (r) {
         A.busy = ""; A.asking = "";
-        if (!r.ok) toast(t("mag.err"), true);
+        if (!r.ok) toast(r.data.error || t("mag.err"), true);
         return loadAgents();
       });
     }
@@ -181,13 +194,18 @@
   // A language switch redraws both cards from what they hold (member-account.js redraws the page around them).
   if (root.addEventListener) root.addEventListener("javis:i18n", function () { drawAgents(); drawBots(); });
 
+  function mountAgents(el) {
+    A.host = el;
+    A.asking = "";
+    el.addEventListener("click", onAgentClick);
+    drawAgents();
+    return loadAgents();
+  }
   root.JavisMemberAgents = {
-    mount: function (el) {
-      if (A.host === el) return;
-      A.host = el;
-      el.addEventListener("click", onAgentClick);
-      drawAgents();
-      loadAgents();
+    mount: mountAgents,
+    render: function (el) {    // the Partners page
+      el.innerHTML = '<div class="ma-page"><div></div></div>';
+      mountAgents(el.querySelector(".ma-page > div"));
     },
     refresh: loadAgents,
   };

@@ -26814,7 +26814,9 @@ async def me_sessions_new(request: Request):
                 if (not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING
                         and not workflow_chat.persona_cua_phien(s)):
                     return s["id"], True
-        return store.create_session(brain=key, engine="", channel=channel, user_id=uid), False
+        # A partner's chat carries the partner's name, so the page says who it is with before the first message.
+        name = account_agents.display_name(root, agent, uid) if agent else None
+        return store.create_session(brain=key, engine="", channel=channel, user_id=uid, title=name), False
 
     sid, reused = await asyncio.to_thread(_make)
     view = await asyncio.to_thread(_member_brain_view, uid, _brain_key(root))

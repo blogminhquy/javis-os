@@ -9241,6 +9241,7 @@
   "mag.del_agent": "Delete partner",
   "mag.del_workflow": "Delete workflow",
   "mag.err": "That did not work. Try again later.",
+  "mag.none": "You have no partner to use yet. Ask the owner for access.",
   "mag.saved": "Saved",
   "mag.bots_title": "Channels you look after",
   "mag.bots_info": "The bots of the nicks or Pages the owner handed to you. Use the switch to let the bot answer customers or not. Pick which partner answers. A customer who needs a person rings your bell.",

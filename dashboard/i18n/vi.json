@@ -9241,6 +9241,7 @@
   "mag.del_agent": "Xoá cộng sự",
   "mag.del_workflow": "Xoá quy trình",
   "mag.err": "Chưa làm được. Thử lại sau.",
+  "mag.none": "Bạn chưa được dùng cộng sự nào. Nhờ chủ máy cấp quyền.",
   "mag.saved": "Đã lưu",
   "mag.bots_title": "Kênh bạn phụ trách",
   "mag.bots_info": "Các bot của nick hoặc Page chủ máy giao cho bạn. Gạt công tắc để bot trả lời khách hay thôi. Chọn cộng sự nào trả lời. Tin khách cần người sẽ báo vào chuông của bạn.",

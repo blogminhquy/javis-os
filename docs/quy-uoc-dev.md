@@ -944,7 +944,10 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
 - Route member: `GET /me/agents`, `POST /me/agents/delete` (cần `delete`), `GET /me/channel-bots`,
   `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
   `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
-  sự đó. Trang Tài khoản của người đó có hai thẻ: Cộng sự và Kênh bạn phụ trách (`dashboard/member-agents.js`).
+  sự đó. Người đó có trang Cộng sự riêng trong menu (id `workspace`, hiện
+  khi `GET /me/agents` có mục, `console.js loadMemberPages`) và thẻ Kênh bạn phụ trách ở trang Tài khoản
+  (`dashboard/member-agents.js`). `brain_ui` server trả là giá trị của ô chọn brain (`path:<thư mục>`): cắt `path:` trước khi
+  gửi lại cho route.
 - Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp
   quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
   (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;

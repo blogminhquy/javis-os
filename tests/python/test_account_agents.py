@@ -265,6 +265,7 @@ r = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "chot-do
 check("5. a partner it may not use (or that is no agent): 404", r.status_code == 404, r.text)
 r = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "../x"}, headers=H)
 check("5. a bad slug: 400", r.status_code == 400, r.text)
+check("5. ... named after the partner", main.get_store().get_session(sid).get("title") == "Ban hang")
 check("5. the partner block of that chat", "Ban hang" in str(main._member_partner("minh", sid, str(SHOP))))
 AGENT.discard(("minh", "agent", "use", "ban-hang"))
 check("5. taken back: the chat does not run as it", main._member_partner("minh", sid, str(SHOP)) is None)
