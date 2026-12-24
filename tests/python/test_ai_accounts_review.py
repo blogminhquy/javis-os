@@ -9,6 +9,7 @@ import faulthandler
 import json
 import os
 import stat
+import re
 import sys
 import tempfile
 import threading
@@ -379,8 +380,17 @@ plan_accounts.apply = _apply
 # ============================================================
 # Finding 13: no Javis Business version number in the core's words.
 # ============================================================
-for rel in ("dashboard/ai-share-slot.js", "changelog.d/tai-khoan-ai-cho-nhan-vien.md"):
-    txt = (ROOT / rel).read_text(encoding="utf-8")
+# Its release note left changelog.d with the release, as every note does: it is read where it is now, the 0.795.0 entry.
+def _entry(name, version):
+    txt = (ROOT / name).read_text(encoding="utf-8")
+    hit = re.search(r"^## [^\n]*(?<![\d.])" + re.escape(version) + r"(?![\d.])[^\n]*\n(.*?)(?=^## |\Z)", txt, re.M | re.S)
+    return hit.group(1) if hit else ""
+
+
+for rel, txt in (("dashboard/ai-share-slot.js", (ROOT / "dashboard/ai-share-slot.js").read_text(encoding="utf-8")),
+                 ("CHANGELOG.md 0.795.0", _entry("CHANGELOG.md", "0.795.0")),
+                 ("CHANGELOG.en.md 0.795.0", _entry("CHANGELOG.en.md", "0.795.0"))):
+    check(f"{rel} is there", bool(txt.strip()))
     check(f"{rel} names no Javis Business version", "0.10" not in txt and "0.9." not in txt)
 
 for f in ("server/ai_accounts.py", "server/claude_setup_token.py", "tests/python/test_ai_accounts_review.py"):
