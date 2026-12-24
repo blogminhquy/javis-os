@@ -6,6 +6,7 @@ import re
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import JSONResponse
 
+import cloud_link
 import cloud_policy as policy
 import cloud_store as cs
 import coding_store
@@ -115,8 +116,10 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                         b["base_ref"] = repos.norm_branch(repos.client().repo(name)["default_branch"])
                     except (repos.RepoError, GitHubError):
                         pass
-            # Codex turns take the Stop button (cloud_process.interrupt); a hosted Claude session has no such command.
-            stop = os.name == "posix" and b.get("provider") == "openai-oauth"
+            # Codex takes the Stop button through its CLI (cloud_process.interrupt), a linked Claude session through
+            # the hooks of the project (cloud_watch). Other hosted Claude sessions have no such command.
+            stop = (os.name == "posix" if b.get("provider") == "openai-oauth" else
+                    (b.get("provider"), b.get("env_ref")) == ("anthropic-cli", policy.DIRECT))
             return dict(ok=True, binding=public(b), run=run, stop=stop, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
@@ -194,6 +197,70 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             return dict(ok=True, counts=counts)
         except (cs.Conflict, OSError) as exc:
             return error(exc)
+
+    # ---- a project linked to a task on claude.ai (cloud_link) ----
+
+    def link_error(exc):
+        return JSONResponse({"ok": False, "code": str(exc) if isinstance(exc, cs.Conflict) else "repo"}, 409)
+
+    def link_state(store, name, file):
+        from urllib.parse import urlsplit
+        from routes.domain import public_base_url
+        base = public_base_url()
+        if not base:
+            raise cs.Conflict("linkDomain")
+        return dict(ok=True, linked=cloud_link.linked(store, name), domain=urlsplit(base).hostname,
+                    variables=cloud_link.variables(store, name, base), prompt=cloud_link.PROMPT, **file)
+
+    @r.get("/github/claude-link")
+    def claude_link(repo: str):
+        try:
+            name = repos.norm_full_name(repo)
+            return link_state(get_store(), name, cloud_link.file_state(repos.client(), name))
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return link_error(exc)
+
+    @r.put("/github/claude-link")
+    def save_claude_link(data: dict):
+        try:
+            name = repos.norm_full_name(str(data.get("full_name") or ""))
+            if data.get("remove") is True:
+                cloud_link.forget(get_store(), name)
+            else:
+                if cloud_link.file_state(repos.client(), name)["file"] != "ready":
+                    raise cs.Conflict("linkFirst")
+                cloud_link.save(get_store(), name, str(data.get("address") or "")[:4000],
+                                str(data.get("token") or "")[:1000])
+            return dict(ok=True, linked=cloud_link.linked(get_store(), name))
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return link_error(exc)
+
+    @r.post("/github/claude-link/file")
+    def add_claude_file(data: dict):
+        try:
+            name = repos.norm_full_name(str(data.get("full_name") or ""))
+            return dict(ok=True, **cloud_link.add_file(repos.client(), name))
+        except (cs.Conflict, repos.RepoError, GitHubError) as exc:
+            return link_error(exc)
+
+    @r.post(cloud_link.EVENT_PATH)
+    async def claude_event(request: Request):
+        """A hosted Claude session reports a step. No cookie: the key in the header is the check."""
+        import json
+        import cloud_watch
+        store = await asyncio.to_thread(get_store)
+        repo = await asyncio.to_thread(cloud_link.reporter, store, request.headers.get("authorization"))
+        if not repo:
+            return JSONResponse({"error": "unauthorized"}, 401)
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > cloud_watch.BODY_LIMIT:
+                return JSONResponse({"error": "too large"}, 413)
+        try:
+            return await cloud_watch.receive(store, repo, json.loads(body))
+        except (ValueError, cs.Conflict):
+            return JSONResponse({"error": "not a report"}, 400)
 
     app.include_router(r)
 

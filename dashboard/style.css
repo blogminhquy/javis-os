@@ -6541,6 +6541,19 @@ select.bp-parent { cursor: pointer; }
 #executionDialog .ex-row { color: var(--text); }
 #executionDialog .ex-main { justify-content: center; margin-bottom: 12px; background: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
 .ex-place:hover, .ex-row:hover, #executionDialog .ex-x:hover { background: var(--bg3); }
+.ex-steps, .ex-step { display: grid; gap: 12px; }
+.ex-step { padding: 16px 14px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); }
+.ex-step h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; }
+.ex-step h3 svg, #executionDialog .ex-ok svg { color: var(--accent); }
+#executionDialog .ex-steps p { margin: 0; }
+#executionDialog .ex-ok { display: flex; align-items: center; gap: 10px; color: var(--text); }
+#executionDialog .ex-step .ex-row { border: 1px solid var(--border); background: var(--bg2); }
+#executionDialog .ex-step .ex-main { margin: 0; }
+#executionDialog button:disabled { opacity: .55; cursor: default; }
+.ex-why:empty { display: none; }
+.ex-field { display: grid; gap: 6px; color: var(--text2); }
+.ex-field input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--bg2); color: var(--text); font: inherit; }
 #executionDialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 860px) {
   #executionDialog { width: 100%; max-width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: 24px 24px 0 0;

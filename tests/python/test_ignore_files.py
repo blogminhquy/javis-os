@@ -19,6 +19,7 @@ cha), nhưng vẫn là MÔ PHỎNG. Giá trị chính của nó là khoá cứng
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401  - nạp server/ vào sys.path (xem tests/python/_paths.py)
 import fnmatch
+import json
 import os
 import subprocess
 import sys
@@ -170,9 +171,15 @@ check("không artifact chạy nào vừa không track vừa không ignore"
       + (f" ({dang_ngo[:5]})" if dang_ngo else ""), not dang_ngo)
 
 # ---------------------------------------------------------------- 5. Không có gì NHẠY CẢM bị track
+def only_hooks(path):
+    """The file that links this project to Claude cloud (server/cloud_link.py). Anything besides its hooks is refused."""
+    return set(json.loads((ROOT / path).read_text(encoding="utf-8"))) == {"hooks"}
+
+
 theo_doi = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout
 xau = [f for f in theo_doi.split("\n")
        if f.endswith((".secret_key", ".hub_token", "conversations.db", "settings.json"))
+       and not (f == ".claude/settings.json" and only_hooks(f))
        or f in ("server/mcp_servers.json", ".env")]
 check("không file bí mật nào đang bị git theo dõi" + (f" ({xau})" if xau else ""), not xau)
 

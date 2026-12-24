@@ -20883,12 +20883,12 @@ async def _khoi_dong_tien_trinh_nen():
 
 
 async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: str, answer: str,
-                           elapsed: float) -> None:
-    """A Codex Cloud turn ended: ring like any long turn, also when it ended without an answer. Stopped by the owner:
-    nothing to tell."""
+                           elapsed: float, extra: bool = False) -> None:
+    """A Cloud turn ended: ring like any long turn, also when it ended without an answer. Stopped by the owner: nothing
+    to tell. `extra`: an answer after the turn was over, when no time since a question is known."""
     if status in ("canceled", "queued"):
         return
-    text, label = answer, ""
+    text, label = answer, localefmt.chu("Có thêm câu trả lời từ cloud", "One more answer from the cloud") if extra else ""
     if not text:
         text = localefmt.chu("Lượt trên cloud dừng khi chưa có câu trả lời. Mở chat để xem lý do.",
                              "The cloud turn ended without an answer. Open the chat to see why.")
