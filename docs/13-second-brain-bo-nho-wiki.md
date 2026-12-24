@@ -99,7 +99,7 @@ Các **kết nối** (Gmail, Facebook, CRM...) vẫn dùng chung cho mọi bộ 
 
 **Chặn chắc tới đâu.** Chạy bằng Docker trên Linux (kernel 5.13 trở lên, Docker 23 trở lên) thì hệ điều hành tự từ chối, viết lệnh kiểu gì cũng không mở được. Máy Windows, macOS, hoặc Linux cài thẳng với bộ não nằm trong thư mục người dùng thì Javis chặn ở công cụ đọc tệp và lệnh máy của Claude Code và các model dùng API key; còn Codex, Grok Build và Antigravity mới chỉ được dặn, và bảng chọn bộ não ghi rõ điều đó. Kernel cũ hơn 5.19 thì vẫn chặn, chỉ khác là cộng sự không chuyển thẳng tệp từ thư mục này sang thư mục khác bằng `git mv` được, phải chép rồi xoá.
 
-Còn hai chỗ chưa tách theo bộ não vì công cụ AI cần dùng: tệp bạn vừa gửi vào khung chat, và nhật ký riêng của Claude Code, Codex... trong thư mục người dùng của máy. Plugin tự viết trong một bộ não là mã chạy trong chính Javis nên cũng không bị giới hạn.
+Còn vài chỗ chưa tách theo bộ não vì công cụ AI cần dùng: tệp bạn vừa gửi vào khung chat, kết quả dài của lệnh máy, lời dặn của lượt đang chạy, tệp do Việc nền làm ra, và nhật ký riêng của Claude Code, Codex... trong thư mục người dùng của máy. Plugin tự viết trong một bộ não là mã chạy trong chính Javis nên cũng không bị giới hạn.
 
 Biến `JAVIS_BRAIN_WALL` trong [Cấu hình .env](16-cau-hinh-env.md) tắt được phần này.
 

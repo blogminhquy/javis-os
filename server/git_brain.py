@@ -1135,7 +1135,9 @@ def _apply_tombstones(brains_dir: str, mirror_dir: str, trash_dir: str,
         if ok:
             # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20).
             try:
+                import brain_wall
                 import own_sub_brain
+                brain_wall.forget(name)          # its open switch too: one made later under this name starts closed
                 own_sub_brain.forget_folder(bp)
             except Exception as e:  # noqa: BLE001 - never stop a sync for it
                 print(f"[tombstone] record of {name}: {type(e).__name__}: {e}", file=__import__('sys').stderr)

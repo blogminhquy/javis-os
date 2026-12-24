@@ -2,7 +2,7 @@
 
 Two things, both from outside `ClaudeSDK._options` like claude_secret_hook.py, because claude_sdk_engine.py is pinned byte
 for byte to the source the native trial path was qualified with:
-- a PreToolUse hook that judges Claude Code's own file tools by their path and a Bash command by the paths it names, so the
+- a PreToolUse hook that judges Claude Code's own file tools by their path and a shell command by the paths it names, so the
   model reads why a call is refused and what the owner can do about it;
 - where the kernel can hold the process itself, `cli_path` becomes a small script that starts `claude` behind the wall.
 
@@ -14,6 +14,8 @@ import re
 import sys
 from pathlib import Path
 
+from team_gate import SHELL_TOOLS            # on Windows the shell of Claude Code is PowerShell
+
 _MARK = "_javis_brain_wall"
 _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 _SEARCH_TOOLS = frozenset({"Glob", "Grep"})
@@ -22,12 +24,12 @@ _PATH_KEYS = ("file_path", "notebook_path", "path")
 _WILD = re.compile(r"[*?\[{]")
 
 
-def refusal_for(name: str, tool_input, wall, cwd="") -> str:
-    """Why this call is refused, "" when it may run. Pure: no engine, no SDK."""
+def refusal_for(name: str, tool_input, wall, cwd="", by_kernel=False) -> str:
+    """Why this call is refused, "" when it may run. Pure: no engine, no SDK. `by_kernel`: see brain_wall.text_refusal."""
     import brain_wall
     inp = tool_input if isinstance(tool_input, dict) else {}
-    if name == "Bash":
-        return brain_wall.text_refusal(wall, str(inp.get("command") or ""))
+    if name in SHELL_TOOLS:
+        return brain_wall.text_refusal(wall, str(inp.get("command") or ""), by_kernel)
     if name not in _FILE_TOOLS:
         return ""
     base = Path(str(cwd or wall.home))
@@ -44,20 +46,20 @@ def refusal_for(name: str, tool_input, wall, cwd="") -> str:
     return brain_wall.path_refusal(wall, str(where), shown, writing=name in _WRITE_TOOLS, recursive=name in _SEARCH_TOOLS)
 
 
-def make_hook(home, cwd="", work=()):
+def make_hook(home, cwd="", work=(), by_kernel=False):
     async def brain_wall_hook(input_data, tool_use_id, context):
         """PreToolUse. The brains and their switches are read at every call: a warm process outlives a change of them.
         Fails closed for the file tools."""
         name = str((input_data or {}).get("tool_name") or "")
-        if name != "Bash" and name not in _FILE_TOOLS:
+        if name not in SHELL_TOOLS and name not in _FILE_TOOLS:
             return {}
         try:
             import brain_wall
             wall = brain_wall.wall(home, work)
-            why = refusal_for(name, (input_data or {}).get("tool_input"), wall, cwd) if wall is not None else ""
+            why = refusal_for(name, (input_data or {}).get("tool_input"), wall, cwd, by_kernel) if wall else ""
         except Exception as e:  # noqa: BLE001
             print(f"[brain wall] {name}: {type(e).__name__}: {e}", file=sys.stderr)
-            why = "" if name == "Bash" else (
+            why = "" if name in SHELL_TOOLS else (
                 f"Javis could not check which brain this path belongs to ({type(e).__name__}), so the call was refused.")
         if not why:
             return {}
@@ -85,16 +87,17 @@ def add_to_options(engine, opts):
     wall = brain_wall.current(home, work)
     if wall is None:
         return opts
-    from claude_agent_sdk import HookMatcher
-    hooks = dict(getattr(opts, "hooks", None) or {})
-    hooks["PreToolUse"] = [HookMatcher(matcher=None, hooks=[make_hook(wall.home, cwd, (*work, *wall.opened))])] + list(
-        hooks.get("PreToolUse") or [])
-    opts.hooks = hooks
+    by_kernel = False
     if hasattr(opts, "cli_path"):
         real = str(getattr(opts, "cli_path", None) or "") or _sdk_program()
         held = brain_wall.program(real, cwd, home)
         if held != real:
-            opts.cli_path = held
+            opts.cli_path, by_kernel = held, True
+    from claude_agent_sdk import HookMatcher
+    hooks = dict(getattr(opts, "hooks", None) or {})
+    hook = make_hook(wall.home, cwd, (*work, *wall.opened), by_kernel)
+    hooks["PreToolUse"] = [HookMatcher(matcher=None, hooks=[hook])] + list(hooks.get("PreToolUse") or [])
+    opts.hooks = hooks
     return opts
 
 

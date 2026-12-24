@@ -30,7 +30,8 @@ A, B, C = BRAINS / "Brain Default", BRAINS / "Brain", BRAINS / "Shop Notes"
 for b in (A, B, C):
     (b / "notes").mkdir(parents=True)
     (b / "notes" / "x.md").write_text(f"private words of {b.name}", encoding="utf-8")
-for n in ("conversations.db", "later.db"):
+COPIES = ("conversations.db.pre-0.154.0", "conversations.db.pre-0.200.0", "team.sqlite3.pre-0.140.0", "team.sqlite3.pre-0.154.0")
+for n in ("conversations.db", "later.db", *COPIES):
     (STATE / n).write_text("every chat", encoding="utf-8")
 
 import brain_label  # noqa: E402
@@ -97,12 +98,49 @@ shutil.rmtree(FORGED)
 bw.set_shared(B, False)
 check("records of folders that are gone go", "Forged" not in bw._records())
 
+# ---- a brain another machine deleted ----
+import git_brain  # noqa: E402
+GONE, MIRROR = BRAINS / "Gone", _TMP / "mirror"
+GONE.mkdir()
+(MIRROR / ".javis-tombstones").mkdir(parents=True)
+(MIRROR / ".javis-tombstones" / "Gone.json").write_text(json.dumps({"name": "Gone", "deleted_at": 4102444800}), encoding="utf-8")
+bw.set_shared(GONE, True)
+rep = git_brain._apply_tombstones(str(BRAINS), str(MIRROR), str(_TMP / "trash"), [])
+GONE.mkdir(exist_ok=True)
+check("its open switch goes with it", rep["deleted"] == ["Gone"] and not bw.shared(GONE), rep)
+shutil.rmtree(GONE)
+
+# ---- a state folder that takes no write, a link that leads nowhere ----
+FULL = BRAINS / "Full"
+(FULL / "Javis").mkdir(parents=True)
+_replace = os.replace
+
+
+def _no_room(*a, **k):
+    raise OSError(28, "No space left on device")
+
+
+os.replace = _no_room
+try:
+    check("work goes on when nothing can be recorded", str(B) in bw.wall(FULL).closed and bw.parent_ok(FULL))
+    (FULL / "Javis" / "brain.json").write_text(json.dumps({"parent": B.name}), encoding="utf-8")
+    check("and a main brain that cannot be recorded is not read", str(B) in bw.wall(FULL).closed)
+finally:
+    os.replace = _replace
+shutil.rmtree(FULL)
+if os.name != "nt":
+    (BRAINS / "Aloop").symlink_to(BRAINS / "Aloop")
+    check("the brains after a broken link are still closed", {str(B), str(C)} <= set(bw.wall(A).closed))
+    (BRAINS / "Aloop").unlink()
+
 # ---- what is closed to whom ----
 w = bw.wall(A)
 check("the other brains are closed", {str(B), str(C)} <= set(w.closed) and str(A) not in w.closed and not w.read_only)
 check("so are the stores of every brain", all(str(STATE / n) in w.closed for n in
                                                ("conversations.db", "conversations.db-wal", "brains-backup", "brain-trash",
                                                 "customer_conversations.sqlite3", "later.db", "later.db-wal")))
+check("and every copy an update kept of one", all(str(STATE / n) in w.closed for n in COPIES))
+check("and the notes that make the sync delete a brain", str(BRAINS / ".javis-tombstones") in w.closed)
 check("not the rest of the state folder", str(STATE / "settings.json") not in w.closed and str(STATE / "resonance") not in w.closed)
 bw.set_shared(B, True)
 w = bw.wall(A)
@@ -140,15 +178,26 @@ check("and only while it runs", bw.current("") is None)
 w = bw.wall(A)
 for cmd in (f"cat {B}/notes/x.md", f'cat "{C}/notes/x.md"', "cat " + str(C).replace(" ", "\\ ") + "/notes/x.md",
             'cat "../Shop Notes/notes/x.md"', "grep -r word ../Brain", f"ls {BRAINS}", f"grep -r word {BRAINS}/*",
-            "sqlite3 conversations.db .dump", f"ls {STATE}/brains-backup"):
+            f"sqlite3 {STATE}/conversations.db .dump", f"cat {STATE}/conversations.db-wal", f"cd {STATE}; cat inbox.json",
+            f"cat {STATE}/{COPIES[0]}", f"ls {STATE}/brains-backup", f"ls {BRAINS}/.javis-tombstones"):
     check(f"refused: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) != "")
 for cmd in (f'cat "{A}/notes/x.md"', "ls notes", "cat ../notes/x.md", 'cat "../Brain Default/notes/x.md"', "git status",
             "python3 tools/brains.py", f"ls {_TMP}/b/other", "cat memory/conversations/today.md", "echo Brainstorm ../Brains",
-            "cat Javis/brain.json", f"ls server{BRAINS}", f"curl -s https://my.site{BRAINS}/Brain", f"mkdir -p notes{BRAINS}"):
+            "cat Javis/brain.json", f"ls server{BRAINS}", f"curl -s https://my.site{BRAINS}/Brain", f"mkdir -p notes{BRAINS}",
+            "grep -rn 'conversations.db' server/", "sqlite3 ./data/kanban.sqlite3", f"cat {STATE}/settings.json"):
     check(f"allowed: {cmd.replace(str(_TMP), '')}", bw.text_refusal(w, cmd) == "", bw.text_refusal(w, cmd))
 check("the refusal names the brain and says what the owner can do",
       "Kho 2" in bw.text_refusal(w, f"cat {B}/notes/x.md") and "owner" in bw.text_refusal(w, f"cat {B}/notes/x.md"))
 r = lambda name, cwd=str(A), **inp: cw.refusal_for(name, inp, bw.wall(A), cwd)   # noqa: E731
+check("what the kernel holds is not guessed from the text", bw.text_refusal(w, "cat ../Brain/readme.md", True) == ""
+      and bw.text_refusal(w, f"cat {B}/notes/x.md", True) != "")
+_home = os.environ.get("HOME")
+os.environ["HOME"] = str(BRAINS.parent)
+if os.name != "nt":
+    for cmd in ("cat ~/{0}/Brain/x.md", "cat $HOME/{0}/Brain/x.md", 'cat "${{HOME}}/{0}/Brain/x.md"'):
+        check(f"refused: {cmd}", bw.text_refusal(w, cmd.format(BRAINS.name)) != "")
+    check("allowed: a folder of that name elsewhere", bw.text_refusal(w, f"cat x~/{BRAINS.name}/Brain/x.md") == "")
+os.environ.pop("HOME") if _home is None else os.environ.update(HOME=_home)
 check("Read of another brain", r("Read", file_path=str(B / "notes/x.md")) != "")
 check("Read through ..", r("Read", file_path="../Brain/notes/x.md") != "")
 check("Read in the own brain", r("Read", file_path="notes/x.md") == "" and r("Read", file_path=str(A / "notes/x.md")) == "")
@@ -158,6 +207,8 @@ check("Grep over all brains", r("Grep", pattern="word", path=str(BRAINS)) != "" 
 check("Glob that leads out", r("Glob", pattern="../*/notes/*.md") != "" and r("Glob", pattern="*/../../*/x.md") != ""
       and r("Glob", pattern=f"{B}/**/*.md") != "" and r("Glob", pattern="**/*.md") == "")
 check("Bash", r("Bash", command="cat ../Brain/notes/x.md") != "" and r("Bash", command="ls") == "")
+check("PowerShell, the shell of Claude Code on Windows", r("PowerShell", command=f"Get-Content {B}/notes/x.md") != ""
+      and r("PowerShell", command="Get-ChildItem") == "")
 check("another tool is not judged", r("WebFetch", url=str(B)) == "")
 check("the brain's own switch file is the owner's", r("Write", file_path=str(A / "Javis/brain.json"), content="{}") != ""
       and r("Read", file_path=str(A / "Javis/brain.json")) == "")

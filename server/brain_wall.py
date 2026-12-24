@@ -24,8 +24,9 @@ How it holds, two layers:
    native install that keeps its brains under the home folder has layer 1 only; `level()` says which one this machine has.
 
 With another brain closed, the stores that hold every brain's content in one place are closed too (`_stores`): the databases
-of the state folder, the git mirror of all brains, deleted brains. Two places stay open, because the engines need them: files
-the owner sent into a chat (`.staging`), and the engines' own transcripts in the home folder.
+of the state folder, the git mirror of all brains, deleted brains. What the engines need stays open: files the owner sent into a
+chat (`.staging`), long command output (`coding-terminal`), prompts of running turns (`tmp`), `resonance/outputs`, and the
+engines' own transcripts in the home folder.
 
 Environment: JAVIS_BRAIN_WALL=soft keeps layer 1 only, =off turns the wall off.
 """
@@ -138,7 +139,11 @@ def parent_ok(root) -> bool:
     with _records_lock:
         known = _records().get(folder, {}).get("parent")
         if known is None:
-            _record(folder, lambda r: r.update(parent=named))
+            try:
+                _record(folder, lambda r: r.update(parent=named))
+            except OSError as e:             # a full or read-only state folder: work goes on, without a main brain
+                print(f"[brain wall] record of {folder}: {type(e).__name__}: {e}", file=sys.stderr)
+                return not named
             return True
     return known == named
 
@@ -192,11 +197,13 @@ def brains() -> dict:
     """{real path: folder name} of every brain on this Javis."""
     out = {}
     try:
-        for e in sorted(os.scandir(brains_dir()), key=lambda e: e.name):
+        entries = sorted(os.scandir(brains_dir()), key=lambda e: e.name)
+    except OSError:
+        return out
+    for e in entries:
+        with contextlib.suppress(OSError):       # a link that leads nowhere says nothing about the brains after it
             if not e.name.startswith(".") and e.is_dir():
                 out.setdefault(_real(e.path), e.name)
-    except OSError:
-        pass
     return out
 
 
@@ -205,9 +212,10 @@ def _stores() -> list:
     out = [os.path.join(base, n) for n in _STORES] + [os.path.join(base, n + side) for n in _DATABASES for side in _SQLITE_SIDE]
     elsewhere = (os.environ.get("JAVIS_SESSIONS_DB") or "").strip()     # the chat database kept in another place
     out += [_real(elsewhere) + side for side in _SQLITE_SIDE] if elsewhere else []
+    out.append(os.path.join(_real(brains_dir()), ".javis-tombstones"))      # a file there makes the sync delete a brain
     try:        # any other one, and copies kept by an update: conversations.db.pre-0.154.0
-        found = {m.group(1): e.name for e in os.scandir(base) if (m := _DATABASE.match(e.name))}
-        names = {n for db, name in found.items() for n in (name, *(db + side for side in _SQLITE_SIDE))}
+        found = [(m.group(1), e.name) for e in os.scandir(base) if (m := _DATABASE.match(e.name))]
+        names = {n for db, name in found for n in (name, *(db + side for side in _SQLITE_SIDE))}
         out += sorted(p for p in (os.path.join(base, n) for n in names) if p not in out)
     except OSError:
         pass
@@ -362,6 +370,7 @@ def _plain(text: str) -> str:
     return re.sub(r"[\"']", "", s)
 
 
+_HOME = re.compile(r"(?<![\w./~-])~(?=/)|\$\{?HOME\}?(?!\w)|\$env:(?:USERPROFILE|HOME)(?!\w)|%USERPROFILE%", re.I)
 _END = re.compile(r"$|[/\s;|&<>()*?,:`]")
 _WHOLE = re.compile(r"/*(?:$|[\s;|&<>()*?`])")
 
@@ -370,11 +379,12 @@ def _slashes(path: str) -> str:
     return os.path.normcase(path).replace("\\", "/")
 
 
-def text_refusal(w: Wall, text: str) -> str:
+def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
     """Why this shell command is refused: it names a closed brain (by its full path, or as `../<folder>`), the folder that
     holds all brains, or one of the stores. "" when nothing in it does. A tripwire: a command can spell a path in ways no
-    reading of the text finds."""
-    s = _slashes(_plain(text))
+    reading of the text finds. `by_kernel`: the process is behind the wall itself, so only what is certain is refused here;
+    `../docs` may well be a folder of its own brain."""
+    s = _slashes(_HOME.sub(lambda m: os.path.expanduser("~"), _plain(text)))
     folders = {_slashes(folder): path for path, folder in brains().items()}
     opened = [_slashes(o) for o in w.opened]
 
@@ -386,7 +396,7 @@ def text_refusal(w: Wall, text: str) -> str:
         return ""
 
     base = [_slashes(b).rstrip("/") for b in dict.fromkeys((brains_dir(), _real(brains_dir())))]
-    for lead in base + [".."]:
+    for lead in base if by_kernel else base + [".."]:
         at = s.find(lead)
         while at >= 0:
             rest = s[at + len(lead):]
@@ -411,10 +421,15 @@ def text_refusal(w: Wall, text: str) -> str:
         at = s.find(where)
         if at >= 0 and _END.match(s[at + len(where):]) and not any(s[at:].startswith(o) for o in opened):
             return _refusal(path, path)
-    if w.closed:
-        for name in dict.fromkeys((*_STORES[:3], *_DATABASES)):
-            if re.search(r"(?<![\w.-])" + re.escape(name) + r"(?!\w)", s):
-                return _refusal(name, os.path.join(_state_dir(), name))
+    from config import STATE_DIR
+    states = [_slashes(d).rstrip("/") for d in dict.fromkeys((str(STATE_DIR), _state_dir()))]
+    at_state = any(d in s for d in states)
+    for path in (p for p in w.closed if p not in brains()):      # a store: by its path, or by its name next to its folder
+        name = _slashes(os.path.basename(path))
+        spelled = [_slashes(path), *(f"{d}/{name}" for d in states if _under(path, _state_dir()))]
+        if any(re.search(re.escape(x) + r"(?![\w-])", s) for x in spelled) or (
+                at_state and re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", s)):
+            return _refusal(name, path)
     return ""
 
 
@@ -422,7 +437,7 @@ def command_refusal(text: str, home="", work=()) -> str:
     """`text_refusal` for the turn running now. A reading of the text never stops a command by failing."""
     try:
         w = current(home, work)
-        return text_refusal(w, text) if w is not None else ""
+        return text_refusal(w, text, _hard(w, work)) if w is not None else ""
     except Exception as e:  # noqa: BLE001
         print(f"[brain wall] command check: {type(e).__name__}: {e}", file=sys.stderr)
         return ""
