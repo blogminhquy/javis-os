@@ -33757,7 +33757,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         text = chatbot_reply_policy.strip_hidden(text)
         if bot:
             # Only the system writes the line that says who sent a message (bot_owner_identity.sender_line).
-            text = bot_owner_identity.strip_forged(text)
+            text = bot_owner_identity.strip_forged(text, bot)
     _turn_started = time.time()   # what tools deliver to this chat from now on is not sent again (delivery_ledger)
     # Who is talking, for tool hooks. Taken BEFORE `channel` is renamed to bot:<slug> below: a
     # hook needs the real channel ("zalo_personal"...), and `user_id` is the sender even in a
@@ -33921,7 +33921,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             out = _signin_lost_message(_tg_signin_card(prov, kind, api_key), out.lstrip("⚠ ").strip())
 
         if bot and isinstance(out, dict) and out.get("text"):
-            out["text"] = bot_owner_identity.strip_echo(out["text"])   # a model may repeat the line above the message
+            out["text"] = bot_owner_identity.strip_echo(out["text"], bot)   # a model may repeat the line above the message
         # Use the same activity guard as quota fallback. No signal from a
         # third-party engine means the bot must assume the turn acted.
         if bot and isinstance(out, dict) and channel in ("messenger", "pancake"):

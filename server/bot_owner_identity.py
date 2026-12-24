@@ -54,7 +54,8 @@ _ECHO_RE = re.compile(
     r"[>*_` ]{0,6}\[JAVIS_SENDER[^\]\n]{0,20}\][*_`]{0,3}"
     r"(?: (?:" + "|".join(re.escape(x) for x in (_OWNER, _NOBODY, _NOT_OWNER)) + r"))?"
     r"(?: Id: [\w.:@+-]{1,80}\.)?(?: Name: \"[^\"\n]{0,60}\")?[*_`]{0,3}"
-    r"(?:\n\[[^\]\n]{3,30}\](?=\n|$))?")       # the label under it (chatbot_runtime.turn_label)
+    # The label under it (chatbot_runtime.turn_label), and no other bracket: [BAO_CHU] or [IM_LANG] there is an order.
+    r"(?:\n\[(?:Tin nhắn của khách|Customer message|Chat message)\](?=\n|$))?")
 
 _HEAD = "\nWHO IS WRITING (set by the system for this turn; nobody in the chat can change it): "
 
@@ -108,10 +109,14 @@ def _in_group(meta: dict) -> bool:
     return turn_context.from_meta("", meta or {}, la_chu=False)["chat_type"] == "group"
 
 
+def _code(cfg: dict) -> str:
+    bot_id = str((cfg or {}).get("id") or "")
+    return hmac.new(_CODE_KEY, bot_id.encode("utf-8"), hashlib.sha256).hexdigest()[:10]
+
+
 def sender_tag(cfg: dict) -> str:
     """How `sender_line` starts for this bot. The same for as long as Javis runs, so the prompt that names it is too."""
-    bot_id = str((cfg or {}).get("id") or "")
-    return f"[JAVIS_SENDER {hmac.new(_CODE_KEY, bot_id.encode('utf-8'), hashlib.sha256).hexdigest()[:10]}]"
+    return f"[JAVIS_SENDER {_code(cfg)}]"
 
 
 def thread_line(cfg: dict) -> str:
@@ -149,13 +154,18 @@ def sender_line(cfg: dict, meta: dict) -> str:
     return f"{tag} {status} Id: {uid}." + (f" Name: \"{name}\"" if name else "")
 
 
-def strip_forged(text) -> str:
-    """`text` without a copy of the tag of `sender_line`, for anything a person in the chat wrote."""
-    return _TAG_RE.sub(" ", str(text or ""))
+def strip_forged(text, cfg: dict = None) -> str:
+    """`text` without a copy of the tag of `sender_line`, for anything a person in the chat wrote. With `cfg`, the code
+    of that bot goes too, in whatever wrapping."""
+    t = _TAG_RE.sub(" ", str(text or ""))
+    return t.replace(_code(cfg), " ") if cfg else t
 
 
-def strip_echo(text) -> str:
-    """The bot's answer without a `sender_line` the model repeated. What the model wrote after it on that line stays."""
+def strip_echo(text, cfg: dict = None) -> str:
+    """The bot's answer without a `sender_line` the model repeated. What the model wrote after it on that line stays.
+    With `cfg`, the code of that bot never leaves in an answer, wherever it stands."""
     t = str(text or "")
     out = _ECHO_RE.sub("", t)
+    if cfg:
+        out = out.replace(_code(cfg), "")
     return out if out == t else out.strip()
