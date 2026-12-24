@@ -23,6 +23,7 @@ models, not identifiers.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
 # Owner rules: never evicted, never rewritten by self-learning. Lives in the agent's
@@ -43,8 +44,25 @@ def normalize(line: str) -> str:
 
 
 def indent(line: str) -> int:
-    """How deep a bullet sits. A rule is as deep as the first bullet of its list, or less; its details sit deeper."""
     return len(line) - len(line.lstrip())
+
+
+def rule_starts(lines: Sequence[str]) -> List[int]:
+    """Which lines of a bullet list are rules of their own. The others are details nested under the rule above them."""
+    out, depth = [], None
+    for i, line in enumerate(lines):
+        if line.strip() and (depth is None or indent(line) <= depth):
+            depth = indent(line)
+            out.append(i)
+    return out
+
+
+def _same_words(a: str, b: str) -> bool:
+    """The same rule, symbols included. `normalize` drops them, and "> 500k" is not "< 500k"."""
+    def clean(line: str) -> str:
+        line = re.sub(r"^\s*-\s+", "", unicodedata.normalize("NFC", line))
+        return re.sub(r"\s+", " ", line).strip().rstrip(".!;, ").casefold()
+    return clean(a) == clean(b)
 
 
 def section_end(lines: List[str], i0: int) -> int:
@@ -101,10 +119,10 @@ def merge_bullets(text: str, header: str, items: Iterable[str],
     being skipped, so a lesson confirmed again by a later run outlives the cap rather than being
     pushed out by newer, unconfirmed ones. Without a `cap` the section holds the owner's rules: one
     copy moves, together with the bullets nested under it. The same words nested under another rule
-    are a detail of that rule, so they stay there and the item is added as a rule of its own.
+    are a detail of that rule, and a rule that differs only by a symbol is another rule: both stay,
+    and the item is added as a rule of its own.
     """
     before, bullets, after = split_section(text, header)
-    top = indent(bullets[0]) if bullets else 0
 
     def same(line: str) -> str:
         body = line[2:] if line.startswith("- ") else line
@@ -121,11 +139,10 @@ def merge_bullets(text: str, header: str, items: Iterable[str],
             if not refresh:
                 continue
             if cap is None:
-                i = max((n for n, x in enumerate(bullets) if same(x) == k and indent(x) <= top), default=None)
+                starts = rule_starts(bullets)
+                i = max((n for n in starts if _same_words(bullets[n], b)), default=None)
                 if i is not None:
-                    j = i + 1
-                    while j < len(bullets) and indent(bullets[j]) > top:
-                        j += 1
+                    j = min((n for n in starts if n > i), default=len(bullets))
                     details = bullets[i + 1:j]
                     bullets = bullets[:i] + bullets[j:] + [b] + details
                     continue

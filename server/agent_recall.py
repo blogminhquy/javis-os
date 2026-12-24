@@ -203,8 +203,7 @@ class MemoryPlan:
 def _rule_starts(lines: list) -> list:
     """Where each owner rule starts in the lines of its section (`lines[0]` is the header), then where the list ends."""
     end = agent_rules.section_end(lines, 0)
-    bullets = [i for i in range(1, end) if lines[i].strip()]
-    return [i for i in bullets if agent_rules.indent(lines[i]) <= agent_rules.indent(lines[bullets[0]])] + [end]
+    return [i + 1 for i in agent_rules.rule_starts(lines[1:end])] + [end]
 
 
 def _size(lines: list) -> int:
@@ -265,6 +264,16 @@ def _split_newest(s: Section, room: int) -> Optional[tuple]:
     return [part(0, 1)] + [x for x in core if x.text.strip()], [x for x in overflow if x.text.strip()]
 
 
+def _break(text: str) -> int:
+    """Where to cut a text that goes on: after a line, or else after a word. A price cut in the middle is another
+    price. A text with no such place in its second half is cut at its end."""
+    for mark in ("\n", " "):
+        at = text.rfind(mark)
+        if at >= len(text) // 2:
+            return at
+    return len(text)
+
+
 def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = None) -> MemoryPlan:
     text = str(text or "")
     whole_max = min_chars() if whole_max is None else whole_max
@@ -310,27 +319,22 @@ def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = 
                     break
                 head.append(line)
                 taken += len(line) + 1
-            if head and len(head) < len(lines):
+            tail, start = lines[len(head):], s.line_start + len(head)
+            if tail and taken < (room - 120) // 2:
+                # One very long line: load its start rather than leave most of the room empty.
+                piece = tail[0][:room - 120 - taken]
+                at = _break(piece)
+                if at < len(piece):
+                    head.append(piece[:at].rstrip() + " ...")
+                    tail[0] = tail[0][at:].lstrip()
+            if head and tail:
                 core_parts.append(Section(s.title, "\n".join(head).rstrip(), s.line_start, True))
-                tail = "\n".join(lines[len(head):])
-                overflow.append(Section(s.title, tail, s.line_start + len(head), True))
+                overflow.append(Section(s.title, "\n".join(tail), start, True))
                 used = cap
                 continue
         overflow.append(s)
     core = "\n\n".join(s.text for s in core_parts).strip()
     return MemoryPlan(False, core, core_parts, overflow, rest, len(text))
-
-
-def _cut(text: str, max_chars: int) -> str:
-    """The start of `text` in whole lines, or in whole words when a line is very long: a price cut in the middle is
-    another price."""
-    if len(text) <= max_chars:
-        return text
-    head = text[:max_chars - 4]
-    at = head.rfind("\n")
-    if at < len(head) // 2:
-        at = max(head.rfind(" "), at)
-    return head[:at].rstrip() + "\n..." if at > 0 else text[:max_chars]
 
 
 def fit(text: str, max_chars: int) -> str:
@@ -340,7 +344,14 @@ def fit(text: str, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
     plan = plan_memory(text, core_max=max_chars, whole_max=max_chars)
-    return _cut("\n\n".join([plan.core] + [s.text for s in plan.rest]) if plan.core else text, max_chars)
+    if plan.core:
+        # Older rules stay out: below the newest ones they would read as newer.
+        text = "\n\n".join([plan.core] + [s.text for s in plan.overflow if not s.one_by_one]
+                           + [s.text for s in plan.rest])
+    if len(text) <= max_chars:
+        return text
+    at = _break(text[:max_chars - 4])
+    return text[:at].rstrip() + "\n..." if at < max_chars - 4 else text[:max_chars]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -402,13 +413,13 @@ def _section_passages(s: Section, kind: str) -> list:
     out = []
     if s.one_by_one:
         rows = body.split("\n")
-        top = next((agent_rules.indent(x) for x in rows if x.strip()), 0)
-        for n, line in enumerate(rows, first):
-            if out and line.strip() and agent_rules.indent(line) > top:
-                out[-1].body += "\n" + line.rstrip()
-                out[-1].line_end = n
+        starts = set(agent_rules.rule_starts(rows))
+        for i, line in enumerate(rows):
+            if i in starts:
+                out.append(Passage(kind, title, line.strip(), first + i, first + i))
             elif line.strip():
-                out.append(Passage(kind, title, line.strip(), n, n))
+                out[-1].body += "\n" + line.rstrip()
+                out[-1].line_end = first + i
         # A rule with a long nested list is found by any of its lines, and each piece opens with the lines it is
         # nested under: "10%" alone does not say for whom.
         pieces = []

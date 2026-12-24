@@ -154,6 +154,13 @@ def test_a_rule_given_again_becomes_the_newest(recall):
     alone = agent_rules.merge_bullets(detail, header, ["Giảm 10%."], refresh=True)
     assert alone == detail + "\n- Giảm 10%.", "a detail stays with its rule; the owner's new words are their own rule"
     assert agent_rules.merge_bullets(alone, header, ["Giảm 10%."], refresh=True) == alone
+    symbol = f"{header}\n- Đơn > 500k thì miễn ship.\n- Không dùng 👍"
+    given = ["Đơn < 500k thì miễn ship.", "Không dùng 🎉"]
+    both = agent_rules.merge_bullets(symbol, header, given, refresh=True)
+    assert both == symbol + "\n- Đơn < 500k thì miễn ship.\n- Không dùng 🎉", "another symbol is another rule"
+    mixed = f"{header}\n  - Luật A.\n- Luật B:\n  - chi tiết B\n- Luật C."
+    moved = agent_rules.merge_bullets(mixed, header, ["Luật B:"], refresh=True)
+    assert moved == f"{header}\n  - Luật A.\n- Luật C.\n- Luật B:\n  - chi tiết B"
     twice = f"{header}\n- Luật A.\n- Luật A.\n- Luật B."
     moved = agent_rules.merge_bullets(twice, header, ["Luật A.", "Luật C."], refresh=True)
     assert moved == f"{header}\n- Luật A.\n- Luật B.\n- Luật A.\n- Luật C."
@@ -182,6 +189,12 @@ def test_voice_call_gets_the_newest_rules():
     mixed = ar.fit(PRICE + "\n" + owner_memory(20, filler(300)), 6000)
     assert loaded_rules(mixed) == [owner_rule(i) for i in range(20)] and "85.000" in mixed and len(mixed) <= 6000
     assert ar.fit("m" * 9000, 6000) == "m" * 6000, "nowhere to cut: use the whole budget"
+    paragraph = "Khách hàng luôn được chào bằng tên. " * 90
+    call = ar.fit("# Vai\n" + paragraph + "\n" + owner_memory(60), 6000)
+    assert call.count("chào bằng tên") > 60 and owner_rule(59) in call, "a long paragraph is cut, not dropped"
+    alone = ar.fit("# Vai\n" + paragraph * 3, 6000)
+    assert len(alone) > 5000 and alone.rstrip(" .\n").split()[-1] in paragraph.split()
+    assert len(ar.fit("Ghi chú: " + "m" * 9000, 6000)) == 6000
     assert mixed.endswith("\n...") and mixed.split("\n")[-2] in filler(300), "cut between lines, never inside a number"
 
 
