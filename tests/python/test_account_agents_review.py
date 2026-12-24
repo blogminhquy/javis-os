@@ -355,6 +355,41 @@ check("10. ... and never edit or delete on items it did not make", not wasted an
       wasted[:3])
 chatbot_store.list_bots, chatbot_store.get_bot, chatbot_store.update_bot = saved
 
+# ---- 11. the Partners page: every brain the account may open (GET /me/agents?brain=*, 2026-12-24) ----
+DEF = Path(main._default_brain_dir())
+for _d, _slug, _name in ((DEF, "chung", "Chung cua may"), (DEF, "thu-ky", "Thu ky"), (MINHB, "chung", "Chung cua Minh")):
+    (_d / "agents").mkdir(parents=True, exist_ok=True)
+    (_d / "agents" / f"{_slug}.md").write_text(f"---\nname: {_name}\n---\nx\n", encoding="utf-8")
+BRAIN.add(("minh", account_agents.brain_name(DEF)))
+r = minh_cl.get("/me/agents?brain=*", headers=H)
+rows = r.json().get("agents") or []
+mine = [a for a in rows if a["slug"] == "moi"]
+check("11. its own item of the main brain keeps its own row, with Delete", len(mine) == 1 and mine[0]["delete"] is True
+      and mine[0]["brain_path"] == main._brain_key(str(SHOP)), mine)
+got = [a for a in rows if a["slug"] == "ban-hang"]
+check("11. an item its Sub Brain reads from the main brain is listed once, in the Sub Brain", len(got) == 1
+      and got[0]["brain_path"] == main._brain_key(str(MINHB)), got)
+sek = next((a for a in rows if a["slug"] == "thu-ky"), {})
+check("11. the install's default brain is named by its folder", sek.get("brain_path") == main._brain_key(str(DEF)), sek)
+same = sorted((a["name"], a["brain_path"]) for a in rows if a["slug"] == "chung")
+check("11. the same slug in two brains is two items", len(same) == 2, same)
+for a in [x for x in rows if x["slug"] in ("chung", "thu-ky", "moi", "ban-hang")]:
+    r = minh_cl.post("/me/sessions/new", json={"brain": a["brain_path"], "agent": a["slug"]}, headers=H)
+    row = main.get_store().get_session(r.json().get("id") or "") or {}
+    check(f"11. Chat opens {a['name']} in its own brain", r.status_code == 200 and row.get("title") == a["name"]
+          and row.get("brain") == a["brain_path"], (r.text, row.get("title"), row.get("brain")))
+(DEF / "agents" / "thu-ky.md").write_text("---\nname: Thu ky moi\n---\nx\n", encoding="utf-8")
+r = minh_cl.post("/me/sessions/new", json={"brain": str(DEF), "agent": "thu-ky"}, headers=H)
+check("11. a renamed partner: its empty chat follows", r.json().get("reused") is True
+      and main.get_store().get_session(r.json()["id"]).get("title") == "Thu ky moi", r.text)
+few = minh_cl.get("/me/agents?brain=*&first=1", headers=H).json()
+check("11. first=1 stops at the first brain with an item", few["agents"]
+      and len({a["brain_path"] for a in few["agents"] + few["workflows"]}) == 1, few)
+BRAIN.discard(("minh", account_agents.brain_name(DEF)))
+r = minh_cl.get("/me/agents?brain=*", headers=H)
+check("11. a brain taken back: none of its items", not [a for a in r.json()["agents"]
+                                                       if a["brain_path"] == main._brain_key(str(DEF))], r.text)
+
 if _fails:
     print(f"\nFAILED: {_fails}")
     raise SystemExit(1)

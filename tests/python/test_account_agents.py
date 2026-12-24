@@ -259,7 +259,7 @@ check("5. GET /me/agents", r.status_code == 200 and [a["slug"] for a in r.json()
 r = minh_cl.get("/me/agents?brain=*", headers=H)
 check("5. every brain it may open, its default one closed to it: each item names its brain", r.status_code == 200
       and [a["slug"] for a in r.json()["agents"]] == ["ban-hang", "ke-toan"]
-      and {a["brain_ui"] for a in r.json()["agents"]} == {"path:" + str(SHOP.resolve())}
+      and {a["brain_path"] for a in r.json()["agents"]} == {str(SHOP.resolve())}
       and [w["brain_name"] for w in r.json()["workflows"]] == ["Shop"], r.text)
 r = lan_cl.get("/me/agents?brain=*", headers=H)
 check("5. ... nothing of a brain it may not open", r.status_code == 200 and not [

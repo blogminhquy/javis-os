@@ -35,11 +35,6 @@ check("what it wrote and the owner has not approved says so", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "member-agents.js"), "utf8");
   assert.ok(src.includes('t("mag.pending")'));
 });
-check("the brain goes back as its folder: the member routes refuse the picker's path:<dir>", () => {
-  assert.equal(A.brainOf("path:/d/brains/Lan"), "/d/brains/Lan");
-  assert.equal(A.brainOf("brain"), "brain");
-  assert.equal(A.brainOf(null), "");
-});
 check("a Partners page of its own, in the menu once the server lists something it may use", () => {
   const L = require("../../dashboard/rail-layout.js"), src = read("console.js");
   L.setMemberExtra([]);
@@ -47,17 +42,17 @@ check("a Partners page of its own, in the menu once the server lists something i
   L.setMemberExtra(["workspace"]);
   assert.deepEqual(L.memberGroups([{ id: "viec", ids: ["tasks", "workspace", "teams"] }]), [{ id: "viec", ids: ["workspace"] }]);
   L.setMemberExtra([]);
-  assert.ok(src.includes('ask("workspace", "/me/agents?brain=*"'));
+  assert.ok(src.includes('ask("workspace", "/me/agents?brain=*&first=1"'));
   assert.ok(src.includes('get: () => isMember() ? ["account"] : ["congviec"]'));
   assert.ok(src.includes('if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);'));
   assert.ok(!read("member-account.js").includes("JavisMemberAgents"));
 });
 check("rows of more than one brain name theirs", () => {
-  const one = A.rowsOf({ agents: [{ slug: "a", brain_ui: "path:/b/Shop", brain_name: "Shop" }] });
+  const one = A.rowsOf({ agents: [{ slug: "a", brain_path: "/b/Shop", brain_name: "Shop" }] });
   assert.deepEqual([one[0].brain, one[0].where], ["/b/Shop", ""]);
-  const two = A.rowsOf({ agents: [{ slug: "a", brain_ui: "path:/b/Shop", brain_name: "Shop" }],
-    workflows: [{ slug: "a", brain_ui: "brain", brain_name: "Kho" }] });
-  assert.deepEqual(two.map(r => [r.brain, r.where]), [["/b/Shop", "Shop"], ["brain", "Kho"]]);
+  const two = A.rowsOf({ agents: [{ slug: "a", brain_path: "/b/Shop", brain_name: "Shop" }],
+    workflows: [{ slug: "a", brain_path: "/b/Kho", brain_name: "Kho" }] });
+  assert.deepEqual(two.map(r => [r.brain, r.where]), [["/b/Shop", "Shop"], ["/b/Kho", "Kho"]]);
 });
 check("a bot's nicks on one line", () => {
   assert.equal(A.accountsLine({ accounts: [{ id: "1", label: "@shop" }, { id: "2", label: "" }] }), "@shop, 2");
@@ -121,7 +116,7 @@ async function drawnCard() {
     t: (k, v) => fill(dicts[lang][k] || k, v),
     addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
     fetch: async (url, opt) => (opt && opt.body && sent.push([url, JSON.parse(opt.body)]), answer) || ({ ok: true, status: 200, json: async () => ({ ok: true, agents: [
-      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu", brain_ui: "path:/b/Shop" }] }) }),
+      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu", brain_path: "/b/Shop" }] }) }),
   };
   win.window = win;
   const ctx = vm.createContext({ window: win, document: {}, fetch: win.fetch, console });

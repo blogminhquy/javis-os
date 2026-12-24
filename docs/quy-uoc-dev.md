@@ -946,8 +946,9 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
   sự đó. Người đó có trang Cộng sự riêng trong menu (id `workspace`, hiện
   khi `GET /me/agents?brain=*`, gồm mọi brain được mở, có mục, `console.js loadMemberPages`) và thẻ Kênh bạn phụ trách ở trang Tài khoản
-  (`dashboard/member-agents.js`). `brain_ui` server trả là giá trị của ô chọn brain (`path:<thư mục>`): cắt `path:` trước khi
-  gửi lại cho route.
+  (`dashboard/member-agents.js`). Mỗi mục của `brain=*` mang
+  `brain_path` (thư mục brain), gửi nguyên lại cho route; đừng gửi `brain_ui` (giá trị ô chọn brain, `path:<thư mục>`
+  hoặc `brain`), route của member hiểu sai hoặc từ chối.
 - Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp
   quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
   (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;

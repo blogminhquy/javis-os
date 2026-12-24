@@ -26815,13 +26815,15 @@ async def me_sessions_new(request: Request):
     def _make():
         store = get_store()
         key = _brain_key(root)
+        # A partner's chat carries the partner's name, so the page says who it is with before the first message.
+        name = account_agents.display_name(root, agent, uid) if agent else None
         page = store.user_sessions_page(uid, brain=[key], limit=20)
         for s in page["sessions"]:
             if (not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING
                     and (s.get("channel") == channel if agent else not workflow_chat.persona_cua_phien(s))):
+                if name and s.get("title") != name:
+                    store.rename(s["id"], name)
                 return s["id"], True
-        # A partner's chat carries the partner's name, so the page says who it is with before the first message.
-        name = account_agents.display_name(root, agent, uid) if agent else None
         return store.create_session(brain=key, engine="", channel=channel, user_id=uid, title=name), False
 
     sid, reused = await asyncio.to_thread(_make)
@@ -26829,42 +26831,47 @@ async def me_sessions_new(request: Request):
     return {"ok": True, "id": sid, "reused": reused, **view}
 
 
-def _member_all_items(uid) -> dict:
-    """The partners and workflows of every brain the account may open (GET /me/agents?brain=*), its own brain first."""
+def _member_all_items(uid, first=False) -> dict:
+    """The partners and workflows of every brain the account may open (GET /me/agents?brain=*), its own brain first.
+    An item a Sub Brain reads from a main brain is one item, listed once: where the account made it or has a draft of
+    it, else in its own Sub Brain, else in the first brain that shows it. `first`: stop at the first brain with one."""
     asker = account_agents.Asker(uid)
-    out = {"agents": [], "workflows": []}
-    listed = set()    # (folder of the main brain, list, slug): already listed through a Sub Brain
+    best, order = {}, []    # (list, folder the item comes from, slug) -> (rank, row)
     for b in _member_brains_sync(uid)["brains"]:
         root, why = _member_brain(uid, "brain" if b.get("is_default") else b.get("path"))
         if why:
             continue
-        view = _member_brain_view(uid, _brain_key(root))
+        key = _brain_key(root)
+        name = _member_brain_view(uid, key)["brain_name"]
         got = account_agents.items(uid, root, asker=asker)
-        for part in out:
+        for part in ("agents", "workflows"):
             for it in got[part]:
-                if (_brain_key(root), part, it["slug"]) in listed:
-                    continue
-                if it["inherited"]:
-                    parent = account_agents.inherited_from(root, part[:-1], it["slug"], uid)
-                    if parent is not None:
-                        listed.add((_brain_key(str(parent)), part, it["slug"]))
-                out[part].append({**it, "brain_ui": view["brain_ui"], "brain_name": view["brain_name"]})
-    return out
+                parent = (account_agents.inherited_from(root, part[:-1], it["slug"], uid) if it["inherited"] else None)
+                at = (part, _brain_key(str(parent)) if parent is not None else key, it["slug"])
+                rank = 0 if it["mine"] or it["pending"] else 1 if b.get("own") else 2
+                if at not in best:
+                    order.append(at)
+                if at not in best or rank < best[at][0]:
+                    best[at] = (rank, {**it, "brain_path": key, "brain_name": name})
+        if first and best:
+            break
+    return {part: [best[at][1] for at in order if at[0] == part] for part in ("agents", "workflows")}
 
 
 @app.get("/me/agents")
-def me_agents(request: Request, brain: str = Query("")):
+def me_agents(request: Request, brain: str = Query(""), first: bool = Query(False)):
     """The partners and workflows of one brain the signed-in account may use (the agent question "use",
     account_agents.py, 2026-12-22): {"brain", "brain_ui", "agents": [{slug, name, role, edit, delete}], "workflows":
     [...]}. `brain` left out: its own default. A brain it may not open answers 403; the owner gets 400.
-    `brain=*` (2026-12-24, the Partners page): every brain it may open, each item with its own `brain_ui` and
-    `brain_name`; an item its Sub Brain reads from a main brain is listed once, in the Sub Brain."""
+    `brain=*` (2026-12-24, the Partners page): every brain it may open, each item with its own `brain_path`
+    (the folder its routes take back) and `brain_name` (`_member_all_items`). `first=1`, the menu: only whether there is
+    any."""
     who, refusal = _member_only(request)
     if refusal is not None:
         return refusal
     uid = who.user_id
     if brain == "*":
-        return {"ok": True, **_member_all_items(uid)}
+        return {"ok": True, **_member_all_items(uid, first)}
     want = str(brain or "").strip()[:400] or _member_default_brain(uid)
     root, why = _member_brain(uid, want)
     if why:

@@ -19,7 +19,7 @@
   "use strict";
 
   // The rows of the partners card: partners first, then workflows. Each {what, slug, name, role, del, pending, brain,
-  // where}: the brain to send back, and its name when the rows come from more than one brain
+  // where}: the brain folder to send back (never the picker's value, which the member routes refuse), and its name when the rows come from more than one brain
   // ("pending": what it wrote waits for the owner; it already works in its own chats).
   function rowsOf(data) {
     data = data || {};
@@ -27,7 +27,7 @@
     function add(what) {
       return function (x) {
         out.push({ what: what, slug: x.slug, name: x.name || x.slug, role: x.role || "", del: !!x["delete"],
-          pending: !!x.pending, brain: brainOf(x.brain_ui), where: x.brain_name || "" });
+          pending: !!x.pending, brain: x.brain_path || "", where: x.brain_name || "" });
       };
     }
     (data.agents || []).forEach(add("agent"));
@@ -48,13 +48,7 @@
     return list;
   }
 
-  // The brain to send back: the server names it as the picker does ("path:<dir>"), its routes take the folder itself.
-  function brainOf(ui) {
-    var v = String(ui || "");
-    return v.indexOf("path:") === 0 ? v.slice(5) : v;
-  }
-
-  var api = { rowsOf: rowsOf, accountsLine: accountsLine, agentChoices: agentChoices, brainOf: brainOf };
+  var api = { rowsOf: rowsOf, accountsLine: accountsLine, agentChoices: agentChoices };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
