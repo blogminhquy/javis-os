@@ -266,10 +266,11 @@ def _split_newest(s: Section, room: int) -> Optional[tuple]:
 
 def _break(text: str) -> int:
     """Where to cut a text that goes on: after a line, or else after a word. A price cut in the middle is another
-    price. A text with no such place in its second half is cut at its end."""
+    price. Only a place near the end counts, so a long last line is cut rather than dropped. A text with none is cut
+    at its end."""
     for mark in ("\n", " "):
         at = text.rfind(mark)
-        if at >= len(text) // 2:
+        if at >= len(text) * 0.8:
             return at
     return len(text)
 
@@ -320,7 +321,7 @@ def plan_memory(text: str, core_max: int = CORE_MAX, whole_max: Optional[int] = 
                 head.append(line)
                 taken += len(line) + 1
             tail, start = lines[len(head):], s.line_start + len(head)
-            if tail and taken < (room - 120) // 2:
+            if tail and taken < (room - 120) * 0.8:
                 # One very long line: load its start rather than leave most of the room empty.
                 piece = tail[0][:room - 120 - taken]
                 at = _break(piece)
@@ -345,9 +346,10 @@ def fit(text: str, max_chars: int) -> str:
         return text
     plan = plan_memory(text, core_max=max_chars, whole_max=max_chars)
     if plan.core:
-        # Older rules stay out: below the newest ones they would read as newer.
-        text = "\n\n".join([plan.core] + [s.text for s in plan.overflow if not s.one_by_one]
-                           + [s.text for s in plan.rest])
+        # Of the rules that did not fit, only whole sections follow, under their own heading. Older rules and cut-off
+        # tails stay out: below the newest rules they would read as newer.
+        whole = [s.text for s in plan.overflow if s.line_start == 1 or s.text.startswith("## ")]
+        text = "\n\n".join([plan.core] + whole + [s.text for s in plan.rest])
     if len(text) <= max_chars:
         return text
     at = _break(text[:max_chars - 4])

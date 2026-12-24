@@ -156,6 +156,8 @@ def test_a_rule_given_again_becomes_the_newest(recall):
     assert agent_rules.merge_bullets(alone, header, ["Giảm 10%."], refresh=True) == alone
     symbol = f"{header}\n- Đơn > 500k thì miễn ship.\n- Không dùng 👍"
     given = ["Đơn < 500k thì miễn ship.", "Không dùng 🎉"]
+    marks = f"{header}\n- Không dùng dấu !"
+    assert agent_rules.merge_bullets(marks, header, ["Không dùng dấu ;"], refresh=True).count("Không dùng") == 2
     both = agent_rules.merge_bullets(symbol, header, given, refresh=True)
     assert both == symbol + "\n- Đơn < 500k thì miễn ship.\n- Không dùng 🎉", "another symbol is another rule"
     mixed = f"{header}\n  - Luật A.\n- Luật B:\n  - chi tiết B\n- Luật C."
@@ -195,6 +197,8 @@ def test_voice_call_gets_the_newest_rules():
     alone = ar.fit("# Vai\n" + paragraph * 3, 6000)
     assert len(alone) > 5000 and alone.rstrip(" .\n").split()[-1] in paragraph.split()
     assert len(ar.fit("Ghi chú: " + "m" * 9000, 6000)) == 6000
+    middle = ar.fit("# Vai\n" + filler(65)[:3200] + "\n" + paragraph * 2, 6000)
+    assert len(middle) > 5500 and "chào bằng tên" in middle, "also when it starts past the middle"
     assert mixed.endswith("\n...") and mixed.split("\n")[-2] in filler(300), "cut between lines, never inside a number"
 
 

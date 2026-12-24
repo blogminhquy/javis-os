@@ -61,7 +61,7 @@ def _same_words(a: str, b: str) -> bool:
     """The same rule, symbols included. `normalize` drops them, and "> 500k" is not "< 500k"."""
     def clean(line: str) -> str:
         line = re.sub(r"^\s*-\s+", "", unicodedata.normalize("NFC", line))
-        return re.sub(r"\s+", " ", line).strip().rstrip(".!;, ").casefold()
+        return re.sub(r"(?<=\w)[.!;,]+$", "", re.sub(r"\s+", " ", line).strip()).casefold()
     return clean(a) == clean(b)
 
 
