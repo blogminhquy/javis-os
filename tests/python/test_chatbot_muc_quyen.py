@@ -268,9 +268,9 @@ for _f in ("_apply_grok_hub", "_apply_antigravity_hub", "_apply_codex_hub", "_ap
 main.openai_oauth.write_codex_auth = lambda *a, **kw: None
 
 
-def chay(prov, kind, bot, sess=None, hoi="giá bao nhiêu"):
+def chay(prov, kind, bot, sess=None, hoi="giá bao nhiêu", meta=None):
     return asyncio.run(main._tg_answer_engine(
-        hoi, {"chat_id": "1", "chat_type": "private"}, None,
+        hoi, meta or {"chat_id": "1", "chat_type": "private"}, None,
         chat_id="1", sess=sess if sess is not None else {"last": None, "sent": set(), "or": None, "cli": None},
         brain="brain-bot", mcfg={}, prov=prov, kind=kind, api_key="k", api_model="m", bot=bot))
 
@@ -346,6 +346,26 @@ check("#2264 Toàn quyền: tin của khách mang nhãn tin khách",
       (main.chatbot_runtime.customer_label() + "\nXin chào") in str(_g.get("hoi")))
 check("#2264 Toàn quyền: prompt mở đầu bằng danh tính của bot, không phải Javis",
       str(_g.get("prompt") or "").startswith(main.BOT_FULL_HEAD) and "You are not Javis here" in main.BOT_FULL_HEAD)
+
+# A group is one engine thread, and Claude Code and Antigravity keep the system prompt of its first turn: who sent a
+# message has to ride with the message on EVERY engine, and the prompt must not name whoever wrote first.
+_owned = {**BOT, "muc_quyen": "full", "reply_policy": {"trainer_ids": ["900001"]}}
+_wrong = []
+for prov, kind in [(d["id"], d["kind"]) for d in main.PROVIDER_DEFS]:
+    _goi.clear()
+    _s = {"last": None, "sent": set(), "or": None, "cli": None}
+    for uid in ("900002", "900001", "900002"):
+        chay(prov, kind, _owned, sess=_s, hoi="[An] báo cáo hôm nay",
+             meta={"chat_id": "g1", "chat_type": "group", "user_id": uid, "user_name": "An"})
+    _asked = [str(g.get("hoi")).rsplit("[JAVIS_SENDER ", 1)[-1] for g in _goi]
+    _said = ["OWNER wrote" in q for q in _asked]
+    if _said != [False, True, False] or not all("báo cáo hôm nay" in q for q in _asked):
+        _wrong.append(f"{prov} {_said}")
+    elif any(main.bot_owner_identity.thread_line(_owned) not in str(g.get("prompt")) for g in _goi):
+        _wrong.append(prov + " (prompt names a sender)")
+check("full access in a group: on every engine each message says whether ITS sender is the owner", _wrong == [])
+if _wrong:
+    print("     " + ", ".join(_wrong))
 
 # ============================================================
 # 5. Mức Được ghi: mọi bộ não có đường công cụ hẹp đều dùng được, hai CLI còn lại nói thật
