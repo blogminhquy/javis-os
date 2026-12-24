@@ -35,6 +35,7 @@ import pack_signing
 import packs
 import packs_fetch
 import packs_store
+import paid_packs
 import license_signin
 import localefmt
 import config as cfgmod
@@ -217,6 +218,30 @@ async def _signature_verdict(inspected: dict, url: str, from_store: bool) -> dic
     return v
 
 
+async def _paid_install_entry(inspected: dict, url: str) -> tuple:
+    """(is_paid, entry) of a downloaded pack, from the index (cache when fresh) and the built-in paid catalog."""
+    d = await packs_store.lay()
+    return await paid_packs.install_entry(inspected, url, d.get("packs") or [])
+
+
+async def _paid_signature_verdict(inspected: dict, url: str, entry) -> dict:
+    """pack_signing.check_paid, asked once more with a fresh index and a fresh latest.json before a refusal stands:
+    a release published after the cached answer must not be refused."""
+    d = await packs_store.lay()
+    v = pack_signing.check_paid(inspected, entry, url, d.get("packs") or [])
+    if v["state"] != pack_signing.REFUSED:
+        return v
+    d = await packs_store.lay(lam_moi=True)
+    index = d.get("packs") or []
+    paid, entry = await paid_packs.install_entry(inspected, url, index)
+    if not paid:    # the fresh index lists it as a free pack now: the free rules apply
+        return await _signature_verdict(inspected, url, False) if pack_signing.enforced() else {"state": pack_signing.OFF}
+    pid = str(inspected.get("id") or "")
+    if isinstance(entry, dict) and entry.get("catalog") == "builtin":
+        entry = paid_packs.entry(pid, await paid_packs.latest(pid, force=True))
+    return pack_signing.check_paid(inspected, entry, url, index)
+
+
 def _make_router() -> APIRouter:
     router = APIRouter()
 
@@ -359,6 +384,9 @@ def _make_router() -> APIRouter:
         if not _DEPS.co_phien(request):
             return _tu_choi()
         d = await packs_store.lay(lam_moi=bool(refresh))
+        # 2026-12-24: paid packs the public index does not list (paid_packs.CATALOG) get their card from the core, with
+        # the newest release for the saved code once there is one. An index entry with the same id wins.
+        d["packs"] = await paid_packs.merge(d.get("packs") or [], refresh=bool(refresh))
         # Dịch vụ mà APP đang cấp. Gói trong kho cấp đúng id đó thì BỎ thẻ của kho đi: `packs.py`
         # từ chối cài một connector trùng id với kho gốc (một gói ship `id: pancake-pos` kèm
         # url khác sẽ âm thầm bẻ hướng một kết nối đang đăng nhập thật), nên thẻ đó bấm cũng
@@ -466,7 +494,22 @@ def _make_router() -> APIRouter:
                  "error": localefmt.chu("Tệp tải về không khớp dấu vân tay mà kho công bố. Đã dừng.",
                                          "The downloaded file does not match the fingerprint the store published. Stopped.")},
                 status_code=400)
-        if r.get("ok") and pack_signing.enforced():
+        paid, paid_entry = (await _paid_install_entry(r, url)) if r.get("ok") else (False, None)
+        if paid:
+            # 2026-12-24: a paid pack (paid index entry, built-in catalog, or a download from the Javis cloud) must be
+            # signed by a paid-pack key, whatever enforced() says for free packs.
+            verdict = await _paid_signature_verdict(r, url, paid_entry)
+            if verdict["state"] == pack_signing.REFUSED:
+                pack_install.drop_staging(r.get("sha256"))
+                import security_log
+                ip, ua = security_log.request_meta(request)
+                security_log.record("pack_signature_refused", ip=ip, ua=ua, source="store",
+                                    detail=f"{r.get('id')} {r.get('version')}: paid {verdict.get('reason')}")
+                return JSONResponse({"ok": False, "stage": "verify", "signature": verdict,
+                                     "error": pack_signing.refusal_text(verdict.get("reason"))}, status_code=400)
+            r["signature"] = verdict
+            pack_install.note_signature(r.get("sha256"), verdict)
+        elif r.get("ok") and pack_signing.enforced():
             verdict = await _signature_verdict(r, url, bool(mong))
             if verdict["state"] == pack_signing.REFUSED:
                 pack_install.drop_staging(r.get("sha256"))

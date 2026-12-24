@@ -4,7 +4,8 @@
 
 1. plugin_menu.menu_of takes `unlocks` only for a known slot (the item then sits in the slot's group); any other value
    leaves the menu out with a reason, like any other wrong field. item() says which slot it unlocks and where it sits.
-2. The intro page's state comes from the Store catalog: "upgrade" when it lists the slot's pack, "soon" otherwise. The
+2. The intro page's state comes from the Store catalog: "upgrade" when it (or, since 2026-12-24, the core's built-in paid
+   catalog) lists the slot's pack, "soon" otherwise. The
    upgrade link is the entry's purchase link or homepage when it is a plain https address, else the default page.
 3. GET /ui/plugin-menu: the owner gets the locked item with its state (from the catalog cache, no network); an account
    that is not the owner never gets one. POST /ui/locked-slots/notify is the owner's only and takes known slots only.
@@ -73,7 +74,14 @@ check("1. an ordinary item carries no unlock", "unlocks" not in pm.item(
 # ---- 2. state and link ----
 biz = {"id": "javis.business", "homepage": "https://javisos.com/biz",
        "listing": {"purchase_url": "https://my.javisos.com/buy"}}
-check("2. not listed: soon", ls.locked([], packs=[{"id": "javis.zalo"}])[0]["state"] == "soon")
+got = ls.locked([], packs=[{"id": "javis.zalo"}])[0]
+check("2. not in the index: the built-in paid entry, upgrade through its Store card (2026-12-24)",
+      got["state"] == "upgrade" and got["store"] is True and got["upgrade_url"] == "https://my.javisos.com/buy", got)
+import paid_packs  # noqa: E402
+_catalog = dict(paid_packs.CATALOG)
+paid_packs.CATALOG.clear()
+check("2. not listed anywhere: soon", ls.locked([], packs=[{"id": "javis.zalo"}])[0]["state"] == "soon")
+paid_packs.CATALOG.update(_catalog)
 got = ls.locked([], packs=[biz])[0]
 check("2. listed: upgrade, with the purchase link", got["state"] == "upgrade"
       and got["upgrade_url"] == "https://my.javisos.com/buy" and got["id"] == "lock:staff", got)
@@ -117,8 +125,9 @@ def menu(client):
 
 
 d = menu(owner)
-check("3. the owner gets the locked Staff item, soon (no catalog yet)",
-      [x["id"] for x in d.get("locked", [])] == ["lock:staff"] and d["locked"][0]["state"] == "soon"
+check("3. the owner gets the locked Staff item, upgrade from the built-in entry (no catalog yet)",
+      [x["id"] for x in d.get("locked", [])] == ["lock:staff"] and d["locked"][0]["state"] == "upgrade"
+      and d["locked"][0]["store"] is True
       and d["locked"][0]["group"] == "he_thong" and d["locked"][0]["notify"] is False, d)
 d = menu(lan)
 check("3. an account never gets a locked item", d.get("locked") == [], d)

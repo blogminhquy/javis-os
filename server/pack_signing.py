@@ -28,6 +28,15 @@ plus `JAVIS_PACK_KEYS` from the environment, for tests and for people who run th
 Entries are `key_id=base64`, separated by commas, semicolons or white space; a key from the environment with the same
 id as a built-in one replaces it. A malformed entry is skipped (and logged), never trusted.
 
+Paid packs (2026-12-24)
+-----------------------
+`PAID_KEYS` is a second, separate list: the key the Javis cloud signs paid packs with (a public key). It is used ONLY
+for a pack installed from a paid entry (an index entry with `paid`, or the built-in catalog of `paid_packs.py`) or
+downloaded from the Javis cloud (`paid_packs.API_ORIGIN`): `paid_keys()` and `check_paid()`. Such a pack must carry a
+valid signature by one of these keys (or a `JAVIS_PACK_KEYS` key, for tests) or it is refused, missing signature
+included. `trusted_keys()` and `enforced()` never read `PAID_KEYS`, so free Store packs behave exactly as before:
+unsigned ones still install while `BUILTIN_KEYS` is empty.
+
 Policy (`check_download`, `check_local`)
 ----------------------------------------
 - No trusted key at all (today): nothing changes. The sha256 check against the store stays the gate and the screens
@@ -56,6 +65,9 @@ ENV_KEYS = "JAVIS_PACK_KEYS"
 
 # key_id -> base64 of a raw 32-byte Ed25519 public key. Empty until the license server (CL5) publishes the store key.
 BUILTIN_KEYS: dict = {}
+
+# key_id -> base64 public key, trusted for paid packs only (see "Paid packs" above). Never read by enforced().
+PAID_KEYS: dict = {"store-2026-12": "NkB4Cxzz9DOB/aEXM/HmwcXJPW9ask+4S7NgPLei5y0="}
 
 _KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -104,6 +116,13 @@ def trusted_keys() -> dict:
 def enforced() -> bool:
     """True when at least one trusted key exists, so store packs must be signed."""
     return bool(trusted_keys())
+
+
+def paid_keys() -> dict:
+    """{key_id: key bytes} a paid pack may be signed with: `PAID_KEYS`, then `JAVIS_PACK_KEYS` (tests)."""
+    keys = _parse_keys(" ".join(f"{k}={v}" for k, v in PAID_KEYS.items()), "PAID_KEYS")
+    keys.update(_parse_keys(os.getenv(ENV_KEYS, ""), ENV_KEYS))
+    return keys
 
 
 def verify(pack_id: str, version: str, sha256: str, sig: str, key_id: str, keys: dict = None) -> str:
@@ -173,6 +192,22 @@ def check_download(inspected: dict, url: str, entries, from_store: bool, alterna
     if by_url is not None and by_url is not by_id:
         return {"state": REFUSED, "reason": "other_pack"}
     return _verdict_for(by_id, inspected, keys)
+
+
+def check_paid(inspected: dict, entry, url: str = "", entries=()) -> dict:
+    """Verdict for a paid pack (`/packs/install-url`): `entry` is the paid entry it was installed from (index or
+    built-in), None when there is none. Always checked, whatever `enforced()` says, and only against `paid_keys()`.
+    A download address that another catalog entry lists for a different pack is refused, as in check_download."""
+    if not isinstance(entry, dict):
+        return {"state": REFUSED, "reason": "not_listed"}
+    pid = str(inspected.get("id") or "")
+    u = str(url or "")
+    if u and any(isinstance(e, dict) and e.get("id") != pid and str((e.get("download") or {}).get("url") or "") == u
+                 for e in entries or ()):
+        return {"state": REFUSED, "reason": "other_pack"}
+    if str(entry.get("id") or "") != pid:
+        return {"state": REFUSED, "reason": "other_pack"}
+    return _verdict_for(entry, inspected, paid_keys())
 
 
 def check_local(inspected: dict, entries) -> dict:

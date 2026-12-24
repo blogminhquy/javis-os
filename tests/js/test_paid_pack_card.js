@@ -89,6 +89,14 @@ check("code saved: Install comes before Change and Remove", after.indexOf('data-
 check("code saved: no Buy and no code in the page", after.indexOf("data-kho-buy") < 0 && after.indexOf("JB-") < 0);
 const inst = P.theKho(Object.assign(pack({ installed: true, installed_version: "1.0.0" }), { code_saved: false }));
 check("installed with no code: an \"I have bought it\" row", /data-kho-act="signin"/.test(inst) && inst.indexOf("data-kho-buy") < 0);
+// 2026-12-24: the core's built-in entry (server/paid_packs.py) when the index does not list the pack: no version and no
+// fingerprint yet, the shop link with no query. Same card: Buy with the install id, then "I have bought it".
+const builtin = P.markPaid({ license: { code_saved: false }, install_id: IID, packs: [pack({ version: "", catalog: "builtin",
+  download: { url: "https://api.javisos.com/api/packs/javis.business/latest.zip", sha256: "" },
+  paid: { product: "javis.business", buy_url: "https://my.javisos.com/buy" } })] }).packs[0];
+const bcard = P.theKho(builtin);
+check("built-in entry: Buy opens the shop with the install id", bcard.indexOf("https://my.javisos.com/buy?install=" + IID) >= 0
+  && /data-kho-act="signin"/.test(bcard) && bcard.indexOf('data-kho-act="cai"') < 0 && bcard.indexOf(" · v") < 0, bcard);
 const free = P.theKho({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" });
 check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf('data-kho-act="cai"') >= 0);
 
