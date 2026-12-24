@@ -13324,8 +13324,11 @@ def _ghi_bai_hoc(brain, slug, lessons):
 def _ghi_luat_chu(brain, slug, rules):
     """Ghi luật CHỦ dặn vào mục "## Luật chủ dặn": chống trùng, KHÔNG có trần, không bao giờ
     bị đẩy ra. Trước 0.105.0 luật của chủ chỉ có đường JAVIS_LESSON, nên trôi khỏi cửa sổ 15
-    dòng sau 15 bài học khác."""
-    _ghi_muc_bo_nho_agent(brain, slug, agent_rules.OWNER_RULES_HEADER, rules, None)
+    dòng sau 15 bài học khác.
+
+    A rule given again moves to the end: a long list loads its newest rules only (agent_recall.py), and the
+    latest word of the owner must be one of them."""
+    _ghi_muc_bo_nho_agent(brain, slug, agent_rules.OWNER_RULES_HEADER, rules, None, refresh=True)
 
 def _agent_run_task_text(task) -> str:
     """The owner's own request, without the blocks Javis put in front of it (#934).

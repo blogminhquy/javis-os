@@ -12,6 +12,7 @@ import pytest
 
 import agent_recall as ar
 import agent_rules
+import voice_persona
 
 RULES = ("## Luật chủ dặn\n"
          "- Nhắn Zalo thì không dùng markdown.\n"
@@ -119,7 +120,7 @@ def test_newest_owner_rules_are_loaded_and_the_older_ones_searchable(recall):
     assert loaded and loaded == [owner_rule(i) for i in range(300 - len(loaded), 300)], "the newest, in their order"
     assert len(prep.plan.core) <= ar.CORE_MAX
     assert prep.memory_text.count(agent_rules.OWNER_RULES_HEADER) == 1
-    assert "holds the newest rules only" in prep.memory_text
+    assert "shows only the newest rules" in prep.memory_text
     older = loaded_rules("\n".join(s.text for s in prep.plan.overflow))
     assert older + loaded == [owner_rule(i) for i in range(300)], "no rule is lost or repeated"
     block, hits = recall.recall(prep, "khách hỏi mã SP0003")
@@ -135,6 +136,37 @@ def test_a_new_rule_replaces_the_old_one_in_the_prompt(recall):
     prep = recall.prepare("b::fix", text)
     assert "bằng từ anh chị" in prep.memory_text, "the correction the owner just gave"
     assert old not in prep.memory_text
+
+
+def test_a_rule_given_again_becomes_the_newest(recall):
+    header = agent_rules.OWNER_RULES_HEADER
+    text = agent_rules.merge_bullets("", header, ["Gọi khách là anh chị."] + [owner_rule(i)[2:] for i in range(150)])
+    text = agent_rules.merge_bullets(text, header, ["Gọi khách là quý khách."])
+    text = agent_rules.merge_bullets(text, header, ["Gọi khách là anh chị."], refresh=True)
+    loaded = recall.prepare("b::again", text).memory_text
+    assert loaded.index("quý khách") < loaded.index("anh chị"), "the owner's latest word is the last one"
+    assert text.count("anh chị") == 1
+    nested = f"{header}\n- Khi giao hàng:\n  - gọi trước\n- Luật khác."
+    assert agent_rules.merge_bullets(nested, header, ["Khi giao hàng:"], refresh=True) == nested, "details keep their rule"
+
+
+def test_section_marked_always_comes_before_the_newest_rules(recall):
+    opening = "\n".join(f"Dòng mở đầu {i} do chủ viết tay cho vai này." for i in range(90))
+    pinned = "## Luật gốc (luôn nạp)\n" + "\n".join(f"- Điều gốc {i}: luôn giữ lời hứa với khách." for i in range(20))
+    prep = recall.prepare("b::pinned", owner_memory(120, before=opening + "\n\n" + pinned))
+    assert "Điều gốc 0:" in prep.memory_text and "Điều gốc 19:" in prep.memory_text
+    assert owner_rule(119) in prep.memory_text
+    assert len(prep.plan.core) <= ar.CORE_MAX
+
+
+def test_voice_call_gets_the_newest_rules():
+    text = "## Bài học (tự học)\n- Bài học cũ.\n\n" + owner_memory(300, PRICE)
+    block = voice_persona.identity_block("LCX", "", "", text)
+    assert owner_rule(299) in block and owner_rule(0) not in block
+    small = "## Bài học (tự học)\n- Bài học cũ.\n\n" + owner_memory(3, PRICE)
+    assert small.strip() in voice_persona.identity_block("LCX", "", "", small), "a memory that fits is unchanged"
+    mixed = ar.fit(PRICE + "\n" + owner_memory(20, filler(300)), 6000)
+    assert loaded_rules(mixed) == [owner_rule(i) for i in range(20)] and "85.000" in mixed and len(mixed) <= 6000
 
 
 def test_small_owner_section_keeps_its_full_text(recall):
@@ -173,6 +205,14 @@ def test_nested_bullets_stay_with_their_rule():
     assert older[0].body == owner_rule(0) + "\n  - chi tiết của luật 0" and older[0].line_end == 3
 
 
+def test_a_long_nested_list_is_loaded_from_its_end_and_found_by_any_line(recall):
+    lines = [agent_rules.OWNER_RULES_HEADER, "- Khi trả lời khách:"]
+    lines += [f"  - mã SP{i:03d} thì báo kho trước, sau đó mới hẹn ngày giao cho khách ở xa" for i in range(250)]
+    prep = recall.prepare("b::nested", "\n".join(lines + [owner_rule(1)]))
+    assert owner_rule(1) in prep.memory_text and "SP249" in prep.memory_text, "the room is used"
+    assert "SP020" in recall.recall(prep, "mã SP020 báo kho")[0]
+
+
 def test_more_than_two_older_rules_are_recalled_and_do_not_hide_knowledge(recall):
     shipping = [f"Đơn giao tỉnh loại {i} tính phí ship theo bảng số {i}." for i in range(100)]
     rules = shipping + [owner_rule(i)[2:] for i in range(150)]
@@ -183,13 +223,19 @@ def test_more_than_two_older_rules_are_recalled_and_do_not_hide_knowledge(recall
     assert len(older) == ar.RECALL_LIMIT + ar.RECALL_LIMIT // 2, "one rule each, so more than two fit"
     assert "đơn trên 500.000đ miễn phí" in block, "a hundred matching rules do not hide the matching note"
     assert len(block) <= ar.RECALL_MAX + 100
-    assert "the higher id is the newer rule" in block
-    ids = {h.body: h.id for h in recall.index.search("b::ship", "phí ship giao tỉnh loại bảng số", limit=20)
-           if h.kind == ar.OLDER_RULE}
-    order = [ids["- " + r] for r in shipping if "- " + r in ids]
-    assert len(order) > 2 and order == sorted(order), "a newer rule has a higher id"
-    core = recall.index.search("b::ship", "SP0149 báo kho", limit=20)
-    assert [h for h in core if h.kind == "core"][0].id > max(ids.values()), "the loaded rules are newer still"
+    assert "higher line is newer" in block
+    assert f"older rule, line {older[0].line_start}, id {older[0].id})" in block
+    assert text.split("\n")[older[0].line_start - 1] == older[0].body, "the line that says which rule is newer is right"
+
+
+def test_long_older_rules_leave_half_of_the_block_to_other_notes(recall):
+    rules = [f"Đơn giao tỉnh loại {i} tính phí ship nội thành theo bảng: " + "ghi rõ từng chặng, " * 18 for i in range(60)]
+    text = agent_rules.merge_bullets("", agent_rules.OWNER_RULES_HEADER, rules) + "\n\n" + SHIP
+    prep = recall.prepare("b::long", text)
+    block, _ = recall.recall(prep, "phí ship giao đơn nội thành")
+    assert "đơn trên 500.000đ miễn phí" in block
+    alone, _ = recall.recall(recall.prepare("b::alone", text.split("\n\n## ")[0]), "phí ship giao đơn nội thành")
+    assert len(alone) > ar.RECALL_MAX // 2, "with nothing else to show, the rules use the whole room"
 
 
 def test_a_new_split_reindexes_an_unchanged_memory(recall, monkeypatch):

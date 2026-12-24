@@ -94,7 +94,8 @@ def merge_bullets(text: str, header: str, items: Iterable[str],
     `key` maps a bullet's text to what makes two bullets the same (default: the whole text). With
     `refresh`, an item already there moves to the newest place and takes the new wording instead of
     being skipped, so a lesson confirmed again by a later run outlives the cap rather than being
-    pushed out by newer, unconfirmed ones.
+    pushed out by newer, unconfirmed ones. An item with bullets nested under it stays in place:
+    moving its line alone would leave them under another rule.
     """
     before, bullets, after = split_section(text, header)
 
@@ -110,7 +111,8 @@ def merge_bullets(text: str, header: str, items: Iterable[str],
         b = "- " + item
         k = same(b)
         if k in seen:
-            if not refresh:
+            nested = any(same(b0) == k and b1[:1].isspace() for b0, b1 in zip(bullets, bullets[1:]))
+            if not refresh or nested:
                 continue
             bullets = [x for x in bullets if same(x) != k]
         bullets.append(b)
