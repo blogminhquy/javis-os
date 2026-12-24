@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.792.0] - 2026-12-24
+### Thêm mới
+- **Claude Code chạy trên cloud ngay trong chat của Javis.** Nối dự án với Claude một lần, sau đó gửi và nhận câu trả lời tại chỗ, dùng gói Claude của bạn.
+- **Mỗi chat giữ một phiên Claude.** Tin sau đi vào đúng phiên cũ, Claude nhớ những gì đã làm.
+- **Thấy Claude đang làm gì.** Khung chat hiện lệnh, tệp đang mở và số phút, kèm nút xem bên Claude. Lượt dài xong thì có thông báo.
+- **Nút Dừng dùng được với Claude trên cloud.** Claude dừng sau lệnh đang chạy, phiên vẫn còn để nhắn tiếp.
+### Cải thiện
+- **Chưa nối vẫn gửi được bằng trang Claude.** Bấm gửi thì Javis hỏi nối dự án hay gửi bằng trang Claude lần này.
+
 ## [0.791.0] - 2026-12-24
 ### Thêm mới
 - **Nút cho đọc chung một bộ não.** Bấm tên bộ não ở góc trên, bấm cây bút, rồi tích **Cho cộng sự ở bộ não khác đọc**. Nơi khác chỉ đọc được, không sửa được.
