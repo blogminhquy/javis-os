@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.792.3] - 2026-12-24
+### Fixed
+- **Assistants with many rules now follow your newest ones.** When the list grew too long, only the oldest rules were loaded, so a correction you had just given could have no effect. Voice calls with an assistant are fixed too. Say an old rule again and it becomes the newest one.
+- **Older rules are easier to find again.** Each message brings along up to 12 older rules on its topic, and when two rules disagree the newer one wins.
+- **Rules needed on every turn:** put them in a section at the top of the assistant's memory whose name ends with `(always)`.
+
 ## [0.792.2] - 2026-12-24
 ### Fixed
 - **A full-access bot recognizes its owner on every message in a group.** A bot on Claude Code or Antigravity used to keep the sender label of the first message, so a person set as bot owner could still be treated as a stranger.

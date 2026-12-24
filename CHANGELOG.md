@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.792.3] - 2026-12-24
+### Sửa lỗi
+- **Trợ lý nhiều luật nay làm theo lời dặn mới nhất.** Trước đây khi danh sách luật quá dài, trợ lý chỉ được nạp những luật cũ nhất, nên lời bạn vừa sửa có thể không có tác dụng. Cuộc gọi thoại với trợ lý cũng vậy. Nhắc lại một luật cũ thì nó thành luật mới nhất.
+- **Luật cũ hơn dễ tìm lại hơn.** Mỗi tin nhắn kéo theo tối đa 12 luật cũ đúng chủ đề, và khi hai luật trái nhau thì luật mới thắng.
+- **Luật phải có trong mọi lượt:** để vào một mục đầu bộ nhớ của trợ lý, tên mục kết thúc bằng `(luôn nạp)`.
+
 ## [0.792.2] - 2026-12-24
 ### Sửa lỗi
 - **Bot Toàn quyền nhận đúng chủ ở từng tin trong nhóm.** Trước đây bot chạy Claude Code hoặc Antigravity giữ nhãn người gửi của tin đầu tiên, nên người đã đặt làm Chủ bot vẫn có thể bị coi là người lạ.
