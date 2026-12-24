@@ -229,7 +229,9 @@ Vài điều cần nhớ khi viết:
 - Plugin của gói trả phí (ví dụ Javis Business) đọc mã kích hoạt chủ máy đã nhập ở Javis Store bằng `ctx.cloud_code()`
   (từ 2026-12-22): trả mã đã lưu cho `api.javisos.com`, hoặc chuỗi rỗng khi chưa nhập hay đã xoá. Nhờ vậy gói tự kích hoạt
   mà không hỏi lại mã. Chỉ plugin đi kèm app hoặc plugin của gói đã cài mới gọi được; plugin trong brain bị từ chối
-  (`PermissionError`). Đừng ghi mã vào log, đừng đặt nó vào URL, chỉ gửi nó tới `api.javisos.com`.
+  (`PermissionError`). Đừng ghi mã vào log, đừng đặt nó vào URL, chỉ gửi nó tới `api.javisos.com`. Chủ máy đăng nhập bằng
+  email đã mua (nút "Tôi đã mua", từ 2026-12-22) thì giá trị là mã máy dạng `JM-...` thay cho key `JB-XXXX-XXXX`; gói gửi
+  nó đi y như key.
 - Một plugin lỗi **không làm sập** Javis: mọi bước nạp, mọi lần gọi tool và hook đều được bọc lại, lỗi chỉ hiện trên thẻ plugin đó.
 
 ### Bước 4: Bật plugin

@@ -14,7 +14,8 @@ few, never spread over the app.
   `DEFAULT_UPGRADE_URL` (the Store address is the owner's setting, so another store may list the pack). When the
   entry is a paid pack (`paid` in the catalog, 2026-12-22) the item carries `store: true` and "Upgrade" opens the
   pack's own Store card instead: buying there carries the install id and the return address, and the code is saved
-  where the pack is installed and updated. A pack that
+  where the pack is installed and updated. A paid pack the index does not list at all uses the core's built-in entry
+  (paid_packs.CATALOG, 2026-12-24), so its item reads `upgrade` with `store: true` too. A pack that
   is installed but whose plugin does not unlock the slot (turned off, failed to load) reads `installed`: the page
   points to the Packs page, never to buying it again.
 - "Tell me when it is out": a flag in the owner's settings (`locked_slots.notify.<slot>`). The Store update check
@@ -92,6 +93,15 @@ def _cached_packs() -> list:
         return []
 
 
+def _builtin_entry(pid: str) -> Optional[dict]:
+    try:
+        import paid_packs
+        return paid_packs.entry(pid)
+    except Exception as e:  # noqa: BLE001 - no built-in entry reads as "soon"
+        print(f"[locked slots] built-in catalog: {type(e).__name__}: {e}", file=sys.stderr)
+        return None
+
+
 def _notify_flags() -> dict:
     try:
         import config
@@ -126,6 +136,10 @@ def locked(items: Iterable[dict], packs=None) -> List[dict]:
     for slot in todo:
         meta = SLOTS[slot]
         entry = catalog_entry(packs, slot)
+        if entry is None:
+            # 2026-12-24: a paid pack the index does not list has its entry built into the core (paid_packs.CATALOG,
+            # no network): "Upgrade" then opens that card, whose Buy link goes to the shop.
+            entry = _builtin_entry(meta["pack"])
         state = "installed" if _installed(meta["pack"]) else ("upgrade" if entry else "soon")
         out.append({
             "id": ID_PREFIX + slot, "slot": slot, "group": meta["group"], "after": meta["after"],

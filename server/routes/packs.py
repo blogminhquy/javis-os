@@ -35,6 +35,8 @@ import pack_signing
 import packs
 import packs_fetch
 import packs_store
+import paid_packs
+import license_signin
 import localefmt
 import config as cfgmod
 
@@ -216,6 +218,35 @@ async def _signature_verdict(inspected: dict, url: str, from_store: bool) -> dic
     return v
 
 
+async def _paid_install_entry(inspected: dict, url: str) -> tuple:
+    """(is_paid, entry) of a downloaded pack, from the index (cache when fresh) and the built-in paid catalog."""
+    # Only a download from the Javis cloud or a built-in paid id may wait on the network; any other install reads the
+    # cached index as it is, so a free install never blocks on the Store.
+    if paid_packs.is_api_url(url) or str((inspected or {}).get("id") or "") in paid_packs.CATALOG:
+        index = (await packs_store.lay()).get("packs") or []
+    else:
+        index = packs_store._doc_cache().get("packs") or []
+    return await paid_packs.install_entry(inspected, url, index)
+
+
+async def _paid_signature_verdict(inspected: dict, url: str, entry) -> dict:
+    """pack_signing.check_paid, asked once more with a fresh index and a fresh latest.json before a refusal stands:
+    a release published after the cached answer must not be refused."""
+    d = await packs_store.lay()
+    v = pack_signing.check_paid(inspected, entry, url, d.get("packs") or [])
+    if v["state"] != pack_signing.REFUSED:
+        return v
+    d = await packs_store.lay(lam_moi=True)
+    index = d.get("packs") or []
+    paid, entry = await paid_packs.install_entry(inspected, url, index)
+    if not paid:    # the fresh index lists it as a free pack now: the free rules apply
+        return await _signature_verdict(inspected, url, False) if pack_signing.enforced() else {"state": pack_signing.OFF}
+    pid = str(inspected.get("id") or "")
+    if isinstance(entry, dict) and entry.get("catalog") == "builtin":
+        entry = paid_packs.entry(pid, await paid_packs.latest(pid, force=True))
+    return pack_signing.check_paid(inspected, entry, url, index)
+
+
 def _make_router() -> APIRouter:
     router = APIRouter()
 
@@ -358,6 +389,9 @@ def _make_router() -> APIRouter:
         if not _DEPS.co_phien(request):
             return _tu_choi()
         d = await packs_store.lay(lam_moi=bool(refresh))
+        # 2026-12-24: paid packs the public index does not list (paid_packs.CATALOG) get their card from the core, with
+        # the newest release for the saved code once there is one. An index entry with the same id wins.
+        d["packs"] = await paid_packs.merge(d.get("packs") or [], refresh=bool(refresh))
         # Dịch vụ mà APP đang cấp. Gói trong kho cấp đúng id đó thì BỎ thẻ của kho đi: `packs.py`
         # từ chối cài một connector trùng id với kho gốc (một gói ship `id: pancake-pos` kèm
         # url khác sẽ âm thầm bẻ hướng một kết nối đang đăng nhập thật), nên thẻ đó bấm cũng
@@ -465,7 +499,22 @@ def _make_router() -> APIRouter:
                  "error": localefmt.chu("Tệp tải về không khớp dấu vân tay mà kho công bố. Đã dừng.",
                                          "The downloaded file does not match the fingerprint the store published. Stopped.")},
                 status_code=400)
-        if r.get("ok") and pack_signing.enforced():
+        paid, paid_entry = (await _paid_install_entry(r, url)) if r.get("ok") else (False, None)
+        if paid:
+            # 2026-12-24: a paid pack (paid index entry, built-in catalog, or a download from the Javis cloud) must be
+            # signed by a paid-pack key, whatever enforced() says for free packs.
+            verdict = await _paid_signature_verdict(r, url, paid_entry)
+            if verdict["state"] == pack_signing.REFUSED:
+                pack_install.drop_staging(r.get("sha256"))
+                import security_log
+                ip, ua = security_log.request_meta(request)
+                security_log.record("pack_signature_refused", ip=ip, ua=ua, source="store",
+                                    detail=f"{r.get('id')} {r.get('version')}: paid {verdict.get('reason')}")
+                return JSONResponse({"ok": False, "stage": "verify", "signature": verdict,
+                                     "error": pack_signing.refusal_text(verdict.get("reason"))}, status_code=400)
+            r["signature"] = verdict
+            pack_install.note_signature(r.get("sha256"), verdict)
+        elif r.get("ok") and pack_signing.enforced():
             verdict = await _signature_verdict(r, url, bool(mong))
             if verdict["state"] == pack_signing.REFUSED:
                 pack_install.drop_staging(r.get("sha256"))
@@ -552,6 +601,80 @@ def _make_router() -> APIRouter:
                                 status_code=400)
         packs_fetch.save_cloud_code(code)
         return {"ok": True, "code_saved": bool(code)}
+
+    # ---- Sign in with the purchase email (2026-12-22, server/license_signin.py) ----
+    # Four owner-only steps (route_access.json). The page sends what the owner typed; this server checks its shape,
+    # calls api.javisos.com itself and keeps the token it gets back. Replies carry `kind`, never the token.
+    async def _signin_body(request: Request):
+        try:
+            d = await request.json()
+        except ValueError:
+            d = None
+        return d if isinstance(d, dict) else None
+
+    def _signin_reply(r: dict):
+        if r.get("ok"):
+            return r
+        status = {"throttled": 429, "network": 502}.get(r.get("kind"), 200)
+        return JSONResponse(r, status_code=status)
+
+    def _signin_bad(kind: str):
+        return JSONResponse({"ok": False, "kind": kind}, status_code=400)
+
+    @router.post("/packs/license-signin/start")
+    async def packs_license_signin_start(request: Request):
+        """Ask the Javis cloud to mail a 6-digit code to the purchase email."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        email = license_signin.normalize_email(d.get("email"))
+        if not email:
+            return _signin_bad("bad_email")
+        return _signin_reply(await license_signin.call("start", {"email": email}))
+
+    @router.post("/packs/license-signin/verify")
+    async def packs_license_signin_verify(request: Request):
+        """The email and the 6-digit code: on success the machine token is saved here and never sent back."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        email = license_signin.normalize_email(d.get("email"))
+        if not email:
+            return _signin_bad("bad_email")
+        code = license_signin.normalize_code(d.get("code"))
+        if not code:
+            return _signin_bad("bad_code")
+        return _signin_reply(await license_signin.call("verify", {"email": email, "code": code}))
+
+    @router.post("/packs/license-signin/move")
+    async def packs_license_signin_move(request: Request):
+        """Move the plan from the install it runs on to this one, after the owner said yes."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        token = license_signin.normalize_nonce(d.get("move_token"))
+        if not token:
+            return _signin_bad("bad_token")
+        return _signin_reply(await license_signin.call("move", {"move_token": token}))
+
+    @router.post("/packs/license-signin/handoff")
+    async def packs_license_signin_handoff(request: Request):
+        """The shop's way back (`#license-handoff=<nonce>`): the nonce for a token, after the owner said yes."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        d = await _signin_body(request)
+        if d is None:
+            return _signin_bad("bad_request")
+        nonce = license_signin.normalize_nonce(d.get("nonce"))
+        if not nonce:
+            return _signin_bad("bad_token")
+        return _signin_reply(await license_signin.call("handoff", {"nonce": nonce}))
 
     @router.get("/packs/{pid}/asset/{duong:path}")
     async def packs_asset(pid: str, duong: str):
