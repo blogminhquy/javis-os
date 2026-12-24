@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.792.2] - 2026-12-24
+### Fixed
+- **A full-access bot recognizes its owner on every message in a group.** A bot on Claude Code or Antigravity used to keep the sender label of the first message, so a person set as bot owner could still be treated as a stranger.
+### Improved
+- **In a group, the bot sees the name and ID of the person it is answering,** so rules written by ID in the Agent file work. Applies to Zalo, Telegram, Slack, Discord and Lark.
+
 ## [0.792.1] - 2026-12-24
 ### Fixed
 - **Coworkers with a long guide no longer stop midway on Claude Code.** Javis used to give every chat the same amount of room, so a coworker with a long guide and memory was almost full before it started, then stopped with "Autocompact is thrashing". A long guide now gets room of its own, and an ordinary chat stays as it was to save quota.
