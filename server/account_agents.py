@@ -678,6 +678,12 @@ def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
     return out
 
 
+def display_name(root, slug, who="") -> str:
+    """The name of an agent of this brain as the list shows it (`items`); its slug when it has none."""
+    path = agent_file(root, slug, who)
+    return str((_read_meta(path) if path else {}).get("name") or slug)[:80]
+
+
 def agent_file(root, slug, who="", drafts=True) -> Optional[Path]:
     """The file an agent of this brain is read from, None when none: with `who` (an account), its own draft first
     (unless `drafts` is False: a bot's partner must be in the brain); then the brain's own file; then the one a Sub

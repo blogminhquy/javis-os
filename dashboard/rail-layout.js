@@ -12,7 +12,7 @@
      unlocked by any plugin item. Never drawn for a member (memberPage).
    - applyOrder(groups, order) and orderToSave(groups, defaults): an account's own order inside each group (D7).
    - MEMBER_PAGES, memberPage(id), memberGroups(groups): what an account that is not the owner sees and may open.
-     setMemberExtra(ids): pages the server opened for it (C6 inbox).
+     setMemberExtra(ids): pages the server opened for it (its inbox, its partners).
 
    console.js draws the menu from this; the pure part is tested in node (tests/js/test_rail_layout.js). No em dash. */
 (function (root) {
@@ -137,8 +137,8 @@
   // this account (GET /ui/plugin-menu), so every "ext:" id stays. Teams is not here: the member routes of G1
   // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
   var MEMBER_PAGES = ["chat", "account"];
-  // C6: only once the server says the member holds an inbox.
-  var MEMBER_OPTIONAL = ["conversations"];
+  // Only once the server says so: C6 the member holds an inbox; "workspace" (Partners) it may use a partner or workflow.
+  var MEMBER_OPTIONAL = ["conversations", "workspace"];
   var memberExtra = [];
   function setMemberExtra(ids) {
     memberExtra = (ids || []).filter(function (x) { return MEMBER_OPTIONAL.indexOf(x) >= 0; });

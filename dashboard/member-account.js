@@ -72,7 +72,7 @@
   var secOpen = false, pwHost = null;   // the Security section, and the form kept across redraws
   var bgHost = null;                     // "My background work" (member-background.js, C7), kept across redraws
   var aiHost = null;                     // AI accounts for staff (ai-share-slot.js), kept across redraws
-  var agHost = null, botHost = null;     // partners and handed channels (member-agents.js, 2026-12-22), the same way
+  var botHost = null;     // handed channels (member-agents.js, 2026-12-22), the same way
 
   async function getJson(url, opts) {
     try {
@@ -200,11 +200,7 @@
     slot.appendChild(aiHost);
   }
   function placeAgents() {
-    var a = page.querySelector(".ma-ag"), b = page.querySelector(".ma-bots");
-    if (a && root.JavisMemberAgents) {
-      if (!agHost) { agHost = document.createElement("div"); root.JavisMemberAgents.mount(agHost); }
-      a.appendChild(agHost);
-    }
+    var b = page.querySelector(".ma-bots");
     if (b && root.JavisMemberBots) {
       if (!botHost) { botHost = document.createElement("div"); root.JavisMemberBots.mount(botHost); }
       b.appendChild(botHost);
@@ -239,7 +235,7 @@
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
       CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") +
       (root.JavisAiSlot ? '<div class="ma-ai"></div>' : "") +
-      (root.JavisMemberAgents ? '<div class="ma-ag"></div><div class="ma-bots"></div>' : "") +
+      (root.JavisMemberBots ? '<div class="ma-bots"></div>' : "") +
       (root.JavisMemberBackground ? '<div class="ma-bg"></div>' : "") + securityHtml() + dangerHtml();
     placeForm();
     placeAgents();
@@ -344,7 +340,7 @@
     ppFresh = true;
     bgHost = null;      // a new page loads the account's background work afresh
     aiHost = null;      // and its AI accounts
-    agHost = botHost = null;
+    botHost = null;
     page = document.createElement("div");
     page.className = "ma-page";
     el.innerHTML = "";

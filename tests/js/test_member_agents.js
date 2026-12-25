@@ -35,6 +35,25 @@ check("what it wrote and the owner has not approved says so", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "member-agents.js"), "utf8");
   assert.ok(src.includes('t("mag.pending")'));
 });
+check("a Partners page of its own, in the menu once the server lists something it may use", () => {
+  const L = require("../../dashboard/rail-layout.js"), src = read("console.js");
+  L.setMemberExtra([]);
+  assert.equal(L.memberPage("workspace"), false);
+  L.setMemberExtra(["workspace"]);
+  assert.deepEqual(L.memberGroups([{ id: "viec", ids: ["tasks", "workspace", "teams"] }]), [{ id: "viec", ids: ["workspace"] }]);
+  L.setMemberExtra([]);
+  assert.ok(src.includes('ask("workspace", "/me/agents?brain=*&first=1"'));
+  assert.ok(src.includes('get: () => isMember() ? ["account"] : ["congviec"]'));
+  assert.ok(src.includes('if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);'));
+  assert.ok(!read("member-account.js").includes("JavisMemberAgents"));
+});
+check("rows of more than one brain name theirs", () => {
+  const one = A.rowsOf({ agents: [{ slug: "a", brain_path: "/b/Shop", brain_name: "Shop" }] });
+  assert.deepEqual([one[0].brain, one[0].where], ["/b/Shop", ""]);
+  const two = A.rowsOf({ agents: [{ slug: "a", brain_path: "/b/Shop", brain_name: "Shop" }],
+    workflows: [{ slug: "a", brain_path: "/b/Kho", brain_name: "Kho" }] });
+  assert.deepEqual(two.map(r => [r.brain, r.where]), [["/b/Shop", "Shop"], ["/b/Kho", "Kho"]]);
+});
 check("a bot's nicks on one line", () => {
   assert.equal(A.accountsLine({ accounts: [{ id: "1", label: "@shop" }, { id: "2", label: "" }] }), "@shop, 2");
   assert.equal(A.accountsLine({}), "");
@@ -90,26 +109,38 @@ async function drawnCard() {
   const vm = require("node:vm");
   const dicts = { vi: JSON.parse(read("i18n/vi.json")), en: JSON.parse(read("i18n/en.json")) };
   let lang = "vi";
-  const listeners = {};
+  const listeners = {}, sent = [], said = [];
+  let answer = null, click = null;
   const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));
   const win = {
     t: (k, v) => fill(dicts[lang][k] || k, v),
     addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
-    fetch: async () => ({ ok: true, json: async () => ({ ok: true, brain_ui: "Shop", agents: [
-      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu" }] }) }),
+    fetch: async (url, opt) => (opt && opt.body && sent.push([url, JSON.parse(opt.body)]), answer) || ({ ok: true, status: 200, json: async () => ({ ok: true, agents: [
+      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu", brain_path: "/b/Shop" }] }) }),
   };
   win.window = win;
   const ctx = vm.createContext({ window: win, document: {}, fetch: win.fetch, console });
   vm.runInContext(read("member-agents.js"), ctx);
-  const el = { innerHTML: "", addEventListener() {}, contains: () => false };
+  win.JavisToast = (m) => said.push(m);
+  const el = { innerHTML: "", addEventListener: (n, f) => { click = f; }, contains: () => true };
   win.JavisMemberAgents.mount(el);
   await new Promise(r => setTimeout(r, 20));
   const vi = el.innerHTML;
   lang = "en";
   (listeners["javis:i18n"] || []).forEach(f => f());
-  return { vi, en: el.innerHTML };
+  const en = el.innerHTML;
+  answer = { ok: false, status: 403, json: async () => ({ ok: false, error: "Refused, and why" }) };
+  click({ target: { closest: () => ({ dataset: { achat: "1" }, disabled: false }) } });
+  await new Promise(r => setTimeout(r, 20));
+  await win.JavisMemberAgents.refresh();
+  return { vi, en, sent, said, none: el.innerHTML };
 }
-drawnCard().then(({ vi, en }) => {
+drawnCard().then(({ vi, en, sent, said, none }) => {
+  check("Chat sends the brain's folder, and a refusal says why", () => {
+    assert.equal(JSON.stringify(sent), JSON.stringify([["/me/sessions/new", { brain: "/b/Shop", agent: "cu" }]]));
+    assert.deepEqual(Array.from(said), ["Refused, and why"]);
+  });
+  check("the right taken away: the page says so instead of staying blank", () => assert.ok(none.includes("You have no partner")));
   check("the card speaks Vietnamese when vi is in use", () => {
     ["Cộng sự", "Chờ chủ duyệt", "Trò chuyện"].forEach(w => assert.ok(vi.includes(w), w));
     ["Partners", "Waiting for the owner", ">Chat<", "mag."].forEach(w => assert.ok(!vi.includes(w), w));

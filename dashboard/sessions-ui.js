@@ -2843,7 +2843,7 @@
       var laBot = rawCh.indexOf("bot:") === 0;
       var ch = (kenhLoc && rawCh === kenhLoc) ? "" : rawCh.split("@")[0];
       var chLabel = (kenhLoc && laBot) ? window.t("sess.bot_badge")
-        : (ch === "telegram" ? "TG" : (ch && ch !== "web" ? ch.slice(0, 8) : ""));
+        : (ch === "telegram" ? "TG" : (ch && ch !== "web" && ch.indexOf("member-agent:") ? ch.slice(0, 8) : ""));
       var isRun = !!(window.JavisRunning && window.JavisRunning.has(s.id));
       // KHÔNG có icon riêng cho từng hội thoại. Hàng nào cũng là một cuộc trò chuyện nên icon
       // ở đây không phân loại được gì, chỉ thêm một nút phải bấm và một hàng nút chật thêm.

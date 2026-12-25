@@ -281,15 +281,31 @@
       },
     });
   }
-  // C6: a member holding a customer inbox gets the Chatbot page.
-  async function loadMemberInbox() {
+  // The pages the server opens for a member: Chatbot (an inbox it holds, C6) and Partners (a partner or workflow it may
+  // use). A read that failed changes nothing.
+  const _memberHas = {};
+  async function loadMemberPages() {
     const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
     if (!who || !who.member || !L) return;
-    try {
-      const r = await fetch("/me/customer-inbox?limit=1", { credentials: "same-origin" }), d = r.ok && await r.json();
-      L.setMemberExtra(d && d.ok && (d.accounts || []).length ? ["conversations"] : []);
-    } catch (e) { return; }
+    const ask = async (id, url, has) => {
+      try {
+        const r = await fetch(url, { credentials: "same-origin" });
+        if (r.ok || r.status === 403) _memberHas[id] = r.ok && has(await r.json());
+      } catch (e) {}
+    };
+    await Promise.all([
+      ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
+      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
+    L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _railTick();
+  }
+  // Its rights can change while it is signed in: the menu asks again when it touches the page or comes back to it, at
+  // most every 30 seconds.
+  let _memberAsked = Date.now();
+  function memberMenuAgain() {
+    if (!isMember() || document.hidden || Date.now() - _memberAsked < 30000) return;
+    _memberAsked = Date.now();
+    loadPluginMenu(); loadMemberPages();
   }
   let _pluginMenuP = null;
   function loadPluginMenu() { return (_pluginMenuP = _loadPluginMenu()); }
@@ -301,7 +317,8 @@
     let raw = [], locked = [];
     try {
       const r = await fetch("/ui/plugin-menu", { credentials: "same-origin" });
-      const d = r.ok ? ((await r.json()) || {}) : {};
+      if (!r.ok) return;
+      const d = (await r.json()) || {};
       raw = d.items || [];
       locked = d.locked || [];
     } catch (e) { return; }
@@ -938,8 +955,9 @@
     // 2026-12-21: the Sharing page is drawn by share-page.js.
     share: ["share"],
   };
-  // C6: a member's Chatbot page is member-inbox.js.
+  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js.
   Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
+  Object.defineProperty(NHOM_TRANG, "workspace", { enumerable: true, get: () => isMember() ? ["account"] : ["congviec"] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
@@ -1065,6 +1083,7 @@
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
     if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
+    if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
@@ -6436,7 +6455,8 @@
     document.body.classList.add("has-rail");
     loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
     loadMenuOrder();    // D7: an account's own menu order (the owner keeps the app's)
-    loadMemberInbox();  // C6
+    loadMemberPages();
+    ["pointerdown", "visibilitychange"].forEach(n => document.addEventListener(n, memberMenuAgain, { passive: true }));
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("javis_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}
