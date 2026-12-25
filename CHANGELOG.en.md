@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.3] - 2026-12-25
+### Fixed
+- **Automatic customer follow-up runs again.** Since 0.791.0, a scheduled job whose script reads customer chats stopped with "unable to open database file". Such a script now reads its own brain's chats as before, with nothing to change. The chats of other brains stay closed.
+
 ## [0.795.2] - 2026-12-25
 ### Fixed
 - People allowed to use partners and workflows now have a **Partners** item in the left menu, instead of a card on the Account page.
