@@ -171,6 +171,11 @@ async def track_branch(db, rid, branch):
     """Look the branch up on GitHub, once the answer is safe. When GitHub cannot be asked now, `cloud_results.poll`
     asks again later, and the chat says so instead of claiming that nothing was pushed."""
     import cloud_results
+    import github_repos
+    try:
+        github_repos.norm_branch(branch)
+    except github_repos.RepoError:
+        return  # Not a name Javis can work with, today or later.
     for wait in (*TRACK_WAITS, None):
         try:
             await asyncio.to_thread(cloud_results.track, db, rid, branch)
@@ -183,8 +188,8 @@ async def track_branch(db, rid, branch):
     if not isinstance(problem, Conflict):  # A Conflict is GitHub's own answer: no such work there.
         try:
             await asyncio.to_thread(cloud_results.remember, db, rid, branch)
-        except (Conflict, sqlite3.Error):
-            pass
+        except Exception as exc:  # noqa: BLE001 - see above
+            logging.getLogger(__name__).info("Cloud result branch not kept (%s)", type(exc).__name__)
 
 
 def lasting(fn, *args, **fields):

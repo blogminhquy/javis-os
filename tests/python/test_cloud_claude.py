@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -399,6 +400,33 @@ class Turns(Chat):
         await asyncio.gather(*[cloud_watch.receive(self.store, REPO, dict(event)) for _ in range(3)])
         self.assertEqual(self.said(), ["one", "Done.", "Later."])
 
+    async def test_what_fails_after_an_answer_was_kept(self):
+        """A branch name Javis cannot use, GitHub that takes its time, a bell that breaks: the answer stays one answer."""
+        task = self.send("one")
+        await self.waiting()
+        await self.hook("Stop", text="Done.\nJAVIS_BRANCH: claude/sửa#1")
+        await task
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Done."))
+        self.rang.side_effect = OSError
+        for _ in range(2):
+            self.assertEqual(await self.hook("Stop", "bg", text="Later.\nJAVIS_BRANCH: claude/sửa#1"), {})
+        looking = threading.Event()
+        with patch("cloud_results.track", side_effect=lambda *_: looking.wait(5)):
+            slow = asyncio.create_task(self.hook("Stop", "bg2", text="Slow.\nJAVIS_BRANCH: claude/x"))
+            await self.until(lambda: self.said()[-1] == "Slow.")
+            self.assertEqual(await self.hook("Stop", "bg2", text="Slow.\nJAVIS_BRANCH: claude/x"), {})
+            looking.set()
+            await slow
+        self.assertEqual(self.said(), ["one", "Done.", "Later.", "Slow."])
+
+    async def test_an_old_key_speaks_for_old_sessions_only(self):
+        await self.first()
+        event = dict(session=SID, event="Stop", prompt="bg", text="Later.")
+        await cloud_watch.receive(self.store, REPO, dict(event), 1.0)
+        self.assertEqual(self.said()[-1], "Done.")
+        await cloud_watch.receive(self.store, REPO, dict(event), time.time())
+        self.assertEqual(self.said()[-1], "Later.")
+
     async def test_the_reason_can_come_late(self):
         with patch("cloud_watch.START_LIMIT", 0.05):
             await self.send("one")
@@ -531,6 +559,43 @@ class Stopping(Chat):
         self.assertEqual(self.last(), ("canceled", None))
         self.assertEqual(await self.hook("UserPromptSubmit", "p2", said="typed on claude.ai"), {})
 
+    async def test_an_old_stop_leaves_new_turns_alone(self):
+        await self.first()
+        # Claude took the stopped message into the turn it was on. The same words later are new ones.
+        await self.hook("UserPromptSubmit", "page", said="typed on claude.ai")
+        task = self.send("continue")
+        await self.waiting()
+        cloud_runner.stop(self.db.sid)
+        await self.hook("PostToolBatch", "page")
+        await task
+        with patch("cloud_watch.DROP_TIME", 0):
+            await self.hook("Stop", "p5", text="Something else.")
+        self.assertEqual(await self.hook("UserPromptSubmit", "p6", said="continue"), {})
+        # Nobody knows whether this stop worked. Another turn on the page of Claude settles it, also over a restart.
+        await self.hook("Stop", "p6", text="Went on.")
+        task = self.send("two")
+        await self.waiting()
+        await self.hook("UserPromptSubmit", "p7", said="two")
+        cloud_runner.stop(self.db.sid)
+        with patch("cloud_watch.STOP_LIMIT", 0.05):
+            await task
+        self.assertEqual(self.last(), ("unknown", "stopUnsure"))
+        await self.hook("UserPromptSubmit", "p8", said="typed on claude.ai")
+        self.assertEqual(self.last(), ("canceled", None))
+        cloud_watch._sessions.clear()
+        self.assertEqual(await self.hook("PreToolUse", "p8", tool="Bash"), {})
+
+    async def test_a_question_does_not_hide_a_stop_from_a_restart(self):
+        task = self.send("one")
+        await self.waiting()
+        cloud_runner.stop(self.db.sid)
+        await asyncio.sleep(0.05)
+        await self.hook("Notification", kind="permission_prompt")
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertEqual(cs.recover(self.store), [])
+        self.assertEqual(self.last(), ("unknown", "stopUnsure"))
+
 
 class Refused(Chat):
     async def test_a_first_message_that_did_not_arrive_leaves_the_chat_free(self):
@@ -591,18 +656,26 @@ class Link(Base):
         self.assertEqual(key, cloud_link.hook_key(self.store, REPO))
         self.assertNotEqual(key, cloud_link.hook_key(self.store, "org/other"))
         self.assertIn("JAVIS_CLOUD_KEY=" + key, cloud_link.variables(self.store, REPO, "https://j.example"))
-        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), REPO)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), (REPO, 0))
         for bad in ("", "Bearer ", "Bearer x", "Bearer jvc_x", key, "Basic " + key):
-            self.assertEqual(cloud_link.reporter(self.store, bad), "")
+            self.assertEqual(cloud_link.reporter(self.store, bad), ("", 0))
         cloud_link.forget(self.store, REPO)
-        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), "")
-        # Linking again soon gives the sessions that still work their key back. Later a new one is made.
-        self.assertEqual(cloud_link.hook_key(self.store, REPO), key)
-        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), REPO)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), ("", 0))
+        # A look at the link box brings nothing back. Linking again does, for the sessions from before.
+        token = "sk-ant-oat01-" + "k" * 40
+        new = cloud_link.hook_key(self.store, REPO)
+        self.assertNotEqual(new, key)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), ("", 0))
+        cloud_link.save(self.store, REPO, cloud_link.FIRE.format("trig_9876"), token)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + new), (REPO, 0))
+        name, limit = cloud_link.reporter(self.store, "Bearer " + key)
+        self.assertEqual((name, limit > 0), (REPO, True))
+        # The next time only the last key counts, and after a day none.
         cloud_link.forget(self.store, REPO)
         self.store._write(lambda c: c.execute("UPDATE cloud_links SET created=0"))
-        self.assertNotEqual(cloud_link.hook_key(self.store, REPO), key)
-        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), "")
+        cloud_link.save(self.store, REPO, cloud_link.FIRE.format("trig_9876"), token)
+        for old in (key, new):
+            self.assertEqual(cloud_link.reporter(self.store, "Bearer " + old), ("", 0))
 
     def test_a_task_belongs_to_one_project(self):
         address, token = cloud_link.FIRE.format("trig_9876"), "sk-ant-oat01-" + "k" * 40

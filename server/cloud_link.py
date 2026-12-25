@@ -24,7 +24,8 @@ FIRE = "https://api.anthropic.com/v1/claude_code/routines/{}/fire"
 HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "experimental-cc-routine-2026-04-01"}
 KEY = "key:"  # In front of a repository name: the row with the key its hooks sign in with.
 OLD = "old:"  # The same row after the project was unlinked. It lets nobody in.
-KEEP = 24 * 3600  # Linking again within this time takes the old key back, so that running sessions can go on.
+PAST = "past:"  # And after the project was linked again: only for the sessions that were started with that key.
+KEEP = 24 * 3600  # Linking again within this time counts as the same link, so that older chats can go on.
 
 # The saved prompt of the task. Text sent to a trigger arrives marked as untrusted data, so the task has to say that
 # this text is the request.
@@ -62,7 +63,17 @@ def save(store, repo, address, token):
     if store._read("SELECT 1 FROM cloud_links WHERE trigger=? AND id<>?", (task[1], repo.lower())):
         raise Conflict("linkTaken")
     row = (repo.lower(), task[1], secrets_store.encrypt(key[0]), time.time())
-    store._write(lambda c: c.execute("INSERT OR REPLACE INTO cloud_links VALUES(?,?,?,?)", row))
+
+    def write(c):
+        c.execute("INSERT OR REPLACE INTO cloud_links VALUES(?,?,?,?)", row)
+        c.execute("UPDATE OR REPLACE cloud_links SET id=? WHERE id=? AND created>?",
+                  (PAST + row[0], OLD + row[0], time.time() - KEEP))
+    store._write(write)
+
+
+def renewed(store, repo, since):
+    """Was the project linked after this time? Then what Claude said about the link before is no longer true."""
+    return bool(repo and store._read("SELECT 1 FROM cloud_links WHERE id=? AND created>?", (repo.lower(), since)))
 
 
 def forget(store, repo):
@@ -70,7 +81,7 @@ def forget(store, repo):
     name = repo.lower()
 
     def save(c):
-        c.execute("DELETE FROM cloud_links WHERE id IN (?,?)", (name, OLD + name))
+        c.execute("DELETE FROM cloud_links WHERE id IN (?,?,?)", (name, OLD + name, PAST + name))
         c.execute("UPDATE cloud_links SET id=?,created=? WHERE id=?", (OLD + name, time.time(), KEY + name))
     store._write(save)
 
@@ -87,9 +98,6 @@ def hook_key(store, repo):
         return secrets_store.decrypt(rows[0]["token"]) if rows else ""
 
     if not read():
-        store._write(lambda c: c.execute("UPDATE cloud_links SET id=? WHERE id=? AND created>?",
-                                         (KEY + repo.lower(), OLD + repo.lower(), time.time() - KEEP)))
-    if not read():
         key = "jvc_" + secrets.token_urlsafe(32)
         row = (KEY + repo.lower(), _digest(key), secrets_store.encrypt(key), time.time())
         # A key that can no longer be read (the machine's secret file changed) is replaced as well.
@@ -98,12 +106,16 @@ def hook_key(store, repo):
 
 
 def reporter(store, header):
-    """The project whose key this header carries, "" when it carries none."""
+    """(project, limit) of the key this header carries, ("", 0) when it carries none. With a limit the key only speaks
+    for sessions that were started before that time."""
     scheme, _, given = (header or "").partition(" ")
     if scheme.lower() != "bearer" or not given.strip().startswith("jvc_"):
-        return ""
-    rows = store._read("SELECT id FROM cloud_links WHERE trigger=?", (_digest(given.strip()),))
-    return rows[0]["id"].removeprefix(KEY) if rows and rows[0]["id"].startswith(KEY) else ""
+        return "", 0
+    rows = store._read("SELECT id,created FROM cloud_links WHERE trigger=?", (_digest(given.strip()),))
+    kind, _, name = rows[0]["id"].partition(":") if rows else ("", "", "")
+    if kind + ":" == KEY:
+        return name, 0
+    return (name, rows[0]["created"]) if kind + ":" == PAST else ("", 0)
 
 
 def variables(store, repo, base):

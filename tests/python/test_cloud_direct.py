@@ -17,6 +17,7 @@ import cloud_process
 import cloud_runner
 import cloud_store as cs
 import github_api
+import secret_redact
 import sessions
 
 REPO, SHA = "org/app", "a" * 40
@@ -646,6 +647,23 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         cloud_runner.dispatch(self.db, b, b["revision"], "four", "four", self.sent)
         await asyncio.gather(*cloud_runner._tasks)
         self.assertEqual((self.db.recent()["status"], self.chat()[-1]), ("completed", "a3"))
+
+    async def test_a_first_turn_whose_end_could_not_be_written_frees_the_chat(self):
+        b = self.db.select(self.pick, 0)
+        self.db.accept(b, b["revision"], "one", prompt="one")
+        with self.assertRaisesRegex(cs.Conflict, "stale"):  # The page reads the chat again and offers to send.
+            cloud_runner.dispatch(self.db, b, b["revision"], "two", "two", self.sent)
+        self.assertIsNone(self.db.get()["locked_at"])
+        self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("failed", "notStarted"))
+
+    def test_what_counts_as_a_secret(self):
+        for text in ('DB_PASSWORD="P@ss!w0rd"', "password=abc", "password: hunter2", "API_TOKEN: 9f8e7d6c5b4a",
+                     "token=self.token\npassword=hunter", "postgres://u:$ecretPw9@h/db", "glpat-abcdefghijklmnopqrst"):
+            self.assertTrue(secret_redact.carries_secret(text), text)
+        for text in ("Sửa lỗi hết hạn token: tự đăng nhập lại", "sao token == null", "password: string",
+                     "token = getToken()", "dùng process.env.API_KEY", "MAX_TOKEN=100000", "postgres://u:${PW}@h/db"):
+            self.assertFalse(secret_redact.carries_secret(text), text)
+        self.assertEqual(secret_redact.redact_answer('DB_PASSWORD="P@ss!w0rd"'), 'DB_PASSWORD="[redacted]"')
 
     def test_plain_reasons(self):
         for text, code in (("Sign in with ChatGPT and reopen Codex to use Cloud.", "login"),

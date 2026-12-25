@@ -526,7 +526,11 @@
         const done = node("p", "", "ex-ok");
         done.innerHTML = icon("circle-check"); done.append(node("span", t("linkDone")));
         body.append(done);
-        if (info.old) fileButton(body, body, again);
+        if (info.old) {
+          const reply = node("div", "", "ex-why");
+          fileButton(body, reply, again);
+          body.append(reply);
+        }
         stepButton(body, "list-checks", "linkTaskOpen", () => openTab(TASKS));
         stepButton(body, "refresh-cw", "linkAgain", () => draw(true));
         const why = node("div", "", "ex-why");
@@ -646,9 +650,9 @@
     let text = "";
     try { text = sessionStorage.getItem(WAITING + sid()) || ""; } catch (_) {}
     const input = $("chatInput");
-    if (!text || !input || input.value) return;
+    if (!text || !input) return;
     storeWaiting(sid(), "");
-    input.value = text; input.dispatchEvent(new Event("input", {bubbles: true}));
+    input.value = text + (input.value ? "\n" + input.value : ""); input.dispatchEvent(new Event("input", {bubbles: true}));
   }
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
   function restoreWaiting() {
@@ -659,6 +663,8 @@
   }
   function enqueue(text, refusal, callback) {
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
+    // Refused now, while the text is still in the box, and not when its turn comes.
+    if (carriesSecret(text)) refusal = "sensitive";
     if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
     status = "";  // The refusal note belongs to the earlier message.
@@ -680,12 +686,16 @@
     render();
     entry.callback(entry.text, ok);
   }
-  // The same idea as secret_redact.carries_secret on the server, which has the last word: a value next to a secret's
+  // The plain cases of secret_redact.carries_secret on the server, which has the last word: a value next to a secret's
   // name, or a known key format. "token: how do I renew it" is only a sentence.
   function carriesSecret(text) {
     if (/\b(?:sk-|ghp_|gho_|github_pat_|glpat-|xai-|gsk_|[sr]k_(?:live|test)_)[a-z0-9_-]{10,}/i.test(text)) return true;
-    const found = /\w*(?:token|secret|password|passwd|api_?key|cookie|authorization)=(?![=\s])([^\s"'`$<>{}()[\];,]+)(?![\w.([])/i.exec(text);
-    return !!found && !/^[a-z_]\w*(?:\.[a-z_]\w*)+$/i.test(found[1]);
+    const near = /(token|secret|password|passwd|api_?key|access_?key|private_?key|cookie|authorization)["']?(\s*[:=]\s*)(["'`]?)([^\s"'`=<>{}()[\];,][^\s"'`<>{}()[\];,]*)(?=([([]?))/gi;
+    for (const [, name, sign, quote, value, call] of text.matchAll(near)) {
+      if (call || /^(?:\$\w+|[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+)$/i.test(value) || /^\d+$/.test(value) && !/^(?:pass|secret)/i.test(name)) continue;
+      if (sign === "=" || quote && sign.includes("=") || value.length > 5 && /[\d!@#$%^&*?+~]/.test(value)) return true;
+    }
+    return false;
   }
   function beforeSend(refusal, running, text) {
     if (editing || (loading && enabled && (active() || project()))) return false;
@@ -701,8 +711,11 @@
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
         (where() === "cloud" ? cap.reason : !cap.local))) {
       // A check that failed is made again, not only waited for.
-      if (!cap.account_ref) check().then(() => { if (active() && cap.account_ref && !status && !blocked()) show("back"); });
-      else render();
+      const lost = retry > 0, k = key();
+      if (cap.account_ref) render();
+      else check().then(() => {
+        if (lost && k === key() && active() && cap.account_ref && !reason()) show("back");
+      });
       if (blocked()) dialog();
       return false;
     }
@@ -734,6 +747,7 @@
   function release(id, code, completed = false) {
     if (id !== sid()) return;
     pending = false;
+    if (status === "sending") status = "";
     return refresh(true, completed ? id : "").then(() => { if (code && id === sid()) show(code); });
   }
   function guard() {

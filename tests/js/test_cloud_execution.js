@@ -152,6 +152,9 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   buttons.find(b => b.textContent === "execution.waitingEdit").onclick();
   assert.equal(box.value, "fix the footer too");
   box.value = "";
+  // A secret is refused while it is still in the box, not once its turn comes.
+  assert.ok(queue("set password=hunter22"));
+  assert.equal(note.textContent, "execution.sensitive");
   const before = delivered.length;
   assert.ok(queue("one") && queue("two"));
   state.run = {run_id:"Q", status:"completed", last_seq:2};
@@ -177,8 +180,20 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.equal(note.textContent, "execution.sending");
   ui.stopped();
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(note.textContent, "");
   assert.ok(ui.beforeSend("", false, "hi"));
   await ui.release("s");
+
+  // The page is loaded again while a message waits and the owner already types: both texts are kept.
+  const kept = new Map([["javis.execution.waiting.s", "one"]]);
+  sandbox.sessionStorage = {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)};
+  box.value = "two";
+  await ui.reconnect();
+  await ui.reconnect();
+  assert.equal(box.value, "one\ntwo");
+  assert.equal(kept.size, 0);
+  box.value = "";
+  delete sandbox.sessionStorage;
 
   // A page that comes back gets the steps it missed, once.
   const steps = [];
@@ -389,6 +404,8 @@ async function places() {
   // Names of secrets in a sentence or in code are no secret.
   for (const [words, sent] of [["Sửa lỗi hết hạn token: tự đăng nhập lại", true], ["sao token == null", true],
     ["đổi token=getToken() nhé", true], ["cookie=req.cookies.sid", true], ["password=hunter2", false],
+    ['DB_PASSWORD="P@ss!w0rd"', false], ["password: hunter2", false], ["const token = await login2()", true],
+    ["token=self.token\npassword=hunter", false], ["MAX_TOKEN=100000", true],
     ["dùng glpat-abcdefghijklmnop", false]]) {
     page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
     await page.ui.choose("org/app", "main");

@@ -35,9 +35,8 @@ _JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_=-]{4,}){0,2}")
 _TELEGRAM_BOT_RE = re.compile(r"(bot)?(\d{8,}):([-A-Za-z0-9_]{30,})")
 _AUTH_HEADER_RE = re.compile(r"(authorization\s*:\s*)([A-Za-z][\w.+-]*\s+)?(\S+)", re.IGNORECASE)
 _DB_CONN_RE = re.compile(
-    r"((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:\s]+:)([^@\s${<][^@\s]*)(@)",
-    re.IGNORECASE,
-)
+    r"((?i:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:/@\s]{0,200}:)"
+    r"(?!\$\{\w+\}@|\{\w+\}@|\$[A-Z_][A-Z0-9_]*@|<[^<>@\s]*>@)([^@\s]{1,500})(@)")  # ${DB_PASS} is a place, no password
 
 def _mask_secret(token: str) -> str:
     """head6...tail4 nếu đủ dài, ngược lại '***' để không leak token ngắn."""
@@ -85,12 +84,14 @@ def _known(text: str) -> str:
 _NAME = r"(?:token|secret|password|passwd|api_?key|access_?key|secret_?key|private_?key|cookie|authorization)"
 _ENV_VALUE_RE = re.compile(
     r"\b((?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASS|API_?KEY|ACCESS_KEY|SECRET_KEY|PRIVATE_KEY|COOKIE|"
-    r"AUTHORIZATION)=)([^\s\"'`$<>{}()\[\];,]{6,})")
+    r"AUTHORIZATION)=[\"']?)([^\s\"'`$<>{}()\[\];,]{6,})")
 _QUOTED_VALUE_RE = re.compile(_NAME + r"[\"']?\s*[:=]\s*([\"'`])([A-Za-z0-9_+/=.~-]{12,})\1", re.IGNORECASE)
 _BARE_VALUE_RE = re.compile(_NAME + r"[\"']?\s*[:=]\s*()([A-Za-z0-9_+/=~-]{16,})(?![\w.(\[])", re.IGNORECASE)
 _BEARER_RE = re.compile(r"\b(?:bearer|basic)\s+()([A-Za-z0-9._~+/=-]{16,})", re.IGNORECASE)
 _CODE_PATH_RE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+")  # process.env.S3
-_ASSIGNED_RE = re.compile(r"\b\w*" + _NAME + r"=(?![=\s])[^\s\"'`$<>{}()\[\];,]+(?![\w.(\[])", re.IGNORECASE)
+_ASSIGNED_RE = re.compile(
+    r"(" + _NAME + r")[\"']?(\s*[:=]\s*)([\"'`]?)([^\s\"'`=<>{}()\[\];,][^\s\"'`<>{}()\[\];,]*)(?=([(\[]?))", re.IGNORECASE)
+_PLACE_RE = re.compile(r"\$\w+|" + _CODE_PATH_RE.pattern)
 REDACTED = "[redacted]"
 
 
@@ -109,9 +110,16 @@ def redact_values(text: str) -> str:
 
 
 def carries_secret(text: str) -> bool:
-    """Before a message goes to an outside service. Stricter than an answer: `password=abc` is enough."""
-    found = _ASSIGNED_RE.search(text)
-    return bool(found and not _CODE_PATH_RE.search(found.group(0).partition("=")[2])) or redact_answer(text) != text
+    """Before a message goes to an outside service. Stricter than for an answer: `password=abc` and `password: hunter2`
+    are enough. A sentence like "the token: how to renew it" and code like `token = login()` are not."""
+    for m in _ASSIGNED_RE.finditer(text):
+        name, sign, quote, value, call = m.groups()
+        if call or _PLACE_RE.fullmatch(value) or value.isdigit() and not name.lower().startswith(("pass", "secret")):
+            continue
+        if sign == "=" or quote and "=" in sign or len(value) > 5 and not value.isalpha() and re.search(
+                r"[\d!@#$%^&*?+~]", value):
+            return True
+    return redact_answer(text) != text
 
 
 def redact_answer(text: str) -> str:

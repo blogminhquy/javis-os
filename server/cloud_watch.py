@@ -22,6 +22,7 @@ BODY_LIMIT = 256 * 1024
 # Seconds without a word from the session. A machine starts in a minute or two, a single command may take ten.
 START_LIMIT, QUIET_LIMIT, STOP_LIMIT = 600, 1800, 660
 ASK_LIMIT = 6 * 3600  # while a question of Claude waits for the owner on claude.ai
+DROP_TIME = 120  # after the end of a turn, for a stopped message that waited behind it
 SETTLE = 45  # how long another prompt may take to follow the one that was already running
 TICK = 5
 PROBLEMS = {"rate_limit": "quota", "billing_error": "quota", "authentication_failed": "login",
@@ -38,7 +39,7 @@ class Session:
         self.halted = {}  # prompts stopped from Javis
         self.watch = None
         self.halt = False  # Javis gave up waiting for a stop, which still holds for the turn that goes on
-        self.dropped = {}  # messages that were stopped before Claude came to them
+        self.dropped = {}  # messages that were stopped before Claude came to them -> until when that holds, 0: open
         self.lock = asyncio.Lock()  # one answer nobody waits for at a time, so one sent twice is kept once
 
 
@@ -64,6 +65,13 @@ def _keep(known, key, value):
     known[key] = value
     while len(known) > 50:
         del known[next(iter(known))]
+
+
+def _unwanted(session, text):
+    """Was this message stopped while it waited? Claude reads what waits right after the turn it is on, so some time
+    after the end of a turn the entry is void: the message was taken into that turn, and the same words are new ones."""
+    until = session.dropped.pop(text, None)
+    return until is not None and (not until or time.monotonic() < until)
 
 
 def _plain(text):
@@ -98,10 +106,14 @@ class Watch:
     def give_up(self):
         """Stop was pressed and the turn is over here, but Claude may still have the message in its queue."""
         if self.stop.asked.is_set() and self.text and not self.alone and not self.mine:
-            _keep(self.session.dropped, self.text, True)
+            _keep(self.session.dropped, self.text, 0)
 
     async def follow(self, emit, begun, ask):
         """(status, error, detail, answer) of the turn."""
+        async def running(**more):
+            # A restart of Javis reads the last status, so a Stop that is not done yet has to stand in it.
+            await emit("status", {"status": "running", "stopping": self.stop.asked.is_set(), **more}, status="running")
+
         since, heard, asked, asking = 0.0, time.monotonic(), None, False
         while True:
             try:
@@ -133,18 +145,18 @@ class Watch:
                     await self.extra(held[3])  # The turn before ours had an answer of its own.
             if not begun and event["event"] not in ENDINGS:
                 begun = True
-                await emit("status", {"status": "running"}, status="running")
+                await running()
             over = await self.take(event, emit)
             question = event["event"] == "Notification" and event["kind"] == "permission_prompt"
             if question and not asking and not event["agent"]:
                 # Only the page of Claude can answer it. The turn goes on there afterwards, so Javis keeps listening.
                 asking = True
-                await emit("status", {"status": "running", "asking": True}, status="running")
+                await running(asking=True)
                 await ask()
             elif asking and not question and not event["agent"]:
                 asking = False
                 if not over:
-                    await emit("status", {"status": "running"}, status="running")
+                    await running()
             if over and ours:
                 return over
             if over:
@@ -202,9 +214,12 @@ def _halt(name):
     return reply
 
 
-async def receive(store, repo, data):
-    """Take one call and answer it. Sessions Javis did not start get an empty answer, which changes nothing there."""
+async def receive(store, repo, data, limit=0):
+    """Take one call and answer it. Sessions Javis did not start get an empty answer, which changes nothing there.
+    `limit`: the key of the call only counts for sessions from before that time (cloud_link.reporter)."""
     event = _event(data)
+    if limit and not await asyncio.to_thread(_run, store, repo, event["session"], limit):
+        return {}
     name, prompt, main = event["event"], event["prompt"], not event["agent"]
     known = _sessions.get(_key(event["session"]))
     if known and known.repo != repo:
@@ -217,23 +232,26 @@ async def receive(store, repo, data):
         # Stop was pressed and Javis started again before Claude heard of it.
         session.halt = True
         asked = await asyncio.to_thread(store.get_messages, run["sid"])
-        _keep(session.dropped, _plain(([m["content"] for m in asked if m["role"] == "user"] or [""])[-1])[:200], True)
+        _keep(session.dropped, _plain(([m["content"] for m in asked if m["role"] == "user"] or [""])[-1])[:200], 0)
     can_halt = name in ("UserPromptSubmit", "PreToolUse", "PostToolBatch")
     if prompt and prompt in session.halted:
         return _halt(name) if can_halt else {}  # A call that was on its way when the turn ended.
     if main and name == "UserPromptSubmit":
         said = _plain(event["said"])[:200]
-        if said and session.dropped.pop(said, None):
+        if said and _unwanted(session, said):
             _keep(session.halted, prompt, True)
             await _stopped(store, repo, session, event)
             return _halt(name)
-        if not session.watch:
+        if not session.watch and session.halt:
             session.halt = False  # Another turn begins, so the one that was to stop is over.
+            await _stopped(store, repo, session, event)
     end = main and name in ENDINGS and (name, event["text"])
     if end and prompt and session.heard.get(prompt) == end:
         return {}  # Sent again, because our reply got lost.
     if end:
         session.halt = False
+        for text in [t for t, until in session.dropped.items() if not until]:
+            session.dropped[text] = time.monotonic() + DROP_TIME
     watch = session.watch
     event["halted"] = can_halt and (watch.stop.asked.is_set() if watch else session.halt)
     if event["halted"] and main:
@@ -246,8 +264,10 @@ async def receive(store, repo, data):
     elif end:
         async with session.lock:
             if not prompt or session.heard.get(prompt) != end:
-                await _late(store, repo, event, first=not session.heard)
-                _keep(session.heard, prompt, end)  # After it was kept: a failure lets the session send it again.
+                def kept():
+                    _keep(session.heard, prompt, end)
+                await _late(store, repo, event, not session.heard, kept)
+                kept()  # Only now or once it was stored: a failure before that lets the session send it again.
     if event["halted"]:
         if not watch:
             await _stopped(store, repo, session, event)
@@ -260,12 +280,12 @@ async def receive(store, repo, data):
     return {}
 
 
-def _run(store, repo, remote):
+def _run(store, repo, remote, before=float("inf")):
     key = _key(remote)
     rows = store._read("SELECT r.*,b.brain FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) WHERE "
                        "r.remote_id IN (?,?) AND b.provider='anthropic-cli' AND b.env_ref='direct' "
-                       "AND lower(b.full_name)=? ORDER BY r.created_at DESC LIMIT 1",
-                       ("session_" + key, "cse_" + key, repo)) if key else ()
+                       "AND lower(b.full_name)=? AND r.created_at<? ORDER BY r.created_at DESC LIMIT 1",
+                       ("session_" + key, "cse_" + key, repo, before)) if key else ()
     return dict(rows[0]) if rows else None
 
 
@@ -280,7 +300,7 @@ async def _stopped(store, repo, session, event):
             logging.getLogger(__name__).info("Late stop of Claude not kept (%s)", exc)
 
 
-async def _late(store, repo, event, first=False):
+async def _late(store, repo, event, first, kept):
     """An answer nobody waited for: Javis had given up, work in the background came back, or the owner typed on the page
     of Claude. `first`: the first one this process hears of the session, so it can be one that was kept before a
     restart of Javis and is sent again because our reply was lost."""
@@ -293,7 +313,7 @@ async def _late(store, repo, event, first=False):
             said = await asyncio.to_thread(store.get_messages, run["sid"]) if first else ()
             if said and (said[-1]["role"], said[-1]["content"]) == ("assistant", split_branch(text)[1]):
                 return
-            await extra_answer(store, run, text, publish)
+            await extra_answer(store, run, text, publish, kept=kept)
         elif run and status != "unknown" and run["status"] in ("needs_input", "unknown"):
             await settle(store, run, status, error, detail, publish)
     except Conflict as exc:

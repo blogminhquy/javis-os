@@ -21346,7 +21346,11 @@ async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: 
     if status in ("canceled", "queued"):
         return
     text, label = answer, localefmt.chu("Có thêm câu trả lời từ cloud", "One more answer from the cloud") if extra else ""
-    if not text:
+    if status == "needs_input":
+        text = localefmt.chu("Lượt trên cloud đang chờ bạn cho phép hoặc trả lời một bước. Mở chat để xem.",
+                             "The cloud turn waits for your permission or answer. Open the chat to see it.")
+        label = localefmt.chu("Cloud đang chờ bạn", "The cloud waits for you")
+    elif not text:
         text = localefmt.chu("Lượt trên cloud dừng khi chưa có câu trả lời. Mở chat để xem lý do.",
                              "The cloud turn ended without an answer. Open the chat to see why.")
         label = localefmt.chu("Lượt trên cloud chưa xong", "Cloud turn not finished")
