@@ -1226,3 +1226,12 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
    token OIDC như workflow image nhưng chỉ được ghi các khoá dự phòng. File nén theo tag ghi một lần rồi không bao giờ
    thay, vì npm nhớ byte của bản đã cài. Muốn chạy tay từ máy cloud:
    `JAVIS_PUSH_TOKEN_FILE=<file khoá> python tools/mirror/sync_r2.py` (thêm `--dry-run` để chỉ xem).
+9. Kho image tự dọn (từ 2026-12-25). Bước cuối của **Publish image** gọi `tools/image/cleanup.py --keep 10`: `git.javisos.com` giữ
+   10 số bản cao nhất cùng `latest`, bản cũ hơn bị gỡ. Bản cũ vẫn còn đủ ở `ghcr.io/blogminhquy/javis-os`.
+   - Luật xoá nằm ở `tools/image/registry_cleanup.mjs`, chạy trong Worker `javisos-registry` (phần còn lại của Worker đó chỉ có
+     trên Cloudflare). Sửa file này xong phải triển khai lại Worker kèm nó thì luật mới mới có hiệu lực. Worker chưa có phần
+     dọn thì bước này chỉ ghi một dòng rồi bỏ qua.
+   - Một file chỉ bị xoá khi không còn manifest nào của BẤT KỲ kho image nào nhắc tới nó, và nó đã đủ một ngày tuổi: lúc đang đẩy
+     bản mới, file lên trước, manifest và tag lên sau, nên file vừa lên trông như không ai dùng.
+   - Dọn lỗi không làm đỏ lượt phát hành; bản sau dọn tiếp phần còn sót.
+   - Xem trước từ máy cloud: `JAVIS_PUSH_TOKEN_FILE=<file khoá> python tools/image/cleanup.py --keep 10 --dry-run`.
