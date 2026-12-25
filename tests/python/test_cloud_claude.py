@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import cloud_codex
 import cloud_link
 import cloud_policy
 import cloud_runner
@@ -76,6 +77,7 @@ class Chat(Base):
             patch("cloud_link.check_branch"),
             patch("cloud_watch.TICK", 0.02),
             patch("cloud_watch.SETTLE", 0.15),
+            patch("cloud_process.TRACK_WAITS", ()),
             patch("cloud_runner.turn_over", self.rang),
             patch("cloud_watch.publish", publish),
         ):
@@ -105,6 +107,12 @@ class Chat(Base):
         out = await cloud_watch.receive(self.store, REPO, dict(session=session, event=event, prompt=prompt, **more))
         await asyncio.sleep(0.01)
         return out
+
+    async def first(self, text="one"):
+        task = self.send(text)
+        await self.waiting()
+        await self.hook("Stop", prompt=f"first {text}", text="Done.")
+        await task
 
     async def until(self, check):
         for _ in range(300):
@@ -189,12 +197,6 @@ class Turns(Chat):
         self.assertEqual(self.said()[-1], "Done.")
         self.assertIn(("tool_call", "/a/b.py"), self.steps())
 
-    async def first(self):
-        task = self.send("one")
-        await self.waiting()
-        await self.hook("Stop", text="Done.")
-        await task
-
     async def test_another_turn_ends_before_ours(self):
         """The owner typed on the page of Claude, or work in the background came back."""
         await self.first()
@@ -235,8 +237,7 @@ class Turns(Chat):
         cases = [(dict(event="StopFailure", error="rate_limit"), ("failed", "quota")),
                  (dict(event="StopFailure", error="authentication_failed"), ("failed", "login")),
                  (dict(event="StopFailure", error="server_error", detail="529 busy"), ("failed", "failed")),
-                 (dict(event="Interrupt"), ("canceled", None)),
-                 (dict(event="Notification", kind="permission_prompt"), ("needs_input", None))]
+                 (dict(event="Interrupt"), ("canceled", None))]
         for i, (event, end) in enumerate(cases):
             with self.subTest(event=event):
                 task = self.send(f"m{i}")
@@ -340,13 +341,70 @@ class Turns(Chat):
         await self.hook("Stop", "bg", text="Later.")
         self.assertEqual(self.said()[-1], "Later.")
 
+    def status(self):
+        return [f["event"]["payload"] for f in self.frames if f["type"] == "execution"
+                and f["event"]["type"] == "status"][-1]
+
     async def test_a_permission_refused_on_the_page_of_claude(self):
         task = self.send("one")
         await self.waiting()
         await self.hook("Notification", kind="permission_prompt")
+        self.assertTrue(self.status()["asking"])
+        self.assertEqual(self.rang.await_args.args[4], "needs_input")
+        await self.hook("Interrupt")
         await task
+        self.assertEqual(self.last(), ("canceled", None))
+
+    async def test_the_turn_goes_on_after_a_permission(self):
+        task = self.send("one")
+        await self.waiting()
+        await self.hook("Notification", kind="permission_prompt")
+        await self.hook("PostToolBatch")
+        self.assertNotIn("asking", self.status())
+        await self.hook("Stop", text="Done.")
+        await task
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "Done."]))
+        self.assertNotEqual(*[c.args[2] for c in self.rang.await_args_list])  # Two notices, not one and a repeat.
+
+    async def test_a_question_nobody_answers(self):
+        task = self.send("one")
+        await self.waiting()
+        with patch("cloud_watch.ASK_LIMIT", 0.05), patch("cloud_watch.QUIET_LIMIT", 0.01):
+            await self.hook("Notification", kind="permission_prompt")
+            await task
+        self.assertEqual(self.last(), ("needs_input", None))
         await self.hook("Interrupt")
         self.assertEqual(self.last(), ("canceled", None))
+
+    async def test_an_answer_is_kept_before_its_branch_is_looked_up(self):
+        looking = threading.Event()
+        task = self.send("one")
+        await self.waiting()
+        with patch("cloud_results.track", side_effect=lambda *_: looking.wait(5)):
+            await self.hook("Stop", text="Done.\nJAVIS_BRANCH: claude/x")
+            await self.until(lambda: self.said()[-1] == "Done.")
+            task.cancel()
+            looking.set()
+            await asyncio.gather(task, return_exceptions=True)
+        cloud_watch._sessions.clear()
+        await cloud_runner.resume(self.store, self.publish)
+        self.assertEqual((self.last(), cloud_runner.running(self.db.sid)), (("completed", None), False))
+        # Our reply got lost with the restart, so the session sends the answer once more.
+        await self.hook("Stop", text="Done.\nJAVIS_BRANCH: claude/x")
+        self.assertEqual(self.said(), ["one", "Done."])
+
+    async def test_an_answer_sent_twice_at_the_same_time(self):
+        await self.first()
+        event = dict(session=SID, event="Stop", prompt="bg", text="Later.")
+        await asyncio.gather(*[cloud_watch.receive(self.store, REPO, dict(event)) for _ in range(3)])
+        self.assertEqual(self.said(), ["one", "Done.", "Later."])
+
+    async def test_the_reason_can_come_late(self):
+        with patch("cloud_watch.START_LIMIT", 0.05):
+            await self.send("one")
+        await self.hook("StopFailure", error="rate_limit", detail="You've hit your session limit · resets 7pm (UTC)")
+        self.assertEqual(self.last(), ("failed", "quota"))
+        self.assertRegex(self.status()["detail"], r"\d\d:00 ")
 
     async def test_restart_while_the_session_was_being_opened(self):
         b = self.db.select(self.pick, 0)
@@ -422,6 +480,58 @@ class Stopping(Chat):
         self.assertIsNone(self.db.get()["locked_at"])
 
 
+    async def test_stop_before_a_later_message_left(self):
+        await self.first()
+        pressed, cli = threading.Event(), str(self.home / "claude")
+        with patch("cloud_policy.verified", side_effect=lambda *a, **k: (
+                pressed.wait(5), (cli, "", cloud_policy.DIRECT, "me"))[1]):
+            task = self.send("two")
+            await self.until(lambda: cloud_runner.stop(self.db.sid))
+            pressed.set()
+            await task
+        self.assertEqual((self.last(), self.queued()), (("canceled", None), []))
+
+    async def test_stop_reaches_the_message_that_waits_behind_another_turn(self):
+        for late in (False, True):
+            with self.subTest(late=late):
+                cloud_watch._sessions.clear()
+                await self.first(f"start {late}")
+                await self.hook("UserPromptSubmit", "page", said="typed on claude.ai")
+                task = self.send(f"two {late}")
+                await self.waiting()
+                cloud_runner.stop(self.db.sid)
+                self.assertFalse((await self.hook("PostToolBatch", "page"))["continue"])
+                if late:
+                    await task
+                self.assertFalse((await self.hook("UserPromptSubmit", f"p{late}", said=f"two {late}"))["continue"])
+                await task
+                self.assertEqual(self.last(), ("canceled", None))
+                self.assertFalse((await self.hook("PreToolUse", f"p{late}", tool="Bash"))["continue"])
+                # The same words sent again are a new message.
+                self.assertEqual(self.store.get_messages(self.db.sid)[-1]["content"], f"two {late}")
+        again = self.send("two True ")
+        await self.waiting()
+        self.assertEqual(await self.hook("UserPromptSubmit", "again", said="two True"), {})
+        await self.hook("Stop", "again", text="Now.")
+        await again
+        self.assertEqual(self.said()[-1], "Now.")
+
+    async def test_stop_survives_a_restart(self):
+        task = self.send("one")
+        await self.waiting()
+        await self.hook("UserPromptSubmit", said="one")
+        cloud_runner.stop(self.db.sid)
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        cloud_watch._sessions.clear()
+        await cloud_runner.resume(self.store, self.publish)
+        self.assertEqual(self.last(), ("unknown", "stopUnsure"))
+        self.assertFalse((await self.hook("PreToolUse", tool="Bash"))["continue"])
+        self.assertEqual(self.last(), ("canceled", None))
+        self.assertEqual(await self.hook("UserPromptSubmit", "p2", said="typed on claude.ai"), {})
+
+
 class Refused(Chat):
     async def test_a_first_message_that_did_not_arrive_leaves_the_chat_free(self):
         for status, code in ((401, "linkToken"), (404, "linkGone"), (429, "quota"), (500, "claudeUnsure"),
@@ -486,6 +596,27 @@ class Link(Base):
             self.assertEqual(cloud_link.reporter(self.store, bad), "")
         cloud_link.forget(self.store, REPO)
         self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), "")
+        # Linking again soon gives the sessions that still work their key back. Later a new one is made.
+        self.assertEqual(cloud_link.hook_key(self.store, REPO), key)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), REPO)
+        cloud_link.forget(self.store, REPO)
+        self.store._write(lambda c: c.execute("UPDATE cloud_links SET created=0"))
+        self.assertNotEqual(cloud_link.hook_key(self.store, REPO), key)
+        self.assertEqual(cloud_link.reporter(self.store, "Bearer " + key), "")
+
+    def test_a_task_belongs_to_one_project(self):
+        address, token = cloud_link.FIRE.format("trig_9876"), "sk-ant-oat01-" + "k" * 40
+        cloud_link.save(self.store, REPO, address, token)
+        cloud_link.save(self.store, REPO, address, token)
+        with self.assertRaisesRegex(cs.Conflict, "linkTaken"):
+            cloud_link.save(self.store, "org/other", address, token)
+        cloud_link.forget(self.store, REPO)
+        cloud_link.save(self.store, "org/other", address, token)
+
+    def test_a_broken_settings_file_is_named(self):
+        with patch("github_repos.client"), patch("cloud_link._settings", side_effect=cs.Conflict("linkFile")), \
+             self.assertRaisesRegex(cloud_link.SendError, "linkFile"):
+            cloud_link.check_branch(REPO, "main")
 
     def test_hooks_join_the_settings_of_the_project(self):
         own = {"model": "opus", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "make lint"}]}]}}
@@ -544,19 +675,28 @@ class Link(Base):
         gh.files["main"] = gh.files[cloud_link.BRANCH]
         self.assertEqual(cloud_link.file_state(gh, REPO), dict(file="ready", pull=""))
         self.assertIn("UserPromptSubmit", json.loads(base64.b64decode(gh.files["main"]))["hooks"])
+        # A file an earlier Javis made still counts, and can be brought up to date.
+        settings = json.loads(base64.b64decode(gh.files["main"]))
+        settings["hooks"]["Stop"][0]["hooks"][0]["timeout"] = 240
+        gh.files["main"] = base64.b64encode(json.dumps(settings).encode()).decode()
+        gh.pulls[-1]["state"] = "closed"
+        self.assertEqual(cloud_link.file_state(gh, REPO), dict(file="ready", pull="", old=True))
+        state = cloud_link.add_file(gh, REPO)
+        self.assertEqual((state["file"], state["pull"][-2:]), ("ready", "/3"))
+        self.assertEqual(cloud_link.add_file(gh, REPO), state)
 
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("curl") and os.name == "posix", "needs jq and curl")
 class HookCommand(unittest.TestCase):
     """The shell line that runs in the hosted session."""
     def setUp(self):
-        seen = self.seen = []
+        seen, codes = self.seen, self.codes = [], []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 seen.append((self.path, self.headers["Authorization"], json.loads(body)))
-                self.send_response(200)
+                self.send_response(codes.pop(0) if codes else 200)
                 self.end_headers()
                 self.wfile.write(b'{"continue":false}')
 
@@ -571,7 +711,7 @@ class HookCommand(unittest.TestCase):
                         JAVIS_CLOUD_KEY="k1", JAVIS_CLOUD_URL=f"http://127.0.0.1:{server.server_port}")
 
     def run_hook(self, event, env=None):
-        command = cloud_link.hooks()[event["hook_event_name"]][0]["hooks"][0]["command"]
+        command = cloud_link.hooks()[event["hook_event_name"]][0]["hooks"][0]["command"].replace("sleep 10", "sleep 0")
         return subprocess.run(["sh", "-c", command], input=json.dumps(event), env=env or self.env, text=True,
                               capture_output=True, timeout=30, check=True)
 
@@ -584,6 +724,20 @@ class HookCommand(unittest.TestCase):
         self.assertEqual((body["session"], body["prompt"], body["input"]), ("cse_1", "p1", dict(file_path="/a.py")))
         self.run_hook(dict(hook_event_name="Stop", prompt_id="p1", last_assistant_message="Xong \"rồi\"\n"))
         self.assertEqual(cloud_watch._event(self.seen[1][2])["text"], "Xong \"rồi\"\n")
+
+    def test_an_answer_is_sent_until_javis_takes_it(self):
+        stop = dict(hook_event_name="Stop", prompt_id="p1", last_assistant_message="Xong 100% \\n rồi")
+        self.codes += [502, 404, 530]
+        out = self.run_hook(stop)
+        self.assertEqual(json.loads(out.stdout), {"continue": False})
+        self.assertEqual([s[2]["text"] for s in self.seen], [stop["last_assistant_message"]] * 4)
+        self.seen.clear()
+        self.codes += [401]  # The project is no longer linked.
+        self.assertEqual((self.run_hook(stop).stdout, len(self.seen)), ("", 1))
+        self.seen.clear()
+        self.run_hook(dict(stop, last_assistant_message="ạ" * 70000 + "END"))
+        self.assertTrue(self.seen[0][2]["text"].endswith("END") and len(self.seen[0][2]["text"]) == 64000)
+        self.assertLess(len(cloud_codex.answer(self.seen[0][2]["text"])), 61000)
 
     def test_does_nothing_elsewhere(self):
         stop = dict(hook_event_name="PreToolUse")

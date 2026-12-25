@@ -23,6 +23,8 @@ TOKEN = re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,400}")
 FIRE = "https://api.anthropic.com/v1/claude_code/routines/{}/fire"
 HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "experimental-cc-routine-2026-04-01"}
 KEY = "key:"  # In front of a repository name: the row with the key its hooks sign in with.
+OLD = "old:"  # The same row after the project was unlinked. It lets nobody in.
+KEEP = 24 * 3600  # Linking again within this time takes the old key back, so that running sessions can go on.
 
 # The saved prompt of the task. Text sent to a trigger arrives marked as untrusted data, so the task has to say that
 # this text is the request.
@@ -56,13 +58,21 @@ def save(store, repo, address, token):
         raise Conflict("linkAddress")
     if not key:
         raise Conflict("linkKey")
+    # A session of the task would work in the project of the task and report with that project's key.
+    if store._read("SELECT 1 FROM cloud_links WHERE trigger=? AND id<>?", (task[1], repo.lower())):
+        raise Conflict("linkTaken")
     row = (repo.lower(), task[1], secrets_store.encrypt(key[0]), time.time())
     store._write(lambda c: c.execute("INSERT OR REPLACE INTO cloud_links VALUES(?,?,?,?)", row))
 
 
 def forget(store, repo):
-    """The key of the hooks goes too, so an old environment can no longer report."""
-    store._write(lambda c: c.execute("DELETE FROM cloud_links WHERE id IN (?,?)", (repo.lower(), KEY + repo.lower())))
+    """The key of the hooks stops working too, so an old environment can no longer report."""
+    name = repo.lower()
+
+    def save(c):
+        c.execute("DELETE FROM cloud_links WHERE id IN (?,?)", (name, OLD + name))
+        c.execute("UPDATE cloud_links SET id=?,created=? WHERE id=?", (OLD + name, time.time(), KEY + name))
+    store._write(save)
 
 
 def _digest(key):
@@ -77,6 +87,9 @@ def hook_key(store, repo):
         return secrets_store.decrypt(rows[0]["token"]) if rows else ""
 
     if not read():
+        store._write(lambda c: c.execute("UPDATE cloud_links SET id=? WHERE id=? AND created>?",
+                                         (KEY + repo.lower(), OLD + repo.lower(), time.time() - KEEP)))
+    if not read():
         key = "jvc_" + secrets.token_urlsafe(32)
         row = (KEY + repo.lower(), _digest(key), secrets_store.encrypt(key), time.time())
         # A key that can no longer be read (the machine's secret file changed) is replaced as well.
@@ -90,7 +103,7 @@ def reporter(store, header):
     if scheme.lower() != "bearer" or not given.strip().startswith("jvc_"):
         return ""
     rows = store._read("SELECT id FROM cloud_links WHERE trigger=?", (_digest(given.strip()),))
-    return rows[0]["id"].removeprefix(KEY) if rows else ""
+    return rows[0]["id"].removeprefix(KEY) if rows and rows[0]["id"].startswith(KEY) else ""
 
 
 def variables(store, repo, base):
@@ -105,23 +118,28 @@ _REPORT = (
     "said:(.prompt//\"\"|tostring|.[:3000]),"
     "input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,"
     "pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),"
-    "text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),"
+    "text:(.last_assistant_message//\"\"|tostring|if length>64000 then .[:60000]+.[-4000:] else . end),error:(.error//\"\"|tostring|.[:200]),"
     "detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}")
 _ONLY_CLOUD = '[ "$CLAUDE_CODE_REMOTE" = true ] && [ -n "$JAVIS_CLOUD_URL" ] && [ -n "$JAVIS_CLOUD_KEY" ] || exit 0; '
 
 
-def _command(retry=""):
-    return (_ONLY_CLOUD + "jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '" + _REPORT + "' | "
-            "curl -fsS " + retry + "-H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' "
-            "--data-binary @- \"$JAVIS_CLOUD_URL" + EVENT_PATH + "\" 2>/dev/null || true")
+_READ = "jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '" + _REPORT + "'"
+_SEND = ("-H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' "
+         "--data-binary @- \"$JAVIS_CLOUD_URL" + EVENT_PATH + "\" 2>/dev/null")
+# A step of a turn is worth one try.
+_STEP = _ONLY_CLOUD + _READ + " | curl -fsS -m 5 " + _SEND + " || true"
+# The answer must arrive, also while Javis restarts or its machine is away for some minutes: whatever comes back then
+# (nothing, or an error page of the proxy) is tried again. A refusal by Javis itself (4xx but not 404) is final.
+_ANSWER = (_ONLY_CLOUD + "command -v curl >/dev/null || exit 0; r=$(" + _READ + "); n=0; while [ $n -lt 55 ]; do "
+           "o=$(printf %s \"$r\" | curl -s -m 15 -w ' %{http_code}' " + _SEND + "); "
+           "case \"${o##* }\" in 200) printf %s \"${o% *}\"; exit 0;; 400|401|403|413) exit 0;; esac; "
+           "n=$((n+1)); sleep 10; done; exit 0")
 
 
 def hooks():
     """Every event waits for the answer, because the answer is how the Stop button reaches the session."""
-    short = [{"type": "command", "command": _command("-m 5 "), "timeout": 10}]
-    # The answer itself must arrive, also while Javis restarts for an update.
-    sure = [{"type": "command", "command": _command("-m 15 --retry 8 --retry-delay 10 --retry-all-errors "),
-             "timeout": 240}]
+    short = [{"type": "command", "command": _STEP, "timeout": 10}]
+    sure = [{"type": "command", "command": _ANSWER, "timeout": 600}]
     return {
         "UserPromptSubmit": [{"hooks": short}],
         "PreToolUse": [{"matcher": "*", "hooks": short}],
@@ -183,25 +201,35 @@ def check_branch(repo, ref):
         ready = reports(github_repos.client(), repo, ref)
     except (github_repos.RepoError, GitHubError):
         raise SendError("repo") from None
+    except Conflict as exc:
+        raise SendError(str(exc)) from None
     if not ready:
         raise SendError("linkBranch")
 
 
 def file_state(gh, repo):
-    """"ready" when the default branch has the hooks, else the open pull request that adds them, if any."""
-    if reports(gh, repo, gh.repo(repo)["default_branch"]):
-        return {"file": "ready", "pull": ""}
+    """"ready" when the default branch has the hooks, else the open pull request that adds them, if any. `old`: they
+    work, but come from an earlier Javis."""
+    ref = gh.repo(repo)["default_branch"]
+    ready = reports(gh, repo, ref)
+    if ready:
+        settings = _settings(gh, repo, ref)[0]
+        if with_hooks(settings) == settings:
+            return {"file": "ready", "pull": ""}
     pull = gh.find_pull(repo, BRANCH)
     if (pull or {}).get("state") != "open":
         pull = None  # Closed, or merged and taken out again: a new one is needed.
-    return {"file": "pull" if pull else "missing", "pull": str((pull or {}).get("html_url") or "")}
+    address = str((pull or {}).get("html_url") or "")
+    if ready:
+        return {"file": "ready", "pull": address, "old": True}
+    return {"file": "pull" if pull else "missing", "pull": address}
 
 
 def add_file(gh, repo):
     """Put the hooks on a branch of their own and open a pull request. The owner merges it."""
     from github_api import GitHubError
     state = file_state(gh, repo)
-    if state["file"] != "missing":
+    if state["pull"] or state["file"] == "ready" and not state.get("old"):
         return state
     base = gh.repo(repo)["default_branch"]
     head = gh.branch_sha(repo, base)
@@ -222,7 +250,7 @@ def add_file(gh, repo):
                           "Adds hooks to `.claude/settings.json`. In a Claude Code session on the web they tell Javis "
                           "what Claude is doing, bring the answer back and let the Stop button work. They do nothing "
                           "on a computer, or without the two JAVIS_CLOUD_ variables.")
-    return {"file": "pull", "pull": str(pull.get("html_url") or "")}
+    return dict(state, file="ready" if state.get("old") else "pull", pull=str(pull.get("html_url") or ""))
 
 
 # ---- the first message ----

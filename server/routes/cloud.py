@@ -120,7 +120,8 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             # the hooks of the project (cloud_watch). Other hosted Claude sessions have no such command.
             stop = (os.name == "posix" if b.get("provider") == "openai-oauth" else
                     (b.get("provider"), b.get("env_ref")) == ("anthropic-cli", policy.DIRECT))
-            return dict(ok=True, binding=public(b), run=run, stop=stop, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
+            from cloud_process import stopping
+            return dict(ok=True, binding=public(b), run=run, stop=stop, stopping=stopping(sid), gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
@@ -143,8 +144,10 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                     raise cs.Conflict("stale")
                 store.create_session(session_id=sid, brain=brain)
             current = db.get()
-            if current.get("locked_at") or busy(sid):
+            if current.get("locked_at"):
                 raise cs.Conflict("locked")
+            if busy(sid):
+                raise cs.Conflict("busy")
             if current.get("revision", 0) != data.get("revision"):
                 raise cs.Conflict("stale")
             m = config.read_settings().get("model", {})

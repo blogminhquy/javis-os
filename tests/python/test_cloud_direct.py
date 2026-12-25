@@ -9,13 +9,14 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import cloud_codex
 import cloud_policy
 import cloud_process
 import cloud_runner
 import cloud_store as cs
+import github_api
 import sessions
 
 REPO, SHA = "org/app", "a" * 40
@@ -78,6 +79,9 @@ class Direct(unittest.IsolatedAsyncioTestCase):
             patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"),
             patch("cloud_process.RECOVER_WAIT", 0.05),
             patch("cloud_process.RESUME_DELAY", 0.01),
+            patch("cloud_process.RESUME_CHECKS", (0.01, 0.01)),
+            patch("cloud_process.TRACK_WAITS", ()),
+            patch("cloud_process.WRITE_WAITS", (0.01, 0.01)),
         ):
             ctx.start()
             self.addCleanup(ctx.stop)
@@ -534,7 +538,114 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.plan(dict(thread=A, answer="Fixed.\nJAVIS_BRANCH: main"))
         with patch("github_repos.client", side_effect=OSError):
             run = await self.turn("fix")
-        self.assertEqual((run["status"], run["branch"], self.chat()[-1]), ("completed", None, "Fixed."))
+        # GitHub was not there, which says nothing about the push: the branch waits for the next look (`poll`).
+        self.assertEqual((run["status"], run["branch"], run["head_sha"], self.chat()[-1]),
+                         ("completed", "main", None, "Fixed."))
+
+    @staticmethod
+    def github(sha="b" * 40, pull=None):
+        gh = Mock()
+        gh.repo.return_value = {"id": 3}
+        gh.branch_sha.return_value = sha
+        gh.get.return_value = {"status": "ahead"}
+        gh.find_pull.return_value = pull
+        gh.check_runs.return_value, gh.statuses.return_value, gh.required_checks.return_value = [], [], None
+        return gh
+
+    async def test_a_branch_github_could_not_show_is_looked_up_again(self):
+        import cloud_results
+        self.plan(dict(thread=A, answer="Fixed.\nJAVIS_BRANCH: codex/login"), dict(thread=A, answer="Nothing.\nJAVIS_BRANCH: codex/none"))
+        gh = self.github()
+        gh.check_runs.side_effect = github_api.GitHubError(502, "bad gateway")
+        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=2):
+            run = await self.turn("fix")
+            self.assertEqual((run["branch"], run["head_sha"]), ("codex/login", None))
+            gh.check_runs.side_effect = None
+            self.store._write(lambda c: c.execute("UPDATE cloud_runs SET updated_at=0"))
+            cloud_results.poll(self.store)
+            self.assertEqual((self.db.recent()["branch"], self.db.recent()["head_sha"]), ("codex/login", "b" * 40))
+            # GitHub's own answer is final: there is no such work, and the earlier branch stays.
+            gh.get.return_value = {"status": "identical"}
+            run = await self.turn("again")
+            self.assertEqual((run["branch"], run["head_sha"]), ("codex/login", "b" * 40))
+
+    async def test_work_after_a_merged_pull_request(self):
+        self.plan(dict(thread=A, answer="One.\nJAVIS_BRANCH: codex/login"), dict(thread=A, answer="Two.\nJAVIS_BRANCH: codex/login"))
+        pull = dict(number=5, state="open", base=dict(ref="dev", repo=dict(id=3)),
+                    head=dict(ref="codex/login", sha="b" * 40, repo=dict(id=3)))
+        gh = self.github(pull=pull)
+        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=2):
+            self.assertEqual((await self.turn("one"))["pr"], 5)
+            pull["state"] = "closed"
+            gh.branch_sha.return_value = "c" * 40
+            run = await self.turn("two")
+        self.assertEqual((run["head_sha"], run["pr"]), ("c" * 40, None))
+
+    async def test_code_in_an_answer_stays_as_it_is(self):
+        code = ("```js\nconst token = await getToken(user);\nlet password = req.body.password;\n"
+                "headers.Authorization = `Bearer ${token}`;\n```\nPassword: at least 8 characters.")
+        self.plan(dict(thread=A, answer=code + "\nDB_PASSWORD=hunter2222"))
+        await self.turn("go")
+        self.assertEqual(self.chat()[-1], code + "\nDB_PASSWORD=[redacted]")
+
+    async def test_much_output_and_a_long_answer(self):
+        noise = [dict(type="item.completed", item=dict(id=str(i), type="command_execution", command="cat log",
+                                                       aggregated_output="x" * 3_000_000)) for i in range(6)]
+        text = "y" * 90000 + "\nThe end."
+        self.plan(dict(thread=A, events=noise, answer=text + "\nJAVIS_BRANCH: codex/x"))
+        with patch("cloud_results.track") as track:
+            run = await self.turn("go")
+        self.assertEqual(run["status"], "completed")
+        self.assertTrue(len(self.chat()[-1]) < 61000 and self.chat()[-1].endswith("\nThe end."))
+        track.assert_called_once()
+
+    async def test_out_of_quota_says_when_it_opens_again(self):
+        failed = dict(type="turn.failed", error=dict(message="You've hit your usage limit. Try again at Dec 27th, 2999 5:00 AM."))
+        self.plan(dict(thread=A, events=[failed], code=1))
+        self.assertEqual((await self.turn("go"))["error"], "quota")
+        payload = [c.args[0]["event"]["payload"] for c in self.sent.await_args_list if c.args[0]["type"] == "execution"][-1]
+        self.assertIn("27/12", payload["detail"])
+
+    async def test_an_answer_waits_until_the_checks_after_a_restart_pass(self):
+        self.plan(dict(thread=A, answer="one"), dict(thread=A, answer="two"))
+        await self.turn("first")
+        b = self.db.get()
+        run = self.db.accept(b, b["revision"], "second", prompt="second")
+        self.db.record(run["run_id"], "turn", {}, status="running")
+        with patch("cloud_policy.recheck_submission", side_effect=[cs.Conflict("repo"), None]):
+            await cloud_runner.resume(self.store, self.sent)
+            await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.db.recent()["status"], self.chat()[-1]), ("completed", "two"))
+
+    async def test_a_write_that_fails(self):
+        real = cs.Execution.record
+        self.plan(*[dict(thread=A, answer=f"a{i}") for i in range(3)])
+
+        def fails(kind, times):
+            left = [times]
+
+            def record(db, rid, found, *a, **f):
+                if found == kind and (kind != "status" or f.get("status") == "completed") and left[0]:
+                    left[0] -= 1
+                    raise sqlite3.OperationalError("database or disk is full")
+                return real(db, rid, found, *a, **f)
+            return patch.object(cs.Execution, "record", record)
+
+        with fails("usage", 1):
+            self.assertEqual((await self.turn("one"))["status"], "completed")
+        with fails("status", 1):
+            self.assertEqual((await self.turn("two"))["status"], "completed")
+        self.sent.reset_mock()
+        with fails("status", 9):
+            self.assertEqual((await self.turn("three"))["status"], "running")
+        self.assertEqual(self.sent.await_args.args[0]["type"], "turn_done")
+        self.assertEqual(self.chat()[-1], "a2")
+        # The next message is not refused because of it.
+        self.plan(dict(thread=A, answer="a3"))
+        b = self.db.get()
+        cloud_runner.dispatch(self.db, b, b["revision"], "four", "four", self.sent)
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.db.recent()["status"], self.chat()[-1]), ("completed", "a3"))
 
     def test_plain_reasons(self):
         for text, code in (("Sign in with ChatGPT and reopen Codex to use Cloud.", "login"),

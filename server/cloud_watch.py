@@ -15,12 +15,13 @@ from collections import OrderedDict
 
 import cloud_claude as claude
 import cloud_link
-from cloud_codex import clean
+from cloud_codex import answer, clean, reopens
 from cloud_store import Conflict
 
 BODY_LIMIT = 256 * 1024
 # Seconds without a word from the session. A machine starts in a minute or two, a single command may take ten.
 START_LIMIT, QUIET_LIMIT, STOP_LIMIT = 600, 1800, 660
+ASK_LIMIT = 6 * 3600  # while a question of Claude waits for the owner on claude.ai
 SETTLE = 45  # how long another prompt may take to follow the one that was already running
 TICK = 5
 PROBLEMS = {"rate_limit": "quota", "billing_error": "quota", "authentication_failed": "login",
@@ -37,6 +38,8 @@ class Session:
         self.halted = {}  # prompts stopped from Javis
         self.watch = None
         self.halt = False  # Javis gave up waiting for a stop, which still holds for the turn that goes on
+        self.dropped = {}  # messages that were stopped before Claude came to them
+        self.lock = asyncio.Lock()  # one answer nobody waits for at a time, so one sent twice is kept once
 
 
 _sessions: "OrderedDict[str, Session]" = OrderedDict()
@@ -76,6 +79,7 @@ class Watch:
         self.mine, self.held = "", None
         self.events = asyncio.Queue()
         self.session.watch, self.session.halt = self, False
+        self.session.dropped.pop(self.text, None)
 
     async def close(self, cut):
         """Claude was told that these answers arrived, so none may get lost. `cut`: Javis is shutting down."""
@@ -91,9 +95,14 @@ class Watch:
             self.mine = event["prompt"]
         return self.alone or bool(self.mine) and event["prompt"] == self.mine
 
-    async def follow(self, emit, begun):
+    def give_up(self):
+        """Stop was pressed and the turn is over here, but Claude may still have the message in its queue."""
+        if self.stop.asked.is_set() and self.text and not self.alone and not self.mine:
+            _keep(self.session.dropped, self.text, True)
+
+    async def follow(self, emit, begun, ask):
         """(status, error, detail, answer) of the turn."""
-        since, heard, asked = 0.0, time.monotonic(), None
+        since, heard, asked, asking = 0.0, time.monotonic(), None, False
         while True:
             try:
                 event = await asyncio.wait_for(self.events.get(), TICK)
@@ -110,6 +119,9 @@ class Watch:
                     if quiet >= STOP_LIMIT:
                         self.session.halt = True
                         return "unknown", "stopUnsure", "", ""
+                elif asking:
+                    if quiet >= ASK_LIMIT:
+                        return "needs_input", None, "", ""
                 elif quiet >= (QUIET_LIMIT if begun else START_LIMIT):
                     return "unknown", "silent" if begun else "noReport", "", ""
                 continue
@@ -123,6 +135,16 @@ class Watch:
                 begun = True
                 await emit("status", {"status": "running"}, status="running")
             over = await self.take(event, emit)
+            question = event["event"] == "Notification" and event["kind"] == "permission_prompt"
+            if question and not asking and not event["agent"]:
+                # Only the page of Claude can answer it. The turn goes on there afterwards, so Javis keeps listening.
+                asking = True
+                await emit("status", {"status": "running", "asking": True}, status="running")
+                await ask()
+            elif asking and not question and not event["agent"]:
+                asking = False
+                if not over:
+                    await emit("status", {"status": "running"}, status="running")
             if over and ours:
                 return over
             if over:
@@ -138,8 +160,6 @@ class Watch:
             await emit("tool_call", {"tool": clean(event["tool"])[:80], "detail": detail})
         elif name == "PostToolBatch":
             await emit("tool_result", {})
-        elif name == "Notification" and event["kind"] == "permission_prompt":
-            return "needs_input", None, "", ""
         return ending(event)
 
 
@@ -150,9 +170,11 @@ def ending(event):
     if event["event"] == "Interrupt":
         return "canceled", None, "", ""
     if event["event"] == "StopFailure":
-        code = PROBLEMS.get(event["error"], "failed")
-        return "failed", code, clean(event["detail"] or event["text"])[:300] if code == "failed" else "", ""
-    text = clean(event["text"]).strip()
+        code, said = PROBLEMS.get(event["error"], "failed"), event["detail"] or event["text"]
+        # A time without its zone is on the clock of the hosted machine, which says nothing here.
+        detail = clean(said)[:300] if code == "failed" else reopens(said) if code == "quota" and "(" in said else ""
+        return "failed", code, detail, ""
+    text = answer(event["text"]).strip()
     return ("completed", None, "", text) if text else ("unknown", "silent", "", "")
 
 
@@ -185,12 +207,28 @@ async def receive(store, repo, data):
     event = _event(data)
     name, prompt, main = event["event"], event["prompt"], not event["agent"]
     known = _sessions.get(_key(event["session"]))
-    if not known and not await asyncio.to_thread(_run, store, repo, event["session"]) or known and known.repo != repo:
+    if known and known.repo != repo:
+        return {}
+    run = None if known else await asyncio.to_thread(_run, store, repo, event["session"])
+    if not known and not run:
         return {}
     session = _session(event["session"], repo)
+    if not known and run["error"] == "stopUnsure" and session.watch is None:
+        # Stop was pressed and Javis started again before Claude heard of it.
+        session.halt = True
+        asked = await asyncio.to_thread(store.get_messages, run["sid"])
+        _keep(session.dropped, _plain(([m["content"] for m in asked if m["role"] == "user"] or [""])[-1])[:200], True)
     can_halt = name in ("UserPromptSubmit", "PreToolUse", "PostToolBatch")
     if prompt and prompt in session.halted:
         return _halt(name) if can_halt else {}  # A call that was on its way when the turn ended.
+    if main and name == "UserPromptSubmit":
+        said = _plain(event["said"])[:200]
+        if said and session.dropped.pop(said, None):
+            _keep(session.halted, prompt, True)
+            await _stopped(store, repo, session, event)
+            return _halt(name)
+        if not session.watch:
+            session.halt = False  # Another turn begins, so the one that was to stop is over.
     end = main and name in ENDINGS and (name, event["text"])
     if end and prompt and session.heard.get(prompt) == end:
         return {}  # Sent again, because our reply got lost.
@@ -203,11 +241,16 @@ async def receive(store, repo, data):
         session.halt = False
     if watch:
         watch.events.put_nowait(event)
+        if end:
+            _keep(session.heard, prompt, end)
     elif end:
-        await _late(store, repo, event)
-    if end:
-        _keep(session.heard, prompt, end)  # After it was kept, so that a failure lets the session send it again.
+        async with session.lock:
+            if not prompt or session.heard.get(prompt) != end:
+                await _late(store, repo, event, first=not session.heard)
+                _keep(session.heard, prompt, end)  # After it was kept: a failure lets the session send it again.
     if event["halted"]:
+        if not watch:
+            await _stopped(store, repo, session, event)
         return _halt(name)
     if name == "PreToolUse" and main and event["tool"] in ASKS:
         # The owner reads only the final message, so a question box on claude.ai would wait for ever.
@@ -226,16 +269,32 @@ def _run(store, repo, remote):
     return dict(rows[0]) if rows else None
 
 
-async def _late(store, repo, event):
+async def _stopped(store, repo, session, event):
+    """Claude heard of a Stop that Javis had stopped waiting for: now it is certain."""
+    from cloud_runner import settle
+    run = await asyncio.to_thread(_run, store, repo, event["session"])
+    if run and not event["agent"] and run["status"] == "unknown" and run["error"] == "stopUnsure":
+        try:
+            await settle(store, run, "canceled", None, "", publish)
+        except Conflict as exc:
+            logging.getLogger(__name__).info("Late stop of Claude not kept (%s)", exc)
+
+
+async def _late(store, repo, event, first=False):
     """An answer nobody waited for: Javis had given up, work in the background came back, or the owner typed on the page
-    of Claude."""
+    of Claude. `first`: the first one this process hears of the session, so it can be one that was kept before a
+    restart of Javis and is sent again because our reply was lost."""
+    from cloud_process import split_branch
     from cloud_runner import extra_answer, settle
     run = await asyncio.to_thread(_run, store, repo, event["session"])
     status, error, detail, text = ending(event)
     try:
         if run and text:
+            said = await asyncio.to_thread(store.get_messages, run["sid"]) if first else ()
+            if said and (said[-1]["role"], said[-1]["content"]) == ("assistant", split_branch(text)[1]):
+                return
             await extra_answer(store, run, text, publish)
-        elif run and run["status"] == "needs_input":
+        elif run and status != "unknown" and run["status"] in ("needs_input", "unknown"):
             await settle(store, run, status, error, detail, publish)
     except Conflict as exc:
         logging.getLogger(__name__).info("Late Claude answer not kept (%s)", exc)
@@ -243,9 +302,10 @@ async def _late(store, repo, event):
 
 # ---- one turn ----
 
-async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
+async def turn(db, pick, run, prompt, stop, emit, send, sent, ask, *, resumed=False):
     """Send the message and wait for the answer. `send(remote)` queues it into an existing session with the CLI, `sent`
-    is called once Claude has it. Returns what `follow` returns."""
+    is called once Claude has it, `ask` when a question waits for the owner on claude.ai. Returns what `follow`
+    returns."""
     from cloud_runner import extra_answer
     remote, watch, sure, cut, repo = run["remote_id"], None, True, False, pick["full_name"]
 
@@ -274,8 +334,10 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, *, resumed=False):
             await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
             await emit("turn", {})
         sent(remote)
-        status, error, detail, answer = await watch.follow(emit, resumed)
-        return status, "claudeUnsure" if error == "noReport" and not sure else error, detail, answer
+        status, error, detail, text = await watch.follow(emit, resumed, ask)
+        if status in ("canceled", "unknown"):
+            watch.give_up()
+        return status, "claudeUnsure" if error == "noReport" and not sure else error, detail, text
     except asyncio.CancelledError:
         cut = True
         raise
