@@ -11,6 +11,7 @@ from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -342,6 +343,55 @@ else:
         check("another list of brains is another file, so a kept process is not reused", bw.program("/bin/cat", str(A)) != prog)
     bw.set_shared(C, False)
     check("a script cannot be changed from inside", run("sh", "-c", f"echo x >> '{prog}'")[0] != 0)
+
+    # What Javis saves while a turn runs stays readable for that turn (steady_file.py). Before, the first save of
+    # settings.json closed it until the turn ended.
+    import config  # noqa: E402
+    import json_store  # noqa: E402
+    import steady_file  # noqa: E402
+    shutil.rmtree(STATE / "plugin-data", ignore_errors=True)
+    config.update_settings({"workspace_name": "before"})
+    loop = ("import sys\nfor line in sys.stdin:\n    try: print(ascii(open(line[1:-1], line[0]).read() if line[0] == 'r' else "
+            "open(line[1:-1], 'r+').write('x')), flush=True)\n    except OSError as e: print(type(e).__name__, flush=True)")
+    with bound(turn(assistant="lan")):
+        line = bw.command([sys.executable, "-c", loop], str(A))
+    running = subprocess.Popen(line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=str(A))
+
+    def ask(path, how="r"):
+        running.stdin.write(f"{how}{path}\n")
+        running.stdin.flush()
+        return running.stdout.readline().strip()
+    SETTINGS = STATE / "settings.json"
+    check("a turn reads the settings", "'before'" in ask(SETTINGS).replace('"', "'"))
+    if not steady_file.prepare(SETTINGS) or not steady_file.publish(SETTINGS, SETTINGS.read_bytes()):
+        print("skip the files that stay readable: this disk has no hard links or no leases")
+    else:
+        seen = []
+        for i in range(2 * steady_file.COUNT):
+            config.update_settings({"workspace_name": f"after {i}"})
+            seen.append(f"after {i}" in ask(SETTINGS))
+        check("and each later version, while it runs", all(seen), seen)
+        for i in range(3 * steady_file.COUNT):
+            config.update_settings({"workspace_name": f"quick {i}"})
+        check("also after many saves at once", f"quick {i}" in ask(SETTINGS))
+        seen = []
+        for i in range(3):
+            json_store.save(STATE / "chatbots.json", {"version": i})
+            seen.append(f': {i}' in ask(STATE / "chatbots.json"))
+        check("also a file first saved after it started", all(seen), seen)
+    (STATE / "plugin-data" / "p").mkdir()
+    (STATE / "plugin-data" / "p" / "x").write_text("later", encoding="utf-8")
+    check("and what is made later in a folder engines read from", ask(STATE / "plugin-data/p/x") == "'later'")
+    (STATE / "later.sqlite3").write_text("every chat", encoding="utf-8")
+    (STATE / "else.json").write_text("{}", encoding="utf-8")
+    check("a store made later is closed, as is any other new file", ask(STATE / "later.sqlite3") == ask(STATE / "else.json") == "PermissionError")
+    check("the other stores and brains too", ask(STATE / "conversations.db") == ask(B / "notes/x.md") == "PermissionError")
+    was = SETTINGS.read_bytes()
+    check("it writes neither the settings nor their spares", ask(SETTINGS, "w") == "PermissionError" and SETTINGS.read_bytes() == was
+          and {ask(s, "w") for s in steady_file.spares(SETTINGS) if s.exists()} <= {"PermissionError"})
+    running.stdin.close()
+    running.wait(timeout=30)
+
     os.environ["JAVIS_BRAIN_WALL"] = "soft"
     with bound(turn(assistant="lan")):
         check("soft mode starts the program as it is", bw.command(["x"], str(A)) == ["x"] and bw.level(A) == "soft")

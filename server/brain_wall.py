@@ -50,6 +50,7 @@ from typing import NamedTuple, Optional
 
 import brain_inbox
 import brain_label
+import steady_file
 import winproc
 
 LAUNCHER = Path(__file__).resolve().with_name("brain_wall_exec.py")
@@ -65,6 +66,11 @@ _DATABASES = ("conversations.db", "customer_conversations.sqlite3", "kanban.sqli
               "workflow_runs.sqlite3", "tool_results.sqlite3", "memory_index.db", "wiki_recall.db", "agent_recall.db")
 _DATABASE = re.compile(r"^(.+\.(?:db|sqlite3?))(?:[-.].*)?$")
 _SQLITE_SIDE = ("", "-wal", "-shm", "-journal")
+# Files of the state folder that Javis saves at any moment and a coworker's script reads, to work with a connection of
+# Javis's. A turn that already runs reads each new version (steady_file.py), and it changes none of them.
+_STEADY = ("settings.json", "channel_accounts.json", "chatbots.json", "github.json")
+# Folders of the state folder that an engine reads from, made before it starts: one made later is closed to it.
+_FOLDERS = ("tmp", "coding-terminal", "plugin-data", "resonance")
 _PROBE_AGAIN_S = 600.0
 _KEEP_SCRIPTS_S = 30 * 86400
 
@@ -566,7 +572,19 @@ def level(home) -> str:
     return "" if w is None else ("hard" if _hard(w, ()) else "soft")
 
 
+def _stay_readable() -> tuple:
+    """What of the state folder a process behind the wall may go on reading while Javis changes it."""
+    base, out = Path(_state_dir()), []
+    for name in _FOLDERS:
+        with contextlib.suppress(OSError):
+            (base / name).mkdir(exist_ok=True)
+    for name in _STEADY:
+        out += [str(base / name), *steady_file.prepare(base / name)]
+    return tuple(out)
+
+
 def _args_of(w: Wall) -> list:
+    w = w._replace(read_only=w.read_only + _stay_readable())
     # A folder made in the state folder later is closed to the process, and a file the owner sends lands in this one.
     with contextlib.suppress(OSError):
         Path(_state_dir(), ".staging").mkdir(exist_ok=True)

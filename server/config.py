@@ -11,6 +11,7 @@ import threading
 import time
 import hashlib
 import secrets
+import steady_file
 from pathlib import Path
 
 from private_files import private_opener, staged_bytes, write_private_text
@@ -727,26 +728,31 @@ def _ghi_nguyen_tu(text: str) -> None:
 
     Ghi thẳng (write_text) mà tiến trình chết giữa chừng (container bị dừng lúc cập nhật, máy mất
     điện) là để lại file JSON cụt, và đọc cụt thì trước đây ra cấu hình mặc định. Trước khi thay,
-    chép bản đang tốt sang `.bak` để còn đường lùi nếu bản mới có vấn đề."""
-    with staged_bytes(SETTINGS_PATH, text.encode("utf-8"), sync=True) as tmp:
-        if SETTINGS_PATH.exists():
-            try:
-                cu = SETTINGS_PATH.read_bytes()
-                if isinstance(json.loads(cu.decode("utf-8")), dict):   # chỉ lưu bản TỐT làm dự phòng
-                    with staged_bytes(_bak_path(), cu) as bak_tmp:
-                        os.replace(bak_tmp, _bak_path())
-            except Exception:
-                pass
-        # Windows: file đang bị một tiến trình khác mở đọc thì replace có thể bị từ chối thoáng qua.
-        for lan in range(5):
-            try:
-                os.replace(tmp, SETTINGS_PATH)
-                break
-            except PermissionError:
-                if lan == 4:
-                    raise
-                time.sleep(0.05 * (lan + 1))
-        _SETTINGS_SIG.drop()      # the next read looks at the new file, whichever thread makes it
+    chép bản đang tốt sang `.bak` để còn đường lùi nếu bản mới có vấn đề.
+
+    2026-12-25: where the wall between brains runs, the new file is one of a few that a coworker's running turn may
+    already read (steady_file.py). It changes hands in one step there too."""
+    data = text.encode("utf-8")
+    if SETTINGS_PATH.exists():
+        try:
+            cu = SETTINGS_PATH.read_bytes()
+            if isinstance(json.loads(cu.decode("utf-8")), dict):   # chỉ lưu bản TỐT làm dự phòng
+                with staged_bytes(_bak_path(), cu) as bak_tmp:
+                    os.replace(bak_tmp, _bak_path())
+        except Exception:
+            pass
+    if not steady_file.publish(SETTINGS_PATH, data, sync=True):
+        with staged_bytes(SETTINGS_PATH, data, sync=True) as tmp:
+            # Windows: file đang bị một tiến trình khác mở đọc thì replace có thể bị từ chối thoáng qua.
+            for lan in range(5):
+                try:
+                    os.replace(tmp, SETTINGS_PATH)
+                    break
+                except PermissionError:
+                    if lan == 4:
+                        raise
+                    time.sleep(0.05 * (lan + 1))
+    _SETTINGS_SIG.drop()      # the next read looks at the new file, whichever thread makes it
 
 
 def _deep_merge(base: dict, patch: dict) -> dict:
