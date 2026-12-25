@@ -151,9 +151,10 @@ def _retire_home(conn: dict, new_home: str) -> None:
     try:
         import mcp_client
         import purge
-        end = time.time() + 120
-        while mcp_client.pool.dang_ban_theo_key(conn["id"]) and time.time() < end:
-            time.sleep(1)            # a call in flight still runs in the old folder (`restart_after_sign_in`)
+        end = time.time() + 600       # a first package download can take minutes
+        while time.time() < end and (mcp_client.pool.dang_ban_theo_key(conn["id"])
+                                     or mcp_client.pool.is_starting_key(conn["id"])):
+            time.sleep(1)       # a call in flight, or a slow first start, still uses the old folder (`restart_after_sign_in`)
         time.sleep(RETIRE_WAIT_S)
         purge.trash_home(conn, old)
     except Exception as e:  # noqa: BLE001 - a leftover folder is no reason to fail a sign-in that worked

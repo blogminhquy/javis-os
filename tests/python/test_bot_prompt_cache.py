@@ -235,6 +235,66 @@ check("3 the customer's message reaches the engine without a tag", engine_text a
 check("4 the reply and the stored turn hold no block", out["text"] == "Dạ còn ạ." and stored
       and all("JAVIS_TURN" not in x and "profile1" not in x for x in stored[0]), (out, stored))
 
+# ---- 6. an engine that keeps its own thread gets the group messages it has not seen, not the same ones every turn
+talk = [f"An: line {i}" for i in range(40)]
+view = lambda end: "\n".join(talk[end - 30:end])      # noqa: E731
+seen_by = []
+
+
+class ThreadCLI(FakeCLI):
+    async def query(self, prompt):
+        seen_by.append(prompt)
+        self.session_id = "t1"
+        yield {"type": "final", "content": "Dạ còn ạ."}
+
+
+def group_turn(end, sess):
+    bot = {**BASE, "muc_quyen": "full", "_ngu_canh_nhom": view(end)}
+    main._tg_session = lambda key: sess
+    main._chat_provider_bot = lambda *a, **k: ("anthropic-cli", "cli", "", "m")
+    return asyncio.run(main._tg_answer("Còn hàng không?", {**meta(CUSTOMER, "g1"), "chat_type": "group"}, None,
+                                       channel="zalo_personal", bot=bot))
+
+
+group_sess = {**new_session(), "cli": ThreadCLI(cwd=main._brain_root("b")), "key": "g"}
+for end in (30, 33):
+    group_turn(end, group_sess)
+check("6 the first turn carries the whole context", len(seen_by) == 2 and "line 0\n" in seen_by[0] and "line 29" in seen_by[0], seen_by)
+check("6 the next one only what came since", len(seen_by) == 2 and seen_by[1].count("An: line") == 3 and "line 32" in seen_by[1],
+      seen_by[-1:])
+group_sess["cli"].session_id = "another"
+group_turn(35, group_sess)
+check("6 a new thread gets everything again", seen_by[2].count("An: line") == 30)
+check("6 contexts that do not join go whole", chatbot_runtime.unseen_group_lines("c\nd", "a\nb") == "c\nd"
+      and chatbot_runtime.unseen_group_lines("a\nb", "a\nb") == "")
+
+
+# ---- 7. a stopped turn on an API engine leaves no block in the history; an answer that is only the block is a failure
+async def broken_stream(*a, **k):
+    async def gen():
+        raise asyncio.CancelledError()
+        yield {}
+    return gen()
+
+main._api_stream_mcp = broken_stream
+sess = new_session()
+try:
+    run("full", 1, sess, "Còn hàng không?")
+except asyncio.CancelledError:
+    pass
+check("7 stopped: the history has the customer's words only", sess["or"][-1]["content"] == "Còn hàng không?"
+      or ("docs1" not in sess["or"][-1]["content"] and "JAVIS_TURN" not in sess["or"][-1]["content"]), sess["or"][-1])
+
+
+async def only_echo(*a, **k):
+    return {"text": opening + "\nnotes of the owner", "files": []}
+
+main._tg_answer_engine = only_echo
+out = asyncio.run(main._tg_answer("Còn hàng không?", meta(CUSTOMER, "c-echo"), None, channel="zalo_personal", bot=dict(BASE)))
+check("7 only the notes repeated: a failed turn, nothing of them shown", isinstance(out, str) and out.startswith("⚠")
+      and "notes" not in out.replace("internal notes", ""), out)
+main._tg_answer_engine = real_engine
+
 # ---- 5. photo labels and Antigravity's guard
 words = own + "[Tin nhắn của khách]\nMẫu này giá sao?"
 gui, shown = main._bot_gan_anh([{"role": "user", "content": words}], "grok-cli", words, ["/x/a.jpg"])

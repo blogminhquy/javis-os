@@ -710,13 +710,26 @@ def build_bot_prompt(bot: dict) -> str:
     return "\n".join(phan)
 
 
-def build_turn_block(bot: dict, turn_meta: Optional[dict] = None) -> str:
+def unseen_group_lines(text, seen) -> str:
+    """The group context without its opening lines that `seen` (the context of the previous turn) already ended with.
+
+    For an engine that keeps its own thread: the block stays in that thread, so handing over the same 30 messages on
+    every turn would pile up copies of them. When the two do not join (messages edited, a long gap), everything goes."""
+    lines, old = str(text or "").split("\n"), str(seen or "").split("\n")
+    for k in range(min(len(lines), len(old)), 0, -1):
+        if old[-k:] == lines[:k]:
+            return "\n".join(lines[k:])
+    return "\n".join(lines)
+
+
+def build_turn_block(bot: dict, turn_meta: Optional[dict] = None, group_seen: str = "") -> str:
     """What Javis prepared for THIS turn, for the front of the customer's message, inside the fence of bot_turn_block.
 
     Everything here differs by turn, chat or sender, so it stays out of the system prompt (see `build_bot_prompt`). It
     goes to the model only, on every engine; the stored chat, the bot log and the inbox keep the customer's own words.
     The parts keep the order they had in the prompt: later ones win. `turn_meta`: the channel message of the turn, read
-    only to say whether its sender is the owner (bot_owner_identity); without it the sender is not the owner."""
+    only to say whether its sender is the owner (bot_owner_identity); without it the sender is not the owner.
+    `group_seen`: the group context this engine thread already holds from its previous turn (`unseen_group_lines`)."""
     bot = bot or {}
 
     def clean(value) -> str:
@@ -764,7 +777,10 @@ def build_turn_block(bot: dict, turn_meta: Optional[dict] = None) -> str:
                     if tu_mo else _CAU_NHOM_TU_DONG)
     # Ngữ cảnh nhóm của LƯỢT này (0.65.12): các tin ngay trước tin đang hỏi. Chỉ đi cùng lượt này, KHÔNG ghi vào lịch sử
     # phiên của Agent (main.py giữ lịch sử bằng lời người hỏi), nếu không mỗi lượt lại thêm 30 tin và phình dần.
+    # An engine that keeps its own thread does hold every block, so there only the lines it has not seen yet go in.
     nc = (bot or {}).get("_ngu_canh_nhom")
+    if nc and group_seen:
+        nc = unseen_group_lines(nc, group_seen)
     if nc:
         phan.append(_NGU_CANH_NHOM.format(khoi=clean(nc)))
     # Customer profile of THIS private chat (2026-11-12), attached by the turn like the group context above.

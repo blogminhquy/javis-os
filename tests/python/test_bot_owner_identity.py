@@ -123,7 +123,7 @@ check("4d. the memory block starts with the shared header", mem.startswith(main_
 check("4e. the note points at the WHO IS WRITING line", "WHO IS WRITING" in BOI.MEMORY_NOTE)
 
 # ---- 5. main hands the turn's meta over ----
-check("5. main.py builds the turn's block with the turn's meta", "chatbot_runtime.build_turn_block(bot, meta)" in MAIN)
+check("5. main.py builds the turn's block with the turn's meta", "chatbot_runtime.build_turn_block(bot, meta," in MAIN)
 
 # ---- 6. profile writer ----
 check("6. an owner or other-account claim is written as a claim",

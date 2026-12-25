@@ -33867,6 +33867,12 @@ _TG_ENGINE_MACH = (("cli", "cli"), ("codex", "codex"), ("grok-cli", "grok"),
                    ("antigravity-cli", "antigravity"))
 
 
+def _bot_thread_slot(prov, kind) -> str:
+    """The key in `sess` of the engine that keeps its own thread for this provider, "" for an API engine."""
+    return {"openai-oauth": "codex", "grok-cli": "grok", "antigravity-cli": "antigravity"}.get(
+        prov, "cli" if kind == "cli" else "")
+
+
 def _tg_ngat_mach(sess, tru=None):
     """Cắt liên kết mạch native của các engine trong phiên, GIỮ nguyên đối tượng engine.
 
@@ -34482,7 +34488,15 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             out = _signin_lost_message(_tg_signin_card(prov, kind, api_key), out.lstrip("⚠ ").strip())
 
         if bot and isinstance(out, dict) and out.get("text"):
-            out["text"] = bot_owner_identity.strip_echo(out["text"], bot)   # a model may repeat the line above the message
+            _said = out["text"]
+            out["text"] = bot_owner_identity.strip_echo(_said, bot)   # a model may repeat the line above the message
+            _slot, _group = sess.pop("group_sending", None) or ("", "")
+            if _slot:
+                sess["group_seen"] = (_slot, str(getattr(sess.get(_slot), "session_id", None) or ""), _group)
+            if str(_said).strip() and not out["text"].strip() and not out.get("files"):
+                # Nothing but the notes came back: a failed turn the owner can see, not a silent one.
+                out = "⚠ " + localefmt.chu("Model chỉ lặp lại ghi chú nội bộ, không có câu trả lời.",
+                                           "The model only repeated its internal notes, with no answer.")
         # Use the same activity guard as quota fallback. No signal from a
         # third-party engine means the bot must assume the turn acted.
         if bot and isinstance(out, dict) and channel in ("messenger", "pancake"):
@@ -35410,7 +35424,14 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Issue #2570: what belongs to this turn only (documents, notes about the customer, who is writing) goes in
         # front of the message, on every engine, so the system prompt stays the same and the vendor's cache holds.
         # `text` never carries it: the stored chat, the history and the log keep the customer's own words.
-        _turn_block = chatbot_runtime.build_turn_block(bot, meta)
+        # A Full-access bot's engine keeps its own thread and the block with it: the group messages that thread already
+        # has are not handed over again. `_tg_answer` confirms what was sent once the turn answered.
+        _slot = _bot_thread_slot(prov, kind) if str((bot or {}).get("muc_quyen") or "").strip().lower() == "full" else ""
+        _had = sess.get("group_seen") or ("", "", "")
+        _live = str(getattr(sess.get(_slot), "session_id", None) or "") if _slot else ""
+        _seen = _had[2] if _live and _had[:2] == (_slot, _live) else ""
+        _turn_block = chatbot_runtime.build_turn_block(bot, meta, group_seen=_seen)
+        sess["group_sending"] = (_slot, str(bot.get("_ngu_canh_nhom") or ""))
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
@@ -35947,38 +35968,40 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # mốc khôi phục). Bot mức Toàn quyền cũng đi đường này nhưng KHÔNG nhận: terminal không
         # bao giờ thuộc về người lạ nhắn tới bot.
         _chu_tg = not bot
-        async for ev in (await _api_stream_mcp(
-                prov, api_key, api_model, sess["or"], reasoning, brain=brain,
-                mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
-                owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
-                owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
-            if ev["type"] == "text" and ev.get("notice") and _bot_full:
-                # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
-                _bot_notices.append(_bot_notice_error(ev))
-                print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
-                      f"{_bot_notices[-1][:300]}", file=sys.stderr)
-            elif ev["type"] == "text":
-                if not _pinged:
-                    _pinged = True; await _p("✍ Đang soạn câu trả lời…")
-                out += ev["content"]
-            elif ev["type"] == "meta":
-                actual_model = ev.get("model") or actual_model   # model THẬT (OpenRouter tính tiền theo cái này)
-                _CONTEXT_RUNTIME.set_route(runtime_trace, prov, actual_model)
-            elif ev["type"] == "usage":
-                # Thiếu dòng này tới 0.9.244: mọi lượt Telegram không đi qua Codex đều không
-                # được tính vào bảng Mức dùng.
-                usage_store.record(prov, actual_model, ev.get("input", 0), ev.get("output", 0))
-                _CONTEXT_RUNTIME.record_usage(
-                    runtime_trace, ev.get("input", 0), ev.get("output", 0))
-            elif ev["type"] == "tool_call":
-                _api_steps = True
-                await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
-            elif ev["type"] == "error":
-                # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
-                # luồng thường chạy tiếp và vẫn ra câu trả lời. Dashboard vốn xử lý như vậy.
-                loi.append(str(ev.get("content") or "lỗi không rõ"))
-                _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
-        _u_msg["content"] = text
+        try:
+            async for ev in (await _api_stream_mcp(
+                    prov, api_key, api_model, sess["or"], reasoning, brain=brain,
+                    mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
+                    owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
+                    owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
+                if ev["type"] == "text" and ev.get("notice") and _bot_full:
+                    # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
+                    _bot_notices.append(_bot_notice_error(ev))
+                    print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
+                          f"{_bot_notices[-1][:300]}", file=sys.stderr)
+                elif ev["type"] == "text":
+                    if not _pinged:
+                        _pinged = True; await _p("✍ Đang soạn câu trả lời…")
+                    out += ev["content"]
+                elif ev["type"] == "meta":
+                    actual_model = ev.get("model") or actual_model   # model THẬT (OpenRouter tính tiền theo cái này)
+                    _CONTEXT_RUNTIME.set_route(runtime_trace, prov, actual_model)
+                elif ev["type"] == "usage":
+                    # Thiếu dòng này tới 0.9.244: mọi lượt Telegram không đi qua Codex đều không
+                    # được tính vào bảng Mức dùng.
+                    usage_store.record(prov, actual_model, ev.get("input", 0), ev.get("output", 0))
+                    _CONTEXT_RUNTIME.record_usage(
+                        runtime_trace, ev.get("input", 0), ev.get("output", 0))
+                elif ev["type"] == "tool_call":
+                    _api_steps = True
+                    await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
+                elif ev["type"] == "error":
+                    # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
+                    # luồng thường chạy tiếp và vẫn ra câu trả lời. Dashboard vốn xử lý như vậy.
+                    loi.append(str(ev.get("content") or "lỗi không rõ"))
+                    _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
+        finally:
+            _u_msg["content"] = text      # also when /stop or an error ends the turn
         if _bot_notices:
             return "⚠ " + _bot_notices[0]
         if not out:
