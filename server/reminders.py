@@ -44,6 +44,7 @@ import json
 import kept
 import os
 import re
+import unicodedata
 import shutil
 import sys
 import winproc         # lệnh con câm lặng trên Windows
@@ -290,6 +291,17 @@ def _is_silent_task_result(body: str) -> bool:
     flag OPENS or CLOSES the answer (0.408.0, `channel_context.is_silent_report`).
     """
     return channel_context.is_silent_report(body)
+
+
+_QUIET_RE = re.compile(
+    r"(im lặng|(?:không cần|đừng|khỏi) báo|không báo gì|\[silent\]|\[im_lang\]|stay (?:silent|quiet)"
+    r"|(?:do not|don't) (?:notify|report))", re.IGNORECASE)
+
+
+def _told_to_stay_quiet(text: str) -> bool:
+    """The job's own words say that a run with nothing to report says nothing. An empty answer is then that quiet run,
+    not a failed one (#2705)."""
+    return bool(_QUIET_RE.search(unicodedata.normalize("NFC", str(text or ""))))
 
 
 def _now() -> float:
@@ -1076,7 +1088,7 @@ class RemindersFeature:
                                     print(f"[recipes] finish failed: {type(e).__name__}: {e}", file=sys.stderr)
                             if rem.get("id") in self._stopped:
                                 pass
-                            elif (body or "").strip():
+                            elif (body or "").strip() or (not err and _told_to_stay_quiet(text)):
                                 _score.ok()
                             elif err:
                                 _score.fail(job_scorecard.CAUSE_OTHER, str(err)[:120])
@@ -1087,7 +1099,11 @@ class RemindersFeature:
                 finally:
                     turn_context.reset(tok)
             body, meta = notice_text.split_block(body)
-            run_failed = not (body or "").strip()
+            if not (body or "").strip() and (meta.get("line") or meta.get("title")):
+                body = meta.get("line") or meta["title"]     # the run wrote its bell line and nothing else: that is its report
+            quiet = (not (body or "").strip() and not err and rem.get("id") not in self._stopped
+                     and _told_to_stay_quiet(rem.get("text")))
+            run_failed = not (body or "").strip() and not quiet
             if rem.get("id") in self._stopped:
                 # The owner pressed stop on the Tasks page: no retry, nothing posted.
                 self._stopped.discard(rem.get("id"))
@@ -1097,7 +1113,7 @@ class RemindersFeature:
                 retry_at, why_not = self._retry_plan(rem, err, attempt, job)
                 if why_not:
                     err = f"{why_not} | {err}"
-            if body and _is_silent_task_result(body):
+            if quiet or (body and _is_silent_task_result(body)):
                 # Same quiet rule as script jobs: a watcher that found nothing to do answers
                 # "[SILENT] ..." and must not post to the channel. The result is still saved
                 # on the reminder below so the run can be reviewed.
@@ -1578,6 +1594,9 @@ class RemindersFeature:
         silent = ("\n\nThis job repeats. If its task is to watch or check for something and this run found "
                   "nothing new and nothing that needs the owner, answer only [SILENT]. A job whose task is to "
                   "send a report always reports.") if recurring else ""
+        if _told_to_stay_quiet(text):
+            silent += ("\n\nWhen the job says to stay silent and that is the case now, answer exactly [SILENT]: never an "
+                       "empty answer, and no other flag.")
         # `intro` (0.198.0): another caller of this runner, such as a webhook, says what woke it.
         prompt = (
             (intro or "SCHEDULED JOB - the time the owner set has come.")

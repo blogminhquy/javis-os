@@ -72,12 +72,16 @@ class _Fake:
 
     def __init__(self, before, after, results):
         self.ver, self.after, self.results, self.cmds = before, after, list(results), []
+        self.broken = 0      # how many more installs leave a copy that cannot run
 
-    def run(self, cmd):
+    def run(self, cmd, timeout=0):
+        if cmd[-1] == "--version":
+            return (0, "codex-cli " + (self.ver or "")) if not self.broken else (1, "Error: Missing optional dependency X")
         self.cmds.append(cmd)
         rc, out = self.results.pop(0)
         if rc == 0:
             self.ver = self.after
+            self.broken = max(0, self.broken - 1)
         return rc, out
 
     def version(self, path):
@@ -145,6 +149,27 @@ try:
           not res.get("for_latest") and cli_updates.auto_due(
               {"auto": True, "can_update": True, "newer": True, "latest": "0.174.0"},
               codex_update.read_state(), time.time() + cli_updates.RECENT_TRY_S + 1))
+
+    # #2706: npm said fine, but the package with the real program is missing
+    fake = _Fake("0.179.0", "0.180.0", [(0, "added 1 package"), (0, "added 2 packages")])
+    fake.broken = 2
+    codex_update._run, claude_cli._codex_version = fake.run, fake.version
+    res = codex_update.update("manual", "0.180.0")
+    check("a new copy that cannot run is installed once more", len(fake.cmds) == 2 and "--force" in fake.cmds[1]
+          and res.get("ok"), (fake.cmds, res))
+    fake = _Fake("0.179.0", "0.179.0", [(0, "added 1 package"), (0, "added 1 package")])
+    fake.broken = 5
+    codex_update._run, claude_cli._codex_version = fake.run, fake.version
+    res = codex_update.update("manual", "0.180.0")
+    check("still broken = the copy's own error is shown", not res.get("ok")
+          and "Missing optional dependency" in res.get("error", ""), res)
+    deploy_info.deploy_mode = lambda: "docker"
+    check("Docker: the command to type goes to ~/.local", "--prefix ~/.local" in codex_update.manual_command())
+    deploy_info.deploy_mode = lambda: "native"
+
+    # #2675: npm from Homebrew's Node puts Codex under /opt/homebrew too
+    check("npm's Codex under /opt/homebrew is not Homebrew's Codex",
+          not codex_update._is_brew("/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js"))
 
     claude_cli.find_codex_cli = lambda: "/opt/homebrew/Cellar/codex/0.150.0/bin/codex"
     codex_update.shutil.which = lambda name, *a, **k: "/opt/homebrew/bin/brew" if name == "brew" else None

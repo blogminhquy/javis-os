@@ -7,6 +7,8 @@ Javis KHÔNG gọi Anthropic API trực tiếp. Mọi reasoning + tool calling �
 """
 # Before ANY startup work: a second copy on a port another Javis already serves must not run startup at all
 # (2026-11-19, see port_guard.py). Does nothing when main is imported by tests.
+import loop_guard   # never on uvloop: its fork can freeze the server for good (issue #2680)
+loop_guard.keep_asyncio()
 import port_guard
 port_guard.claim_port()
 import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ người dùng
@@ -29280,7 +29282,12 @@ async def _chat_socket(ws):
             # the Partners-page assistant of this chat ("" elsewhere), host-resolved, for javis_schedule. An
             # extra key like the chatbot turn's `bot_id`: turn_context.py is pinned by the native profile evidence.
             _luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)
-            _luot_turn["notice_request"] = request_text(user_text)
+            # Before `bind`, like every key above. Most callers pass no `user_text` (#2728): the message itself is then the
+            # person's own words, except in a turn Javis opened with a text of its own.
+            from turn_origin import SELF_STARTED_TURN
+            _luot_turn["notice_request"] = request_text(
+                user_text if user_text is not None or SELF_STARTED_TURN.get()
+                else nghe_sua.split_ui_context(user_message)[1])
             _luot_token = turn_context.bind(_luot_turn)
             # Ghi vào sổ lượt đang chạy để tool giao việc biết kết quả phải về khung chat này
             # khi model quên truyền chat_id (luot_dang_chay.py, 0.64.49). Kèm id tin và lời người

@@ -86,6 +86,32 @@ def test_only_hub_calls_are_allowed_and_the_turn_goes_on(tmp_path):
     assert (tmp_path / "agy" / "permission_generic.txt").read_text() == "a1"
 
 
+def test_the_turn_is_told_the_exact_name_of_its_hub(tmp_path):
+    """#2734: agy keeps old tool lists under "javis", and a model that called that name lost the whole turn."""
+    cli = make(tmp_path)
+    turn(cli)
+    text = log(tmp_path, "received.jsonl")[-1]["text"]
+    assert f'"{agy_acp.hub_alias(cli)}"' in text and "do not call it" in text
+
+
+def test_a_refused_step_that_ended_the_turn_is_asked_about_once_more(tmp_path):
+    """#2734, #2677: the job goes on in the same thread, told which step was refused."""
+    cli = make(tmp_path)
+    ev = turn(cli, "REFUSEDEND")
+    first, second = log(tmp_path, "received.jsonl")
+    assert first["cid"] == second["cid"] and first["pid"] == second["pid"]
+    assert "javis/javis_read_file" in second["text"] and agy_acp.hub_alias(cli) in second["text"]
+    assert [e for e in ev if e["type"] == "final"] and not [e for e in ev if e["type"] == "error"], ev
+    usage = [e for e in ev if e["type"] == "usage"]
+    assert len(usage) == 1 and usage[0]["input_tokens"] == 205 and usage[0]["output_tokens"] == 3, usage
+
+
+def test_a_step_refused_again_is_named_in_the_error(tmp_path):
+    ev = turn(make(tmp_path), "REFUSEDALWAYS")
+    assert len(log(tmp_path, "received.jsonl")) == 2, "one follow-up, never a loop"
+    assert ev[-1]["type"] == "error" and "javis/javis_read_file" in ev[-1]["content"], ev
+
+
 def test_the_working_folder_is_an_empty_scratch_folder(tmp_path):
     cli = make(tmp_path)
     turn(cli)

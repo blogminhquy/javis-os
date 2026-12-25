@@ -51,6 +51,11 @@ import localefmt
 import own_writes
 from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, _yield_cpu, tim_binary
 
+# agy looks for a new version of itself behind any call and replaces its own binary. Its lock lives in HOME, and extra
+# accounts have a HOME each but share one binary, so two updaters could write it at once and leave a cut file (#2720).
+# Set for the whole server, because `agy` is started from several places. agy_update runs the one update a day.
+os.environ.setdefault("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+
 # Model mặc định khi người dùng chưa chọn gì. KHÔNG phải bảng model: chỉ là hạt giống để lượt
 # đầu chạy được nếu `agy models` chưa kịp trả lời. Danh sách thật luôn lấy từ CLI.
 MODEL_MAC_DINH = ""     # rỗng = không truyền --model, để CLI dùng model nó đang đặt
