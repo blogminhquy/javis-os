@@ -101,6 +101,27 @@ try:
     asyncio.run(main._cap_nhat_agy("tu_dong"))
     check("không đổi bản thì giữ cache", "antigravity-cli" in main._PROV_MODELS_CACHE)
 
+    # 6b. #2720: agy never updates itself behind a turn, only `agy update` may, and a cut binary gets its old copy back
+    claude_update._chay = _goc[0]
+    check("every agy the server starts has its own updater off",
+          os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE") == "1"
+          and antigravity_cli.child_env.for_engine().get("AGY_CLI_DISABLE_AUTO_UPDATE") == "1")
+    if os.name != "nt":
+        from pathlib import Path
+        _bin = Path(tempfile.mkdtemp(prefix="agy-bin-"))
+        _new = '#!/bin/sh\necho "$1 [$AGY_CLI_DISABLE_AUTO_UPDATE]" >> "$(dirname "$0")/calls"\n'
+        _good = _new + '[ "$1" = update ] && printf "cut" > "$0.new" && chmod +x "$0.new" && mv "$0.new" "$0"\necho 1.6.2\n'
+        (_bin / "agy").write_text(_good)
+        (_bin / "agy").chmod(0o755)
+        (_bin / "agy.7.old").write_text(_new + "echo 1.6.1\n")
+        antigravity_cli.find_antigravity_cli = lambda: str(_bin / "agy")
+        _kq = au.cap_nhat()
+        check("an update that leaves a file that cannot run brings the old copy back and says so",
+              not _kq["ok"] and _kq["sau"] == "1.6.1" and "1.6.1" in _kq["error"], _kq)
+        _calls = (_bin / "calls").read_text().splitlines()
+        check("only `agy update` runs with the updater on", "update []" in _calls and "--version [1]" in _calls, _calls)
+        check("no trial copy is left behind", sorted(p.name for p in _bin.iterdir()) == ["agy", "agy.7.old", "calls"])
+
     # 7. Tắt được, và có vòng chạy lúc khởi động
     os.environ["JAVIS_AGY_AUTO_UPDATE"] = "0"
     check("JAVIS_AGY_AUTO_UPDATE=0 thì tắt", not au.bat())

@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 import sys
 import threading
 import time
@@ -189,10 +190,45 @@ ACCEPTANCE_TIMEOUT_SECONDS = 300
 # when there is no AI verdict (no acceptance criteria, or the checker could not run).
 _UNFINISHED_RE = re.compile(
     r"(chưa xong|chưa hoàn thành|chưa hoàn tất|không hoàn thành được|không thể hoàn thành"
-    r"|chưa làm được|không chạy được|chưa đạt|không đạt|không qua\b|not finished"
+    r"|chưa làm được|không chạy được|not finished"
     r"|could not complete|couldn't complete|did not complete|incomplete)",
     re.IGNORECASE,
 )
+# "Chưa đạt", "không đạt", "không qua" are as often said of the DATA ("6 leads chưa đạt TOP/HIGH", #2715) as of the job.
+# They count as a verdict on the job only when they open the line, or name what the job had to meet.
+_FAILED_VERDICT_RE = re.compile(
+    r"(?:^(?:(?:kết luận|kết quả|trạng thái|đánh giá|nghiệm thu|verdict|result|status)[^\d:.,;\-]{0,30}[:\-]\s*)?\W*"
+    r"(?:chưa đạt|không đạt|không qua)\b(?=\s*(?:$|[:.,;!(\-*]|vì\b|do\b|because\b))"
+    r"|(?:chưa đạt|không đạt|không qua)\s+(?:yêu cầu|tiêu chí|điều kiện|nghiệm thu|mục tiêu của việc)"
+    r"|^[^\d]*(?:chưa đạt|không đạt|không qua)\s+(?:vì|do|because)\b)",
+    re.IGNORECASE,
+)
+# A line that says the whole job is done (every item of a count, or in words) may still mention unfinished DATA after it
+# ("Đã lưu 12/12 đơn, 3 khách chưa hoàn thành thanh toán"). A contrast word, or a step of the job named next to the
+# unfinished words, means the rest is about the job itself; done in words alone also needs a number of data items there.
+_COUNT_RE = re.compile(r"(?<![\d/.,])(\d{1,6})\s*/\s*(\d{1,6})(?![\d/])")
+_DONE_RE = re.compile(r"\b(đã xong|đã hoàn thành|đã hoàn tất|hoàn tất toàn bộ|completed all|all done)\b", re.IGNORECASE)
+_CONTRAST_RE = re.compile(r"\b(nhưng|tuy nhiên|song|riêng|ngoại trừ|trừ|but|however|except)\b", re.IGNORECASE)
+_PART_RE = re.compile(r"\b(bước|phần|khâu|công đoạn|giai đoạn|mục|việc|step|part|phase|stage)\b", re.IGNORECASE)
+
+
+def says_unfinished(line: str) -> bool:
+    """Does this line of a worker's report say that the JOB is not finished?"""
+    line = unicodedata.normalize("NFC", line)
+    hit = _UNFINISHED_RE.search(line) or _FAILED_VERDICT_RE.search(line)
+    if not hit:
+        return False
+    before = line[:hit.start()]
+    counts = [(int(a), int(b)) for a, b in _COUNT_RE.findall(before)]
+    whole = bool(counts) and all(a == b and b > 0 for a, b in counts)
+    if _CONTRAST_RE.search(before):
+        return True
+    clause = re.split(r"[,.;:]\s", before)[-1] + re.split(r"[,.;:](?:\s|$)", line[hit.start():])[0]
+    if _PART_RE.search(clause):
+        return True
+    return not (whole or (_DONE_RE.search(before) and re.search(r"\d", clause)))
+
+
 # Lines that state a verdict, preferred over "the last line" when picking a block reason.
 _VERDICT_RE = re.compile(
     r"(kết luận|lý do|không đạt|chưa đạt|không qua|thiếu|cần bạn|cần anh|cần chị|cần chủ"
@@ -1920,7 +1956,7 @@ and how you verified it. Use the pinned response language for reports and questi
         mention a failed attempt further down."""
         lines = [ln.strip(" -•#*>\t") for ln in (result or "").splitlines() if ln.strip()]
         for ln in lines[:2]:
-            if _UNFINISHED_RE.search(ln[:300]):
+            if says_unfinished(ln[:300]):
                 return ln[:200]
         return ""
 

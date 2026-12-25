@@ -59,8 +59,8 @@ def stored(rid):
     return next(r for r in data["reminders"] if r["id"] == rid)
 
 
-async def fire_task(rid, answer, cron=None):
-    rem = {"id": rid, "mode": "task", "text": "watch the incident inbox",
+async def fire_task(rid, answer, cron=None, text="watch the incident inbox"):
+    rem = {"id": rid, "mode": "task", "text": text,
            "label": "Incident watcher", "chat_id": "web:abc", "status": "pending",
            "due_at": reminders._now() - 1}
     if cron:
@@ -107,6 +107,25 @@ async def run():
     check("trailing-flag result is still saved on the record", stored("r_trailing").get("result") == trailing)
     out = await fire_task("r_trailing_inline", "Không có lượt lỗi mới. **[SILENT]**")
     check("[SILENT] at the end of the last line stays quiet", out == [])
+
+    # #2705: an assistant that is also a chatbot answers with the chatbots' own flag.
+    check("[IM_LANG] is the same quiet flag", await fire_task("r_im_lang", "[IM_LANG]") == [])
+    quiet_job = "Kiểm tra hộp thư. Không có việc thì im lặng."
+    out = await fire_task("r_empty_quiet", "", cron="*/10 * * * *", text=quiet_job)
+    check("an empty answer to a job told to stay silent is a quiet run, not a failure",
+          out == [] and stored("r_empty_quiet").get("error") == "" and stored("r_empty_quiet").get("status") == "pending")
+    for told in ("Nếu không có đơn mới thì đừng báo", "Chỉ báo khi có khách mới", "Do not notify if there is nothing new",
+                 "If there are no new orders, stay silent"):
+        check("quiet when empty: " + told, reminders._told_to_stay_quiet(told))
+    for told in ("Báo cáo doanh thu mỗi sáng, không cần báo cáo chi tiết từng đơn", "đừng báo giá", "viết bài về sự im lặng"):
+        check("an empty run still fails: " + told, not reminders._told_to_stay_quiet(told))
+    out = await fire_task("r_empty_once", "", text=quiet_job)
+    check("a one-off quiet run ends done", out == [] and stored("r_empty_once").get("status") == "done")
+    out = await fire_task("r_empty", "")
+    check("CANARY: an empty answer to any other job is still reported", len(out) == 1 and out[0][1].startswith("⚠"))
+    block = '<!-- JAVIS_NOTIFY: {"title":"Kho","line":"Còn 3 thùng","act":false} -->'
+    out = await fire_task("r_block", block)
+    check("a run that wrote only its bell line reports that line", out == [("web:abc", "Còn 3 thùng")])
 
 
 asyncio.run(run())

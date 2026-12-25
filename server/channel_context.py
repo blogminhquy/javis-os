@@ -822,10 +822,13 @@ def drop_button_list(text: str, buttons: list) -> str:
 
 
 SILENT_MARK = "[SILENT]"
+# The chatbots' own word for the same thing (chatbot_runtime.IM_LANG). An assistant that also serves as a chatbot carries
+# it into its background jobs, where it was posted as if it were a report (#2705).
+SILENT_MARKS = (SILENT_MARK, "[IM_LANG]")
 
 
 def is_silent_report(text: str) -> bool:
-    """True when a background answer carries the [SILENT] flag: "nothing to report, do not notify".
+    """True when a background answer carries the [SILENT] flag (or a chatbot's [IM_LANG]): "nothing to report, do not notify".
 
     The flag counts when it OPENS the answer or CLOSES it (0.408.0). Models told "start with [SILENT] when there is
     nothing to report" often write a sentence first and put the flag last ("I will check the failed POSCake runs.
@@ -839,7 +842,7 @@ def is_silent_report(text: str) -> bool:
     dong = [d for d in (_sach(x) for x in strip_control_blocks(text or "").splitlines()) if d]
     if not dong:
         return False
-    return dong[0].upper().startswith(SILENT_MARK) or dong[-1].upper().endswith(SILENT_MARK)
+    return dong[0].upper().startswith(SILENT_MARKS) or dong[-1].upper().endswith(SILENT_MARKS)
 
 
 def visual_answer(text: str) -> str:

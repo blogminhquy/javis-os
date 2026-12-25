@@ -190,6 +190,42 @@ def native_step(update, st: dict) -> str:
     return name or "tool"
 
 
+def refused_step(line: str, msg: dict) -> str:
+    """The tool step whose permission request `line` (answer_request's reply to `msg`) turned down, "" otherwise."""
+    if msg.get("method") != "session/request_permission":
+        return ""
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    outcome = ((json.loads(line).get("result") or {}).get("outcome") or {})
+    chosen = next((o.get("kind") for o in (params.get("options") or [])
+                   if isinstance(o, dict) and o.get("optionId") == outcome.get("optionId")), None)
+    if outcome.get("outcome") == "selected" and str(chosen or "").startswith("allow"):
+        return ""
+    call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+    _tid, name, args = step_name({**call, "sessionUpdate": "tool_call"})
+    named = {str(k).lower(): v for k, v in args.items()}
+    if named.get("servername") or named.get("toolname"):
+        name = f"{named.get('servername') or '?'}/{named.get('toolname') or '?'}"
+    return " ".join((name or "tool").split())[:120]
+
+
+def hub_name_note(hub_name: str) -> str:
+    """Told to a held turn, whose hub has a name of its own (hub_alias): agy keeps the tool lists of earlier sessions on
+    disk under "javis", and a model that calls that name gets nothing (issue #2734)."""
+    return ("# === JAVIS MCP SERVER NAME ===\nIn this message the Javis MCP server is named exactly "
+            f'"{hub_name}". Use that as the server name in every MCP call. A server or a saved tool list named '
+            f'"{HUB_NAME}" is an old one with no tools: do not call it.\n\n')
+
+
+def after_refusal(refused: list, hub_name: str) -> str:
+    """The one follow-up a turn gets when a refused step ended it before it wrote anything (issues #2734, #2677)."""
+    where = (f' The Javis MCP server is named exactly "{hub_name}": call its tools for files and connected services.'
+             if hub_name else " To look at files, open them with your file viewing tool.")
+    return ("Your last message ended without an answer because this step was refused by a permission rule: "
+            + "; ".join(refused[-3:]) + ". Do not call it again, and do not run terminal commands." + where
+            + " What you already did still stands, do not repeat it. Go on from there and write the final answer now. "
+              "When something could not be done without the refused step, say so in the answer.")
+
+
 def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=(), hub_name=HUB_NAME) -> str:
     """agy's own request to the client. A permission request is allowed on full/auto and rejected otherwise (any
     unknown mode rejects); on BOT_POLICY only a "javis" call (`hub_call`, or a step `native_step` let through, in
@@ -583,6 +619,13 @@ def usage_event(usage, context: int) -> Optional[dict]:
             "cached": cached}
 
 
+def add_usage(before: Optional[dict], now: Optional[dict]) -> Optional[dict]:
+    """One usage event for a turn that took two prompts: the tokens add up, the thread's size is the latest."""
+    if not before or not now:
+        return now or before
+    return {**now, **{k: before[k] + now[k] for k in ("input_tokens", "output_tokens", "total_tokens", "cached")}}
+
+
 async def run(cli, prompt: str) -> AsyncIterator[dict]:
     """One chat turn on a warm `agy acp`. Yields AntigravityCLI's events (plus `thinking`), a `session` event first.
 
@@ -662,12 +705,13 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             if lost:
                 why["cold"] = "thread_lost"
         continuing = bool(want) and not lost
+        note = hub_name_note(hub_name) if held and hub_name not in ("", HUB_NAME) else ""
         if continuing and cli.resume_prompt is not None:
-            text = cli.resume_prompt
+            text = note + cli.resume_prompt
         elif continuing:
-            text = prompt
+            text = note + prompt
         else:
-            text = agy.first_message(cli.instructions, prompt)
+            text = agy.first_message(cli.instructions, note + prompt)
         rid = handle.new_id()
         if handle.lane is not None:
             handle.lane.attach()      # the hub reads this turn behind the process's key until the turn ends
@@ -704,6 +748,10 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     keep = False
     ok = False
     timed_out = False
+    refused: list = []       # tool steps turned down in this turn
+    said = 0                 # how much text came before the last refusal ("Let me read the file" is not an answer)
+    asked_again = False      # the one follow-up after a refusal was sent
+    spent: Optional[dict] = None
     try:
         yield {"type": "session", "session_id": sid, "warm": warm,
                **({} if warm else {"cold": why.get("cold") or "new_thread"})}
@@ -732,9 +780,14 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             method = msg.get("method")
             if method:
                 if "id" in msg:
+                    answer = answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name)
+                    step = refused_step(answer, msg)
+                    if step:
+                        said = len(pieces)
+                        if step not in refused:
+                            refused.append(step)
                     try:
-                        await asyncio.to_thread(agy_warm._write, proc,
-                                                answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name))
+                        await asyncio.to_thread(agy_warm._write, proc, answer)
                     except (OSError, ValueError):
                         pass
                     continue
@@ -789,14 +842,28 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             else:
                 res = msg.get("result") if isinstance(msg.get("result"), dict) else {}
                 stop = str(res.get("stopReason") or "")
+                u = add_usage(spent, usage_event(res.get("usage"), st["context"]))
+                if refused and not asked_again and stop in OK_STOPS + ("cancelled",) and not "".join(pieces[said:]).strip():
+                    # agy ends the whole turn when a step is refused. Ask once more in the same thread, naming the step.
+                    asked_again = True
+                    next_rid = handle.new_id()
+                    try:
+                        await asyncio.to_thread(agy_warm._write, proc, request_line(next_rid, "session/prompt", {
+                            "sessionId": sid, "prompt": [{"type": "text", "text": after_refusal(
+                                refused, hub_name if held else "")}]}))
+                        rid, spent = next_rid, u
+                        print(f"[antigravity acp] {cli.tag}: refused {refused[-1]!r} ended the turn, asked once more",
+                              file=sys.stderr)
+                        continue
+                    except (OSError, ValueError):
+                        pass
                 status = "success" if stop in OK_STOPS else "error"
                 if stop == "refusal":
                     errors.append(localefmt.chu("Model từ chối trả lời câu này.",
                                                 "The model declined to answer this."))
-                elif status == "error":
+                elif status == "error" and not (refused and stop == "cancelled"):   # that one is named below
                     errors.append(localefmt.chu(f"Antigravity CLI dừng lượt ({stop or 'không rõ lý do'}).",
                                                 f"Antigravity CLI stopped the turn ({stop or 'no reason given'})."))
-                u = usage_event(res.get("usage"), st["context"])
                 if u:
                     yield u
             break
@@ -825,6 +892,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             yield {"type": "error", "content": e}
         if text:
             yield {"type": "final", "content": text}
+        elif refused and not errors:
+            names = ", ".join(refused[-3:])
+            yield {"type": "error", "content": localefmt.chu(
+                f"Antigravity CLI dừng mà chưa trả lời, vì bước này không được phép ở mức quyền của việc: {names}.",
+                f"Antigravity CLI stopped without an answer: this step is not allowed at the job's access level: {names}.")}
         elif ok:
             yield {"type": "error", "content": localefmt.chu(
                 "Antigravity CLI chạy xong nhưng không trả về nội dung nào.",
