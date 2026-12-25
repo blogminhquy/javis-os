@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.7] - 2026-12-25
+### Fixed
+- **Bots on Antigravity go silent less often over `read_file`.** When the role says to read a file, the bot is told which Javis tool to use. If the model opens a file in its own empty folder, or the description of the bot's own Javis tools, the turn goes on. The bot still cannot read any file beyond its access.
+- **The error notice points to the right fix** for a bot that has tools, instead of advising it to answer only from documents.
+
 ## [0.795.6] - 2026-12-25
 ### Fixed
 - **Background jobs on Antigravity no longer end empty.** When a step that is not allowed stops the turn, Javis asks once more so the job gets finished. If it still fails, you see which step was refused.

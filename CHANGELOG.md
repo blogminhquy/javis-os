@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.7] - 2026-12-25
+### Sửa lỗi
+- **Bot chạy Antigravity bớt im lặng vì lỗi `read_file`.** Vai trò dặn đọc file thì bot được chỉ rõ công cụ của Javis cần dùng. Model mở file trong thư mục trống của nó, hay mở mô tả công cụ Javis của chính bot, thì lượt vẫn chạy tiếp. Bot vẫn không đọc được file nào ngoài quyền.
+- **Thông báo lỗi chỉ đúng chỗ cần sửa** với bot có công cụ, thay vì khuyên chỉ trả lời từ tài liệu.
+
 ## [0.795.6] - 2026-12-25
 ### Sửa lỗi
 - **Việc nền trên Antigravity không còn kết thúc trắng tay.** Khi một bước không được phép làm lượt dừng giữa chừng, Javis nhắc lại một lần để làm nốt. Vẫn không xong thì báo rõ bước nào bị chặn.
