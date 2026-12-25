@@ -168,10 +168,10 @@ check("a stranger is still not chosen",
       chatbot_runtime._ly_do_im_co_ban(cfg, dict(rieng, chat_id="u_la")) == "nguoi_chua_chon")
 chatbot_runtime.wire(answer=lambda *a, **k: None, brain_root=lambda b: _STATE,
                      read_agent=lambda br, slug: ({"name": "Lan", "role": "Trợ lý"}, "Trả lời ngắn."))
-p_me = chatbot_runtime.build_bot_prompt(cfg_me)
+p_me = chatbot_runtime.build_turn_block(cfg_me)
 check("her prompt states the level given to this chat", "THIS CHAT'S PERMISSION" in p_me and "Full power" in p_me
       and '"Mẹ"' in p_me, p_me[-300:])
-check("other prompts say nothing about it", "THIS CHAT'S PERMISSION" not in chatbot_runtime.build_bot_prompt(cfg))
+check("other prompts say nothing about it", "THIS CHAT'S PERMISSION" not in chatbot_runtime.build_turn_block(cfg))
 
 # A LOWERED chat: a Full bot whose owner distrusts one chat and puts it at Read only.
 fid, err = chatbot_store.create_bot({"name": "Bot full", "agent_slug": "tro-ly", "brain": "brain", "muc_quyen": "full",
@@ -184,7 +184,7 @@ nghi = {"chat_id": "u_nghi", "chat_type": "private", "account_id": ACC}
 fcfg_nghi = chatbot_store.ap_ngoai_le(fcfg, nghi)
 check("the lowered chat runs at Read only", fcfg_nghi["muc_quyen"] == "suggest")
 check("CANARY: a lowered chat is NOT told 'this is not a stranger'",
-      "THIS CHAT'S PERMISSION" not in chatbot_runtime.build_bot_prompt(fcfg_nghi))
+      "THIS CHAT'S PERMISSION" not in chatbot_runtime.build_turn_block(fcfg_nghi))
 check("CANARY: lowering a chat never makes it a chosen person",
       chatbot_runtime._ly_do_im_co_ban(fcfg, nghi) == "nguoi_chua_chon")
 
@@ -196,7 +196,7 @@ LUOT = []
 
 async def _engine(text, meta, progress, *, channel="", bot=None, **kw):
     LUOT.append({"chat": (meta or {}).get("chat_id"), "acc": (meta or {}).get("account_id"),
-                 "muc": (bot or {}).get("muc_quyen"), "prompt": chatbot_runtime.build_bot_prompt(bot)})
+                 "muc": (bot or {}).get("muc_quyen"), "prompt": chatbot_runtime.build_bot_prompt(bot) + chatbot_runtime.build_turn_block(bot)})
     return {"text": "Dạ", "files": []}
 
 
@@ -336,7 +336,7 @@ check("CANARY: the same group seen by another account still waits for the owner"
       chatbot_runtime._ly_do_im_co_ban(gcfg, dict(group_turn, account_id="tg-acc-1")) == "nhom_chua_bat")
 check("inbox: the raised group reads as answered on its account", chatbot_store.chat_allowed(gcfg, "group", "6774746859990905024", ACC))
 check("inbox: and not on another account", not chatbot_store.chat_allowed(gcfg, "group", "6774746859990905024", "tg-acc-1"))
-p_g = chatbot_runtime.build_bot_prompt(chatbot_store.ap_ngoai_le(gcfg, group_turn))
+p_g = chatbot_runtime.build_turn_block(chatbot_store.ap_ngoai_le(gcfg, group_turn))
 check("the group's prompt says the owner picked this GROUP and its level",
       "THIS CHAT'S PERMISSION" in p_g and "picked this group" in p_g and '"Nhà mình"' in p_g and "Full power" in p_g,
       p_g[-400:])

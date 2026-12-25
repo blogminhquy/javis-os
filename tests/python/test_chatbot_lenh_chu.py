@@ -49,7 +49,7 @@ prompts, texts = [], []
 
 
 async def _answer(text, meta=None, progress=None, channel="telegram", bot=None, **kw):
-    prompts.append(chatbot_runtime.build_bot_prompt(bot))
+    prompts.append(chatbot_runtime.build_turn_block(bot))
     texts.append(text)
     return {"text": "Dạ lịch học đợt tới là 20h ngày 21 và ngày 22 ạ.", "files": []}
 
@@ -78,8 +78,8 @@ r = asyncio.run(chatbot_runtime.manual_answer(conv, msgs, draft=True, instructio
 check("draft with an order answers", r.get("ok") and not r.get("silent"), r)
 p, t = prompts[-1], texts[-1]
 head = "## LỆNH CỦA CHỦ CHO CÂU TRẢ LỜI NÀY"
-check("system prompt carries the owner's order block, with the order", head in p and LENH in p, p[-800:])
-check("the order block is the LAST part of the system prompt", p.rstrip().endswith(
+check("the turn's block carries the owner's order, with the order", head in p and LENH in p, p[-800:])
+check("the order is the LAST part of the turn's block", p.rsplit("\n[/JAVIS_TURN ", 1)[0].rstrip().endswith(
     chatbot_runtime._LENH_CHU.format(lenh=LENH).rstrip()), p[-400:])
 blk = " ".join((p[p.index(head):] if head in p else "").split())
 check("the block puts the owner's newest word above documents and chat history",

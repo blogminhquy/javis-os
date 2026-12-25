@@ -96,7 +96,7 @@ zc.THU_LAI_TEN_GIAY = 0        # và làm mới bảng cuộc chat được ngay
 
 async def _engine(text, meta, progress, *, channel="", bot=None):
     LUOT_ENGINE.append({"text": text, "channel": channel, "meta": dict(meta or {}),
-                        "prompt": chatbot_runtime.build_bot_prompt(bot)})
+                        "prompt": chatbot_runtime.build_bot_prompt(bot) + chatbot_runtime.build_turn_block(bot)})
     if isinstance(LOI_ENGINE["v"], Exception):
         raise LOI_ENGINE["v"]
     if LOI_ENGINE["v"]:

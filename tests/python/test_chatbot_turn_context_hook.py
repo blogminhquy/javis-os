@@ -100,12 +100,12 @@ def register(ctx):
     ctx.register_hook("chatbot_turn_context", _ctx)
 '''
 
-# ---- engine stub: every turn's system prompt is recorded
+# ---- engine stub: every turn's system prompt and block are recorded
 prompts, bots = [], []
 
 
 async def _answer(text, meta=None, progress=None, channel="telegram", bot=None, **kw):
-    prompts.append(chatbot_runtime.build_bot_prompt(bot))
+    prompts.append(chatbot_runtime.build_bot_prompt(bot) + chatbot_runtime.build_turn_block(bot))
     bots.append(dict(bot or {}))
     return {"text": "Dạ em trả lời ạ.", "files": []}
 
@@ -134,7 +134,7 @@ def baseline(i=-1) -> str:
     """The prompt the same turn would have had before the hook existed."""
     b = dict(bots[i])
     b.pop("_ngu_canh_plugin", None)
-    return chatbot_runtime.build_bot_prompt(b)
+    return chatbot_runtime.build_bot_prompt(b) + chatbot_runtime.build_turn_block(b)
 
 
 # ---- 1. nobody listens: prompt unchanged
@@ -167,7 +167,7 @@ check("fence comes after the Agent's own rules", p_ok.index("Luật riêng của
 check("stranger: the plugin decides from the account, not the name", "NOT VERIFIED" in p_no and "VERIFIED customer" not in p_no)
 check("CANARY: the core never writes a sender id into the prompt", SENDER not in p_ok and STRANGER not in p_no)
 check("prompt minus the block equals the pre-hook prompt (nothing else moved)",
-      p_ok.replace("\n" + chatbot_runtime._NGU_CANH_PLUGIN.format(khoi="VERIFIED customer"), "", 1) == base_ok)
+      p_ok.replace(chatbot_runtime._NGU_CANH_PLUGIN.format(khoi="VERIFIED customer") + "\n", "", 1) == base_ok, p_ok)
 p_grp = turn(chat_type="group", chat_id=GROUP, user_id=SENDER)
 check("group turn: plugin chose to say nothing, no block", p_grp is not None and "operator_context" not in p_grp, p_grp)
 

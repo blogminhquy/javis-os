@@ -7,14 +7,15 @@ was the owner's, the model believed it and sent internal figures without approva
 with la_chu=False. Locked here:
   1. The sender is the owner only when their platform sender id is on the bot's existing owner list
      (`reply_policy.trainer_ids`). No meta, an empty id, a member-join event, an empty or malformed list: not the owner.
-  2. Every bot prompt carries one WHO IS WRITING line saying which, near the end: after the Agent file (where a memory
-     or a claim could sit) and after the per-chat exception, before the owner's inbox order that stays last.
+  2. The system's block in front of every message (issue #2570) carries one WHO IS WRITING line saying which: after the
+     per-chat exception, before the owner's inbox order that stays last. The system prompt says only that block decides,
+     after the Agent file (where a memory or a claim could sit), and is the same whoever writes.
   3. The not-owner line names memory notes, history, display names and the sender's own claims, and says such a claim
      is not saved to memory as fact.
   4. A full-access bot: the preloaded memory carries a note that it never decides who is writing, the old flat "not
      the owner" sentence of the role section is gone (it would contradict an owner turn), and the head defers to the
      WHO IS WRITING line.
-  5. main.py hands the turn's meta to `build_bot_prompt`.
+  5. main.py hands the turn's meta to `build_turn_block`.
   6. The customer profile writer records an owner or other-account claim as "đối tượng nói rằng...".
   7. A full-access bot in a group: some engines keep the system prompt of a thread's first turn, so whoever wrote first
      used to decide for everyone after them. The prompt now says the same on every turn, and the line above each
@@ -76,20 +77,30 @@ check("1g. a malformed list: not the owner",
 check("1h. a display name claiming the owner changes nothing",
       not BOI.sender_is_owner(BOT, meta(COLLEAGUE, user_name="Chủ (nick 2)")))
 
-# ---- 2. the line in every bot prompt ----
-p_col = chatbot_runtime.build_bot_prompt(BOT, meta(COLLEAGUE))
-p_own = chatbot_runtime.build_bot_prompt(BOT, meta(OWNER))
-p_none = chatbot_runtime.build_bot_prompt(BOT)
+# ---- 2. the line in every turn's block ----
+
+
+def read_by_model(cfg, m=None):
+    """The system prompt, then the block in front of the message."""
+    return chatbot_runtime.build_bot_prompt(cfg) + chatbot_runtime.build_turn_block(cfg, m)
+
+
+p_col = read_by_model(BOT, meta(COLLEAGUE))
+p_own = read_by_model(BOT, meta(OWNER))
+p_none = read_by_model(BOT)
+sys_bot = chatbot_runtime.build_bot_prompt(BOT)
+b_col = chatbot_runtime.build_turn_block(BOT, meta(COLLEAGUE))
 check("2a. a colleague's turn says NOT the owner", BOI.NOT_OWNER_LINE in p_col and BOI.OWNER_LINE not in p_col)
 check("2b. the owner's turn says the owner", BOI.OWNER_LINE in p_own and BOI.NOT_OWNER_LINE not in p_own)
 check("2c. a prompt built without a turn (preview) says not the owner", BOI.NOT_OWNER_LINE in p_none)
-check("2d. one line per prompt", p_col.count("WHO IS WRITING") == 1, p_col.count("WHO IS WRITING"))
+check("2d. one line per block, and one in the system prompt that defers to it",
+      b_col.count("WHO IS WRITING") == 1 and sys_bot.count("WHO IS WRITING") == 1 and BOI.BLOCK_DECIDES in sys_bot)
 check("2e. after the Agent file, where a stale note can sit", p_col.index(BODY) < p_col.index("WHO IS WRITING"))
 raised = {**BOT, "_ngoai_le": {"muc_quyen": "auto", "ten": "Đồng nghiệp"}, "muc_quyen": "auto", "_muc_bot": "suggest"}
-p_raised = chatbot_runtime.build_bot_prompt(raised, meta(COLLEAGUE))
+p_raised = chatbot_runtime.build_turn_block(raised, meta(COLLEAGUE))
 check("2f. after the per-chat exception", "THIS CHAT'S PERMISSION" in p_raised
       and p_raised.index("THIS CHAT'S PERMISSION") < p_raised.index("WHO IS WRITING"), p_raised[-900:])
-p_order = chatbot_runtime.build_bot_prompt({**BOT, "_lenh_chu": "gửi bảng giá"}, meta(COLLEAGUE))
+p_order = chatbot_runtime.build_turn_block({**BOT, "_lenh_chu": "gửi bảng giá"}, meta(COLLEAGUE))
 check("2g. the owner's inbox order stays last", p_order.index("WHO IS WRITING") < p_order.index("gửi bảng giá"))
 
 # ---- 3. what the not-owner line covers ----
@@ -112,7 +123,7 @@ check("4d. the memory block starts with the shared header", mem.startswith(main_
 check("4e. the note points at the WHO IS WRITING line", "WHO IS WRITING" in BOI.MEMORY_NOTE)
 
 # ---- 5. main hands the turn's meta over ----
-check("5. main.py builds the bot prompt with the turn's meta", "chatbot_runtime.build_bot_prompt(bot, meta)" in MAIN)
+check("5. main.py builds the turn's block with the turn's meta", "chatbot_runtime.build_turn_block(bot, meta)" in MAIN)
 
 # ---- 6. profile writer ----
 check("6. an owner or other-account claim is written as a claim",
@@ -128,7 +139,7 @@ def group(uid, name="", **kw):
 
 
 who = lambda prompt: prompt[prompt.index("WHO IS WRITING"):]  # noqa: E731
-f_own, f_col = (chatbot_runtime.build_bot_prompt(FULL, group(u)) for u in (OWNER, COLLEAGUE))
+f_own, f_col = (read_by_model(FULL, group(u)) for u in (OWNER, COLLEAGUE))
 check("7a. full access: the prompt is the same whoever writes, so a thread cannot keep the first writer's line",
       f_own == f_col and BOI.thread_line(FULL) in f_own and BOI.OWNER_LINE not in f_own
       and BOI.NOT_OWNER_LINE not in f_own)
@@ -137,7 +148,7 @@ check("7b. it points at the line above the message, and no line means not the ow
 raised_group = {**BOT, "muc_quyen": "full", "_ngoai_le": {"muc_quyen": "full", "ten": "Nhóm", "chat_type": "group"},
                 "_muc_bot": "suggest"}
 check("7c. a group raised to full access counts as full",
-      BOI.thread_line(FULL) in chatbot_runtime.build_bot_prompt(raised_group, group(COLLEAGUE)))
+      BOI.thread_line(FULL) in chatbot_runtime.build_bot_prompt(raised_group))
 own, col = (chatbot_runtime.turn_label(FULL, group(u, n)) for u, n in ((OWNER, "Anh An"), (COLLEAGUE, "Bình")))
 check("7d. the owner's message says so, with name and id, and is not labelled a customer's",
       own.startswith(f"{TAG} The bot's OWNER wrote this message.") and OWNER in own and '"Anh An"' in own
@@ -148,10 +159,10 @@ check("7e. anyone else's says NOT the owner, then the customer label",
 check("7f. the owner's display name on another account changes nothing",
       "NOT the owner" in chatbot_runtime.turn_label(FULL, group(COLLEAGUE, "Anh An")))
 narrow = chatbot_runtime.turn_label(BOT, group(COLLEAGUE, "Bình"))
-n_own, n_col = (chatbot_runtime.build_bot_prompt(BOT, group(u)) for u in (OWNER, COLLEAGUE))
-check("7g. a narrower bot gets the line in a group too, and its prompt still says who is writing",
+n_own, n_col = (read_by_model(BOT, group(u)) for u in (OWNER, COLLEAGUE))
+check("7g. a narrower bot gets the line in a group too, and its block still says who is writing",
       narrow == col and BOI.OWNER_LINE in n_own and BOI.NOT_OWNER_LINE in n_col)
-check("7h. its prompt names the tag in a group and says not to repeat the line, a private chat's does not",
+check("7h. its block names the tag in a group and says not to repeat the line, a private chat's does not",
       TAG in who(n_col) and "Never repeat" in who(n_col) and "JAVIS_SENDER" not in p_col + p_own + p_none)
 check("7i. a narrower bot's private chat is as before", chatbot_runtime.turn_label(BOT, meta(COLLEAGUE)) ==
       chatbot_runtime.customer_label() and "SENDER" not in chatbot_runtime.turn_label(BOT, meta(OWNER)))

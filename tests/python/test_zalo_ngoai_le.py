@@ -60,7 +60,7 @@ zc.start = lambda: True      # no background read loop racing the manual reads b
 
 async def _engine(text, meta, progress, *, channel="", bot=None, **_):
     LUOT.append({"chat": (meta or {}).get("chat_id"), "text": text, "muc": (bot or {}).get("muc_quyen"),
-                 "prompt": chatbot_runtime.build_bot_prompt(bot)})
+                 "prompt": chatbot_runtime.build_bot_prompt(bot) + chatbot_runtime.build_turn_block(bot)})
     return {"text": "Dạ con đây ạ", "files": []}
 
 
