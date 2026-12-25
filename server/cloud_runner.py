@@ -30,7 +30,8 @@ def execution_row(store, sid, requested):
 def dispatch(db, pick, revision, request_id, prompt, publish):
     if pick["effective_target"] == "cloud" and not running(db.sid):
         last = db.recent()
-        if last.get("status") in cs.ACTIVE:  # Its end could not be written, and nothing works on it any more.
+        # Its end could not be written, and nothing works on it any more. The same request again is only a repeat.
+        if last.get("status") in cs.ACTIVE and last["request_id"] != request_id:
             if last["remote_id"]:
                 db.record(last["run_id"], "status", {"status": "unknown"}, status="unknown")
             else:  # As after a restart (cloud_store.recover): nothing ties the chat to a session, so it is free.
