@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.2] - 2026-12-25
+### Fixed
+- People allowed to use partners and workflows now have a **Partners** item in the left menu, instead of a card on the Account page.
+- Fixed: **Chat** and **Delete** on a partner failed for staff and managers. The chat that opens now carries the partner's name.
+- When someone's role or rights change while Javis is open, the menu updates without a reload.
+
 ## [0.795.1] - 2026-12-24
 ### Added
 - **Staff accounts have a Log out button.** It sits right under the profile picture on the Account page.

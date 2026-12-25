@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.2] - 2026-12-25
+### Sửa lỗi
+- Người được cấp quyền dùng cộng sự, quy trình nay thấy mục **Cộng sự** ngay trong menu bên trái, không phải tìm trong trang Tài khoản nữa.
+- Sửa lỗi bấm **Trò chuyện** hoặc **Xoá** ở cộng sự thì báo chưa làm được. Cuộc chat mở ra mang tên cộng sự.
+- Khi được nâng cấp hoặc thêm quyền lúc đang mở Javis, menu tự cập nhật, không cần tải lại trang.
+
 ## [0.795.1] - 2026-12-24
 ### Thêm mới
 - **Nhân viên có nút Đăng xuất.** Nút nằm ngay dưới ảnh đại diện ở trang Tài khoản.
