@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.5] - 2026-12-25
+### Improved
+- **git.javisos.com keeps the ten newest Docker images.** Installs that follow `latest` update as before. For one exact older version, use `ghcr.io/blogminhquy/javis-os:<version>`.
+
 ## [0.795.4] - 2026-12-25
 ### Fixed
 - **A coworker no longer loses the settings in the middle of its work.** Since 0.791.0, on the Docker image and some Linux
