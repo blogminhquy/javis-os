@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.6] - 2026-12-25
+### Sửa lỗi
+- **Việc nền trên Antigravity không còn kết thúc trắng tay.** Khi một bước không được phép làm lượt dừng giữa chừng, Javis nhắc lại một lần để làm nốt. Vẫn không xong thì báo rõ bước nào bị chặn.
+- **Máy chủ không còn treo cứng khi mở tiến trình con** trên Linux và Mac, và `agy` không tự thay chính nó giữa lúc đang dùng.
+- **Cập nhật Codex và Antigravity kiểm luôn bản vừa cài.** Bản mới không chạy được thì Javis cài lại hoặc trả bản cũ về, và nói đúng lỗi. Codex cài bằng npm trên Mac chip Apple cập nhật được.
+- **Lịch được dặn im lặng thì im lặng thật**, việc đã xong không bị chặn nhầm vì chữ "chưa đạt" nói về dữ liệu, và nhờ Javis báo cho một cộng sự từ khung chat đã chạy.
+
 ## [0.795.5] - 2026-12-25
 ### Cải thiện
 - **Kho bộ cài Docker chỉ giữ 10 bản gần nhất.** Máy cài theo `latest` cập nhật như cũ. Ai cần đúng một bản cũ hơn thì lấy ở `ghcr.io/blogminhquy/javis-os:<số bản>`.

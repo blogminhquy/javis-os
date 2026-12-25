@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.6] - 2026-12-25
+### Fixed
+- **Background jobs on Antigravity no longer end empty.** When a step that is not allowed stops the turn, Javis asks once more so the job gets finished. If it still fails, you see which step was refused.
+- **The server no longer freezes when it starts a child process** on Linux and Mac, and `agy` no longer replaces itself while it is in use.
+- **Codex and Antigravity updates check the copy they just installed.** One that cannot run is installed again or replaced by the old copy, with the real error shown. Codex installed with npm on Apple Silicon updates again.
+- **A schedule told to stay silent stays silent**, a finished job is no longer blocked because its data is "not good enough", and asking Javis in chat to notify an assistant works.
+
 ## [0.795.5] - 2026-12-25
 ### Improved
 - **git.javisos.com keeps the ten newest Docker images.** Installs that follow `latest` update as before. For one exact older version, use `ghcr.io/blogminhquy/javis-os:<version>`.
