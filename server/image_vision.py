@@ -226,8 +226,12 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
     stop = plan_ban.refusal("openai-oauth")
     if stop:
         return {"ok": False, "error": stop}   # 2026-12-09: the card is paused after a lock; account 1 is not asked
-    creds = openai_oauth.valid_creds()
+    import ai_accounts
+    # 2026-12-22: a person's turn reads with that person's own ChatGPT account (ai_accounts.py), never account 1 by default
+    creds = ai_accounts.chatgpt_creds() if ai_accounts.member_turn() else openai_oauth.valid_creds()
     if not creds or not creds.get("access_token"):
+        if ai_accounts.member_turn():
+            return {"ok": False, "error": ai_accounts.refusal()}
         return {"ok": False, "error": not_connected_reason()}
     # Read every file BEFORE spending a network call: a wrong path is reported by name, not as a vague model answer.
     data_urls = []
@@ -253,11 +257,13 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
         if (parts or final) or not image_gen.model_rejected(status, err):
             break
     if status not in (0, -1) and not (parts or final):
-        plan_ban.note_error("openai-oauth", err)   # the provider's refusal of account 1, never the model's words
+        # The provider's refusal of the account that was asked (a person's own on that person's turn), never the
+        # model's words.
+        plan_ban.note_error("openai-oauth", err, ai_accounts.chatgpt_account_of(creds.get("access_token")))
         return {"ok": False, "error": err}
     text = ("".join(parts) or final).strip()
     if err and not text:
-        plan_ban.note_error("openai-oauth", err)
+        plan_ban.note_error("openai-oauth", err, ai_accounts.chatgpt_account_of(creds.get("access_token")))
         return {"ok": False, "error": f"ChatGPT: {err}"}
     if not text:
         return {"ok": False, "error": localefmt.chu("ChatGPT không trả lời gì về ảnh này.", "ChatGPT said nothing about this image.")}

@@ -2,6 +2,7 @@
  "version": 1,
  "context_methods": {
   "accounts": [],
+  "ai_accounts": [],
   "call_tool": [
    "name",
    "args="
@@ -12,6 +13,7 @@
    "timeout="
   ],
   "channel_accounts": [],
+  "cloud_code": [],
   "connection_audit": [
    "user_ids=",
    "since=",
@@ -38,6 +40,15 @@
    "title",
    "text",
    "level="
+  ],
+  "notify_owner": [
+   "title",
+   "text",
+   "path="
+  ],
+  "on_ai_account": [
+   "added",
+   "removed"
   ],
   "on_unload": [
    "fn"
@@ -108,6 +119,10 @@
   "register_well_known": [
    "name",
    "handler"
+  ],
+  "remove_ai_account": [
+   "provider",
+   "account"
   ],
   "revoke_invites": [
    "account_id"
@@ -207,7 +222,8 @@
    "share",
    "spend",
    "agent",
-   "channel_account"
+   "channel_account",
+   "ai_account"
   ],
   "inbox_question_keys": [
    "channel_account",

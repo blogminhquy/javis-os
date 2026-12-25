@@ -241,8 +241,15 @@ def _exchange(code, code_verifier, redirect_uri=REDIRECT_URI):
     return r.json()
 
 
-def start_device():
-    """Bước 1: lấy user_code + verification_uri. Trả cho frontend hiển thị.
+# 2026-12-22: one lock over every device-code start, so the owner's account 1 and an extra account (maybe a team
+# member's) starting at once never swap codes.
+_dev_lock = threading.Lock()
+
+
+def start_device(into: dict = None):
+    """`into`: where the pending code is kept (account 1's `_pending` by default).
+
+    Bước 1: lấy user_code + verification_uri. Trả cho frontend hiển thị.
 
     THỬ LẠI vài lần, vì đầu này của OpenAI hay chậm và thỉnh thoảng không trả lời. Bản cũ gọi
     đúng một lần với hạn 20 giây: trượt một nhịp là người dùng nhìn vòng xoay rồi nhận một câu
@@ -288,8 +295,10 @@ def start_device():
     dev = d.get("device_auth_id") or d.get("deviceAuthId")
     uc = d.get("user_code") or d.get("usercode") or d.get("userCode")
     interval = int(d.get("interval") or 5)
-    _pending.clear()
-    _pending.update({"device_auth_id": dev, "user_code": uc, "interval": interval, "ts": time.time()})
+    target = _pending if into is None else into
+    with _dev_lock:
+        target.clear()
+        target.update({"device_auth_id": dev, "user_code": uc, "interval": interval, "ts": time.time()})
     return {"user_code": uc, "verification_uri": VERIFY_URL, "interval": interval, "expires_in": 900}
 
 
@@ -332,13 +341,10 @@ _pending_acc: dict = {}
 
 def start_device_for(key: str) -> dict:
     """Ask OpenAI for a device code for an extra account. Keeps account 1's pending sign-in, if any, intact."""
-    keep = dict(_pending)
-    try:
-        out = start_device()
-        _pending_acc[key] = dict(_pending)
-    finally:
-        _pending.clear()
-        _pending.update(keep)
+    box: dict = {}
+    out = start_device(into=box)      # account 1's pending code is never touched
+    with _dev_lock:
+        _pending_acc[key] = box
     return out
 
 

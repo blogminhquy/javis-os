@@ -9,6 +9,7 @@
      chat is a row with its own Unlink (at once, no question: a new code links it again); "Unlink every chat" sits at
      the end and asks once, in place. A channel the owner has not switched on for this account is a grey card with the
      button off and "Ask the owner to turn this channel on". Every explanation sits behind a closed (i).
+   - "Sign out" right under it (2026-12-24): ends the session on this device;
    - rows other features add (JavisMemberAccount.addRow, used by the menu order of D7);
    - "My background work" (member-background.js, C7 2026-12-20): its own reminders, loops and jobs, each with a switch
      and a cancel, drawn only when its provider grants background work;
@@ -70,7 +71,8 @@
   var ticker = 0, poller = 0, ppFresh = true;
   var secOpen = false, pwHost = null;   // the Security section, and the form kept across redraws
   var bgHost = null;                     // "My background work" (member-background.js, C7), kept across redraws
-  var agHost = null, botHost = null;     // partners and handed channels (member-agents.js, 2026-12-22), the same way
+  var aiHost = null;                     // AI accounts for staff (ai-share-slot.js), kept across redraws
+  var botHost = null;     // handed channels (member-agents.js, 2026-12-22), the same way
 
   async function getJson(url, opts) {
     try {
@@ -147,6 +149,15 @@
       '<div class="ma-card-h">' + logo(ch) + '<div class="ma-nm">' + esc(name) + "</div>" +
       (info_ ? info_.btn(t("info.more")) : "") + "</div>" + (info_ ? info_.body(tipsHtml()) : "") + body + "</section>";
   }
+  // Sign out, the same steps as the owner's button (console.js acLogout): the session first, then every chat copy kept
+  // in this browser, then the sign-in screen. A failed call keeps the page and says so: the session is still open.
+  async function signOut(b) {
+    b.disabled = true;
+    var r = await getJson("/auth/logout", { method: "POST" });
+    if (!r.ok) { b.disabled = false; toast(r.data.error || t("macc.err"), true); return; }
+    try { var kept = root.JavisChatCache; if (kept) await (kept.leave ? kept.leave() : kept.clear()); } catch (e) {}
+    root.location.reload();
+  }
   function dangerHtml() {
     var n = data.links.length;
     if (!n) return "";
@@ -177,12 +188,19 @@
     }
     slot.appendChild(bgHost);
   }
-  function placeAgents() {
-    var a = page.querySelector(".ma-ag"), b = page.querySelector(".ma-bots");
-    if (a && root.JavisMemberAgents) {
-      if (!agHost) { agHost = document.createElement("div"); root.JavisMemberAgents.mount(agHost); }
-      a.appendChild(agHost);
+  // AI accounts for staff (2026-12-22, ai-share-slot.js): the accounts this member uses or may add, drawn by the
+  // plugin that runs it; empty without one. Kept across redraws like the form below.
+  function placeAi() {
+    var slot = page.querySelector(".ma-ai");
+    if (!slot) return;
+    if (!aiHost) {
+      aiHost = document.createElement("div");
+      root.JavisAiSlot.mountMember(aiHost);
     }
+    slot.appendChild(aiHost);
+  }
+  function placeAgents() {
+    var b = page.querySelector(".ma-bots");
     if (b && root.JavisMemberBots) {
       if (!botHost) { botHost = document.createElement("div"); root.JavisMemberBots.mount(botHost); }
       b.appendChild(botHost);
@@ -202,7 +220,7 @@
     var now = Date.now();
     var keep = document.activeElement && page.contains(document.activeElement) ? document.activeElement : null;
     var inForm = keep && pwHost && pwHost.contains(keep) ? keep : null;
-    var spot = keep ? ["data-get", "data-copy", "data-cancel", "data-unlink", "data-all", "data-sec", "data-row", "data-pp"].map(function (a) {
+    var spot = keep ? ["data-get", "data-copy", "data-cancel", "data-unlink", "data-all", "data-sec", "data-out", "data-row", "data-pp"].map(function (a) {
       return keep.hasAttribute(a) ? "[" + a + '="' + keep.getAttribute(a) + '"]' : "";
     }).filter(Boolean)[0] : "";
     page.innerHTML =
@@ -210,16 +228,19 @@
       (root.JavisProfilePicture ? '<div class="ma-pp"></div>'
         : '<section class="ma-card ma-prof"><span class="ma-av">' + esc((name || "?").charAt(0).toUpperCase()) + "</span>" +
           "<div><b>" + esc(name) + '</b><span class="ma-muted">' + esc(t("macc.role")) + "</span></div></section>") +
+      '<button type="button" class="ma-btn ghost ma-out" data-out="1">' + ic("log-out") + "<span>" + esc(t("cs.ac_logout")) + "</span></button>" +
       (rows.length ? '<section class="ma-card ma-lines">' + rows.map(function (r) {
         return '<button type="button" class="ma-line" data-row="' + esc(r.id) + '">' + r.html() + "</button>";
       }).join("") + "</section>" : "") +
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
       CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") +
-      (root.JavisMemberAgents ? '<div class="ma-ag"></div><div class="ma-bots"></div>' : "") +
+      (root.JavisAiSlot ? '<div class="ma-ai"></div>' : "") +
+      (root.JavisMemberBots ? '<div class="ma-bots"></div>' : "") +
       (root.JavisMemberBackground ? '<div class="ma-bg"></div>' : "") + securityHtml() + dangerHtml();
     placeForm();
     placeAgents();
     placeBackground();
+    placeAi();
     if (inForm) try { inForm.focus(); } catch (e) {}
     var pp = page.querySelector(".ma-pp");
     if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role"), fresh: ppFresh });
@@ -290,8 +311,9 @@
   }
 
   function onClick(e) {
-    var b = e.target.closest("button[data-get], button[data-copy], button[data-cancel], button[data-unlink], button[data-all], button[data-row], button[data-sec]");
+    var b = e.target.closest("button[data-get], button[data-copy], button[data-cancel], button[data-unlink], button[data-all], button[data-row], button[data-sec], button[data-out]");
     if (!b || !page.contains(b) || b.disabled) return;
+    if (b.dataset.out) return signOut(b);
     if (b.dataset.sec) { secOpen = !secOpen; return draw(); }
     if (b.dataset.get) return getCode(b.dataset.get);
     if (b.dataset.cancel) { delete codes[b.dataset.cancel]; return draw(); }
@@ -317,7 +339,8 @@
     stop();
     ppFresh = true;
     bgHost = null;      // a new page loads the account's background work afresh
-    agHost = botHost = null;
+    aiHost = null;      // and its AI accounts
+    botHost = null;
     page = document.createElement("div");
     page.className = "ma-page";
     el.innerHTML = "";

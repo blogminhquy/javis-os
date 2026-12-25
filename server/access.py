@@ -14,7 +14,8 @@ Three parts:
    that raises or answers anything but True, the answer is no. Javis knows only "owner or not"; roles and grants are
    the provider's own data.
 4. Declared kinds (2026-12-20, Javis Business v4). The question kinds added from then on (DECLARED_KINDS: "inbox",
-   "background", "share", "spend", and since 2026-12-22 "agent" and "channel_account") are put to a provider only when it declared that kind
+   "background", "share", "spend", and since 2026-12-22 "agent", "channel_account" and "ai_account") are put to a
+   provider only when it declared that kind
    (`set_provider(fn, name, kinds=...)`). For a kind it did not declare the core answers a fixed fallback without
    asking (FALLBACKS): a provider written before the kind existed, which answers no to anything it does not know,
    must not suddenly block what worked before it. Every older kind ("route", "connection", "brain", "channel",
@@ -65,8 +66,12 @@ SHARE_WHATS = ("link", "export")
 #   spend       None   no daily limit (no spend was counted, so nothing stopped a chat)
 #   agent            False  no agent or workflow of a shared brain (accounts had none, 2026-12-22)
 #   channel_account  False  no bot of a channel account to edit (accounts edited no bot, 2026-12-22)
-DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account")
-FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False}
+#   ai_account       False  no account of anyone else (2026-12-22, ai_accounts.py): an account may still use the
+#                           OWNER's AI accounts, as it always could; only an account someone else signed in is refused,
+#                           and nobody but the owner signs one in
+DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account")
+FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False,
+             "ai_account": False}
 # The agent question (2026-12-22): what an account does with an agent or a workflow of a brain. "use" is chatting with
 # an agent or handing it a task, and running a workflow or reading its runs; "edit" creates or changes one; "delete"
 # removes one; "share" puts one of the account's own into a team.
@@ -74,6 +79,9 @@ AGENT_WHATS = ("agent", "workflow")
 AGENT_ACTIONS = ("use", "edit", "delete", "share")
 # The channel account question (2026-12-22): "manage" is editing the bot that answers on a channel account.
 CHANNEL_ACCOUNT_ACTIONS = ("manage",)
+# What an account may do with an AI account of the Models page (ai_accounts.py): run a turn on it, or sign in one of
+# its own.
+AI_ACCOUNT_ACTIONS = ("use", "add")
 # spend_state: a day's spend at or above this share of the limit warns; at or above the limit, stops.
 SPEND_OK, SPEND_WARN, SPEND_STOP = "ok", "warn", "stop"
 SPEND_WARN_RATIO = 0.8
@@ -753,6 +761,59 @@ def spend_state(who, spent_today, /, **about) -> str:
     except Exception as e:  # noqa: BLE001 - spend_limit never raises; this guards spend_verdict
         print(f"[access] cannot tell a spend state, answering stop: {type(e).__name__}: {e}", file=sys.stderr)
         return SPEND_STOP
+
+
+def ai_account_allowed(who, action, /, **fields) -> bool:
+    """May an account use one AI account of the Models page (`action` "use"), or sign in one of its own ("add")
+    (2026-12-22, ai_accounts.py). One kind, "ai_account", with the field `action`.
+
+    "use" names the account: `provider` (the card, "anthropic-cli", "openrouter"...), `account` (its id on the card,
+    "main" or "acc_<hex>"), `holder` (the account that signed it in, "owner" for the owner's) and `added_at` (a number
+    above 0 that names this one sign-in; a new sign-in under a reused id gets a new one). "add" names `provider`.
+
+    The owner: "add" yes; "use" of its own accounts yes, of an account someone else holds only when the provider
+    declared "ai_account" and says yes (asked with user_id "owner"), and while that holder is open. Another open
+    account: when the provider declared "ai_account", its answer to {"need": "member", "kind": "ai_account",
+    "action": ..., <the fields>}; when it did not, the owner's accounts as before (yes) and nothing else (FALLBACKS).
+    An account held by someone who is not open (locked, removed) is nobody's to use. NOBODY, a closed account, no
+    provider, a provider that raises, an unknown action or missing fields: no. Never raises."""
+    try:
+        action = str(action or "")
+        provider = str(fields.get("provider") or "")
+        if action not in AI_ACCOUNT_ACTIONS or not provider:
+            return False
+        holder = ""
+        if action == "use":
+            holder = identity.clean_user_id(fields.get("holder"))
+            if not holder or not str(fields.get("account") or ""):
+                return False
+        principal = _principal(who)
+        if not principal.known:
+            return False
+        import accounts
+        if holder and holder != identity.OWNER_ID and not accounts.usable(holder):
+            return False
+        if principal.is_owner:
+            if action == "add" or holder == identity.OWNER_ID:
+                return True
+            ask, _name, kinds = _current_slot()
+            if ask is None or "ai_account" not in kinds:
+                return False
+        else:
+            ask, declared = _declared_provider(principal, "ai_account")
+            if ask is None:
+                return False
+            if not declared:
+                return action == "use" and holder == identity.OWNER_ID
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "ai_account", "action": action, "provider": provider}
+        if action == "use":
+            base.update(account=str(fields.get("account") or ""), holder=holder, added_at=fields.get("added_at"))
+        return ask({**{k: v for k, v in fields.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether an AI account may be used, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
 
 
 def agent_allowed(who, what, action, brain, item="", /, **about) -> bool:

@@ -219,19 +219,28 @@ def save_accounts(m: dict, provider: str, lst: list, key_field: str = "") -> Non
     """Write a card's account list (order, labels, on/off, keys) and keep the old key field equal to
     the first enabled account's key. Keys of accounts no longer listed are deleted."""
     keys = m.setdefault("account_keys", {})
-    before = {a["id"] for a in accounts(m, provider, key_field)}
-    clean = []
+    old = {a["id"]: a.get("key") or "" for a in accounts(m, provider, key_field)}
+    before = set(old)
+    clean, fresh = [], []
     for a in lst or []:
         if not isinstance(a, dict) or not a.get("id"):
             continue
         aid = str(a["id"])
         clean.append({"id": aid, "label": str(a.get("label") or "")[:60], "enabled": a.get("enabled") is not False})
         if a.get("key"):
+            if aid not in before or (key_field and old.get(aid) and old[aid] != str(a["key"])):
+                fresh.append(aid)       # a new key, or another key under the same id: a new sign-in (2026-12-22)
             keys[aid] = str(a["key"])
     m.setdefault("accounts", {})[provider] = clean
+    if fresh:
+        import ai_accounts
+        for aid in fresh:
+            ai_accounts.stamp_new(m, provider, aid)
     for gone in before - {a["id"] for a in clean}:
         keys.pop(gone, None)
         clear_rest(provider, gone)
+        import ai_accounts
+        ai_accounts.drop(m, provider, gone)     # its holder entry goes, and the plugin is told (2026-12-22)
     if key_field:
         # From the saved list itself: accounts() would fall back to the old field for an empty list.
         first = next((a for a in clean if a["enabled"] and keys.get(a["id"])), None)
@@ -311,18 +320,28 @@ def resting_until(provider: str, account_id: str, now: float = None) -> float:
     return until if until > (time.time() if now is None else now) else 0.0
 
 
+def _for_whom(m: dict, provider: str, accs: list) -> list:
+    """The keys of `accs` the person behind the code running now may use (ai_accounts.py, 2026-12-22): every key for
+    the owner and for shared work while no key is held by anyone else."""
+    import ai_accounts
+    return ai_accounts.keep(m, provider, accs)
+
+
 def usable_accounts(m: dict, provider: str, key_field: str = "", now: float = None) -> list:
-    return [a for a in accounts(m, provider, key_field)
-            if a["enabled"] and (a["key"] or not key_field) and not resting_until(provider, a["id"], now)]
+    return _for_whom(m, provider, [a for a in accounts(m, provider, key_field)
+                                   if a["enabled"] and (a["key"] or not key_field)
+                                   and not resting_until(provider, a["id"], now)])
 
 
 def active_account(m: dict, provider: str, key_field: str = "", now: float = None):
     """First enabled account that is not resting; when all are resting, the first enabled one (the
-    caller then hits the provider's own error instead of an empty key). None when there is none."""
+    caller then hits the provider's own error instead of an empty key). None when there is none, also when the person
+    behind the code running now may use none of them (ai_accounts.py)."""
     usable = usable_accounts(m, provider, key_field, now)
     if usable:
         return usable[0]
-    return next((a for a in accounts(m, provider, key_field) if a["enabled"] and (a["key"] or not key_field)), None)
+    return next(iter(_for_whom(m, provider, [a for a in accounts(m, provider, key_field)
+                                             if a["enabled"] and (a["key"] or not key_field)])), None)
 
 
 def account_for_key(m: dict, provider: str, key: str, key_field: str = ""):

@@ -6,6 +6,57 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.2] - 2026-12-25
+### Sửa lỗi
+- Người được cấp quyền dùng cộng sự, quy trình nay thấy mục **Cộng sự** ngay trong menu bên trái, không phải tìm trong trang Tài khoản nữa.
+- Sửa lỗi bấm **Trò chuyện** hoặc **Xoá** ở cộng sự thì báo chưa làm được. Cuộc chat mở ra mang tên cộng sự.
+- Khi được nâng cấp hoặc thêm quyền lúc đang mở Javis, menu tự cập nhật, không cần tải lại trang.
+
+## [0.795.1] - 2026-12-24
+### Thêm mới
+- **Nhân viên có nút Đăng xuất.** Nút nằm ngay dưới ảnh đại diện ở trang Tài khoản.
+### Sửa lỗi
+- **Lưu mã Javis Business xong là cài luôn.** Trước đây hộp nhập mã đóng lại rồi đứng yên, trông như chưa lưu được. Giờ Javis tải gói và hỏi cài ngay.
+- **Mã sai hoặc hết hạn được báo rõ.** Có sẵn nút để đổi mã hoặc mở my.javisos.com.
+
+## [0.795.0] - 2026-12-24
+### Thêm mới
+- **Tài khoản AI cho nhân viên.** Mỗi tài khoản AI trên trang Models giờ có người giữ. Khi bật một bản Javis Business có hỗ trợ việc này, chủ máy chọn ai được dùng từng tài khoản ngay trên thẻ, nhân viên thấy tài khoản mình được dùng ở trang Tài khoản, và tự đăng nhập tài khoản riêng khi được phép. Lượt chat của mỗi người chỉ xoay vòng trên tài khoản người đó được dùng. Không có gói thì mọi thứ như cũ.
+
+## [0.794.0] - 2026-12-24
+### Thêm mới
+- **Gói trả phí cài và cập nhật ngay trong Javis Store.** Thẻ của gói trả phí có nút Mua (mở trang mua kèm mã máy và đường quay về) và nút Nhập mã. Nhập mã một lần, từ đó Cài và Cập nhật chạy như mọi gói khác. Mã chỉ gửi tới api.javisos.com, không hiện lại trên trình duyệt, kể cả trong trang Cài đặt.
+- **Quay về từ trang mua tự điền mã.** Bấm nút quay về Javis sau khi trả tiền, Javis hỏi một lần rồi lưu mã.
+- **Báo lỗi rõ khi mã sai hoặc không dùng được nữa**, kèm nút Đổi mã hoặc nút mở my.javisos.com. Phiên bản chưa có trên máy chủ cũng được nói rõ.
+- **Nút Nâng cấp của mục Nhân viên** mở thẳng thẻ Javis Business trên Store khi gói được bán ở đó.
+
+## [0.793.0] - 2026-12-24
+### Thêm mới
+- **Nút Tôi đã mua trên thẻ gói trả phí và ở mục Nhân viên.** Nhập email đã mua, nhận mã 6 số trong hộp thư, gõ đủ 6 số là xong. Không cần key; key vẫn dùng được qua "Dùng key thay email".
+- **Tự cài gói sau khi đăng nhập**, với ba bước hiện rõ: đúng tài khoản, đã tải gói, đang mở. Xong là có nút mở trang Nhân viên.
+- **Đổi máy:** gói đang chạy ở máy khác thì Javis hỏi "Chuyển sang máy này?", kèm lần cuối máy kia chạy và số lần chuyển còn lại.
+- **Quay về từ trang mua** mở gói luôn trên máy này sau một câu hỏi, không phải nhập gì.
+- **Javis Business có sẵn trong Javis Store** dù danh mục công khai không liệt kê: thẻ có nút Mua dẫn tới trang mua. Đăng nhập xong, Javis lấy bản mới nhất từ máy chủ Javis để cài.
+- **Báo bản mới của gói trả phí** vào chuông và nút Cập nhật trong Store. Gói hết hạn quá 7 ngày thì thôi báo, không làm phiền.
+- **Gói trả phí phải mang chữ ký của Javis** mới cài được. Gói miễn phí vẫn cài như cũ.
+
+## [0.792.3] - 2026-12-24
+### Sửa lỗi
+- **Trợ lý nhiều luật nay làm theo lời dặn mới nhất.** Trước đây khi danh sách luật quá dài, trợ lý chỉ được nạp những luật cũ nhất, nên lời bạn vừa sửa có thể không có tác dụng. Cuộc gọi thoại với trợ lý cũng vậy. Nhắc lại một luật cũ thì nó thành luật mới nhất.
+- **Luật cũ hơn dễ tìm lại hơn.** Mỗi tin nhắn kéo theo tối đa 12 luật cũ đúng chủ đề, và khi hai luật trái nhau thì luật mới thắng.
+- **Luật phải có trong mọi lượt:** để vào một mục đầu bộ nhớ của trợ lý, tên mục kết thúc bằng `(luôn nạp)`.
+
+## [0.792.2] - 2026-12-24
+### Sửa lỗi
+- **Bot Toàn quyền nhận đúng chủ ở từng tin trong nhóm.** Trước đây bot chạy Claude Code hoặc Antigravity giữ nhãn người gửi của tin đầu tiên, nên người đã đặt làm Chủ bot vẫn có thể bị coi là người lạ.
+### Cải thiện
+- **Trong nhóm, bot thấy tên và ID người gửi của tin đang trả lời,** nên quy định ghi theo ID trong file Agent có tác dụng. Áp dụng cho Zalo, Telegram, Slack, Discord và Lark.
+
+## [0.792.1] - 2026-12-24
+### Sửa lỗi
+- **Cộng sự có tài liệu dài không còn dừng giữa chừng trên Claude Code.** Trước đây Javis cho mọi cuộc chat cùng một mức chứa, nên cộng sự có phần hướng dẫn và bộ nhớ dài gần như hết chỗ trước khi bắt đầu, rồi dừng với dòng tiếng Anh "Autocompact is thrashing". Nay phần hướng dẫn dài được cộng thêm chỗ riêng, còn cuộc chat thường vẫn như cũ để tiết kiệm hạn mức.
+- **Đầy giữa chừng thì làm tiếp, không mất việc.** Khi một việc đọc quá nhiều dữ liệu, Javis nới chỗ và làm tiếp đúng chỗ đang dở, các bước đã xong không chạy lại. Chỉ khi mô hình thật sự hết chỗ Javis mới dừng, và nói bằng câu dễ hiểu.
+
 ## [0.792.0] - 2026-12-24
 ### Thêm mới
 - **Claude Code chạy trên cloud ngay trong chat của Javis.** Nối dự án với Claude một lần, sau đó gửi và nhận câu trả lời tại chỗ, dùng gói Claude của bạn.

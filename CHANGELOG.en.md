@@ -8,6 +8,57 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.2] - 2026-12-25
+### Fixed
+- People allowed to use partners and workflows now have a **Partners** item in the left menu, instead of a card on the Account page.
+- Fixed: **Chat** and **Delete** on a partner failed for staff and managers. The chat that opens now carries the partner's name.
+- When someone's role or rights change while Javis is open, the menu updates without a reload.
+
+## [0.795.1] - 2026-12-24
+### Added
+- **Staff accounts have a Log out button.** It sits right under the profile picture on the Account page.
+### Fixed
+- **Saving a Javis Business code now installs the pack.** The form used to close and nothing followed, as if the code was not saved. Javis now downloads the pack and asks to install it.
+- **A wrong or expired code is now explained.** With a button to change the code or open my.javisos.com.
+
+## [0.795.0] - 2026-12-24
+### Added
+- **AI accounts for staff.** Every AI account on the Models page now has a holder. With a Javis Business version that supports it turned on, the owner picks who may use each account right on its card, staff see the accounts they may use on their Account page, and sign in their own when allowed. Each person's turns rotate only over the accounts that person may use. Without the pack nothing changes.
+
+## [0.794.0] - 2026-12-24
+### Added
+- **Paid packs install and update right in the Javis Store.** A paid pack's card has Buy (the shop, with this install's id and the way back) and Enter code. Enter the code once, then Install and Update work like any other pack. The code goes only to api.javisos.com and never back to the browser, the Settings page included.
+- **Coming back from the shop fills in the code.** After paying, the shop's button back to Javis brings the code; Javis asks once, then saves it.
+- **Clear words when the code is wrong or no longer works**, with a Change code button or a link to my.javisos.com. A version the server does not have is named as such.
+- **Upgrade on the Staff item** opens the Javis Business card in the Store when the pack is sold there.
+
+## [0.793.0] - 2026-12-24
+### Added
+- **"I already bought it" on a paid pack's card and on the Staff item.** Type the email you bought with, get a 6-digit code by mail, type it and you are done. No key needed; a key still works through "Use a key instead".
+- **The pack installs right after sign-in**, with three steps on screen: account confirmed, pack downloaded, opening. Then a button opens the Staff page.
+- **Moving machines:** when the plan runs on another machine, Javis asks "Move to this machine?" with when that machine was last seen and the moves left.
+- **Coming back from the shop** opens the pack on this machine after one question, nothing to type.
+- **Javis Business is in the Javis Store** even though the public catalog does not list it: its card has a Buy button that opens the shop. After sign-in, Javis takes the newest release from the Javis server.
+- **New versions of a paid pack** show in the bell and on the Update button in the Store. More than 7 days after the plan ends they stop, with no nagging.
+- **A paid pack from the Store installs only with Javis's signature.** Free packs install as before.
+
+## [0.792.3] - 2026-12-24
+### Fixed
+- **Assistants with many rules now follow your newest ones.** When the list grew too long, only the oldest rules were loaded, so a correction you had just given could have no effect. Voice calls with an assistant are fixed too. Say an old rule again and it becomes the newest one.
+- **Older rules are easier to find again.** Each message brings along up to 12 older rules on its topic, and when two rules disagree the newer one wins.
+- **Rules needed on every turn:** put them in a section at the top of the assistant's memory whose name ends with `(always)`.
+
+## [0.792.2] - 2026-12-24
+### Fixed
+- **A full-access bot recognizes its owner on every message in a group.** A bot on Claude Code or Antigravity used to keep the sender label of the first message, so a person set as bot owner could still be treated as a stranger.
+### Improved
+- **In a group, the bot sees the name and ID of the person it is answering,** so rules written by ID in the Agent file work. Applies to Zalo, Telegram, Slack, Discord and Lark.
+
+## [0.792.1] - 2026-12-24
+### Fixed
+- **Coworkers with a long guide no longer stop midway on Claude Code.** Javis used to give every chat the same amount of room, so a coworker with a long guide and memory was almost full before it started, then stopped with "Autocompact is thrashing". A long guide now gets room of its own, and an ordinary chat stays as it was to save quota.
+- **A run that fills up carries on, and no work is lost.** When a request reads too much data, Javis makes more room and goes on from where it stopped, and the steps already done do not run again. Javis stops only when the model really has no more room, and says so in plain words.
+
 ## [0.792.0] - 2026-12-24
 ### Added
 - **Claude Code runs in the cloud right inside a Javis chat.** Link a project to Claude once, then send and get the answers in place, on your Claude plan.

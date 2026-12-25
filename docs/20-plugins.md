@@ -226,6 +226,12 @@ Vài điều cần nhớ khi viết:
 - `ctx` có sẵn `ctx.slug`, `ctx.vault_root` (brain đang làm việc) và `ctx.data_dir` (thư mục riêng để plugin lưu state, **không** nằm trong brain nên không làm bẩn ghi chú của bạn).
 - Gọi một tool khác của Javis (công cụ của Javis, của kết nối, của plugin khác) bằng `await ctx.call_tool("inbox_reply", {"conversation_id": 1, "text": "..."})`, trong handler `async`; handler sự kiện webhook viết hàm thường thì dùng `ctx.call_tool_sync(...)`. Lời gọi đi qua đúng cổng quyền như khi AI gọi, ở mức của lượt đang chạy nhưng không cao hơn `min_mode` của tool hay handler đang chạy: tool khai `readonly` thì không gửi tin được qua tool khác. Tên tool lạ bị từ chối; kết quả là chuỗi, lỗi bắt đầu bằng `ERROR:`.
 - Muốn tool tự từ chối khi chưa đủ điều kiện (chưa đăng nhập, thiếu khoá), truyền thêm `check_fn=` là một hàm trả về `None` khi sẵn sàng hoặc một câu tiếng Việt giải thích khi chưa.
+- Plugin của gói trả phí (ví dụ Javis Business) đọc mã kích hoạt chủ máy đã nhập ở Javis Store bằng `ctx.cloud_code()`
+  (từ 2026-12-22): trả mã đã lưu cho `api.javisos.com`, hoặc chuỗi rỗng khi chưa nhập hay đã xoá. Nhờ vậy gói tự kích hoạt
+  mà không hỏi lại mã. Chỉ plugin đi kèm app hoặc plugin của gói đã cài mới gọi được; plugin trong brain bị từ chối
+  (`PermissionError`). Đừng ghi mã vào log, đừng đặt nó vào URL, chỉ gửi nó tới `api.javisos.com`. Chủ máy đăng nhập bằng
+  email đã mua (nút "Tôi đã mua", từ 2026-12-22) thì giá trị là mã máy dạng `JM-...` thay cho key `JB-XXXX-XXXX`; gói gửi
+  nó đi y như key.
 - Một plugin lỗi **không làm sập** Javis: mọi bước nạp, mọi lần gọi tool và hook đều được bọc lại, lỗi chỉ hiện trên thẻ plugin đó.
 
 ### Bước 4: Bật plugin
@@ -359,7 +365,9 @@ strings:
 **Mở khoá một mục có ổ khoá (từ 2026-12-21).** Bản lõi hiện vài mục có ổ khoá cho tính năng trả phí
 (`server/locked_slots.py`), hiện giờ chỉ có `staff` (Nhân viên, nhóm Hệ thống, ngay dưới Cài đặt). Chỉ chủ máy thấy.
 Bấm vào mở trang giới thiệu: chưa có gói trên Store thì nút "Báo tôi khi ra mắt" (Javis báo một lần vào chuông khi Store
-liệt kê gói), có rồi thì nút "Nâng cấp" mở `listing.purchase_url` hay `homepage` của mục đó trong danh mục.
+liệt kê gói), có rồi thì nút "Nâng cấp" mở `listing.purchase_url` hay `homepage` của mục đó trong danh mục. Mục đó là
+gói trả phí bán ngay trên thẻ Store (trường `paid` trong danh mục, từ 2026-12-22) thì "Nâng cấp" mở thẳng thẻ của gói
+trên trang Javis Store, nơi có nút Mua và Nhập mã.
 
 ```yaml
 menu:

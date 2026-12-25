@@ -384,6 +384,7 @@ def _image_account_order() -> list:
         import config
         import plan_accounts
         m = (config.read_settings().get("model") or {})
+        import ai_accounts
         if plan_accounts.has_extra(m, "openai-oauth"):
             ids = [a["id"] for a in plan_accounts.usable(m, "openai-oauth")]
             if not ids:
@@ -398,8 +399,16 @@ def _image_account_order() -> list:
         if not any(a["id"] == "main" and a["enabled"]
                    for a in plan_accounts.accounts(m, "openai-oauth")):
             return []
+        # 2026-12-22: account 1 is the owner's; a person's turn uses it only when allowed (ai_accounts.py).
+        if not ai_accounts.keep(m, "openai-oauth", [{"id": "main"}]):
+            return []
     except Exception:
-        pass
+        try:
+            import ai_accounts
+            if ai_accounts.member_turn():
+                return []       # never account 1 for a person when the choice itself failed
+        except Exception:  # noqa: BLE001
+            return []
     return ["main"]
 
 
@@ -430,6 +439,12 @@ async def generate_chatgpt(prompt: str, aspect_ratio: str = "square", quality: s
 
     accounts = _image_account_order()
     if not accounts:
+        try:
+            import ai_accounts
+            if ai_accounts.member_turn():
+                return {"ok": False, "error": ai_accounts.refusal()}
+        except Exception:  # noqa: BLE001
+            pass
         return {"ok": False, "error": localefmt.chu("Không có tài khoản ChatGPT nào sẵn sàng.",
                                                 "No signed-in ChatGPT account is available.")}
 

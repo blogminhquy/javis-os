@@ -35,6 +35,17 @@ def test_merge_bullets_keeps_text_outside_the_section():
     assert f"{agent_rules.OWNER_RULES_HEADER}\n- {ZALO_RULE}" in out
 
 
+def test_owner_rule_given_again_moves_to_the_end():
+    """A long rule list loads its newest rules only (agent_recall.py), so the latest word must be the last one."""
+    root = Path(tempfile.mkdtemp(prefix="javis-agent-rules-again-"))
+    slug = "ban-hang"
+    main._ghi_luat_chu(str(root), slug, ["Gọi khách là anh chị.", ZALO_RULE])
+    main._ghi_luat_chu(str(root), slug, ["Gọi khách là quý khách."])
+    main._ghi_luat_chu(str(root), slug, ["Gọi khách là anh chị."])
+    _before, bullets, _after = agent_rules.split_section(main._agent_memory(str(root), slug), agent_rules.OWNER_RULES_HEADER)
+    assert bullets == ["- " + ZALO_RULE, "- Gọi khách là quý khách.", "- Gọi khách là anh chị."]
+
+
 def test_merge_bullets_dedupes_and_caps_only_when_asked():
     text = ""
     for i in range(40):

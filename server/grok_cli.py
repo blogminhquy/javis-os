@@ -525,11 +525,11 @@ def ghi_mcp_settings(vault_root, hub: Optional[dict]) -> Optional[str]:
         return None
 
 
-def _home_server_names() -> Optional[list]:
+def _home_server_names(home=None) -> Optional[list]:
     """Names of the MCP servers in the owner's own Grok config (GROK_HOME or ~/.grok), which `grok` loads by itself.
     None when that file exists but cannot be read here (syntax `tomllib` does not know yet, for one): `grok` may still
     load servers from it, so a caller that needs the list must treat None as unknown, never as "none"."""
-    ok, d = _doc_toml_ky(_grok_home() / "config.toml")
+    ok, d = _doc_toml_ky(_grok_home(home) / "config.toml")    # `home`: an extra account's folder (2026-12-22)
     if not ok or not isinstance(d, dict):
         return None
     servers = d.get("mcp_servers")
@@ -573,11 +573,19 @@ def write_member_config(folder, hub: Optional[dict], server: str, home: Optional
         return None
 
 
-def mask_home_servers(folder) -> Optional[str]:
+def mask_home_servers(folder, home=None) -> Optional[str]:
     """For a text-only turn (`text_only`): name every MCP server of the owner's own Grok config again in the turn's
     folder, as a server with no tools. The tripwire stops a call to one too, but only once it has begun. None when the
-    owner has no such server, or when that config cannot be read: then the tripwire is all there is."""
-    names = _home_server_names()
+    owner has no such server, or when that config cannot be read: then the tripwire is all there is.
+
+    `home` (2026-12-22): the account folder the turn runs on (its GROK_HOME), whose config.toml is the one `grok`
+    loads; its servers are masked together with account 1's."""
+    names = []
+    for h in ([None, home] if home else [None]):
+        got = _home_server_names(h) if h else _home_server_names()
+        for n in got or []:
+            if n not in names:
+                names.append(n)
     if not names:
         return None
     from engine_grants import GROK_HUB_SERVER
@@ -783,7 +791,7 @@ def chan_doan() -> dict:
     ra = {"cli_path": find_grok_cli() or "", "home": str(home), "home_ton_tai": False,
           "files": [], "file_phien": "", "khoa_cap_cao": [], "co_token": False,
           "khoa_token": "", "xai_api_key": bool((os.environ.get("XAI_API_KEY") or "").strip()),
-          "nhat_ky": nhat_ky_dang_nhap()}
+          "nhat_ky": login_log_of("")}
     try:
         ra["home_ton_tai"] = home.is_dir()
     except Exception:
@@ -832,7 +840,48 @@ def login_huong_dan() -> dict:
 # Đây là chỗ Grok làm được thứ Antigravity không làm được: đăng nhập ngay trên dashboard, kể cả
 # khi Javis đang chạy trên VPS không có trình duyệt.
 _LOGIN: dict = {"proc": None, "url": "", "code": "", "loi": "", "bat_dau": 0.0,
-                "log": None, "ma_thoat": None}
+                "log": None, "ma_thoat": None, "who": "", "claim": None, "born": 0.0}
+# `claim`: a start still launching its process holds the slot (taken under _LOGIN_LOCK before the process runs, so two
+# `grok login` never run at once); `born`: when this sign-in first started, kept by its restarts (2026-12-22).
+_LOGIN_LOCK = threading.Lock()
+# `who` (2026-12-22): the sign-in the running `grok login` belongs to: "" for account 1 on the Models card, the account
+# id for an extra account. Only that sign-in reads its link and code or stops it, and a new one waits for it to end.
+LOGIN_MAX_S = 15 * 60
+
+
+def _login_live() -> bool:
+    """A `grok login` runs (or is being launched) and its sign-in has not outlived LOGIN_MAX_S."""
+    proc = _LOGIN.get("proc")
+    alive = bool(proc and proc.poll() is None) or _LOGIN.get("claim") is not None
+    return alive and time.time() - float(_LOGIN.get("born") or _LOGIN.get("bat_dau") or 0) <= LOGIN_MAX_S
+
+
+def login_busy_for(who: str = "") -> bool:
+    """Is a `grok login` of ANOTHER sign-in running now."""
+    with _LOGIN_LOCK:
+        return _login_live() and _LOGIN.get("who", "") != str(who or "")
+
+
+def login_holder() -> str:
+    """`who` of the LIVE `grok login` ("" when none): for starting, busy checks and taking the slot over."""
+    with _LOGIN_LOCK:
+        return _LOGIN.get("who", "") if _login_live() else ""
+
+
+def login_live_holder():
+    """`who` of the LIVE `grok login`, None when none runs (so "" means account 1's)."""
+    with _LOGIN_LOCK:
+        return _LOGIN.get("who", "") if _login_live() else None
+
+
+def login_owner():
+    """Whose sign-in the slot's state (link, code, log, exit) belongs to: `who` while a process or a launch is in the
+    slot, running or not; None when the slot is empty. A `grok login` exits once xAI approves, and its sign-in must
+    still finish then, so polls and the card's view ask this, not `login_holder` (2026-12-22)."""
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is None and _LOGIN.get("claim") is None:
+            return None
+        return _LOGIN.get("who", "")
 _URL_RE = None
 _BIMAT_RE = None
 NHAT_KY_TOI_DA = 60      # số dòng CLI giữ lại; đủ để đọc hiểu, không thành bãi rác trong RAM
@@ -875,6 +924,18 @@ def nhat_ky_dang_nhap() -> list:
     return list(log) if log else []
 
 
+def login_log_of(who: str) -> list:
+    """The log of the sign-in `who` ("" for account 1 on the card): [] while the slot holds another sign-in's
+    `grok login`, running or ended, so a team member's link and code never show on someone else's screen
+    (2026-12-22)."""
+    with _LOGIN_LOCK:
+        if (_LOGIN.get("proc") is not None or _LOGIN.get("claim") is not None) \
+                and _LOGIN.get("who", "") != str(who or ""):
+            return []
+        log = _LOGIN.get("log")
+        return list(log) if log else []
+
+
 def _bat_url_code(dong: str) -> None:
     """Bóc link và mã từ một dòng CLI in ra. Cả hai đều 'thấy thì lấy', không đoán vị trí."""
     global _URL_RE
@@ -896,6 +957,30 @@ def _bat_url_code(dong: str) -> None:
 
 
 def _doc_luong(proc) -> None:
+    """Read one `grok login` process; what it prints lands in _LOGIN only while _LOGIN still holds that process."""
+    def mine():
+        return _LOGIN.get("proc") is proc
+
+    def take(dong):
+        with _LOGIN_LOCK:          # checked and written together: a sign-in that took the slot gets none of it
+            if mine():
+                _bat_url_code(dong)
+                _ghi_nhat_ky(dong)
+
+    def finish(ma):
+        with _LOGIN_LOCK:
+            if mine():
+                _LOGIN["ma_thoat"] = ma
+                _ghi_nhat_ky(f"[grok login kết thúc, mã thoát {ma}]")
+
+    def broke(e):
+        with _LOGIN_LOCK:
+            if mine():
+                _ghi_nhat_ky(f"[Javis đọc output lỗi] {type(e).__name__}: {e}")
+    _read_login_output(proc, mine, take, finish, broke)
+
+
+def _read_login_output(proc, mine, take, finish=None, broke=None) -> None:
     """Đọc stdout của tiến trình login, cắt dòng theo CẢ `\n` LẪN `\r`.
 
     Đọc từng ký tự chứ không `readline`: CLI loại này hay vẽ spinner bằng `\r` không xuống
@@ -910,28 +995,41 @@ def _doc_luong(proc) -> None:
                 break
             if ch in "\r\n":
                 if buf.strip():
-                    _bat_url_code(buf)
-                    _ghi_nhat_ky(buf)
+                    take(buf)
                 buf = ""
             else:
                 buf += ch
                 if len(buf) > 4000:      # dòng không xuống dòng bao giờ: cắt, đừng phình RAM
-                    _bat_url_code(buf)
-                    _ghi_nhat_ky(buf)
+                    take(buf)
                     buf = ""
     except Exception as e:
-        _ghi_nhat_ky(f"[Javis đọc output lỗi] {type(e).__name__}: {e}")
+        if broke is not None:
+            broke(e)
+        elif mine():
+            _ghi_nhat_ky(f"[Javis đọc output lỗi] {type(e).__name__}: {e}")
     if buf.strip():
-        _bat_url_code(buf)
-        _ghi_nhat_ky(buf)
+        take(buf)
     try:
-        _LOGIN["ma_thoat"] = proc.wait(timeout=5)
-        _ghi_nhat_ky(f"[grok login kết thúc, mã thoát {_LOGIN['ma_thoat']}]")
+        ma = proc.wait(timeout=5)
+        if finish is not None:
+            finish(ma)
+        elif mine():
+            _LOGIN["ma_thoat"] = ma
+            _ghi_nhat_ky(f"[grok login kết thúc, mã thoát {ma}]")
     except Exception:
         pass
 
 
-def login_start(cho_giay: float = 30.0, home=None) -> dict:
+
+def _may_take(preempt, holder) -> bool:
+    """May a start take the slot from the live sign-in `holder`: `preempt` True, or a function saying yes for it (the
+    owner's start over a team member's sign-in, 2026-12-22)."""
+    try:
+        return preempt is True or (callable(preempt) and bool(preempt(holder)))
+    except Exception:  # noqa: BLE001
+        return False
+
+def login_start(cho_giay: float = 30.0, home=None, who: str = "", preempt: bool = False, env: dict = None) -> dict:
     """Mở `grok login --device-auth`, trả {ok, url, code} để giao diện hiện ra cho người dùng.
 
     Tiến trình được GIỮ LẠI chạy tiếp sau khi hàm này trả về: nó còn phải hỏi máy chủ tới khi
@@ -941,54 +1039,121 @@ def login_start(cho_giay: float = 30.0, home=None) -> dict:
     if not cli:
         return {"ok": False, "error": localefmt.chu(f"Chưa cài Grok CLI ({lenh_cai()}).",
                                                     f"Grok CLI is not installed ({lenh_cai()}).")}
-    logout_huy_tien_trinh()
-    args = [cli, "login"]
-    if co_co("--device-auth", "--device-code"):
-        args.append("--device-auth")
+    who = str(who or "")
+    busy = {"ok": False, "busy": True, "error": localefmt.chu(
+        "Đang có người khác đăng nhập Grok trên máy này. Đợi vài phút rồi thử lại.",
+        "Someone else is signing in to Grok on this machine. Wait a few minutes and try again.")}
+    from collections import deque
+    claim = object()
+    with _LOGIN_LOCK:
+        # 2026-12-22: the slot is taken here, before the process runs; another sign-in's process is never killed
+        # (unless `preempt`: the owner's start over a team member's, which the caller cancels and tells).
+        live = _login_live()
+        if live and _LOGIN.get("who", "") != who and not _may_take(preempt, _LOGIN.get("who", "")):
+            return busy
+        old = _LOGIN.get("proc")
+        born = float(_LOGIN.get("born") or 0) if live and _LOGIN.get("who", "") == who else time.time()
+        _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=time.time(), log=deque(maxlen=NHAT_KY_TOI_DA),
+                      ma_thoat=None, who=who, claim=claim, born=born)
+    _giet(old)
+    # Everything from here to the process running releases the slot if it fails, so a failed start never leaves it
+    # held (2026-12-22). `--device-auth` (when this CLI lists it) also keeps `grok login` from opening a browser on
+    # the machine running Javis: it prints a link and a code instead.
+    proc, err = None, None
     try:
+        args = [cli, "login"]
+        if co_co("--device-auth", "--device-code"):
+            args.append("--device-auth")
+        penv = _grok_env(home)
+        if env:
+            penv = {**(penv if penv is not None else os.environ), **env}
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                 errors="replace", bufsize=1, creationflags=_no_window(),
-                                env=_grok_env(home), start_new_session=(os.name != "nt"))
-    except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
-    from collections import deque
-    _LOGIN.update(proc=proc, url="", code="", loi="", bat_dau=time.time(),
-                  log=deque(maxlen=NHAT_KY_TOI_DA), ma_thoat=None)
+                                env=penv, start_new_session=(os.name != "nt"))
+    except Exception as e:  # noqa: BLE001
+        err = e
+    finally:
+        if proc is None:
+            with _LOGIN_LOCK:
+                if _LOGIN.get("claim") is claim:
+                    _LOGIN.update(claim=None, who="", born=0.0)
+    if proc is None:
+        return {"ok": False, "error": f"{type(err).__name__}: {err}"}
+    with _LOGIN_LOCK:
+        raced = _LOGIN.get("claim") is not claim
+        if not raced:
+            _LOGIN.update(proc=proc, claim=None)
+    if raced:
+        _giet(proc)
+        return busy
     # Ghi luôn lệnh đã chạy: bản CLI không khai `--device-auth` thì Javis chạy `grok login`
     # trần, và hai đường đó hỏng theo hai kiểu khác nhau. Không ghi lại thì đoán mò.
-    _ghi_nhat_ky("[Javis chạy] " + " ".join(args[1:]))
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is proc:
+            _ghi_nhat_ky("[Javis chạy] " + " ".join(args[1:]))
     threading.Thread(target=_doc_luong, args=(proc,), name="javis-grok-login",
                      daemon=True).start()
     han = time.time() + cho_giay
     while time.time() < han:
+        if _LOGIN.get("proc") is not proc:
+            return busy
         if _LOGIN["url"]:
             break
         if proc.poll() is not None:
             break
         time.sleep(0.2)
+    if _LOGIN.get("proc") is not proc:
+        return busy
     if not _LOGIN["url"]:
         if proc.poll() is not None and auth_status(home).get("connected"):
             return {"ok": True, "xong": True, "url": "", "code": ""}
+        log = login_log_of(who)
+        # 2026-12-22: a start that failed stops its own process and frees the slot, so it never holds the slot for
+        # LOGIN_MAX_S with no one able to use or take it.
+        # Account 1's own start keeps its log in the free slot, so the card and Re-check still show where the CLI
+        # stopped; an extra account's log goes with its slot.
+        with _LOGIN_LOCK:
+            mine = _LOGIN.get("proc") is proc
+            if mine:
+                keep = who == ""
+                _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="", claim=None, born=0.0,
+                              log=_LOGIN.get("log") if keep else None,
+                              ma_thoat=_LOGIN.get("ma_thoat") if keep else None)
+        if mine:
+            _giet(proc)
         return {"ok": False,
                 "error": localefmt.chu(
                     "Grok CLI không in ra link đăng nhập trong " f"{int(cho_giay)}s. "
                     "Thử chạy `grok login --device-auth` trong terminal của máy chủ.",
                     f"Grok CLI printed no sign-in link within {int(cho_giay)}s. "
                     "Try running `grok login --device-auth` in the server's terminal."),
-                "nhat_ky": nhat_ky_dang_nhap()}
-    return {"ok": True, "xong": False, "url": _LOGIN["url"], "code": _LOGIN["code"],
-            "nhat_ky": nhat_ky_dang_nhap()}
+                "nhat_ky": log}
+    with _LOGIN_LOCK:
+        if _LOGIN.get("proc") is not proc:
+            return busy
+        return {"ok": True, "xong": False, "url": _LOGIN["url"], "code": _LOGIN["code"],
+                "nhat_ky": list(_LOGIN.get("log") or [])}
 
 
-def login_trang_thai(home=None) -> dict:
+def login_trang_thai(home=None, who=None) -> dict:
     """Vòng đăng nhập đang tới đâu. Giao diện gọi lặp lại cái này sau `login_start`.
 
     Kèm `nhat_ky` - những dòng CLI vừa in ra. Đây là điểm khác bản 0.50.0 và là lý do bản đó
     không chẩn được lỗi người dùng gặp: vòng quay chỉ biết "xong / chưa xong", nên khi CLI
     đứng im hay chết lặng thì màn hình chỉ có một dòng "đang chờ" quay mãi.
     """
-    proc = _LOGIN.get("proc")
+    with _LOGIN_LOCK:
+        proc = _LOGIN.get("proc")
+        held = proc is not None or _LOGIN.get("claim") is not None
+        other = who is not None and held and _LOGIN.get("who", "") != str(who or "")
+    if other:
+        # 2026-12-22: the slot holds another sign-in's `grok login`: only the folder's own state, nothing of that
+        # sign-in's link, code or log.
+        d = auth_status(home)
+        return {"connected": bool(d.get("connected")), "dang_cho": False, "url": "", "code": "",
+                "account": d.get("account", ""), "plan": d.get("plan", ""), "ma_thoat": None, "nhat_ky": [],
+                "error": ""}
     d = auth_status(home)
     dang_chay = bool(proc and proc.poll() is None)
     if not d.get("connected") and proc is not None and not dang_chay:
@@ -1005,21 +1170,36 @@ def login_trang_thai(home=None) -> dict:
             loi = localefmt.chu(f"`grok login` thoát với mã {ma}. ", f"`grok login` exited with code {ma}. ") + loi
         if cuoi:
             loi += localefmt.chu(" CLI nói: ", " CLI says: ") + cuoi[-1][:200]
-    return {"connected": bool(d.get("connected")), "dang_cho": dang_chay,
-            "url": _LOGIN.get("url", ""), "code": _LOGIN.get("code", ""),
-            "account": d.get("account", ""), "plan": d.get("plan", ""),
-            "ma_thoat": _LOGIN.get("ma_thoat"), "nhat_ky": nhat_ky_dang_nhap(),
-            "error": loi}
+    with _LOGIN_LOCK:
+        out = {"connected": bool(d.get("connected")), "dang_cho": dang_chay,
+               "url": _LOGIN.get("url", ""), "code": _LOGIN.get("code", ""),
+               "account": d.get("account", ""), "plan": d.get("plan", ""),
+               "ma_thoat": _LOGIN.get("ma_thoat"), "nhat_ky": nhat_ky_dang_nhap(),
+               "error": loi}
+        if who is not None and _LOGIN.get("proc") is not proc:
+            out.update(dang_cho=False, url="", code="", ma_thoat=None, nhat_ky=[], error="")   # taken over meanwhile
+    return out
 
 
-def logout_huy_tien_trinh() -> None:
-    proc = _LOGIN.get("proc")
+def logout_huy_tien_trinh(who=None) -> None:
+    """Stop the running `grok login`. With `who`, only when it belongs to that sign-in."""
+    with _LOGIN_LOCK:
+        if who is not None and (_LOGIN.get("proc") is not None or _LOGIN.get("claim") is not None) \
+                and _LOGIN.get("who", "") != str(who or ""):
+            return
+        proc = _LOGIN.get("proc")
+        # The log and exit code go too: they are that sign-in's, and the card shows them to whoever asks next.
+        _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0, who="", claim=None, born=0.0, log=None,
+                      ma_thoat=None)
+    _giet(proc)
+
+
+def _giet(proc) -> None:
     if proc and proc.poll() is None:
         try:
             proc.kill()
         except Exception:
             pass
-    _LOGIN.update(proc=None, url="", code="", loi="", bat_dau=0.0)
 
 
 def logout() -> dict:
@@ -1028,7 +1208,7 @@ def logout() -> dict:
     Khác `agy` (không có nút Ngắt vì token nằm trong keyring không đụng được): ở đây CLI có
     lệnh đăng xuất chính chủ, nên nút Ngắt làm đúng việc nó hứa.
     """
-    logout_huy_tien_trinh()
+    logout_huy_tien_trinh("")   # only account 1's own sign-in (2026-12-22)
     cli = find_grok_cli()
     if not cli:
         return {"ok": False, "error": localefmt.chu("Chưa cài Grok CLI.", "Grok CLI is not installed.")}

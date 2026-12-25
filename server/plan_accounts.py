@@ -296,12 +296,19 @@ def accounts(m: dict, provider: str) -> list:
     return out
 
 
+def _for_whom(m: dict, provider: str, accs: list) -> list:
+    """The accounts of `accs` the person behind the code running now may run on (ai_accounts.py, 2026-12-22). The
+    owner and shared work keep every account of the owner; with no account held by anyone else nothing is asked."""
+    import ai_accounts
+    return ai_accounts.keep(m, provider, accs)
+
+
 def usable(m: dict, provider: str, now: float = None) -> list:
     if plan_ban.paused(provider):
         return []           # 2026-12-09: one account was locked, the card waits for the owner (plan_ban)
-    return [a for a in accounts(m, provider)
-            if a["enabled"] and not model_routing.resting_until(provider, a["id"], now)
-            and signed_in(provider, a["id"])]
+    return _for_whom(m, provider, [a for a in accounts(m, provider)
+                                   if a["enabled"] and not model_routing.resting_until(provider, a["id"], now)
+                                   and signed_in(provider, a["id"])])
 
 
 def has_extra(m: dict, provider: str) -> bool:
@@ -323,14 +330,16 @@ def fallback(m: dict, provider: str):
     refused by the provider again and never reaches a healthy account of the card, such as the owner's main one."""
     lock = plan_ban.locked(provider)
     if lock:
-        return next((a for a in accounts(m, provider) if a["id"] in lock), None)
-    return next((a for a in accounts(m, provider) if a["enabled"] and signed_in(provider, a["id"])), None)
+        return next(iter(_for_whom(m, provider, [a for a in accounts(m, provider) if a["id"] in lock])), None)
+    return next(iter(_for_whom(m, provider, [a for a in accounts(m, provider)
+                                             if a["enabled"] and signed_in(provider, a["id"])])), None)
 
 
 def save(m: dict, provider: str, items: list, removed=None) -> None:
     """Write the account list (order, label, on/off). Only accounts named in `removed` are deleted (with their login
     folder); one merely missing from `items`, as from a page drawn before it signed in, stays at the end of the list.
     Account 1 cannot be removed."""
+    import ai_accounts
     old = accounts(m, provider)
     before = {a["id"] for a in old}
     gone_ids = {str(x) for x in (removed or []) if str(x) != MAIN} & before
@@ -342,7 +351,11 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
         if aid not in before or aid in seen or aid in gone_ids:
             continue
         seen.add(aid)
-        clean.append({"id": aid, "label": str(a.get("label") or "")[:60], "enabled": a.get("enabled") is not False})
+        label = str(a.get("label") or "")[:60]
+        if ai_accounts.holder(m, provider, aid) != ai_accounts.OWNER:
+            # The page never shows the label of an account someone else holds (view), so it cannot change it.
+            label = next((o["label"] for o in old if o["id"] == aid), "")
+        clean.append({"id": aid, "label": label, "enabled": a.get("enabled") is not False})
     if MAIN not in seen:
         clean.insert(0, next((dict(a) for a in old if a["id"] == MAIN), {"id": MAIN, "label": "", "enabled": True}))
         seen.add(MAIN)
@@ -353,6 +366,7 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
     for gone in gone_ids:
         remove_folder(provider, gone)
         model_routing.clear_rest(provider, gone)
+        ai_accounts.drop(m, provider, gone)     # its holder entry goes; the plugin is told at ai_accounts.flush
     # A locked account the owner turned off or removed no longer holds the card (plan_ban, 2026-12-09).
     plan_ban.forget(provider, [a["id"] for a in clean if not a["enabled"]] + sorted(gone_ids))
 
@@ -421,12 +435,20 @@ def identity(provider: str, account_id: str) -> dict:
 
 def view(m: dict, provider: str) -> list:
     """What the Models page draws for a plan card's account list. `locked`: the provider locked it (plan_ban)."""
+    import ai_accounts
     out, lock = [], plan_ban.locked(provider)
     for a in accounts(m, provider):
         row = {"id": a["id"], "label": a["label"], "enabled": a["enabled"], "main": a["id"] == MAIN,
                "signed_in": signed_in(provider, a["id"]),
                "resting_until": model_routing.resting_until(provider, a["id"]),
                "locked": a["id"] in lock}
+        if a["id"] != MAIN and ai_accounts.holder(m, provider, a["id"]) != ai_accounts.OWNER:
+            # 2026-12-22 (Javis Business DESIGN, "What a viewer sees"): an account a person on the team signed in is
+            # theirs. The owner's page shows only that it is there: no label (often an e-mail), plan, token, sign-in
+            # or removal. Sharing it is the plugin's business.
+            row.update(label="", held=True)
+            out.append(row)
+            continue
         if row["signed_in"]:
             row.update(identity(provider, a["id"]))
         if KIND.get(provider) == "claude":
@@ -466,15 +488,30 @@ def in_use(provider: str) -> bool:
 
 def current(m: dict, provider: str) -> str:
     """The account a run on this provider uses now: MAIN when account 1 runs, when the card has no extra account, or
-    when no account can run (the turn then reports the provider's own error, as before).
+    when no account can run (the turn then reports the provider's own error, as before). For a person who may use none
+    of the card's accounts (ai_accounts.py, 2026-12-22) it raises ai_accounts.NoAccount instead of falling back to
+    account 1, which is the owner's.
 
     `apply` points engines with it and the ChatGPT model list asks the same account (2026-11-23), so the picker always
     shows the models of the account that will answer. Before, the list always came from account 1: with account 1
     (Free) switched off and a Plus account on, the picker offered 3 models while the turns ran on the Plus account."""
-    if not in_use(provider) or not has_extra(m, provider):
+    if not in_use(provider):
         return MAIN
-    acc = pick(m, provider) or fallback(m, provider)
-    return acc["id"] if acc else MAIN
+    if has_extra(m, provider):
+        acc = pick(m, provider) or fallback(m, provider)
+        if acc:
+            return acc["id"]
+        import ai_accounts
+        if plan_ban.locked(provider) and ai_accounts.member_turn():
+            # Paused, and no locked account is this person's to run: the card's pause answers, never account 1
+            # (2026-12-22). The owner and shared work fall through as before (their paths read the pause themselves).
+            raise ai_accounts.NoAccount(provider, plan_ban.refusal(provider))
+    # 2026-12-22: account 1 is the owner's; a person the permission provider does not let use it gets no account at
+    # all (ai_accounts.NoAccount), never account 1 by default.
+    if _for_whom(m, provider, [{"id": MAIN}]):
+        return MAIN
+    import ai_accounts
+    raise ai_accounts.NoAccount(provider)
 
 
 def run_env(m: dict, provider: str) -> tuple:
@@ -516,9 +553,20 @@ def claude_env(m: dict, base_env: dict) -> dict:
 def use(engine, provider: str, account_id: str):
     """Point `engine` at one given account. Background work builds one link per account with this."""
     folder = home(provider, account_id)
+    if folder is None and account_id != MAIN:
+        # No folder for an extra account: the engine would run on account 1's own login. For a person's turn that is
+        # the owner's account, so it is refused (2026-12-22); the owner and shared work keep the old fallback.
+        import ai_accounts
+        if ai_accounts.acting() not in ("", ai_accounts.OWNER):
+            raise ai_accounts.NoAccount(provider)
     prepare(provider, folder)
     engine.account_provider = provider
     engine.account_id = account_id
+    try:
+        import ai_accounts
+        ai_accounts.note(provider, account_id)     # the account a person's turn ran on, for its usage
+    except Exception:  # noqa: BLE001
+        pass
     kind = KIND[provider]
     if kind == "codex":
         engine.codex_home = str(folder) if folder else None

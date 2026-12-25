@@ -654,8 +654,8 @@ class AntigravityVoiceBrain(VoiceBrain):
 # Ba bộ não trên GÓI đã đăng nhập (Voice V3, spec mục 13)
 # ============================================================
 def _codex_creds():
-    import openai_oauth
-    return openai_oauth.valid_creds()
+    import ai_accounts   # 2026-12-22: account 1 for the owner; a person's own ChatGPT account, or none
+    return ai_accounts.chatgpt_creds()
 
 
 def codex_default_model() -> str:

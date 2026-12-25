@@ -2034,6 +2034,62 @@ label.acc-ck { cursor: pointer; }
 .kho-nut .kho-btn-lui { flex: 1; min-height: 48px; display: inline-flex; align-items: center;
   justify-content: center; gap: 8px; }
 .kho-nut .kho-btn-lui svg { width: 17px; height: 17px; }
+/* Paid packs (2026-12-22): Buy, Enter code, Change code and Remove code. Each 48px, 16px words, on one line. Two
+   classes so the phone rule `.kho-btn { min-height: 44px }` further down does not shrink them. */
+.kho-nut .kho-btn-ma { flex: 1; min-width: 0; min-height: 48px; font-size: 16px; display: inline-flex;
+  align-items: center; justify-content: center; gap: 8px; white-space: nowrap; text-decoration: none; }
+.kho-nut .kho-btn-ma svg { width: 18px; height: 18px; flex: none; }
+.kho-nut a.kho-btn-ma.kho-btn-chinh { color: #fff; }
+.kho-nut .kho-btn-ma-xoa { color: var(--danger-ink, #b3261e); }
+.kho-ma-dong { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600;
+  color: var(--ok-ink, #2f855a); }
+.kho-ma-dong svg { width: 18px; height: 18px; flex: none; }
+.kho-ma-form { gap: 10px; }
+.kho-ma-nhan { font-size: 16px; font-weight: 600; }
+.kho-ma-o { width: 100%; min-height: 48px; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }
+.kho-ma-loi { font-size: 16px; color: var(--danger-ink, #b3261e); }
+.pkm-canh.kho-ma-canh { font-size: 17px; }
+.kho-ma-canh-chu { display: flex; align-items: flex-start; gap: 10px; }
+.kho-ma-canh-chu svg { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--danger-ink, #b3261e); }
+#pkMaHuy, #pkMaLuu, #pkNhapLai, #pkGiaHan { min-height: 48px; padding: 0 20px; }
+.pkm-chan a.mp-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+/* Paid packs, purchase email sign-in (2026-12-22): Buy and "I have bought it" one under the other on the card; the
+   dialog is one column, body 17px, nothing under 16px, every button 48px with its words on one line. */
+.kho-nut.kho-nut-paid { flex-direction: column; }
+.kho-nut.kho-nut-paid .kho-btn-ma { flex: none; width: 100%; }
+.kho-nut .kho-btn-ma span { overflow: hidden; text-overflow: ellipsis; }
+.pkm-than.sgn { font-size: 17px; line-height: 1.5; gap: 12px; padding-bottom: 16px; }
+.sgn-label { font-size: 16px; font-weight: 600; }
+.sgn-input { width: 100%; min-height: 48px; font-size: 17px; box-sizing: border-box; }
+.sgn-error { font-size: 16px; color: var(--danger-ink, #b3261e); }
+.sgn-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0;
+  border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 16px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; }
+.sgn-link svg { width: 18px; height: 18px; flex: none; }
+.sgn-sent { font-size: 17px; color: var(--text2); overflow-wrap: anywhere; }
+.sgn-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; max-width: 360px; }
+.sgn-digit { width: 100%; min-width: 0; height: 56px; box-sizing: border-box; padding: 0; text-align: center; font: inherit;
+  font-size: 24px; font-weight: 700; border: 1px solid var(--border); border-radius: 12px; background: var(--sunken, var(--bg2));
+  color: var(--text); }
+.sgn-digit:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.sgn-digit:disabled { opacity: .6; }
+.sgn-text { margin: 0; font-size: 17px; }
+.sgn-muted { color: var(--text2); }
+.sgn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sgn-row { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; }
+.sgn-row + .sgn-row { border-top: 1px solid var(--border); }
+.sgn-mark { flex: none; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; }
+.sgn-mark svg { width: 22px; height: 22px; }
+.sgn-mark .pkm-quay { width: 20px; height: 20px; }
+.sgn-row.done .sgn-mark { color: var(--green, #2f855a); }
+.sgn-row.todo { color: var(--text2); }
+.sgn-row.fail .sgn-mark { color: var(--danger-ink, #b3261e); }
+.pkm-canh.sgn-ask { font-size: 17px; }
+.sgn-ask-text { display: flex; align-items: flex-start; gap: 10px; }
+.sgn-ask-text svg { width: 18px; height: 18px; flex: none; margin-top: 4px; color: var(--danger-ink, #b3261e); }
+.sgn-done-line { display: flex; align-items: center; gap: 12px; font-size: 17px; }
+.sgn-done-line svg { width: 26px; height: 26px; flex: none; color: var(--green, #2f855a); }
+.pkm-chan .mp-btn.sgn-btn { min-height: 48px; padding: 0 20px; font-size: 16px; white-space: nowrap; }
 /* An empty search in one tab: the offer to run it on the All tab sits under the message, on the same left edge. */
 .kho-search-all { display: flex; margin-top: 12px; }
 

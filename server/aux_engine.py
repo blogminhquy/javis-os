@@ -370,6 +370,18 @@ def api_key_for(provider: str, settings: dict = None) -> str:
         # routed provider) and `ollama_local_chat_with_mcp`. Before this, `_ApiAuxEngine` read "" as "no key", so a
         # Team turn said "engine ollama-local is not ready" and background work answered "no API key" (#1218).
         return ((m.get(field) or "").strip() or "local") if (m.get("ollama_local_endpoint") or "").strip() else ""
+    try:
+        import ai_accounts
+        if ai_accounts.member_turn():
+            # 2026-12-22: during a person's turn the key is one this person may use (ai_accounts.py), never the
+            # owner's old single key by default; "" when none is.
+            import model_routing
+            if model_routing.accounts(m, provider, field):
+                acc = model_routing.active_account(m, provider, field)
+                return acc["key"] if acc else ""
+            return (m.get(field) or "") if ai_accounts.allowed(m, provider, "main") else ""
+    except Exception:  # noqa: BLE001 - a person's turn never falls back to the owner's key on an error
+        return ""
     return m.get(field) or ""
 
 
@@ -1381,7 +1393,7 @@ def strip_tools(engine, base):
             import grok_cli
             if isinstance(e, grok_cli.GrokCLI):
                 grok_cli.ghi_mcp_settings(e.cwd, None)
-                grok_cli.mask_home_servers(e.cwd)
+                grok_cli.mask_home_servers(e.cwd, getattr(e, "grok_home", None))
                 grok_cli.text_only(e)
                 e.instructions = str(e.instructions or "") + grok_cli.NO_TOOLS_RULE
                 keep.append(e)

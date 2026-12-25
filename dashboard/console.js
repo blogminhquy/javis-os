@@ -281,25 +281,44 @@
       },
     });
   }
-  // C6: a member holding a customer inbox gets the Chatbot page.
-  async function loadMemberInbox() {
+  // The pages the server opens for a member: Chatbot (an inbox it holds, C6) and Partners (a partner or workflow it may
+  // use). A read that failed changes nothing.
+  const _memberHas = {};
+  async function loadMemberPages() {
     const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
     if (!who || !who.member || !L) return;
-    try {
-      const r = await fetch("/me/customer-inbox?limit=1", { credentials: "same-origin" }), d = r.ok && await r.json();
-      L.setMemberExtra(d && d.ok && (d.accounts || []).length ? ["conversations"] : []);
-    } catch (e) { return; }
+    const ask = async (id, url, has) => {
+      try {
+        const r = await fetch(url, { credentials: "same-origin" });
+        if (r.ok || r.status === 403) _memberHas[id] = r.ok && has(await r.json());
+      } catch (e) {}
+    };
+    await Promise.all([
+      ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
+      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
+    L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _railTick();
+  }
+  // Its rights can change while it is signed in: the menu asks again when it touches the page or comes back to it, at
+  // most every 30 seconds.
+  let _memberAsked = Date.now();
+  function memberMenuAgain() {
+    if (!isMember() || document.hidden || Date.now() - _memberAsked < 30000) return;
+    _memberAsked = Date.now();
+    loadPluginMenu(); loadMemberPages();
   }
   let _pluginMenuP = null;
   function loadPluginMenu() { return (_pluginMenuP = _loadPluginMenu()); }
+  // A pack just installed from the Store (the paid sign-in checklist, 2026-12-22) brings its menu item in at once.
+  if (typeof window !== "undefined") window.JavisReloadPluginMenu = () => { if (!isMember()) loadPluginMenu(); };
   async function _loadPluginMenu() {
     const L = window.JavisRailLayout;
     if (!L) return;
     let raw = [], locked = [];
     try {
       const r = await fetch("/ui/plugin-menu", { credentials: "same-origin" });
-      const d = r.ok ? ((await r.json()) || {}) : {};
+      if (!r.ok) return;
+      const d = (await r.json()) || {};
       raw = d.items || [];
       locked = d.locked || [];
     } catch (e) { return; }
@@ -368,7 +387,12 @@
       el.innerHTML = '<div class="plugin-gone">' + esc(window.t("rail.plugin_gone")) + "</div>";
       return;
     }
-    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + '" title="' + esc(item.label) + '"></iframe>';
+    // A bell notice may name a part of the page (2026-12-22, ctx.notify_owner): its #fragment, once.
+    const want = window.JavisExtHash && window.JavisExtHash.id === id ? String(window.JavisExtHash.hash || "") : "";
+    window.JavisExtHash = null;
+    // The frame always loads the item's own page; only a fragment is added, and only to a path that has none.
+    const frag = /^#[^\s"'<>]{0,300}$/.test(want) && String(item.path || "").indexOf("#") < 0 ? want : "";
+    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + esc(frag) + '" title="' + esc(item.label) + '"></iframe>';
     const frame = el.querySelector("iframe");
     const passTheme = () => {
       try {
@@ -415,6 +439,16 @@
     window.JavisLockedPage.render(el, item, {
       back: () => Alpine.store("nav").go(_pagePrev && _pagePrev !== id && _pagePrev !== OWNER_ONLY_PAGE ? _pagePrev : "chat"),
       packs: () => Alpine.store("nav").go("packs"),
+      // A paid pack's own Store card, found by its id in the search box, with a way back to this page.
+      store: (pack, label) => {
+        const open = () => { if (window.JavisPacks && window.JavisPacks.moKho) window.JavisPacks.moKho("all", id, label || id, pack); };
+        if (window.JavisNapCham && !window.JavisPacks) window.JavisNapCham.goi("packs", open); else open();
+      },
+      // "I have bought it": the purchase email sign-in of that pack, right over this page.
+      signin: (pack) => {
+        const open = () => { if (window.JavisPacks && window.JavisPacks.signInPack) window.JavisPacks.signInPack(pack); };
+        if (window.JavisNapCham && !window.JavisPacks) window.JavisNapCham.goi("packs", open); else open();
+      },
     });
   }
   let _pagePrev = "";
@@ -596,6 +630,16 @@
   function deepLinkConv(hash) {
     const m = /^#ht=([1-9][0-9]{0,11})$/.exec(String(hash == null ? "" : hash));
     return m ? parseInt(m[1], 10) : 0;
+  }
+  // `#license-code=` (a paid pack's activation code) and `#license-handoff=` (the shop's one-time way back after a
+  // purchase), both 2026-12-22, out of the address bar: replaceState rewrites only the current history entry and fires
+  // no hashchange, so nothing loops. The browser's own list of visited addresses may still hold the full address; that
+  // is outside what a page can clear. Only ever called for a licence fragment.
+  const LICENSE_FRAGMENT = /(?:^#|[#&])license-(?:code|handoff)=/;
+  function dropLicenseFragment() {
+    try {
+      if (LICENSE_FRAGMENT.test(location.hash || "")) history.replaceState(null, "", location.pathname + location.search);
+    } catch (e) {}
   }
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
@@ -911,8 +955,9 @@
     // 2026-12-21: the Sharing page is drawn by share-page.js.
     share: ["share"],
   };
-  // C6: a member's Chatbot page is member-inbox.js.
+  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js.
   Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
+  Object.defineProperty(NHOM_TRANG, "workspace", { enumerable: true, get: () => isMember() ? ["account"] : ["congviec"] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
@@ -1038,6 +1083,7 @@
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
     if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
+    if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
@@ -6409,7 +6455,8 @@
     document.body.classList.add("has-rail");
     loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
     loadMenuOrder();    // D7: an account's own menu order (the owner keeps the app's)
-    loadMemberInbox();  // C6
+    loadMemberPages();
+    ["pointerdown", "visibilitychange"].forEach(n => document.addEventListener(n, memberMenuAgain, { passive: true }));
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("javis_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}
@@ -6484,6 +6531,25 @@
       const h = location.hash || "";
       if (h === deepHashDone) return;
       deepHashDone = h;
+      // 2026-12-22: the shop's "back to Javis" button after a purchase, `#license-code=JB-...` or
+      // `#license-handoff=<nonce>` (also after `#p=packs`). The fragment leaves the address bar first, for everyone and
+      // before any module loads; then the Store asks the owner before it saves a code or trades the nonce for one.
+      // A member's tab only drops it.
+      if (/(?:^#|[#&])license-(?:code|handoff)=/.test(h)) {
+        dropLicenseFragment();
+        if (isMember()) return;
+        try {
+          Alpine.store("nav").go("packs");
+          const handoff = /(?:^#|[#&])license-handoff=/.test(h);
+          const accept = () => {
+            const P = window.JavisPacks;
+            if (P && handoff && P.acceptHandoffLink) P.acceptHandoffLink(h);
+            else if (P && !handoff && P.acceptLicenseLink) P.acceptLicenseLink(h);
+          };
+          if (window.JavisNapCham && !window.JavisPacks) window.JavisNapCham.goi("packs", accept); else accept();
+        } catch (e) {}
+        return;
+      }
       // #open= goes through openVaultPath, NOT openFilesAt: an editable file opens straight in the editor, exactly like
       // a plain click on the link (before 0.30.2 the two paths gave two different results).
       try {

@@ -125,6 +125,7 @@ class _locked:
 
 
 _PROVIDER_PLUGINS: set = set()   # slugs that installed a permission provider through their ctx (see _settle_provider)
+_AI_HOOK_PLUGINS: set = set()   # slugs that handed AI account hooks through their ctx (see _settle_ai_hooks)
 # cache theo vault_root: {sig, plugins:[LoadedPlugin], hooks:{event:[cb]}, errors:{slug:msg}}
 _cache: Dict[str, dict] = {}
 
@@ -635,6 +636,16 @@ class PluginContext:
         import account_activity
         return account_activity.usage_for(user_ids, days)
 
+    def cloud_code(self) -> str:
+        """The activation code the owner saved on the Javis Store for paid packs (the token of api.javisos.com), or "".
+        A paid pack's plugin activates itself with it instead of asking again. Never log it or put it in a URL. After a
+        purchase email sign-in (license_signin.py) it is the machine token `JM-...` instead of a `JB-` key.
+        Only for a bundled plugin or a plugin of an installed pack."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may read the activation code")
+        import packs_fetch
+        return packs_fetch.cloud_code()
+
     def register_permission_provider(self, provider: Callable, kinds=None) -> None:
         """Answer "may this account do this" for accounts that are not the owner (access.py).
 
@@ -677,6 +688,51 @@ class PluginContext:
         import share_sources
         share_sources.register(self.slug, kinds, list_items, revoke)
         self.on_unload(lambda: share_sources.unregister(self.slug))
+
+    # ---- AI accounts for staff (2026-12-22, ai_accounts.py) ----
+    # The core keeps who holds each AI account of the Models page and asks the provider (kind "ai_account") who may use
+    # it; the plugin keeps who else may use it, and hears of every sign-in and removal through these hooks.
+
+    def ai_accounts(self) -> list:
+        """Every AI account of the Models page: [{"provider", "account", "holder", "label", "kind", "signed_in",
+        "added_at"}]. `holder` is "owner" or the account id that signed it in; `label` the name typed on the Models
+        page (never the sign-in's e-mail); `kind` "plan" or "api"; `added_at` a number above 0 naming this one sign-in
+        (new for every sign-in, also under an id used before; kept when it is signed in again). Never an e-mail or a
+        token. Only for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("read AI accounts")
+        import ai_accounts
+        return ai_accounts.listing()
+
+    def remove_ai_account(self, provider: str, account: str) -> bool:
+        """Sign out and remove one AI account (a person's Gỡ, a locked or removed person's accounts). True once it is
+        gone, then it is no longer in `ai_accounts()`; False when it could not be removed (account 1 of a plan card is
+        the card's own sign-in, removed with its Disconnect on the Models page)."""
+        self._account_manager("remove AI accounts")
+        import ai_accounts
+        return ai_accounts.remove(provider, account)
+
+    def on_ai_account(self, added: Callable, removed: Callable) -> None:
+        """Hear of AI accounts signed in and removed. `added(holder, provider, account, choice, added_at)` once a
+        sign-in works and before any turn uses it, the owner's too (`choice` is what the add form sent, {} from the
+        core's own forms; a sign-in again of an existing account is not a new one). When it raises for a person's
+        sign-in, that sign-in is removed again and the person is told; the owner's stays. `removed(provider, account,
+        added_at)` for every account the core removes, a card's Disconnect included; it must not raise.
+
+        One plugin holds these at a time, the plugin that answers the permission questions (kind "ai_account"). Removed
+        when the plugin is turned off or uninstalled. Only for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("hear of AI accounts")
+        import ai_accounts
+        ai_accounts.set_hooks(self.slug, added, removed)
+        _AI_HOOK_PLUGINS.add(self.slug)
+        self.on_unload(lambda: ai_accounts.clear_hooks(self.slug))
+
+    def notify_owner(self, title: str, text: str, path: str = "") -> dict:
+        """A notice in the owner's bell (level "important"). `path` (optional) is a page of a plugin, "/ext/<slug>/"
+        with an optional "#fragment" ("/ext/javis.business/#ai=openai-oauth|acc_1"): tapping the notice opens it.
+        Returns the bell item. Raises ValueError for an empty text or another kind of path."""
+        self._account_manager("leave notices for the owner")
+        import ai_accounts
+        return ai_accounts.notify_owner(title, text, path, source=self.slug)
 
     def accounts(self):
         """The account store (accounts.py), for the plugin that manages who else may use this Javis: `listed`, `get`,
@@ -1141,6 +1197,7 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
         if dirs_vault_root is None:
             _settle_provider(plugins, shadowed)
             _settle_share_sources(plugins, shadowed)
+            _settle_ai_hooks(plugins, shadowed)
         return ent
 
 
@@ -1162,6 +1219,18 @@ def _settle_provider(plugins: List["LoadedPlugin"], shadowed: set) -> None:
             print(f"[plugins] '{holder}' is no longer loaded; its permission provider was removed", file=sys.stderr)
     except Exception as e:  # noqa: BLE001
         print(f"[plugins] cannot settle the permission provider: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _settle_ai_hooks(plugins: List["LoadedPlugin"], shadowed: set) -> None:
+    """Drop the AI account hooks of a plugin that was not loaded this time, for the reasons `_settle_provider` gives."""
+    try:
+        import ai_accounts
+        holder = ai_accounts.hooks_slug()
+        if holder in _AI_HOOK_PLUGINS and holder not in shadowed and not any(lp.slug == holder for lp in plugins):
+            ai_accounts.clear_hooks(holder)
+            print(f"[plugins] '{holder}' is no longer loaded; its AI account hooks were removed", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001
+        print(f"[plugins] cannot settle AI account hooks: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _settle_share_sources(plugins: List["LoadedPlugin"], shadowed: set) -> None:

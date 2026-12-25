@@ -75,6 +75,7 @@
 .ma-danger { border: 1px solid var(--danger-line); background: var(--danger-wash); border-radius: 20px; padding: 16px; }
 .ma-danger p { margin: 0 0 12px; }
 .ma-danger > .ma-btn { margin-top: 0; }
+.ma-out { margin-top: 0; }
 
 /* rows other features add (the menu order) */
 .ma-lines { padding: 4px 16px; }

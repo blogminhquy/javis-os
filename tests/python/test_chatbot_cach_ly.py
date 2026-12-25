@@ -255,7 +255,8 @@ _as = _SRC[_SRC.index("def _api_stream(prov, key, model"):_SRC.index("async def 
 for pid in [d["id"] for d in main.PROVIDER_DEFS]:
     check(f"_api_stream phục vụ được '{pid}'",
           f'prov == "{pid}"' in _as or pid == "anthropic-api")   # anthropic-api là nhánh mặc định
-check("gói ChatGPT dùng token OAuth, không cần API key", "openai_oauth.valid_creds()" in _as)
+check("gói ChatGPT dùng token OAuth, không cần API key", "openai_oauth.valid_creds()" in _as
+      or "_openai_creds_for_turn()" in _as)   # 2026-12-22: OAuth token of the account the turn may use
 # Gói Claude Code cũng không cần API key, nhưng KHÔNG phải bằng cách mượn token đăng nhập nữa:
 # nó chạy qua binary `claude`. Đây là canary chống hồi quy cho đúng chỗ đã làm khoá tài khoản.
 check("gói Claude Code không cần API key, và không mượn token đăng nhập của ai",

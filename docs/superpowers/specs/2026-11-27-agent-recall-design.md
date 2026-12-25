@@ -172,3 +172,26 @@ Khác với bản thiết kế, nói thẳng:
   (file ghi nhớ so với đoạn trong một file lớn), gộp là một việc riêng.
 - Việc nền chạy dưới vai một cộng sự (nhắc hẹn, loop) chưa có Tầng 2 tự động; nó vẫn có Tầng 0, 1 và tool `javis_recall`.
 - Chưa có nút "gộp luật giúp tôi" một chạm; mới có cảnh báo.
+
+## 12. Luật mới trước luật cũ (2026-12-24)
+
+Đo trên một cộng sự đã nhận hơn 300 luật trong mục `## Luật chủ dặn` (khoảng 47.000 ký tự): Tầng 0 cắt mục này từ
+trên xuống, mà luật mới được ghi thêm ở cuối, nên 62 luật cũ nhất luôn được nạp còn mọi lời dặn sau đó thì không. Tầng 2
+chỉ lấy hai đoạn mỗi mục, mà cả phần vượt trần chung một mục, nên phần lớn luật liên quan cũng không hiện ra.
+
+- **Tầng 0:** mục do Javis ghi mà vượt trần thì giữ các luật MỚI NHẤT (cuối danh sách), đúng thứ tự. Phần chủ viết tay
+  dưới danh sách và các mục luật khác vẫn cắt từ dưới lên như cũ. Phần mở đầu dài phải chừa lại tối đa
+  3.000 ký tự cho luật mới (`OWNER_RULES_MIN`), trước đó nó có thể đẩy hết luật ra ngoài. Các mục luật khác, kể cả mục
+  `(luôn nạp)`, chỉ phải chừa 1.200 ký tự (`OWNER_RULES_FEW`), hoặc đủ cho luật mới nhất nếu luật đó dài hơn (không quá 3.000).
+- **Nhắc lại một luật cũ** thì luật đó chuyển xuống cuối danh sách, thành luật mới nhất (`refresh=True` ở `_ghi_luat_chu`).
+  Không có bước này thì lời dặn sau cùng vẫn thua luật nằm sau nó. Lượt học nền (`learn.py`) không làm vậy, vì nó đọc
+  lại các lượt chat cũ hơn.
+- **Cuộc gọi thoại** không tìm được trong bộ nhớ, nên dùng `agent_recall.fit`: luật mới nhất trước, rồi tới các mục khác.
+- **Tầng 2:** mỗi luật cũ là một đoạn riêng (loại `older_rule`), có hạn mức riêng: tối đa 12 luật mỗi tin, và khi
+  có ghi chú khác cùng khớp thì chỉ chiếm nửa khối gợi nhớ. Mỗi luật ghi số dòng trong file: hai luật trái nhau thì dòng
+  lớn hơn là luật mới hơn. Không dùng mã đoạn cho việc này, vì mỗi lần ghi file là mã đổi hết.
+- **Đổi cách cắt:** tăng `PLAN_VERSION`, bộ nhớ không đổi cũng được lập chỉ mục lại; không đụng chỉ mục wiki.
+- **Đo sau khi sửa,** 16 câu hỏi mẫu trên cùng bộ nhớ: luật đúng chủ đề trong khối gợi nhớ từ 16% lên 41%, luật đúng chủ
+  đề model nhìn thấy từ 27% lên 40%, phần nạp vẫn dưới các trần cũ. Đúng chủ đề ở đây là khớp từ khoá, một thước đo thô.
+- **Cái giá:** luật cũ mà áp dụng cho mọi câu trả lời (ví dụ cấm một biểu tượng) có thể không khớp câu hỏi nào. Chủ
+  chuyển luật loại đó vào một mục đặt trên cùng có tên kết thúc bằng `(luôn nạp)`.

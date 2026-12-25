@@ -256,6 +256,14 @@ check("5. the accounts sign in", st == 200 and st2 == 200, (st, st2))
 r = minh_cl.get("/me/agents?brain=" + str(SHOP), headers=H)
 check("5. GET /me/agents", r.status_code == 200 and [a["slug"] for a in r.json()["agents"]] == ["ban-hang", "ke-toan"]
       and r.json().get("brain") == "Shop", r.text)
+r = minh_cl.get("/me/agents?brain=*", headers=H)
+check("5. every brain it may open, its default one closed to it: each item names its brain", r.status_code == 200
+      and [a["slug"] for a in r.json()["agents"]] == ["ban-hang", "ke-toan"]
+      and {a["brain_path"] for a in r.json()["agents"]} == {str(SHOP.resolve())}
+      and [w["brain_name"] for w in r.json()["workflows"]] == ["Shop"], r.text)
+r = lan_cl.get("/me/agents?brain=*", headers=H)
+check("5. ... nothing of a brain it may not open", r.status_code == 200 and not [
+    a for part in ("agents", "workflows") for a in r.json()[part] if a["brain_name"] == "Shop"], r.text)
 r = lan_cl.get("/me/agents?brain=" + str(SHOP), headers=H)
 check("5. a brain it may not open: 403", r.status_code == 403, r.text)
 r = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "ban-hang"}, headers=H)
@@ -263,8 +271,15 @@ sid = r.json().get("id") if r.status_code == 200 else ""
 check("5. a chat with a partner it may use", r.status_code == 200 and sid, r.text)
 r = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "chot-don"}, headers=H)
 check("5. a partner it may not use (or that is no agent): 404", r.status_code == 404, r.text)
+check("5. ... and the reason is about the item, not a chat", "Mục này" in r.text or "This item" in r.text, r.text)
 r = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "../x"}, headers=H)
 check("5. a bad slug: 400", r.status_code == 400, r.text)
+again = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "ban-hang"}, headers=H).json()
+check("5. ... its empty chat with that partner is handed back, not doubled", again.get("id") == sid
+      and again.get("reused") is True, again)
+other = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "ke-toan"}, headers=H).json()
+check("5. ... another partner gets its own", other.get("id") and other["id"] != sid, other)
+check("5. ... named after the partner", main.get_store().get_session(sid).get("title") == "Ban hang")
 check("5. the partner block of that chat", "Ban hang" in str(main._member_partner("minh", sid, str(SHOP))))
 AGENT.discard(("minh", "agent", "use", "ban-hang"))
 check("5. taken back: the chat does not run as it", main._member_partner("minh", sid, str(SHOP)) is None)

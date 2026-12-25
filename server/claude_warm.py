@@ -424,13 +424,19 @@ async def query(cli, prompt, key: str) -> AsyncIterator[dict]:
         async for ev in cold_query(cli, prompt):
             yield ev
         return
-    try:
-        async for ev in _query(cli, prompt, key, allow_warm=True):
-            yield ev
-    except _WarmStartFailed as e:
-        print(f"[claude warm] the warm process failed before the turn started ({e}), running it cold", file=sys.stderr)
-        async for ev in _query(cli, prompt, key, allow_warm=False):
-            yield ev
+
+    async def _run(text):
+        try:
+            async for ev in _query(cli, text, key, allow_warm=True):
+                yield ev
+        except _WarmStartFailed as e:
+            print(f"[claude warm] the warm process failed before the turn started ({e}), running it cold",
+                  file=sys.stderr)
+            async for ev in _query(cli, text, key, allow_warm=False):
+                yield ev
+    import claude_window     # a thread that fills up goes on in the same session with a wider window
+    async for ev in claude_window.carry_on(cli, prompt, _run):
+        yield ev
 
 
 def _warm_event(warm: bool, why: dict, opened_ahead: bool = False) -> dict:

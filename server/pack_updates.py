@@ -160,20 +160,33 @@ def notify(updates: List[dict]) -> Optional[dict]:
 
 
 async def check() -> Optional[dict]:
-    """One check: the Store catalog (cached for `INTERVAL`) against the install ledger."""
+    """One check: the Store catalog (cached for `INTERVAL`) against the install ledger.
+
+    2026-12-24: plus each installed paid pack the index does not list (paid_packs.CATALOG), when a code is saved: its
+    latest.json, cached like the index. Refused (401, 403) or unreachable: nothing is announced for it."""
     import pack_install
     import packs_store
     d = await packs_store.lay()
-    if not d.get("ok") or d.get("stale"):
-        return None
-    # 2026-12-21: a locked menu item whose owner pressed "Tell me when it is out" rings once its pack is listed
-    # (locked_slots.py). Same catalog, no extra fetch.
+    index_ok = bool(d.get("ok")) and not d.get("stale")
+    installed = pack_install.doc_so()
     try:
-        import locked_slots
-        locked_slots.on_catalog(d.get("packs") or [])
-    except Exception as e:  # noqa: BLE001 - never stops the update notice
-        print(f"[pack updates] locked slots: {type(e).__name__}: {e}", file=sys.stderr)
-    return notify(find_updates(d.get("packs") or [], pack_install.doc_so()))
+        import paid_packs
+        paid = await paid_packs.update_entries(d.get("packs") or [], installed)
+    except Exception as e:  # noqa: BLE001 - never stops the index notice
+        print(f"[pack updates] paid packs: {type(e).__name__}: {e}", file=sys.stderr)
+        paid = []
+    if not index_ok and not paid:
+        return None
+    if index_ok:
+        # 2026-12-21: a locked menu item whose owner pressed "Tell me when it is out" rings once its pack is listed
+        # (locked_slots.py). Same catalog, no extra fetch.
+        try:
+            import locked_slots
+            locked_slots.on_catalog(d.get("packs") or [])
+        except Exception as e:  # noqa: BLE001 - never stops the update notice
+            print(f"[pack updates] locked slots: {type(e).__name__}: {e}", file=sys.stderr)
+    store_packs = list(d.get("packs") or []) if index_ok else []
+    return notify(find_updates(store_packs + paid, installed))
 
 
 def due(now: Optional[float] = None) -> bool:

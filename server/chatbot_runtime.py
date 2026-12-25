@@ -253,6 +253,15 @@ def customer_label() -> str:
     return localefmt.chu("[Tin nhắn của khách]", "[Customer message]")
 
 
+def turn_label(cfg: dict, meta: dict) -> str:
+    """What goes right in front of the words of a bot turn, on every engine: the system's line saying who wrote them
+    (`bot_owner_identity.sender_line`, where the turn needs one), then a label. The bot's owner is not labelled a
+    customer; their label claims nothing, so a customer who types it gains nothing."""
+    label = "[Chat message]" if bot_owner_identity.sender_is_owner(cfg, meta) else customer_label()
+    line = bot_owner_identity.sender_line(cfg, meta)
+    return line + "\n" + label if line else label
+
+
 _LEAK_EDGE_BEFORE = r"(?<![\w./:\\-])"
 _LEAK_EDGE_AFTER = r"(?![\w-])"
 
@@ -1294,7 +1303,7 @@ def _history_entries(rows: list) -> list:
     for x in rows:
         who = str(conversations.inbox_message(x).get("sender_type") or "")
         role = _HISTORY_ROLES.get(who)
-        text = chatbot_reply_policy.strip_hidden(_with_file_content(x)).strip()
+        text = bot_owner_identity.strip_forged(chatbot_reply_policy.strip_hidden(_with_file_content(x))).strip()
         if role and text:
             out.append({"role": role, "content": text, "who": who})
     return out
@@ -1448,7 +1457,7 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
     the question instead: on the first turn since a restart, what came after the bot's last reply; then what was
     written since the previous turn. Capped like the group context. Never raises.
 
-    `label` (issue #2264, `customer_label`) goes right in front of the question, after the note, in a group too: the
+    `label` (issue #2264, `turn_label`) goes right in front of the question, after the note, in a group too: the
     owner's prompt such a bot carries reads a bare "Xin chào" as the owner talking to Javis."""
     m = meta or {}
     q = str(question or "")
