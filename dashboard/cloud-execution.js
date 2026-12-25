@@ -19,7 +19,12 @@
   const CLAUDE = ["submitted", "preparing", "running", "stopping", "stopUnsure", "needs_input", "login", "cli",
     "notStarted", "unconfirmed"];
   const claude = () => (binding.locked_at ? binding.provider : model().provider) === "anthropic-cli";
-  const say = code => t(claude() && CLAUDE.includes(code) ? "claude_" + (code === "preparing" ? "submitted" : code) : code);
+  // Codes that mean nothing to the owner, and the text that fits them.
+  const PLAIN = {fields: "failed", preference: "stale", request: "failed", sessionUsed: "unverified"};
+  function say(code) {
+    const key = claude() && CLAUDE.includes(code) ? "claude_" + (code === "preparing" ? "submitted" : code) : code;
+    return t(PLAIN[key] || key);
+  }
   const LONG_LINK = 6000;  // Longer addresses are cut by some phones on the way to the Claude app.
   const sessions = () => window.JavisSessions;
   const sid = () => sessions()?.current() || "";
@@ -31,7 +36,7 @@
   const params = values => "?" + new URLSearchParams(values);
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
-  let failure = null, opened = null, canStop = false;
+  let failure = null, failedModel = "", opened = null, canStop = false, retry = 0;
   let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
   let defaults = [];
   let editing = false, pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
@@ -55,6 +60,7 @@
   const where = () => binding.locked_at ? binding.effective_target : target(binding, cloud());
   const label = v => t(v === "cloud" ? "cloudLabel" : "localLabel");
   const show = code => { status = code; render(); };
+  const modelKey = () => JSON.stringify([model().provider, model().model || ""]);
   const draftKey = () => "javis.execution.owner." + key();
   // The first PUT can fail after the shell has already allocated a chat ID.
   // Preserve the rejected draft across refreshes until a selection is explicitly saved.
@@ -79,9 +85,12 @@
     } catch (_) {}
   }
   async function json(url, data) {
-    const response = await fetch(url, data ? {method: "PUT", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(data)} : {});
-    const body = await response.json();
+    let response, body;
+    try {
+      response = await fetch(url, data ? {method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(data)} : {});
+      body = await response.json();
+    } catch (_) { throw Error("network"); }  // The browser's own words are no code of ours.
     if (!response.ok || body.ok === false) throw Error(body.code || "network");
     return body;
   }
@@ -100,8 +109,13 @@
         repo: binding.full_name, branch: binding.base_ref || ""}));
       if (n !== epoch || k !== key()) return;
       cap = info; providers = info.providers; modes = info.modes || {}; defaults = info.cloud_defaults || []; enabled = info.picker;
+      retry = 0;
       render();
-    } catch (_) { if (n === epoch) show("network"); }
+    } catch (_) {
+      if (n !== epoch) return;
+      show("network");
+      setTimeout(() => { if (n === epoch && status === "network") check(); }, Math.min(5000 * 2 ** retry++, 60000));
+    }
   }
   // The normal chat resync owns final messages. Replay only the latest public activity here.
   let cursor = "", last = 0;
@@ -121,8 +135,8 @@
     if (e.seq <= last) return;
     last = e.seq;
     if (e.payload.status) {
-      const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
-      Object.assign(run, {status, error, detail, stopping, recovering, queued});
+      const {status, error = "", detail = "", stopping = false, recovering = false, queued = false, asking = false} = e.payload;
+      Object.assign(run, {status, error, detail, stopping, recovering, queued, asking});
     }
     if (e.type === "github") Object.assign(run, e.payload);
   }
@@ -133,7 +147,7 @@
       if (context) restoreWaiting();
       previousRuns.clear();
       cursor = ""; last = 0;
-      context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
+      context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false; retry = 0;
       editing = false; failure = null; opened = null; canStop = false;
       $("executionDialog")?.close();
       $("executionNote")?.replaceChildren();
@@ -148,6 +162,7 @@
         const state = await json(endpoint(sid()) + params({brain: brain(), cursor, after: last}));
         if (n !== epoch || k !== key()) return;
         if (cursor !== observed && state.run.run_id !== cursor) return;
+        if (status === "network") status = "";  // The server answers again.
         if (state.binding.revision > 0) keepRejected(null);
         binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
         if (canStop !== !!state.stop) { canStop = !!state.stop; window.JavisSyncActiveUI?.(); }
@@ -156,8 +171,9 @@
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           // The reason text and these states arrive with events only, so keep them when the same turn is read again.
-          const {detail = "", stopping, recovering, queued} = run.run_id === state.run.run_id ? run : {};
-          run = {...state.run, detail, stopping, recovering, queued};
+          const {detail = "", recovering, queued, asking} = run.run_id === state.run.run_id ? run : {};
+          // Whether it is stopping is asked from the server: a Stop pressed on a dead connection never got there.
+          run = {...state.run, detail, stopping: !!state.stopping, recovering, queued, asking};
           const missed = (state.events || []).filter(e => e.seq > last);
           missed.forEach(consume);
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
@@ -166,11 +182,13 @@
             ({...e.payload, type: e.type, cloud_run: e.run_id, cloud_seq: e.seq})));
           // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
           failure = !binding.locked_at && where() === "cloud" && run.status === "failed" ? run : null;
+          failedModel = modelKey();
           const entry = waiting.get(sid());
           if (entry && (entry.runId !== run.run_id || (!inFlight() && completedId !== sid()))) {
             restoreWaiting();
           }
         }
+        if (binding.full_name) bringBack();
       } else if (enabled) {
         const cached = JSON.parse(sessionStorage.getItem(draftKey()) || "null");
         binding = cached || {};
@@ -195,6 +213,7 @@
   function change(next) {
     if (locked()) { dialog(); return Promise.resolve({ok: false}); }
     const k = key(), id = sid();
+    let refused = "";
     editing = true; binding = next; failure = null; remember(); repaint();
     saving = saving.then(async () => {
       if (key() !== k) return false;
@@ -206,9 +225,9 @@
         keepRejected(null); binding = result;
       }
       render(); repaint(); return true;
-    }).catch(async e => { if (k === key()) { await refresh(true); show(e.message); } return false; })
+    }).catch(async e => { refused = e.message; if (k === key()) { await refresh(true); show(e.message); } return false; })
       .finally(() => { if (k === key()) { editing = false; render(); } });
-    return saving.then(ok => ({ok, error: ok ? "" : t("stale")}));
+    return saving.then(ok => ({ok, error: ok ? "" : refused ? say(refused) : t("stale")}));
   }
   function choose(name, ref) {
     const next = select(binding, name, ref, preference());
@@ -227,7 +246,8 @@
       if (binding.provider === "anthropic-cli" && run.status === "unknown" && !run.error) return "look";
       if (run.error && ["failed", "unknown"].includes(run.status)) return run.error;
       if (run.status === "queued") return "ack";
-      if (inFlight()) return ["stopping", "recovering", "queued"].find(k => run[k]) || run.status;
+      if (inFlight()) return run.stopping ? "stopping" : run.asking ? "needs_input"
+        : ["recovering", "queued"].find(k => run[k]) || run.status;
       return run.status === "completed" ? "" : run.status || "";
     }
     if (failure) return failure.error || "failed";
@@ -259,11 +279,19 @@
     }
     button.lastChild.textContent = t("project");
     const code = active() ? reason() : "", why = failure || run;
-    note.textContent = code ? say(code) : "";
+    const kept = code === "waiting" && waiting.get(sid());
+    note.textContent = kept ? say(code) + " “" + short(kept.text) + "”" : code ? say(code) : "";
     note.hidden = !code;
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
-    if (active() && why.detail && code === "failed") note.append(" " + why.detail);
-    const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
+    if (kept) noteButton(note, "waitingEdit", () => {
+      if (waiting.get(sid()) !== kept) return;
+      forgetWaiting(sid());
+      const input = $("chatInput");
+      input.value = kept.text + (input.value ? "\n" + input.value : "");
+      input.dispatchEvent(new Event("input", {bubbles: true})); render();
+    });
+    if (active() && why.detail && (code === "failed" || code === "quota" && code === why.error)) note.append(" " + why.detail);
+    const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input", "unlinked"].includes(code) || code === run.error ? code : "" : cap.reason));
     const [, name, fn] = known && fix(known) || code === "handoff" && fix("unlinked") || [];
     if (fn && name !== "retry") noteButton(note, name, fn);
     if (opened?.key === key() && code.startsWith("opened")) {
@@ -289,7 +317,7 @@
   function resultPanel(d) {
     const id = sid(), rid = run.run_id, k = key();
     if (!run.head_sha) {
-      if (run.status === "completed") d.append(node("p", t("noRef")));
+      if (run.status === "completed") d.append(node("p", run.branch ? t("branchLater", {branch: run.branch}) : t("noRef")));
     } else {
       d.append(node("p", run.branch + " · " + t("ci_" + (run.ci || "none"))));
       rowLink(d, "file-code", run.pr ? t("pullRequest") + run.pr : t("diff"), changesUrl());
@@ -368,12 +396,14 @@
   // A Cloud choice that cannot run yet: what is missing, and the one button that fixes it.
   function fix(code) {
     if (["login", "account", "unavailable", "cli"].includes(code)) return ["log-in", "openModels", openModels];
+    if (binding.locked_at && ["model", "chooseModel", "cloudModel"].includes(code)) return ["plus", "another", fork];
     if (["model", "chooseModel", "cloudModel"].includes(code)) return ["sparkles", "models", () => $("mbOpen").click()];
     if (code === "repo") return ["git-branch", "githubAccess", () => window.JavisExecution.connect()];
     if (["unlinked", "linkToken", "linkGone", "noReport", "taskModel"].includes(code)) return ["plug", "linkStart", () => linkPanel()];
     if (code === "needs_input" && claude()) return null;
     if (["noProject", "needs_input"].includes(code)) return ["external-link", "openCodex", () => openTab(CODEX)];
     if (code === "noBranch") return ["git-branch", "branch", () => setTimeout(menu, 0)];
+    if (code === "quota" && binding.locked_at) return ["plus", "another", fork];
     if (["managed", "quota", "claudeUnsure", "silent", "stopUnsure"].includes(code)) return null;
     return ["refresh-cw", "retry", check];
   }
@@ -458,7 +488,9 @@
     const k = key(), repo = binding.full_name, d = shell(t("linkTitle")), body = node("div", "", "ex-steps");
     d.append(node("p", repo, "ex-repo"), body);
     const api = "/github/claude-link", gone = () => body.isConnected === false || k !== key();
-    const fail = (box, e) => box.replaceChildren(node("p", t(e.message)));
+    const fail = (box, e) => box.replaceChildren(node("p", say(e.message)));
+    // What Claude said about the link that is there now. It says "linked" as well, and a new one is what helps.
+    const said = (failure || run).error, broken = ["linkToken", "linkGone", "noReport", "taskModel"].includes(said) ? said : "";
     async function act(box, url, data, method, then) {
       try {
         const response = await fetch(url, {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
@@ -466,27 +498,51 @@
         if (gone()) return;
         if (!response.ok || reply.ok === false) throw Error(reply.code || "network");
         await then(reply);
-      } catch (e) { if (!gone()) fail(box, /^\w+$/.test(e.message) ? e : Error("network")); }
+      } catch (e) { if (!gone()) fail(box, e.name === "Error" ? e : Error("network")); }
     }
+    // `old`: the file is there but an earlier Javis made it, so the pull request brings it up to date.
+    function fileButton(box, reply, again) {
+      if (info.pull) { rowLink(box, "external-link", t("linkFilePull"), info.pull); return; }
+      stepButton(box, "git-branch", info.old ? "linkFileUpdate" : "linkFileAdd", b => {
+        b.disabled = true;
+        return act(reply, api + "/file", {full_name: repo}, "POST", () => draw(again)).finally(() => { b.disabled = false; });
+      });
+    }
+    let info = {};
     async function draw(again) {
-      let info;
       body.replaceChildren(node("p", t("checking")));
       const once = () => { if (text) stepButton(body, "external-link", "linkOnce", () => { d.close(); handOff(text); }); };
       try { info = await json(api + params({repo})); } catch (e) {
-        if (!gone()) { fail(body, e); once(); }
+        if (gone()) return;
+        fail(body, e);
+        if (e.message === "network") stepButton(body, "refresh-cw", "retry", () => draw(again));
+        once();
         return;
       }
       if (gone()) return;
       body.replaceChildren();
-      if (info.linked && info.file === "ready" && !again) {
+      if (broken) body.append(node("p", say(broken), "ex-why"));
+      if (info.linked && info.file === "ready" && !again && !["linkToken", "linkGone"].includes(broken)) {
         const done = node("p", "", "ex-ok");
         done.innerHTML = icon("circle-check"); done.append(node("span", t("linkDone")));
         body.append(done);
+        if (info.old) {
+          const reply = node("div", "", "ex-why");
+          fileButton(body, reply, again);
+          body.append(reply);
+        }
         stepButton(body, "list-checks", "linkTaskOpen", () => openTab(TASKS));
         stepButton(body, "refresh-cw", "linkAgain", () => draw(true));
         const why = node("div", "", "ex-why");
-        stepButton(body, "unplug", "linkRemove",
-          () => act(why, api, {full_name: repo, remove: true}, "PUT", () => { d.close(); check(); }));
+        let sure = false;
+        stepButton(body, "unplug", "linkRemove", b => {
+          if (!sure) {  // Chats that run there stop hearing from Claude, so one more tap.
+            sure = true;
+            b.innerHTML = icon("unplug"); b.append(node("span", t("linkRemoveSure")));
+            return;
+          }
+          return act(why, api, {full_name: repo, remove: true}, "PUT", () => { d.close(); check(); });
+        });
         body.append(why);
         return;
       }
@@ -495,14 +551,12 @@
       if (info.file === "ready") {
         const ok = node("p", "", "ex-ok");
         ok.innerHTML = icon("circle-check"); ok.append(node("span", t("linkFileReady"))); file.append(ok);
+        if (info.old) fileButton(file, filed, again);
       } else if (info.file === "pull") {
         rowLink(file, "external-link", t("linkFilePull"), info.pull);
         stepButton(file, "refresh-cw", "retry", () => draw(again));
       } else {
-        stepButton(file, "git-branch", "linkFileAdd", b => {
-          b.disabled = true;
-          return act(filed, api + "/file", {full_name: repo}, "POST", () => draw(again)).finally(() => { b.disabled = false; });
-        });
+        fileButton(file, filed, again);
       }
       file.append(filed);
       const task = step("list-checks", 2, "linkTaskTitle", "linkTaskText");
@@ -511,14 +565,17 @@
       const env = step("cloud", 3, "linkEnvTitle", "linkEnvText");
       copyButton(env, "linkCopyDomain", info.domain);
       copyButton(env, "linkCopyVars", info.variables);
-      const last = step("key-round", 4, "linkKeyTitle", "linkKeyText"), said = node("div", "", "ex-why");
+      const last = step("key-round", 4, "linkKeyTitle", "linkKeyText"), reply = node("div", "", "ex-why");
       const address = field(last, "linkUrlLabel", "url"), token = field(last, "linkTokenLabel", "password");
-      last.append(said);
+      last.append(reply);
       stepButton(last, "plug", "linkSave", b => {
         b.disabled = true;
-        return act(said, api, {full_name: repo, address: address.value, token: token.value}, "PUT", async () => {
+        return act(reply, api, {full_name: repo, address: address.value, token: token.value}, "PUT", async () => {
           token.value = "";
           d.close();
+          failure = null; status = "";
+          if (broken) Object.assign(run, {error: "", status: ""});
+          render();
           await check();
         }).finally(() => { b.disabled = false; });
       }, "ex-main");
@@ -577,45 +634,93 @@
     openTab(url);
     status = ""; render();
   }
-  const waiting = new Map();
+  // A message sent while a turn runs. It also stays in this tab's storage, because a phone may reload the page.
+  const waiting = new Map(), WAITING = "javis.execution.waiting.";
+  const short = text => text.replace(/\s+/g, " ").slice(0, 60) + (text.length > 60 ? "…" : "");
+  function storeWaiting(id, text) {
+    try {
+      if (text) sessionStorage.setItem(WAITING + id, text);
+      else sessionStorage.removeItem(WAITING + id);
+    } catch (_) {}
+  }
+  function forgetWaiting(id) { waiting.delete(id); storeWaiting(id, ""); }
+  /** After a reload nobody waits to send it any more, so it goes back into the box. */
+  function bringBack() {
+    if (waiting.has(sid())) return;
+    let text = "";
+    try { text = sessionStorage.getItem(WAITING + sid()) || ""; } catch (_) {}
+    const input = $("chatInput");
+    if (!text || !input) return;
+    storeWaiting(sid(), "");
+    input.value = text + (input.value ? "\n" + input.value : ""); input.dispatchEvent(new Event("input", {bubbles: true}));
+  }
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
   function restoreWaiting() {
     for (const [id, entry] of waiting) {
-      waiting.delete(id);
+      forgetWaiting(id);
       entry.callback(entry.text, false);
     }
   }
   function enqueue(text, refusal, callback) {
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
+    // Refused now, while the text is still in the box, and not when its turn comes.
+    if (carriesSecret(text)) refusal = "sensitive";
     if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
     status = "";  // The refusal note belongs to the earlier message.
     waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id, stopping: run.stopping});
+    storeWaiting(sid(), text);
     $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
     render(); return true;
   }
   async function done(id) {
-    if (id === sid()) await release(id, "", true);
+    if (id === sid()) {
+      status = "";  // Whatever it said belonged to the turn that is over.
+      await release(id, "", true);
+    }
     const entry = waiting.get(id);
     if (!entry) return;
-    waiting.delete(id);
+    forgetWaiting(id);
     const ok = id === sid() && entry.runId === run.run_id && binding.revision === entry.revision && binding.locked_at &&
       (["completed","queued"].includes(run.status) || entry.stopping && run.status === "canceled");
     render();
     entry.callback(entry.text, ok);
   }
+  // The plain cases of secret_redact.carries_secret on the server, which has the last word: a value next to a secret's
+  // name, or a known key format. "token: how do I renew it" is only a sentence.
+  function carriesSecret(text) {
+    if (/\b(?:sk-|ghp_|gho_|github_pat_|glpat-|xai-|gsk_|[sr]k_(?:live|test)_)[a-z0-9_-]{10,}/i.test(text)) return true;
+    const near = /(token|secret|password|passwd|api_?key|access_?key|private_?key|cookie|authorization)["']?(\s*[:=]\s*)(["'`]?)([^\s"'`=<>{}()[\];,][^\s"'`<>{}()[\];,]*)(?=(\{\w+\}|[([]?))/gi;
+    for (const found of text.matchAll(near)) {
+      const [, name, sign, quote, value, call] = found;
+      const own = /\w*$/.exec(text.slice(Math.max(0, found.index - 60), found.index + name.length))[0];
+      if (/^[([]/.test(call) || call && value === "$" || value === own || /^(?:\$\w+|\?|%s|:\w+|none|null|undefined|true|false|[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+)$/i.test(value) || /^\d+$/.test(value) && !/^(?:pass|secret)/i.test(name)) continue;
+      if (sign === "=" || quote && sign.includes("=") || value.length > 5 && /\d|[!@#$%^&*?+~]\w/.test(value)) return true;
+    }
+    return false;
+  }
   function beforeSend(refusal, running, text) {
     if (editing || (loading && enabled && (active() || project()))) return false;
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
-    if (pending || running) { show("running"); return false; }
+    if (pending) { show("sending"); return false; }
+    // A turn on this machine takes more text while it works (app.js guiBoSung), as in a chat without a project.
+    if (running && binding.locked_at && where() === "local") { status = ""; render(); return null; }
+    if (running) { show(binding.locked_at ? "running" : "sending"); return false; }
     failure = null; status = "";
-    if (where() === "cloud" && /(?:\b[A-Z0-9_]*(?:token|secret|password|api_key|cookie|authorization)\s*[:=]|\b(?:sk-|ghp_|gho_|github_pat_|xai-|gsk_)[a-z0-9_-]{10,})/i.test(text)) {
-      show("sensitive"); return false;
-    }
+    if (where() === "cloud" && carriesSecret(text)) { show("sensitive"); return false; }
     if (where() === "cloud" && refusal) { show(refusal); return false; }
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
-        (where() === "cloud" ? cap.reason : !cap.local))) { render(); if (blocked()) dialog(); return false; }
+        (where() === "cloud" ? cap.reason : !cap.local))) {
+      // A check that failed is made again, not only waited for.
+      const lost = retry > 0, k = key();
+      if (cap.account_ref) render();
+      else check().then(() => {
+        if (lost && k === key() && active() && cap.account_ref && !reason()) show("back");
+      });
+      if (blocked()) dialog();
+      return false;
+    }
     if (!binding.locked_at && where() === "cloud" && handoff()) { linkPanel(text); return false; }
     pending = true; render();
     return {...snapshot(), draftKey: draftKey()};
@@ -644,6 +749,7 @@
   function release(id, code, completed = false) {
     if (id !== sid()) return;
     pending = false;
+    if (status === "sending") status = "";
     return refresh(true, completed ? id : "").then(() => { if (code && id === sid()) show(code); });
   }
   function guard() {
@@ -653,12 +759,18 @@
   // Stop was pressed. The chat shows the turn as over at once; the Cloud needs a moment to end it.
   const stopping = () => active() && where() === "cloud" && inFlight() && !!run.stopping;
   function stopped() {
+    // The message had not been confirmed yet, and app.js has just taken it out of its queue: no answer frees the chat.
+    if (pending) release(sid(), "");
     if (!active() || where() !== "cloud" || !canStop || !inFlight()) return;
     run.stopping = true; render();
   }
   window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
     unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, release,
-    check: () => { failure = null; return check(); },  // The model changed, so the last failure no longer applies.
+    check: () => {
+      // The model bar calls this at every redraw. Only another model makes the last failure pointless.
+      if (failure && failedModel !== modelKey()) failure = null;
+      return check();
+    },
     beforeSend, claim, render, choose,
     branch: ref => {
       return change({...binding, base_ref: ref});
@@ -668,6 +780,7 @@
     event: frame => {
       if (frame.session_id === sid() && active()) {
         consume(frame.event);
+        if (status === "network") status = "";
         render();
       }
     }};

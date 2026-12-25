@@ -28,6 +28,17 @@ def execution_row(store, sid, requested):
 
 
 def dispatch(db, pick, revision, request_id, prompt, publish):
+    if pick["effective_target"] == "cloud" and not running(db.sid):
+        last = db.recent()
+        # Its end could not be written, and nothing works on it any more. The same request again is only a repeat.
+        if last.get("status") in cs.ACTIVE and last["request_id"] != request_id:
+            if last["remote_id"]:
+                db.record(last["run_id"], "status", {"status": "unknown"}, status="unknown")
+            else:  # As after a restart (cloud_store.recover): nothing ties the chat to a session, so it is free.
+                code = "claudeUnsure" if pick["provider"] == "anthropic-cli" else "notStarted"
+                db.record(last["run_id"], "status", {"status": "failed", "error": code}, source="preflight",
+                          status="failed", error=code)
+                db.unlock(last["run_id"])
     run = db.accept(pick, revision, request_id, prompt=prompt)
     if run.get("duplicate"):
         return True
@@ -67,7 +78,9 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
 
     async def over(status, answer):
         if turn_over:
-            await turn_over(db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)
+            # A question while the turn goes on rings on its own, or the bell would take the answer for a repeat.
+            tag = run["run_id"] + (f"-ask{int(time.time())}" if status == "needs_input" else "")
+            await turn_over(db.sid, db.brain, tag, prompt, status, answer, time.time() - began)
 
     task = asyncio.create_task(execute(db, pick, run, prompt, publish, resumed=resumed, over=over))
     _tasks[task] = db.sid
@@ -86,32 +99,40 @@ async def settle(store, run, status, error, detail, publish):
         await publish({"type": "execution", "session_id": run["sid"], "event": event})
 
 
-async def extra_answer(store, run, text, publish, ring=True, final=False):
+async def extra_answer(store, run, text, publish, ring=True, final=False, kept=None):
     """An answer of a hosted session that no waiting message gets. It joins the chat as a message of its own.
-    `final`: it most likely answers the message under way, so nothing is left to wait for after a restart."""
-    from cloud_process import take_branch
+    `final`: it most likely answers the message under way, so nothing is left to wait for after a restart. `kept` is
+    called as soon as it is stored: what fails after that is no reason to send it again."""
+    from cloud_process import lasting, split_branch, track_branch
     sid, rid = run["sid"], run["run_id"]
     db = cs.Execution(store, sid, run["brain"])
-    text = await take_branch(db, rid, text)
+    branch, text = split_branch(text)
 
     def keep():
         asked = [m["content"] for m in store.get_messages(sid) if m["role"] == "user"]
         mid = store.append_message(sid, "assistant", text)
+        if kept:
+            kept()
         if final:
-            db.record(rid, "response", {"content": text})
+            lasting(db.record, rid, "response", {"content": text[:30000]})
         # Javis had given up on this turn. Now it is known how it ended.
         late = db.recent()["status"] in ("unknown", "needs_input")
-        return (asked or [""])[-1], mid, late and db.record(rid, "status", {"status": "completed"},
-                                                          status="completed", error=None)
+        return (asked or [""])[-1], mid, late and lasting(db.record, rid, "status", {"status": "completed"},
+                                                         status="completed", error=None)
 
     question, mid, event = await asyncio.to_thread(keep)
     if publish:
         if event:
             await publish({"type": "execution", "session_id": sid, "event": event})
         await publish(dict(type="push", session_id=sid, content=text, message_id=mid))
+    if branch:
+        await track_branch(db, rid, branch)
     if ring and turn_over:
-        await turn_over(sid, db.brain, f"{rid}-{mid}", question, "completed", text, time.time() - run["created_at"],
-                        extra=not event)
+        try:
+            await turn_over(sid, db.brain, f"{rid}-{mid}", question, "completed", text,
+                            time.time() - run["created_at"], extra=not event)
+        except Exception as exc:  # noqa: BLE001 - a missed notice never fails the answer
+            logging.getLogger(__name__).info("Cloud turn notice not sent (%s)", type(exc).__name__)
 
 
 async def resume(store, publish):
@@ -184,10 +205,10 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
         if (not isinstance(payload.get("execution_text"), str)
                 or payload.get("message", "").strip() != payload["execution_text"].strip()):
             raise cs.Conflict("command")
-        from cloud_codex import clean
+        from secret_redact import carries_secret
         if len(payload["message"]) > 32000:
             raise cs.Conflict("size")
-        if clean(payload["message"]) != payload["message"]:
+        if carries_secret(payload["message"]):
             raise cs.Conflict("sensitive")
         _, _, env, identity = policy.verified(provider, pick["account_ref"], pick["model_id"],
                                     pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],

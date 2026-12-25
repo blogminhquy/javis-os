@@ -4,6 +4,7 @@ import logging
 import os
 import winproc
 import signal
+import sqlite3
 import tempfile
 import time
 
@@ -21,6 +22,9 @@ STOP_LIMIT = 90  # seconds a CLI may take to confirm that the turn really stoppe
 # thread still works. A question that the thread took costs quota, so there are at most ASKS of them.
 RECOVER_WAIT, RECOVER_MAX, ASKS = 20, 300, 3
 RESUME_DELAY = 15  # seconds after a start of Javis, so that the network and the plan login are ready
+RESUME_CHECKS = (30, 120, 300, 600)  # then between the checks, while GitHub or the login cannot be reached yet
+TRACK_WAITS = (2, 5)  # GitHub can need a moment to show a branch that was just pushed
+WRITE_WAITS = (0.5, 2, 5)  # a full disk or a busy database
 _stops: dict[str, "Stop"] = {}  # one entry per chat with a turn under way that can be stopped
 
 
@@ -109,12 +113,13 @@ async def process(argv, env, cwd, text="", consume=None, stop=None):
             chunk = await stream.read(16384)
             if not chunk:
                 break
+            if callback:  # Read line by line and not kept, so a long turn may print as much as it wants.
+                await callback(chunk)
+                continue
             total += len(chunk)
             if total > 16 * 1024 * 1024:
                 raise Conflict("size")
-            if callback:
-                await callback(chunk)
-            elif len(kept) < 65536:
+            if len(kept) < 65536:
                 kept.extend(chunk)
         return kept.decode("utf-8", "replace")
 
@@ -156,17 +161,51 @@ async def process(argv, env, cwd, text="", consume=None, stop=None):
             patience.cancel()
 
 
-async def take_branch(db, rid, text):
+def split_branch(text):
     """The model names the branch it pushed on a line of its own. Show the branch as a result, not the line."""
     pushed = codex.BRANCH.findall(text)
-    if not pushed:
-        return text
+    return (pushed[-1], codex.BRANCH.sub("", text).strip() or pushed[-1]) if pushed else ("", text)
+
+
+async def track_branch(db, rid, branch):
+    """Look the branch up on GitHub, once the answer is safe. When GitHub cannot be asked now, `cloud_results.poll`
+    asks again later, and the chat says so instead of claiming that nothing was pushed."""
     import cloud_results
+    import github_repos
     try:
-        await asyncio.to_thread(cloud_results.track, db, rid, pushed[-1])
-    except Exception as exc:  # noqa: BLE001 - the answer is already here; the branch line is an extra
-        logging.getLogger(__name__).info("Cloud result branch not confirmed (%s)", type(exc).__name__)
-    return codex.BRANCH.sub("", text).strip() or pushed[-1]
+        github_repos.norm_branch(branch)
+    except github_repos.RepoError:
+        return  # Not a name Javis can work with, today or later.
+    for wait in (*TRACK_WAITS, None):
+        try:
+            await asyncio.to_thread(cloud_results.track, db, rid, branch)
+            return
+        except Exception as exc:  # noqa: BLE001 - the answer is already here; the branch line is an extra
+            problem = exc
+        if wait is not None:
+            await asyncio.sleep(wait)
+    logging.getLogger(__name__).info("Cloud result branch not confirmed (%s)", type(problem).__name__)
+    if not isinstance(problem, Conflict):  # A Conflict is GitHub's own answer: no such work there.
+        try:
+            await asyncio.to_thread(cloud_results.remember, db, rid, branch)
+        except Exception as exc:  # noqa: BLE001 - see above
+            logging.getLogger(__name__).info("Cloud result branch not kept (%s)", type(exc).__name__)
+
+
+def lasting(fn, *args, **fields):
+    """A write that decides whether an answer or the end of a turn is kept. Runs in a worker thread."""
+    for wait in WRITE_WAITS:
+        try:
+            return fn(*args, **fields)
+        except sqlite3.Error:
+            time.sleep(wait)
+    return fn(*args, **fields)
+
+
+def keep_answer(db, rid, text):
+    """In one go and in one thread, so that a shutdown cannot come between the message and the note that it is there."""
+    lasting(db.store.append_message, db.sid, "assistant", text)
+    return lasting(db.record, rid, "response", {"content": text[:codex.PROGRESS_LIMIT]})
 
 
 # The chat draws a Cloud step like a step of any other turn. What the model says while it works is a thought there.
@@ -183,7 +222,15 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     async def emit(kind, payload, **fields):
         nonlocal stage
         stage = fields.get("status", stage)
-        event = await asyncio.to_thread(db.record, rid, kind, payload, **fields)
+        try:
+            event = await (asyncio.to_thread(lasting, db.record, rid, kind, payload, **fields) if fields else
+                           asyncio.to_thread(db.record, rid, kind, payload))
+        except sqlite3.Error as exc:
+            if fields:
+                raise
+            # One step that could not be noted is no reason to lose the turn and its answer.
+            logging.getLogger(__name__).warning("Cloud step not kept (%s)", type(exc).__name__)
+            return
         await publish({"type": "execution", "session_id": db.sid, "event": event})
         # After Stop the chat already shows the turn as over. A late step would bring its busy line back.
         if kind in FRAMES and not stop.asked.is_set():
@@ -227,7 +274,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     async def recover(binary, flag, env, cwd):
         """The connection broke, or Javis restarted, while the thread worked on. Wait until it is free, then ask it for
         the answer. While it works the CLI refuses the question, which costs nothing."""
-        nonlocal error, slot
+        nonlocal error, detail, slot
         await emit("status", {"status": "running", "recovering": True, "stopping": stop.asked.is_set()},
                    status="running")
         wait, asks, end = RECOVER_WAIT, 0, time.monotonic() + TURN_LIMIT
@@ -253,7 +300,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             why = codex.explain(parser.problem) if parser.problem else "connection"
             asks += parser.begun
             if parser.failed and why != "stillWorking" or why not in ("stillWorking", "connection") or asks >= ASKS:
-                error = why
+                error, detail = why, codex.reopens(parser.problem) if why == "quota" else ""
                 return "failed" if parser.failed else "unknown", ""
             wait = min(wait * 2, RECOVER_MAX)
         return "unknown", ""
@@ -276,7 +323,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         if refusal and not await asyncio.to_thread(db.answered, reached):
             error, refused = refusal, True
             return "failed", ""
-        return state, await take_branch(db, rid, text)
+        return state, text
 
     async def codex_turn(binary, flag, env, cwd):
         nonlocal error, detail, ended
@@ -296,11 +343,14 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             error = codex.explain(parser.problem)
             if error == "failed" and parser.problem:
                 detail = codex.clean(parser.problem)[:300]
+            elif error == "quota":
+                detail = codex.reopens(parser.problem)
             elif error in ("failed", "connection"):
                 error = "notStarted"
             state = "failed"
         elif direct and state in ("failed", "unknown"):
             error = codex.explain(parser.problem) if parser.problem else None
+            detail = codex.reopens(parser.problem) if error == "quota" else ""
             state = "failed" if parser.failed or error == "stillWorking" else "unknown"
             if error == "failed":
                 error, detail = ("failed", codex.clean(parser.problem)[:300]) if parser.failed else (None, "")
@@ -326,11 +376,15 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                 slot = False
 
         async def send(remote):
+            stop.check()  # Pressed during the checks: the message has not left yet.
             await cloud_watch.queue(process, binary, env, cwd, remote, prompt)
 
-        state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent,
+        async def ask():
+            await tell("needs_input", "")
+
+        state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent, ask,
                                                             resumed=resumed)
-        return state, await take_branch(db, rid, text)
+        return state, text
 
     async def claude_turn(binary, env, cwd):
         remote = run["remote_id"]
@@ -350,10 +404,21 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         return ("unknown" if code else "queued"), ""
 
     async def say():
+        nonlocal answer
         if answer:
-            await asyncio.to_thread(db.store.append_message, db.sid, "assistant", answer)
-            await emit("response", {"content": answer})
+            branch, answer = split_branch(answer)
+            event = await asyncio.to_thread(keep_answer, db, rid, answer)
+            await publish({"type": "execution", "session_id": db.sid, "event": event})
             await publish(dict(type="response", session_id=db.sid, content=answer, engine=provider))
+            if branch:
+                await track_branch(db, rid, branch)
+
+    async def tell(state, text):
+        if over:
+            try:
+                await over(state, text)
+            except Exception as exc:  # noqa: BLE001 - a missed notice never fails the turn
+                logging.getLogger(__name__).info("Cloud turn notice not sent (%s)", type(exc).__name__)
 
     async def finish():
         nonlocal status, error
@@ -362,8 +427,12 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         if resumed and not submitted:
             # Only the way to the answer is closed. The turn itself may be done, or may go on.
             status, error = "unknown", "stopUnsure" if status == "canceled" else error
-        await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status, error=error,
-                   **(dict(remote_id=reached) if reached else {}), source="provider" if submitted else "preflight")
+        try:
+            await emit("status", {"status": status, "error": error or "", "detail": detail}, status=status,
+                       error=error, **(dict(remote_id=reached) if reached else {}),
+                       source="provider" if submitted else "preflight")
+        except sqlite3.Error as exc:  # The page must hear that the turn is over. `dispatch` settles the row later.
+            logging.getLogger(__name__).warning("End of a Cloud turn not kept (%s)", type(exc).__name__)
         # A first turn that certainly did nothing leaves the chat free to start over or to move to Local. When that is
         # not certain the chat stays with its thread, so that one request never runs twice.
         if not reached and (provider == "openai-oauth" or direct) and status in ("failed", "canceled") \
@@ -371,11 +440,38 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                 or direct and status == "failed" and (ended or refused):
             await asyncio.to_thread(db.unlock, rid, refused)
         await publish(dict(type="turn_done", session_id=db.sid))
-        if over and status != "canceled" and error != "stopUnsure":
+        if status != "canceled" and error != "stopUnsure":
+            await tell(status, answer)
+
+    async def checks():
+        """The login, the project and the account, right before the message leaves."""
+        binary, flag, environment, identity = await asyncio.to_thread(
+            policy.verified, provider, pick["account_ref"], pick["model_id"],
+            pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],
+            store=db.store, sid=db.sid, repo_id=pick.get("repo_id"))
+        if identity != pick["principal"]:
+            raise Conflict("account")
+        if environment != pick["env_ref"] or not policy.enabled("picker"):
+            raise Conflict("disabled")
+        await asyncio.to_thread(policy.recheck_submission, pick, not run["remote_id"] and not direct)
+        return binary, flag, environment
+
+    async def patient_checks():
+        """After a restart the turn is still under way, so an answer waits there: one failed check is no reason to give
+        it up. The network or the login may only need a while."""
+        for wait in RESUME_CHECKS:
             try:
-                await over(status, answer)
-            except Exception as exc:  # noqa: BLE001 - a missed notice never fails the turn
-                logging.getLogger(__name__).info("Cloud turn notice not sent (%s)", type(exc).__name__)
+                return await checks()
+            except Conflict as exc:
+                if str(exc) not in ("repo", "cli", "login", "unavailable"):
+                    raise
+            await emit("status", {"status": "running", "recovering": True}, status="running")
+            try:
+                await asyncio.wait_for(stop.asked.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
+            stop.check()
+        return await checks()
 
     status, answer, error, detail = "unknown", "", None, ""
     closing = False
@@ -399,16 +495,11 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             status, answer = await claude_chat("", {}, "")
             await say()
             return
-        await queue()
-        binary, flag, environment, identity = await asyncio.to_thread(
-            policy.verified, provider, pick["account_ref"], pick["model_id"],
-            pick["full_name"], pick["base_ref"], pick["base_sha"], bound=pick["env_ref"],
-            store=db.store, sid=db.sid, repo_id=pick.get("repo_id"))
-        if identity != pick["principal"]:
-            raise Conflict("account")
-        if environment != pick["env_ref"] or not policy.enabled("picker"):
-            raise Conflict("disabled")
-        await asyncio.to_thread(policy.recheck_submission, pick, not run["remote_id"] and not direct)
+        if resumed:
+            binary, flag, environment = await patient_checks()  # `recover` takes a slot when it needs one.
+        else:
+            await queue()
+            binary, flag, environment = await checks()
         with tempfile.TemporaryDirectory(prefix="javis-exec-") as cwd:
             dashboard = environment.startswith("ui:")
             env = policy.profile(provider, pick["account_ref"], dashboard=dashboard or claude_direct)

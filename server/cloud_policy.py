@@ -176,7 +176,7 @@ def profile(provider, account, *, dashboard=False):
         if plan_accounts.claude_token(folder):
             raise Conflict("account")
     folder = folder or plan_accounts.default_home(provider)
-    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "LANG", "SSL_CERT_FILE") if k in os.environ}
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "LANG", "TZ", "SSL_CERT_FILE") if k in os.environ}
     env["CODEX_HOME" if provider == "openai-oauth" else "CLAUDE_CONFIG_DIR"] = str(folder.resolve())
     return env
 

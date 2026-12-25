@@ -111,6 +111,90 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.deepEqual(delivered.pop(), ["after the stop", true]);
   assert.equal(ui.stopping(), false);
 
+  // Claude asks for a permission on its own page. The turn goes on, so it can still be stopped.
+  Object.assign(state.binding, {provider:"anthropic-cli"});
+  state.run = {run_id:"P", status:"running", last_seq:0};
+  await ui.reconnect();
+  ui.event({session_id:"s",event:{sid:"s",run_id:"P",seq:1,type:"status",payload:{status:"running",asking:true}}});
+  assert.equal(note.textContent, "execution.claude_needs_input");
+  assert.ok(!ui.unstoppable());
+  Object.assign(state.binding, {provider:"openai-oauth"});
+
+  // Stop on a dead connection: the server never heard of it, so the turn is shown as running and can be stopped again.
+  state.run = {run_id:"Q", status:"running", last_seq:1};
+  await ui.reconnect();
+  ui.stopped();
+  assert.ok(ui.stopping());
+  await ui.reconnect();
+  assert.ok(!ui.stopping());
+  state.stopping = true;
+  await ui.reconnect();
+  assert.ok(ui.stopping());
+  state.stopping = false;
+
+  // The line about a lost connection goes away with the connection back.
+  sandbox.fetch = async () => { throw TypeError("Failed to fetch"); };
+  await ui.reconnect();
+  assert.equal(note.textContent, "execution.network");
+  sandbox.fetch = async () => response;
+  await ui.reconnect();
+  assert.equal(note.textContent, "execution.running");
+
+  // A waiting message is shown, can be taken back, and a refused second one leaves no line behind.
+  const box = {value: "", dispatchEvent(){}};
+  elements.chatInput = box;
+  let buttons = [];
+  sandbox.document.createElement = () => ({});
+  note.append = function (...parts) { buttons.push(...parts.filter(p => p.onclick)); this.textContent += parts.map(p => p.textContent ?? p).join(""); };
+  buttons = [];
+  assert.ok(queue("fix the footer too"));
+  assert.ok(note.textContent.includes("fix the footer too"));
+  buttons.find(b => b.textContent === "execution.waitingEdit").onclick();
+  assert.equal(box.value, "fix the footer too");
+  box.value = "";
+  // A secret is refused while it is still in the box, not once its turn comes.
+  assert.ok(queue("set password=hunter22"));
+  assert.equal(note.textContent, "execution.sensitive");
+  const before = delivered.length;
+  assert.ok(queue("one") && queue("two"));
+  state.run = {run_id:"Q", status:"completed", last_seq:2};
+  await ui.done("s");
+  assert.deepEqual(delivered.slice(before), [["one", true]]);
+  assert.equal(note.textContent, "");
+
+  // A turn on this machine takes more text while it works, as in every other chat.
+  Object.assign(state.binding, {effective_target:"local"});
+  state.run = {run_id:"L", status:"running", last_seq:1};
+  await ui.reconnect();
+  assert.equal(ui.enqueue("more", "", () => {}), false);
+  assert.equal(ui.beforeSend("", true, "more"), null);
+  assert.equal(note.textContent, "");
+  Object.assign(state.binding, {effective_target:"cloud"});
+
+  // Stop before the message was confirmed: nothing else would free the chat again.
+  state.run = {run_id:"R", status:"completed", last_seq:1};
+  await ui.reconnect();
+  const unsent = ui.beforeSend("", false, "hi");
+  await ui.claim("s", unsent);
+  assert.equal(ui.beforeSend("", false, "hi"), false);
+  assert.equal(note.textContent, "execution.sending");
+  ui.stopped();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(note.textContent, "");
+  assert.ok(ui.beforeSend("", false, "hi"));
+  await ui.release("s");
+
+  // The page is loaded again while a message waits and the owner already types: both texts are kept.
+  const kept = new Map([["javis.execution.waiting.s", "one"]]);
+  sandbox.sessionStorage = {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)};
+  box.value = "two";
+  await ui.reconnect();
+  await ui.reconnect();
+  assert.equal(box.value, "one\ntwo");
+  assert.equal(kept.size, 0);
+  box.value = "";
+  delete sandbox.sessionStorage;
+
   // A page that comes back gets the steps it missed, once.
   const steps = [];
   page.JavisCloudSteps = (id, events) => steps.push(...events.map(e => [id, e.type, e.detail || ""]));
@@ -161,7 +245,8 @@ async function places() {
   const store = initial => { const m = new Map(Object.entries(initial)); return {
     getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
   async function open(provider, local, cap = {}, link = {}) {
-    const opened = [], copied = [], asked = [];
+    const opened = [], copied = [], asked = [], server = {ok: true, run: {}, binding: {}, events: []};
+    let id = "";
     const element = tag => ({ tag, children: [], dataset: {}, style: {}, textContent: "", lastChild: {},
       setAttribute(){}, addEventListener(){}, insertAdjacentHTML(){}, remove(){}, dispatchEvent(){}, close(){ this.open = false; },
       showModal(){ this.open = true; }, classList: {toggle(){}}, querySelector: () => null,
@@ -169,7 +254,7 @@ async function places() {
       prepend(){}, replaceChildren(...parts){ this.children = parts; this.textContent = ""; },
       append(...parts){ this.children.push(...parts); this.textContent += parts.map(p => p.textContent ?? p).join(""); } });
     const elements = {};
-    const page = { JavisSessions: {current: () => "", brain: () => "brain"}, addEventListener(){}, t: key => vi[key] ?? key,
+    const page = { JavisSessions: {current: () => id, brain: () => "brain"}, addEventListener(){}, t: key => vi[key] ?? key,
       JavisActs: {copy: async text => { copied.push(text); return true; }},
       JavisModelBar: {selection: () => ({provider, model: "m"})} };
     const info = { ok: true, picker: true, account_ref: "main", providers: ["openai-oauth", "anthropic-cli"], local: true,
@@ -178,6 +263,7 @@ async function places() {
       navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
       setTimeout: () => 0,
       fetch: async (url, opts = {}) => {
+        if (url.startsWith("/github/session/")) return {ok: true, json: async () => server};
         if (!url.startsWith("/github/claude-link")) return {ok: true, json: async () => ({...info})};
         if (opts.method) asked.push([opts.method, url, JSON.parse(opts.body)]);
         const reply = link.answer?.(url, opts) || {ok: true, ...link};
@@ -194,7 +280,8 @@ async function places() {
     const press = async label => { await find(label).onclick(); await tick(); };
     const says = label => all(dialog()).some(n => n?.textContent === vi["execution." + label]);
     const send = async message => { assert.equal(page.JavisExecution.beforeSend(false, false, message), false); await tick(); };
-    return {ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, send, info};
+    return {ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, send, info,
+      server, tick, link, sid: value => { id = value; }};
   }
   const PLACES = "javis.execution.place";
   const text = key => vi["execution." + key];
@@ -313,6 +400,58 @@ async function places() {
   page.ui.beforeSend("voice", false, "Read this");
   assert.equal(page.ui.beforeSend("", false, "Read this").effective_target, "cloud");
   assert.equal(page.note.textContent, "");  // The note of a refused message does not outlive the next send.
+
+  // Names of secrets in a sentence or in code are no secret.
+  for (const [words, sent] of [["Sửa lỗi hết hạn token: tự đăng nhập lại", true], ["sao token == null", true],
+    ["đổi token=getToken() nhé", true], ["cookie=req.cookies.sid", true], ["password=hunter2", false],
+    ['DB_PASSWORD="P@ss!w0rd"', false], ["password: hunter2", false], ["const token = await login2()", true],
+    ["token=self.token\npassword=hunter", false], ["MAX_TOKEN=100000", true],
+    ["DB_PASSWORD=${DB_PASSWORD}", true], ["DB_PASSWORD=${PW:-hunter2}", false], ["password: String!", true], ["connect(api_key=api_key, token=None)", true],
+    ["dùng glpat-abcdefghijklmnop", false]]) {
+    page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+    await page.ui.choose("org/app", "main");
+    assert.equal(!!page.ui.beforeSend("", false, words), sent, words);
+  }
+
+  // Every code the server can answer with has a text, or one that stands in for it.
+  const path = require("node:path"), root = path.join(__dirname, "../..");
+  const files = fs.readdirSync(path.join(root, "server")).filter(f => /^cloud_.*[.]py$/.test(f)).map(f => "server/" + f);
+  const plain = [...source.match(/const PLAIN = {([^}]+)}/)[1].matchAll(/(\w+):/g)].map(m => m[1]);
+  for (const file of [...files, "server/routes/cloud.py"]) {
+    for (const [, code] of fs.readFileSync(path.join(root, file), "utf8").matchAll(/(?:Conflict|SendError)\("(\w+)"/g)) {
+      assert.ok(vi["execution." + code] || plain.includes(code), file + ": " + code);
+    }
+  }
+
+  // Why a model bar redraw does not hide the reason, and what linking again looks like after Claude refused the token.
+  page = await open("anthropic-cli", store(claude), {mode: "chat"}, {file: "ready", linked: true, domain: "d", variables: "v", prompt: "p"});
+  await page.ui.choose("org/app", "main");
+  page.server.run = {run_id: "A", status: "failed", error: "linkToken", last_seq: 1};
+  page.server.binding = {full_name: "org/app", base_ref: "main", revision: 3, target_preference: "cloud"};
+  page.sid("s");
+  await page.ui.reconnect();
+  await page.tick();
+  assert.ok(page.note.textContent.startsWith(text("linkToken")));
+  page.ui.check();
+  await page.tick();
+  assert.ok(page.note.textContent.startsWith(text("linkToken")));
+  page.note.children.find(c => c.onclick).onclick();
+  await page.tick();
+  assert.ok(page.says("linkToken") && page.find("linkSave") && !page.says("linkDone"));
+  await page.press("linkSave");
+  assert.equal(page.note.textContent, "");
+  // A report file from an earlier Javis is offered an update, also while everything is linked.
+  page.link.old = true;
+  page.ui.dialog();
+  await page.press("linkDone");
+  await page.press("linkFileUpdate");
+  assert.deepEqual(page.asked.pop(), ["POST", "/github/claude-link/file", {full_name: "org/app"}]);
+  // Unlinking takes a second tap.
+  page.asked.length = 0;
+  await page.press("linkRemove");
+  assert.equal(page.asked.length, 0);
+  await page.press("linkRemoveSure");
+  assert.deepEqual(page.asked.pop(), ["PUT", "/github/claude-link", {full_name: "org/app", remove: true}]);
 
   // Plain typed text goes to the cloud even when the saved call engine is live and no call is on.
   const shell = fs.readFileSync(require.resolve("../../dashboard/app.js"), "utf8");
