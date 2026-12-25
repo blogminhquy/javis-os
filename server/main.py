@@ -10360,7 +10360,8 @@ async def connect_zalo_cancel(request: Request):
 async def connect_qr_start(request: Request):
     data = await request.json()
     return await asyncio.to_thread(qr_login.start, str(data.get("connector_id") or "").strip(),
-                                   (data.get("label") or "").strip() or None)
+                                   (data.get("label") or "").strip() or None,
+                                   str(data.get("conn_id") or "").strip())
 
 
 @app.get("/connect/qr/status")

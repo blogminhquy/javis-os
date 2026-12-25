@@ -166,8 +166,8 @@ if os.name == "posix":
 js = open(os.path.join(ROOT, "dashboard", "console-apps.js"), encoding="utf-8").read()
 fn = js[js.index("function reconnectAccount("):]
 fn = fn[:fn.index("\n  }\n")]
-check("Reconnect on a Zalo card opens the QR for that connection",
-      'con.auth_type === "qr" && !con.qr_login' in fn and "openQrFlow(el, con, false, c)" in fn)
+check("Reconnect on any QR card (Zalo or a Store pack) opens the QR for that connection",
+      'if (con && con.auth_type === "qr") {' in fn and "openQrFlow(el, con, false, c)" in fn)
 qr = js[js.index("function openQrFlow("):]
 qr = qr[:qr.index("\n  function ")]
 check("the QR dialog sends the connection id", "{ conn_id: again.id }" in qr)

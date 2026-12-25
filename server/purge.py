@@ -308,6 +308,22 @@ async def purge_connection(cid: str, *, mode: str = "trash", purge_audit: bool =
     return bao_cao
 
 
+def trash_home(conn: dict, home: str) -> bool:
+    """Move the session folder a connection no longer uses (it was signed in again into a new one) to the trash, where
+    `gc_trash` removes it for good. A folder outside `connector-home` is never touched."""
+    p = Path(home)
+    if not _an_toan_de_xoa(p, HOME_DIR) or not p.is_dir():
+        return False
+    box = TRASH_DIR / f"conn-{conn.get('id')}__{int(time.time())}"
+    box.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(p), str(box / p.name))
+    (box / "manifest.json").write_text(json.dumps(
+        {"conn_id": conn.get("id"), "label": conn.get("label"), "connector_id": conn.get("connector_id"),
+         "ts": time.time(), "paths": [{"from": str(p), "to": str(box / p.name)}]},
+        ensure_ascii=False, indent=1), encoding="utf-8")
+    return True
+
+
 def _drop_api_map(cid: str) -> bool:
     """The connection's saved API map (api_map.py). It holds no secret, but it is the connection's own data."""
     import api_map
