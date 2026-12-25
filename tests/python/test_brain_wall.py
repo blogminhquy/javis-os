@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -371,8 +370,10 @@ else:
         for i in range(2 * steady_file.COUNT):
             config.update_settings({"workspace_name": f"after {i}"})
             seen.append(f"after {i}" in ask(SETTINGS))
-            time.sleep(steady_file.REST_S / 4)
         check("and each later version, while it runs", all(seen), seen)
+        for i in range(3 * steady_file.COUNT):
+            config.update_settings({"workspace_name": f"quick {i}"})
+        check("also after many saves at once", f"quick {i}" in ask(SETTINGS))
         seen = []
         for i in range(3):
             json_store.save(STATE / "chatbots.json", {"version": i})

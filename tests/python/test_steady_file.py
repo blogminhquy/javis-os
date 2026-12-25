@@ -61,14 +61,17 @@ else:
     known = {inode(s) for s in made}
     check("the spares are private and empty", len(made) == sf.COUNT == len(known)
           and all(os.stat(s).st_mode & 0o777 == 0o600 and not os.stat(s).st_size for s in made))
-    os.chmod(p, 0o640)
+    os.chmod(p, 0o644)
     ok = []
     for i in range(3 * sf.COUNT):
         ok.append(sf.publish(p, b"version %d" % i) and p.read_bytes() == b"version %d" % i and inode(p) in known)
     check("every save lands in a file that was there before", all(ok), ok)
     kept = sorted(s.read_bytes() for s in sf.spares(p) if s.stat().st_size)
     check("only the version before it is kept", kept == sorted(b"version %d" % (3 * sf.COUNT - i) for i in (1, 2)), kept)
-    check("the rights of the file stay", os.stat(p).st_mode & 0o777 == 0o640)
+    check("a file others could read is private after a save", os.stat(p).st_mode & 0o777 == 0o600)
+    sf.prepare(p)
+    check("the next start behind the wall empties that one too", [s.read_bytes() for s in sf.spares(p) if s.stat().st_size]
+          == [p.read_bytes()])
     check("no leftovers, and the spares are not made anew", no_leftovers(p) and sf.prepare(p) == made
           and {inode(s) for s in made} == known)
 
@@ -119,14 +122,57 @@ else:
     check("a save that fails changes nothing", done is False and p.read_bytes() == b"first" and no_leftovers(p)
           and not any(s.stat().st_size for s in sf.spares(p)))
 
-    p = new("rest")
-    sf.prepare(p)
+    p = new("turns")
+    known = [inode(s) for s in sf.prepare(p)]
     sf.REST_S = 60
-    burst = [sf.publish(p, b"%d" % i) for i in range(sf.COUNT + 1)]
-    check("a spare in use a moment ago is not written", burst == [True] * sf.COUNT + [False]
-          and p.read_bytes() == b"%d" % (sf.COUNT - 1), burst)
+    burst = [known.index(inode(p)) for i in range(3 * sf.COUNT) if sf.publish(p, b"%d" % i)]
+    check("in a burst of saves the spares take turns", burst == [i % sf.COUNT for i in range(3 * sf.COUNT)], burst)
+    readers = [open(s, "rb") for i, s in enumerate(sf.spares(p)) if i < sf.COUNT - 2]
+    check("the version replaced a moment ago is not written, even as the only one left", sf.publish(p, b"x") is False)
     sf.REST_S = 0
     check("later it is", sf.publish(p, b"again") and p.read_bytes() == b"again")
+    for f in readers:
+        f.close()
+
+    p = new("leftover")
+    first = Path(sf.prepare(p)[0])
+    first.write_bytes(b"half")
+    os.link(first, sf._second_name(first))      # Javis stopped between the link and the rename
+    check("a save that was cut off costs no spare", sf.publish(p, b"next") and inode(p) == inode(first)
+          and not sf._second_name(first).exists())
+
+    p = new("rights")
+    for s in sf.prepare(p):
+        os.chmod(s, 0)
+    os.chmod(p, 0)                              # the wall does not stop a program from changing the rights of a file
+    check("rights taken away come back with the next save", all(sf.publish(p, b"%d" % i) and p.read_bytes() == b"%d" % i
+                                                                for i in range(sf.COUNT + 2)) and len(sf.prepare(p)) == sf.COUNT)
+
+    p = new("one-name")
+    sf.prepare(p)
+    real = os.fstat
+    os.fstat = lambda fd: os.stat_result([*real(fd)[:3], 1, *real(fd)[4:]])
+    try:
+        done = sf.publish(p, b"x")
+    finally:
+        os.fstat = real
+    check("a disk that does not count names is left alone", done is False and p.read_bytes() == b"first" and no_leftovers(p))
+
+    p = new("start")
+    sf.prepare(p)
+    stop, short = threading.Event(), []
+
+    def saves():
+        while not stop.is_set():
+            sf.publish(p, b"x" * 3000)
+    t = threading.Thread(target=saves)
+    t.start()
+    for _ in range(300):
+        if len(sf.prepare(p)) != sf.COUNT:
+            short.append(1)
+    stop.set()
+    t.join()
+    check("a program that starts in the middle of a save gets every spare", not short, len(short))
 
     p = new("threads")
     sf.prepare(p)

@@ -741,7 +741,7 @@ def _ghi_nguyen_tu(text: str) -> None:
                     os.replace(bak_tmp, _bak_path())
         except Exception:
             pass
-    if not steady_file.publish(SETTINGS_PATH, data):
+    if not steady_file.publish(SETTINGS_PATH, data, sync=True):
         with staged_bytes(SETTINGS_PATH, data, sync=True) as tmp:
             # Windows: file đang bị một tiến trình khác mở đọc thì replace có thể bị từ chối thoáng qua.
             for lan in range(5):
