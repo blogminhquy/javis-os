@@ -609,6 +609,7 @@
 "POST /grok/update": "owner",
 "POST /hooks/claude/event": "public",
 "POST /hooks/{hook_id}": "public",
+"POST /hub/inbox-copy": "public",
 "POST /hub/mcp": "public",
 "POST /image/generate": "owner",
 "POST /import": "owner",
