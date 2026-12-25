@@ -661,7 +661,9 @@ class Direct(unittest.IsolatedAsyncioTestCase):
                      "token=self.token\npassword=hunter", "postgres://u:$ecretPw9@h/db", "glpat-abcdefghijklmnopqrst"):
             self.assertTrue(secret_redact.carries_secret(text), text)
         for text in ("Sửa lỗi hết hạn token: tự đăng nhập lại", "sao token == null", "password: string",
-                     "token = getToken()", "dùng process.env.API_KEY", "MAX_TOKEN=100000", "postgres://u:${PW}@h/db"):
+                     "token = getToken()", "dùng process.env.API_KEY", "MAX_TOKEN=100000", "postgres://u:${PW}@h/db",
+                     "DB_PASSWORD=${DB_PASSWORD}", '?token=${token}', "password: String!", "def f(token=None, cookie=null)",
+                     "connect(token=token, api_key=api_key)", "WHERE password=?", "password=%s", "password: where?"):
             self.assertFalse(secret_redact.carries_secret(text), text)
         self.assertEqual(secret_redact.redact_answer('DB_PASSWORD="P@ss!w0rd"'), 'DB_PASSWORD="[redacted]"')
 

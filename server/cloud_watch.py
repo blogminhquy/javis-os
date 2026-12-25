@@ -74,8 +74,25 @@ def _unwanted(session, text):
     return until is not None and (not until or time.monotonic() < until)
 
 
-def _plain(text):
-    return " ".join(text.split())
+def _words(text):
+    """What a message is known by. The first one of a session comes back with the lines Javis put before it."""
+    first = text.find(cloud_link.BRANCH_LINE)
+    return " ".join(text[first + len(cloud_link.BRANCH_LINE) if first >= 0 else 0:].split())[:200]
+
+
+def _void(session):
+    """A turn is over: what waited behind it is read now or never (see _unwanted)."""
+    for text in [t for t, until in session.dropped.items() if not until]:
+        session.dropped[text] = time.monotonic() + DROP_TIME
+
+
+async def _recall(store, session, run):
+    """Stop was pressed and Javis started again before Claude heard of it."""
+    if run and run["error"] == "stopUnsure" and session.watch is None:
+        session.halt = True
+        asked = await asyncio.to_thread(store.get_messages, run["sid"])
+        for text in [m["content"] for m in asked if m["role"] == "user" and m["ts"] <= run["created_at"]][-1:]:
+            _keep(session.dropped, _words(text), 0)
 
 
 class Watch:
@@ -83,7 +100,7 @@ class Watch:
     more (after a restart), so the next answer is taken."""
     def __init__(self, remote, repo, stop, text, alone, extra):
         self.session, self.stop = _session(remote, repo), stop
-        self.text, self.alone, self.extra = _plain(text)[:200], alone, extra
+        self.text, self.alone, self.extra = _words(text), alone, extra
         self.mine, self.held = "", None
         self.events = asyncio.Queue()
         self.session.watch, self.session.halt = self, False
@@ -99,13 +116,13 @@ class Watch:
                 await self.extra(end[3], cut and end is self.held)
 
     def ours(self, event):
-        if event["event"] == "UserPromptSubmit" and self.text and _plain(event["said"])[:200] == self.text:
+        if event["event"] == "UserPromptSubmit" and self.text and _words(event["said"]) == self.text:
             self.mine = event["prompt"]
         return self.alone or bool(self.mine) and event["prompt"] == self.mine
 
     def give_up(self):
         """Stop was pressed and the turn is over here, but Claude may still have the message in its queue."""
-        if self.stop.asked.is_set() and self.text and not self.alone and not self.mine:
+        if self.stop.asked.is_set() and self.text and not self.mine:
             _keep(self.session.dropped, self.text, 0)
 
     async def follow(self, emit, begun, ask):
@@ -219,6 +236,7 @@ async def receive(store, repo, data, limit=0):
     `limit`: the key of the call only counts for sessions from before that time (cloud_link.reporter)."""
     event = _event(data)
     if limit and not await asyncio.to_thread(_run, store, repo, event["session"], limit):
+        logging.getLogger(__name__).info("A Claude session reported with a key from before the project was linked again")
         return {}
     name, prompt, main = event["event"], event["prompt"], not event["agent"]
     known = _sessions.get(_key(event["session"]))
@@ -228,17 +246,15 @@ async def receive(store, repo, data, limit=0):
     if not known and not run:
         return {}
     session = _session(event["session"], repo)
-    if not known and run["error"] == "stopUnsure" and session.watch is None:
-        # Stop was pressed and Javis started again before Claude heard of it.
-        session.halt = True
-        asked = await asyncio.to_thread(store.get_messages, run["sid"])
-        _keep(session.dropped, _plain(([m["content"] for m in asked if m["role"] == "user"] or [""])[-1])[:200], 0)
+    if not known:
+        await _recall(store, session, run)
     can_halt = name in ("UserPromptSubmit", "PreToolUse", "PostToolBatch")
     if prompt and prompt in session.halted:
         return _halt(name) if can_halt else {}  # A call that was on its way when the turn ended.
     if main and name == "UserPromptSubmit":
-        said = _plain(event["said"])[:200]
+        said = _words(event["said"])
         if said and _unwanted(session, said):
+            session.halt = False
             _keep(session.halted, prompt, True)
             await _stopped(store, repo, session, event)
             return _halt(name)
@@ -250,13 +266,13 @@ async def receive(store, repo, data, limit=0):
         return {}  # Sent again, because our reply got lost.
     if end:
         session.halt = False
-        for text in [t for t, until in session.dropped.items() if not until]:
-            session.dropped[text] = time.monotonic() + DROP_TIME
+        _void(session)
     watch = session.watch
     event["halted"] = can_halt and (watch.stop.asked.is_set() if watch else session.halt)
     if event["halted"] and main:
         _keep(session.halted, prompt, True)
         session.halt = False
+        _void(session)
     if watch:
         watch.events.put_nowait(event)
         if end:
@@ -334,6 +350,9 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, ask, *, resumed=Fa
 
     try:
         if remote:
+            if _key(remote) not in _sessions:
+                before = await asyncio.to_thread(_run, db.store, repo.lower(), remote, run["created_at"])
+                await _recall(db.store, _session(remote, repo), before)
             # Before the message leaves, because the session can answer at once.
             watch = Watch(remote, repo, stop, prompt, resumed, extra)
             if not resumed:

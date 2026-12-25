@@ -406,6 +406,7 @@ async function places() {
     ["đổi token=getToken() nhé", true], ["cookie=req.cookies.sid", true], ["password=hunter2", false],
     ['DB_PASSWORD="P@ss!w0rd"', false], ["password: hunter2", false], ["const token = await login2()", true],
     ["token=self.token\npassword=hunter", false], ["MAX_TOKEN=100000", true],
+    ["DB_PASSWORD=${DB_PASSWORD}", true], ["password: String!", true], ["connect(api_key=api_key, token=None)", true],
     ["dùng glpat-abcdefghijklmnop", false]]) {
     page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
     await page.ui.choose("org/app", "main");

@@ -91,7 +91,7 @@ _BEARER_RE = re.compile(r"\b(?:bearer|basic)\s+()([A-Za-z0-9._~+/=-]{16,})", re.
 _CODE_PATH_RE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+")  # process.env.S3
 _ASSIGNED_RE = re.compile(
     r"(" + _NAME + r")[\"']?(\s*[:=]\s*)([\"'`]?)([^\s\"'`=<>{}()\[\];,][^\s\"'`<>{}()\[\];,]*)(?=([(\[]?))", re.IGNORECASE)
-_PLACE_RE = re.compile(r"\$\w+|" + _CODE_PATH_RE.pattern)
+_PLACE_RE = re.compile(r"\$\w*|[?]|%s|:\w+|(?i:none|null|undefined|true|false)|" + _CODE_PATH_RE.pattern)
 REDACTED = "[redacted]"
 
 
@@ -114,10 +114,11 @@ def carries_secret(text: str) -> bool:
     are enough. A sentence like "the token: how to renew it" and code like `token = login()` are not."""
     for m in _ASSIGNED_RE.finditer(text):
         name, sign, quote, value, call = m.groups()
-        if call or _PLACE_RE.fullmatch(value) or value.isdigit() and not name.lower().startswith(("pass", "secret")):
+        own = re.search(r"\w*$", text[max(0, m.start() - 60):m.end(1)]).group()  # token=token, api_key=api_key
+        if call or value == own or _PLACE_RE.fullmatch(value) or value.isdigit() and not name.lower().startswith(("pass", "secret")):
             continue
         if sign == "=" or quote and "=" in sign or len(value) > 5 and not value.isalpha() and re.search(
-                r"[\d!@#$%^&*?+~]", value):
+                r"\d|[!@#$%^&*?+~]\w", value):
             return True
     return redact_answer(text) != text
 

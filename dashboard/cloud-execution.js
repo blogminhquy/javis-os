@@ -691,9 +691,11 @@
   function carriesSecret(text) {
     if (/\b(?:sk-|ghp_|gho_|github_pat_|glpat-|xai-|gsk_|[sr]k_(?:live|test)_)[a-z0-9_-]{10,}/i.test(text)) return true;
     const near = /(token|secret|password|passwd|api_?key|access_?key|private_?key|cookie|authorization)["']?(\s*[:=]\s*)(["'`]?)([^\s"'`=<>{}()[\];,][^\s"'`<>{}()[\];,]*)(?=([([]?))/gi;
-    for (const [, name, sign, quote, value, call] of text.matchAll(near)) {
-      if (call || /^(?:\$\w+|[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+)$/i.test(value) || /^\d+$/.test(value) && !/^(?:pass|secret)/i.test(name)) continue;
-      if (sign === "=" || quote && sign.includes("=") || value.length > 5 && /[\d!@#$%^&*?+~]/.test(value)) return true;
+    for (const found of text.matchAll(near)) {
+      const [, name, sign, quote, value, call] = found;
+      const own = /\w*$/.exec(text.slice(Math.max(0, found.index - 60), found.index + name.length))[0];
+      if (call || value === own || /^(?:\$\w*|\?|%s|:\w+|none|null|undefined|true|false|[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+)$/i.test(value) || /^\d+$/.test(value) && !/^(?:pass|secret)/i.test(name)) continue;
+      if (sign === "=" || quote && sign.includes("=") || value.length > 5 && /\d|[!@#$%^&*?+~]\w/.test(value)) return true;
     }
     return false;
   }

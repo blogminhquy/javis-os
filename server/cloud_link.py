@@ -267,10 +267,13 @@ def add_file(gh, repo):
 
 # ---- the first message ----
 
+BRANCH_LINE = "fetch it and switch to it first."
+
+
 def opening(pick, prompt):
     """A task checks out the default branch and takes no other, so the branch is asked for in words."""
     return (f"Start from the branch {pick['base_ref']} of {pick['full_name']}: when the checkout is on another one, "
-            f"fetch it and switch to it first.\n\n{prompt}")
+            f"{BRANCH_LINE}\n\n{prompt}")
 
 
 def _post(url, token, text):

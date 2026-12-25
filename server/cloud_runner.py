@@ -102,7 +102,7 @@ async def extra_answer(store, run, text, publish, ring=True, final=False, kept=N
     """An answer of a hosted session that no waiting message gets. It joins the chat as a message of its own.
     `final`: it most likely answers the message under way, so nothing is left to wait for after a restart. `kept` is
     called as soon as it is stored: what fails after that is no reason to send it again."""
-    from cloud_process import split_branch, track_branch
+    from cloud_process import lasting, split_branch, track_branch
     sid, rid = run["sid"], run["run_id"]
     db = cs.Execution(store, sid, run["brain"])
     branch, text = split_branch(text)
@@ -110,16 +110,16 @@ async def extra_answer(store, run, text, publish, ring=True, final=False, kept=N
     def keep():
         asked = [m["content"] for m in store.get_messages(sid) if m["role"] == "user"]
         mid = store.append_message(sid, "assistant", text)
+        if kept:
+            kept()
         if final:
-            db.record(rid, "response", {"content": text[:30000]})
+            lasting(db.record, rid, "response", {"content": text[:30000]})
         # Javis had given up on this turn. Now it is known how it ended.
         late = db.recent()["status"] in ("unknown", "needs_input")
-        return (asked or [""])[-1], mid, late and db.record(rid, "status", {"status": "completed"},
-                                                          status="completed", error=None)
+        return (asked or [""])[-1], mid, late and lasting(db.record, rid, "status", {"status": "completed"},
+                                                         status="completed", error=None)
 
     question, mid, event = await asyncio.to_thread(keep)
-    if kept:
-        kept()
     if publish:
         if event:
             await publish({"type": "execution", "session_id": sid, "event": event})
