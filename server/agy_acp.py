@@ -749,6 +749,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     ok = False
     timed_out = False
     refused: list = []       # tool steps turned down in this turn
+    said = 0                 # how much text came before the last refusal ("Let me read the file" is not an answer)
     asked_again = False      # the one follow-up after a refusal was sent
     spent: Optional[dict] = None
     try:
@@ -781,8 +782,10 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 if "id" in msg:
                     answer = answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name)
                     step = refused_step(answer, msg)
-                    if step and step not in refused:
-                        refused.append(step)
+                    if step:
+                        said = len(pieces)
+                        if step not in refused:
+                            refused.append(step)
                     try:
                         await asyncio.to_thread(agy_warm._write, proc, answer)
                     except (OSError, ValueError):
@@ -840,7 +843,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 res = msg.get("result") if isinstance(msg.get("result"), dict) else {}
                 stop = str(res.get("stopReason") or "")
                 u = add_usage(spent, usage_event(res.get("usage"), st["context"]))
-                if refused and not asked_again and stop in OK_STOPS + ("cancelled",) and not "".join(pieces).strip():
+                if refused and not asked_again and stop in OK_STOPS + ("cancelled",) and not "".join(pieces[said:]).strip():
                     # agy ends the whole turn when a step is refused. Ask once more in the same thread, naming the step.
                     asked_again = True
                     next_rid = handle.new_id()
@@ -858,7 +861,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 if stop == "refusal":
                     errors.append(localefmt.chu("Model từ chối trả lời câu này.",
                                                 "The model declined to answer this."))
-                elif status == "error":
+                elif status == "error" and not (refused and stop == "cancelled"):   # that one is named below
                     errors.append(localefmt.chu(f"Antigravity CLI dừng lượt ({stop or 'không rõ lý do'}).",
                                                 f"Antigravity CLI stopped the turn ({stop or 'no reason given'})."))
                 if u:
@@ -889,7 +892,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             yield {"type": "error", "content": e}
         if text:
             yield {"type": "final", "content": text}
-        elif ok and refused:
+        elif refused and not errors:
             names = ", ".join(refused[-3:])
             yield {"type": "error", "content": localefmt.chu(
                 f"Antigravity CLI dừng mà chưa trả lời, vì bước này không được phép ở mức quyền của việc: {names}.",

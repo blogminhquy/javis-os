@@ -30,6 +30,11 @@ def test_a_finished_job_about_unfinished_data_passes(line):
     "Bản này chưa đạt yêu cầu nghiệm thu",
     "Đã lưu 12/12 nhưng chưa hoàn thành bước gửi báo cáo",
     "Could not complete the export",
+    "Đã hoàn thành phần đọc file, chưa hoàn thành phần gửi báo cáo",
+    "Đã hoàn thành 3 bước đầu, bước 4 chưa xong",
+    "Đã xong bước 1/1, chưa hoàn thành bước 2",
+    "Kết quả nghiệm thu: chưa đạt",
+    "Bài viết chưa đạt vì thiếu ảnh",
 ])
 def test_a_job_that_did_not_finish_is_still_caught(line):
     assert tasks.says_unfinished(line)

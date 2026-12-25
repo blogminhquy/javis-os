@@ -294,8 +294,17 @@ def _is_silent_task_result(body: str) -> bool:
 
 
 _QUIET_RE = re.compile(
-    r"(im lặng|(?:không cần|đừng|khỏi) báo|không báo gì|\[silent\]|\[im_lang\]|stay (?:silent|quiet)"
-    r"|(?:do not|don't) (?:notify|report))", re.IGNORECASE)
+    r"(\[silent\]|\[im_lang\]"
+    # "nothing new ... say nothing", in either order inside one sentence. Silence alone is not enough: "do not report
+    # every order" or "write about silence" says nothing about an empty run.
+    r"|\b(?:không có|chưa có|không thấy|no new|nothing|(?:is|are) no|there's no)\b[^\n.;]{0,80}?"
+    r"(?:im lặng|\b(?:không cần|đừng|khỏi|không) (?:báo|nhắn|gửi)(?! giá)|\bstay (?:silent|quiet)"
+    r"|\b(?:do not|don't) (?:notify|report|send))"
+    r"|(?:im lặng|\b(?:không cần|đừng|khỏi|không) (?:báo|nhắn|gửi)(?! giá)|\bstay (?:silent|quiet)"
+    r"|\b(?:do not|don't) (?:notify|report|send))[^\n.;,]{0,40}?\b(?:nếu|khi|if|when)\b[^\n.;,]{0,20}?"
+    r"\b(?:không có|chưa có|no new|nothing|(?:is|are) no|there's no)\b"
+    r"|\bchỉ (?:báo|nhắn|gửi)[^\n.;,]{0,20}? (?:khi|nếu) có\b|\bonly (?:notify|report|message)[^\n.;,]{0,20}? (?:if|when)\b)",
+    re.IGNORECASE)
 
 
 def _told_to_stay_quiet(text: str) -> bool:

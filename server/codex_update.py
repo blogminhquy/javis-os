@@ -245,7 +245,7 @@ def update(reason: str = "manual", target: str = "") -> dict:
             rc, out = _run(cmd)
             if rc == 0 or not (i == 0 and len(cmds) > 1 and _no_permission(out)):
                 break
-        broken = _why_not_running(_new_copy(cmds[i], cli)) if rc == 0 and cmds and "brew" not in cmds[i][0] else ""
+        broken = _why_not_running(_new_copy(cmds[i], cli)) if rc == 0 and cmds and cmds[i][1:2] != ["upgrade"] else ""
         if broken:
             # npm calls an install fine when it could not fetch the package that holds the real program (#2706).
             rc, out = _run(cmds[i] + ["--force"])

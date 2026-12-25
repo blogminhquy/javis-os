@@ -114,6 +114,11 @@ async def run():
     out = await fire_task("r_empty_quiet", "", cron="*/10 * * * *", text=quiet_job)
     check("an empty answer to a job told to stay silent is a quiet run, not a failure",
           out == [] and stored("r_empty_quiet").get("error") == "" and stored("r_empty_quiet").get("status") == "pending")
+    for told in ("Nếu không có đơn mới thì đừng báo", "Chỉ báo khi có khách mới", "Do not notify if there is nothing new",
+                 "If there are no new orders, stay silent"):
+        check("quiet when empty: " + told, reminders._told_to_stay_quiet(told))
+    for told in ("Báo cáo doanh thu mỗi sáng, không cần báo cáo chi tiết từng đơn", "đừng báo giá", "viết bài về sự im lặng"):
+        check("an empty run still fails: " + told, not reminders._told_to_stay_quiet(told))
     out = await fire_task("r_empty_once", "", text=quiet_job)
     check("a one-off quiet run ends done", out == [] and stored("r_empty_once").get("status") == "done")
     out = await fire_task("r_empty", "")
