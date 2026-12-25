@@ -657,7 +657,7 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.db.recent()["status"], self.db.recent()["error"]), ("failed", "notStarted"))
 
     def test_what_counts_as_a_secret(self):
-        for text in ('DB_PASSWORD="P@ss!w0rd"', "password=abc", "password: hunter2", "API_TOKEN: 9f8e7d6c5b4a",
+        for text in ('DB_PASSWORD="P@ss!w0rd"', "password=abc", "password: hunter2", "API_TOKEN: 9f8e7d6c5b4a", "DB_PASSWORD=${PW:-hunter2}",
                      "token=self.token\npassword=hunter", "postgres://u:$ecretPw9@h/db", "glpat-abcdefghijklmnopqrst"):
             self.assertTrue(secret_redact.carries_secret(text), text)
         for text in ("Sửa lỗi hết hạn token: tự đăng nhập lại", "sao token == null", "password: string",

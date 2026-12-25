@@ -16,7 +16,7 @@ from collections import OrderedDict
 import cloud_claude as claude
 import cloud_link
 from cloud_codex import answer, clean, reopens
-from cloud_store import Conflict
+from cloud_store import ACTIVE, Conflict
 
 BODY_LIMIT = 256 * 1024
 # Seconds without a word from the session. A machine starts in a minute or two, a single command may take ten.
@@ -87,9 +87,15 @@ def _void(session):
 
 
 async def _recall(store, session, run):
-    """Stop was pressed and Javis started again before Claude heard of it."""
-    if run and run["error"] == "stopUnsure" and session.watch is None:
+    """Stop was pressed and Javis started again before Claude heard of it. `run`: the newest one of the session. When
+    that is a message sent after the Stop, only the stopped one is kept from running."""
+    if not run or session.watch:
+        return
+    if run["error"] == "stopUnsure":
         session.halt = True
+    elif run["status"] in ACTIVE:
+        run = await asyncio.to_thread(_run, store, session.repo, run["remote_id"], run["created_at"])
+    if run and run["error"] == "stopUnsure":
         asked = await asyncio.to_thread(store.get_messages, run["sid"])
         for text in [m["content"] for m in asked if m["role"] == "user" and m["ts"] <= run["created_at"]][-1:]:
             _keep(session.dropped, _words(text), 0)
@@ -120,10 +126,10 @@ class Watch:
             self.mine = event["prompt"]
         return self.alone or bool(self.mine) and event["prompt"] == self.mine
 
-    def give_up(self):
+    def give_up(self, status):
         """Stop was pressed and the turn is over here, but Claude may still have the message in its queue."""
         if self.stop.asked.is_set() and self.text and not self.mine:
-            _keep(self.session.dropped, self.text, 0)
+            _keep(self.session.dropped, self.text, time.monotonic() + DROP_TIME if status == "canceled" else 0)
 
     async def follow(self, emit, begun, ask):
         """(status, error, detail, answer) of the turn."""
@@ -351,8 +357,8 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, ask, *, resumed=Fa
     try:
         if remote:
             if _key(remote) not in _sessions:
-                before = await asyncio.to_thread(_run, db.store, repo.lower(), remote, run["created_at"])
-                await _recall(db.store, _session(remote, repo), before)
+                last = await asyncio.to_thread(_run, db.store, repo.lower(), remote)
+                await _recall(db.store, _session(remote, repo), last)
             # Before the message leaves, because the session can answer at once.
             watch = Watch(remote, repo, stop, prompt, resumed, extra)
             if not resumed:
@@ -375,7 +381,7 @@ async def turn(db, pick, run, prompt, stop, emit, send, sent, ask, *, resumed=Fa
         sent(remote)
         status, error, detail, text = await watch.follow(emit, resumed, ask)
         if status in ("canceled", "unknown"):
-            watch.give_up()
+            watch.give_up(status)
         return status, "claudeUnsure" if error == "noReport" and not sure else error, detail, text
     except asyncio.CancelledError:
         cut = True

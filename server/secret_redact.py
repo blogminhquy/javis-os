@@ -90,8 +90,10 @@ _BARE_VALUE_RE = re.compile(_NAME + r"[\"']?\s*[:=]\s*()([A-Za-z0-9_+/=~-]{16,})
 _BEARER_RE = re.compile(r"\b(?:bearer|basic)\s+()([A-Za-z0-9._~+/=-]{16,})", re.IGNORECASE)
 _CODE_PATH_RE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+")  # process.env.S3
 _ASSIGNED_RE = re.compile(
-    r"(" + _NAME + r")[\"']?(\s*[:=]\s*)([\"'`]?)([^\s\"'`=<>{}()\[\];,][^\s\"'`<>{}()\[\];,]*)(?=([(\[]?))", re.IGNORECASE)
-_PLACE_RE = re.compile(r"\$\w*|[?]|%s|:\w+|(?i:none|null|undefined|true|false)|" + _CODE_PATH_RE.pattern)
+    r"(" + _NAME + r")[\"']?(\s*[:=]\s*)([\"'`]?)"
+    r"([^\s\"'`=<>{}()\[\];,][^\s\"'`<>{}()\[\];,]*)(?=(\{\w+\}|[(\[]?))", re.IGNORECASE)
+_PLACE_RE = re.compile(
+    r"\$\w+|[?]|%s|:\w+|(?i:none|null|undefined|true|false)|" + _CODE_PATH_RE.pattern)
 REDACTED = "[redacted]"
 
 
@@ -115,7 +117,9 @@ def carries_secret(text: str) -> bool:
     for m in _ASSIGNED_RE.finditer(text):
         name, sign, quote, value, call = m.groups()
         own = re.search(r"\w*$", text[max(0, m.start() - 60):m.end(1)]).group()  # token=token, api_key=api_key
-        if call or value == own or _PLACE_RE.fullmatch(value) or value.isdigit() and not name.lower().startswith(("pass", "secret")):
+        # `$` and then {NAME}: a place. `${NAME:-abc}` brings a value along.
+        place = call and (call in "([" or value == "$") or value == own or _PLACE_RE.fullmatch(value)
+        if place or value.isdigit() and not name.lower().startswith(("pass", "secret")):
             continue
         if sign == "=" or quote and "=" in sign or len(value) > 5 and not value.isalpha() and re.search(
                 r"\d|[!@#$%^&*?+~]\w", value):

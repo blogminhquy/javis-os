@@ -566,10 +566,10 @@ class Stopping(Chat):
         task = self.send("continue")
         await self.waiting()
         cloud_runner.stop(self.db.sid)
-        await self.hook("PostToolBatch", "page")
-        await task
         with patch("cloud_watch.DROP_TIME", 0):
-            await self.hook("Stop", "p5", text="Something else.")
+            await self.hook("PostToolBatch", "page")
+            await task
+        await self.hook("Stop", "p5", text="Something else.")
         self.assertEqual(await self.hook("UserPromptSubmit", "p6", said="continue"), {})
         # Nobody knows whether this stop worked. Another turn on the page of Claude settles it, also over a restart.
         await self.hook("Stop", "p6", text="Went on.")
@@ -592,10 +592,7 @@ class Stopping(Chat):
         cloud_runner.stop(self.db.sid)
         if restart:
             await asyncio.sleep(0.05)
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            cloud_watch._sessions.clear()
-            await cloud_runner.resume(self.store, self.publish)
+            await self.restart(task)
         else:
             with patch("cloud_watch.STOP_LIMIT", 0.05):
                 await task
@@ -614,24 +611,45 @@ class Stopping(Chat):
         await self.stop_the_first(restart=True)
 
     async def test_a_stop_before_a_restart_holds_when_the_next_message_comes_first(self):
-        await self.first()
-        await self.hook("UserPromptSubmit", "page", said="typed on claude.ai")
-        task = self.send("two")
+        for early in (False, True):  # `early`: the turn on the page of Claude reports before the new message leaves.
+            with self.subTest(early=early):
+                await self.first(f"one {early}")
+                await self.hook("UserPromptSubmit", f"page {early}", said="typed on claude.ai")
+                task = self.send(f"two {early}")
+                await self.waiting()
+                cloud_runner.stop(self.db.sid)
+                await asyncio.sleep(0.05)
+                await self.restart(task)
+                self.assertEqual(self.last(), ("unknown", "stopUnsure"))
+                b = self.db.get()
+                run = self.db.accept(b, b["revision"], f"three {early}", prompt="three")
+                if early:
+                    self.assertEqual(await self.hook("PreToolUse", f"page {early}", tool="Bash"), {})
+                task = cloud_runner.start_remote(self.db, b, run, "three", self.publish)
+                await self.waiting()
+                self.assertFalse((await self.hook("UserPromptSubmit", f"p2 {early}", said=f"two {early}"))["continue"])
+                self.assertEqual(await self.hook("UserPromptSubmit", f"p3 {early}", said="three"), {})
+                await self.hook("Stop", f"p3 {early}", text=f"Three {early}.")
+                await task
+                self.assertEqual((self.last(), self.said()[-1]), (("completed", None), f"Three {early}."))
+
+    async def test_a_message_stopped_after_a_restart_can_be_typed_again(self):
+        task = self.send("one")
         await self.waiting()
+        await self.hook("UserPromptSubmit", said="one")
+        await self.restart(task)
+        await self.until(lambda: any(s.watch for s in cloud_watch._sessions.values()))
         cloud_runner.stop(self.db.sid)
-        await asyncio.sleep(0.05)
+        with patch("cloud_watch.DROP_TIME", 0):
+            self.assertFalse((await self.hook("PreToolUse", tool="Bash"))["continue"])
+            await self.until(lambda: self.last() == ("canceled", None))
+        self.assertEqual(await self.hook("UserPromptSubmit", "p2", said="one"), {})
+
+    async def restart(self, task):
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         cloud_watch._sessions.clear()
         await cloud_runner.resume(self.store, self.publish)
-        self.assertEqual(self.last(), ("unknown", "stopUnsure"))
-        task = self.send("three")
-        await self.waiting()
-        self.assertFalse((await self.hook("UserPromptSubmit", "p2", said="two"))["continue"])
-        self.assertEqual(await self.hook("UserPromptSubmit", "p3", said="three"), {})
-        await self.hook("Stop", "p3", text="Three.")
-        await task
-        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Three."))
 
     async def test_a_question_does_not_hide_a_stop_from_a_restart(self):
         task = self.send("one")
