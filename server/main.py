@@ -5934,12 +5934,30 @@ def _agy_bot_hub_entry(brain, muc_quyen, bearer=None):
     return antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
 
 
-def _agy_bot_rule(tools: bool, again: bool) -> str:
-    """Appended to a bot's instructions on Antigravity: the CLI's own tools are off and reaching for one ends the turn."""
+def _agy_bot_again(step: str, level=None) -> str:
+    """Put after the customer's message when the turn is asked again (2026-12-25): a long role pushes the rule in the
+    instructions far from the end, so the second try repeats it last, with the tool the model reached for."""
+    instead = (f" If you need a file, call {_agy_bot_file_tool(level)} of the Javis MCP server instead." if level
+               else " Write the answer as plain text now, without any tool.")
+    return (f"\n\n[System note, not from the customer: your previous attempt called \"{str(step)[:60]}\", which is "
+            f"switched off here, so it was stopped.{instead}]")
+
+
+def _agy_bot_file_tool(level) -> str:
+    return "javis_docs_read" if level == "read_docs" else "javis_read_file"
+
+
+def _agy_bot_rule(tools: bool, again: bool, level=None) -> str:
+    """Appended to a bot's instructions on Antigravity: the CLI's own tools are off and reaching for one ends the turn.
+    `level`: the bot's access level, which decides the hub tool that opens a file its role names."""
     head = ("Your previous attempt at this message reached for a tool you do not have here, so it was stopped and the "
             "customer got nothing. " if again else "")
-    have = ("The only tools you may call are the ones of the Javis MCP server (its name starts with javis)."
-            if tools else "You have no tools in this chat.")
+    have = ("The only tools you may call are the ones of the Javis MCP server (its name starts with javis). Where the "
+            "role above tells you to read or check a file, that means its "
+            f"{_agy_bot_file_tool(level)} tool with the path as written there, never read_file or view_file. "
+            "(Opening the saved description of one of that server's tools is allowed.)"
+            if tools else "You have no tools in this chat. Where the role above tells you to open a file, answer from "
+            "what is already in this prompt.")
     return ("\n\n# === TOOLS IN THIS CHAT ===\n" + head + "You are answering a customer. Do not use any file, "
             "terminal, browser, search or web tool of your own: they are switched off here, and reaching for one "
             "ends the turn without an answer. " + have + " Answer from the documents and the conversation above.")
@@ -5961,9 +5979,19 @@ _ENGINE_REVOKED_NOTE = ("This engine's own tools were taken away from this accou
 _AGY_TRIP_HEAD = ("Antigravity CLI dừng lượt này", "Antigravity CLI stopped this turn")
 
 
-def _agy_bot_tripped_notice(step: str, twice: bool = True) -> str:
+def _agy_bot_tripped_notice(step: str, twice: bool = True, level=None) -> str:
     """The owner's line when a bot turn on Antigravity reached for the CLI's own tools: on both tries, or on the only
-    one when the bot's own tools had already run (asking again would run them twice)."""
+    one when the bot's own tools had already run (asking again would run them twice). `level`: the access level of a
+    bot that has tools; its owner is told to name Javis's file tool, not to limit the bot to its documents."""
+    if level:
+        tool = _agy_bot_file_tool(level)
+        return localefmt.chu(
+            f"{_AGY_TRIP_HEAD[0]}{' hai lần' if twice else ''} vì model cố dùng công cụ riêng của CLI ({step[:60]}) "
+            f"thay vì công cụ của Javis. Khách chưa nhận câu trả lời nào, hãy trả lời tay tin này. Nếu còn gặp lại, "
+            f"tìm trong vai trò của Agent chỗ dặn đọc file và ghi rõ: đọc bằng {tool}.",
+            f"{_AGY_TRIP_HEAD[1]}{' twice' if twice else ''} because the model reached for the CLI's own tools "
+            f"({step[:60]}) instead of Javis's. The customer got no answer, so reply to this one by hand. If it comes "
+            f"back, find where the Agent's role says to read a file and write: read it with {tool}.")
     if twice:
         return localefmt.chu(
             f"{_AGY_TRIP_HEAD[0]} hai lần vì model cố dùng công cụ riêng của CLI ({step[:60]}), thứ bot không được "
@@ -6063,15 +6091,17 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
             yield ev
         return
     tripped = ""
+    level = muc_quyen if hub is not None else None
     for again in (False, True):
+        question = prompt + _agy_bot_again(tripped, level) if again else prompt
         g = antigravity_cli.AntigravityCLI(cwd=_agy_bot_cwd(tag), tag=tag, model=model or None,
-                                           instructions=str(sys_txt or "") + _agy_bot_rule(hub is not None, again))
+                                           instructions=str(sys_txt or "") + _agy_bot_rule(hub is not None, again, level))
         g.mode = "suggest"
         g.bot_turn = True
         g.hub_entry = hub
         held = []
         ran_tool = False
-        async for ev in _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model,
+        async for ev in _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, question), model,
                                      rotate_agy=True):
             if ev.get("type") in ("tool_call", "usage", "meta"):
                 ran_tool = ran_tool or ev.get("type") == "tool_call"
@@ -6088,9 +6118,9 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
                 yield ev
             return
         if ran_tool:
-            yield {"type": "error", "content": _agy_bot_tripped_notice(tripped, twice=False)}
+            yield {"type": "error", "content": _agy_bot_tripped_notice(tripped, twice=False, level=level)}
             return
-    yield {"type": "error", "content": _agy_bot_tripped_notice(tripped)}
+    yield {"type": "error", "content": _agy_bot_tripped_notice(tripped, level=level)}
 
 
 def _grok_sub_stream(model, messages, reasoning="off", *, brain=None, tag="chat",
