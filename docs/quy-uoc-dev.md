@@ -534,6 +534,11 @@ brain cần mở, và chỉ được đọc. Luật và cách chặn nằm ở `
   `POST /brains/share`) và brain chính của từng brain như Javis thấy lần đầu. Đừng dời vào `Javis/brain.json`: việc của brain
   ghi được file đó qua lệnh máy, nên khoá `parent` sửa tay ở đó không mở thêm gì (`parent_ok`). Mã của Javis đổi `parent`
   thì gọi `accept_parent`; xoá brain thì gọi `forget`.
+- **File Javis lưu lại trong lúc cộng sự đang chạy** (`server/steady_file.py`, 2026-12-25). Tường mở từng file nằm thẳng trong
+  thư mục trạng thái theo chính file đó (inode), nên thay file bằng `os.replace` là lượt đang chạy mất quyền đọc tới hết lượt.
+  File nào script của cộng sự cần đọc thì khai vào `brain_wall._STEADY` và lưu qua `steady_file.publish` (`config` và
+  `json_store.save` đã gọi sẵn), trả False thì mới tự thay file. Tiến trình sau tường chỉ được đọc các file này. Đừng khai file
+  gom nội dung của nhiều brain: file đó phải đóng.
 - Kết nối (MCP, tài khoản) vẫn dùng chung cho mọi brain, không thuộc luật này.
 
 ## Chat của tài khoản không phải chủ (từ 2026-12-15)

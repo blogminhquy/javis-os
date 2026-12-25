@@ -12,6 +12,8 @@ Landlock only grants: a rule opens a folder and all that is under it, and nothin
 are made by walking down from "/" to the closed folders and opening every neighbour on the way. What follows from that:
 - the folders on the way (for Docker: "/" and "/brains") cannot be listed, and an entry made in them later is closed.
   `brain_wall._reachable` therefore refuses this mode when a folder the program must make files in is on the way;
+- a rule holds for the file itself and not for its name: a file on the way that is replaced while the program runs is closed
+  from then on. steady_file.py is for those Javis saves meanwhile;
 - before Landlock's second version (Linux 5.19) a file cannot be moved from one folder to another, only copied: programs
   get the error they know from moving between two disks;
 - `sudo` and other set-uid programs do not gain rights any more (no_new_privs, which Landlock asks for).
@@ -100,6 +102,9 @@ def plan(closed, read_only, opened=()) -> list:
 
     if special:
         walk("/")
+        # A file named on its own inside a read-only folder is also read under another name it gets later (steady_file.py).
+        rules += [(p, False) for p in read_only if os.path.isfile(p) and not any(_under(p, c) for c in closed)
+                  and any(r != p and _under(p, r) for r in read_only)]
         rules += [(os.path.realpath(p), True) for p in opened]
     return rules
 
