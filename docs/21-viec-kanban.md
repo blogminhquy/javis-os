@@ -324,7 +324,7 @@ Trang web không phủ hết những gì server làm được. Các endpoint dư
 | `GET /kanban` | Toàn bộ dữ liệu bảng |
 | `GET /kanban/health` | Chế độ, tình trạng dispatcher, số đếm theo trạng thái |
 | `GET /kanban/task/show?id=...` | Một việc kèm lần chạy và nhật ký sự kiện |
-| `POST /kanban/task` | Tạo việc. Ngoài các trường có trên form còn nhận `chat_id`, `capability`, `execution_mode`, `deps` (danh sách id cách nhau bằng dấu phẩy) và `idempotency_key`. Cần đăng nhập; từ trong khung chat thì dùng tool `javis_task` |
+| `POST /kanban/task` | Tạo việc. Ngoài các trường có trên form còn nhận `chat_id`, `capability`, `execution_mode`, `deps` (danh sách id cách nhau bằng dấu phẩy), `idempotency_key` và `supersedes` (id các việc đang kẹt mà việc mới thay: chúng được lưu trữ cùng lúc tạo việc mới, việc nào đang chờ chúng thì chuyển sang chờ việc mới). Cần đăng nhập; từ trong khung chat thì dùng tool `javis_task` |
 | `POST /kanban/run` | Chạy đúng một việc theo id |
 | `POST /kanban/task/move` | Chuyển việc sang một trạng thái khác |
 | `POST /kanban/task/answer` | Trả lời việc đang dừng hỏi: `id` và `answer`. Việc về hàng đợi, chạy tiếp với câu trả lời |
