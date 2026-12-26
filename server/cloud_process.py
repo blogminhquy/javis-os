@@ -173,6 +173,17 @@ async def take_branch(db, rid, text):
 FRAMES = {"progress": "thinking", "tool_call": "tool_call", "tool_result": "tool_result"}
 
 
+def _image_args(cwd, images):
+    """Write the entire batch in a worker before starting Codex."""
+    args = []
+    for index, (ext, data) in enumerate(images):
+        path = os.path.join(cwd, f"attachment-{index}.{ext}")
+        with open(path, "xb") as image:
+            image.write(data)
+        args.extend(["--image", path])
+    return args
+
+
 async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     """One Cloud turn, from the checks to the answer. `resumed`: the message was sent before Javis restarted, so only
     the answer is still to be fetched. `over(status, answer)` hears how it ended."""
@@ -220,11 +231,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                     await emit(kind, payload)
 
         argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
-        for index, (ext, data) in enumerate(images):
-            path = os.path.join(cwd, f"attachment-{index}.{ext}")
-            with open(path, "xb") as image:
-                image.write(data)
-            argv[-1:-1] = ["--image", path]
+        if images:
+            argv[-1:-1] = await asyncio.to_thread(_image_args, cwd, images)
         stop.check()
         code, _, err = await process(argv, env, cwd, text, feed, stop)
         await feed(b"\n")
