@@ -79,7 +79,7 @@ zc.CHO_KHACH_IM = 0          # giao từng tin ngay: file này canh các rào kh
 async def _engine(text, meta, progress, *, channel="", bot=None):
     """Thay lõi model: ghi lại lượt và trả câu đã đặt."""
     LUOT_ENGINE.append({"text": text, "channel": channel,
-                        "prompt": chatbot_runtime.build_bot_prompt(bot)})
+                        "prompt": chatbot_runtime.build_bot_prompt(bot) + chatbot_runtime.build_turn_block(bot)})
     return {"text": TRA_LOI["v"], "files": []}
 
 

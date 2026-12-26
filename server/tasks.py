@@ -693,9 +693,12 @@ class TasksFeature:
         idempotency_key: str = "",
         dedupe_title: bool = True,
         acceptance: Optional[List[str]] = None,
+        supersedes: Optional[List[str]] = None,
     ) -> str:
         """`acceptance` (issue 1481): fixed done-criteria from whoever handed the job out. The specifier then keeps
-        the intent word for word and the acceptance check reads exactly these lines instead of ones it invented."""
+        the intent word for word and the acceptance check reads exactly these lines instead of ones it invented.
+        `supersedes` (issue #2676): blocked jobs this one replaces, archived with its creation (TaskStore.enqueue;
+        raises task_store.SupersedeError)."""
         root = self._ensure(brain)
         status = "todo" if deps else "triage"
         tid = self.store.enqueue(
@@ -714,6 +717,7 @@ class TasksFeature:
             status,
             dedupe_title=dedupe_title,
             metadata=({FIXED_ACCEPTANCE: list(acceptance)} if acceptance else None),
+            supersedes=supersedes,
         )
         self.store.promote_dependencies(root)
         self._snapshot(root)
@@ -2895,26 +2899,35 @@ Return ONLY one line of JSON, no markdown:
             capability: str = Form("auto"),
             execution_mode: str = Form("auto"),
             idempotency_key: str = Form(""),
+            supersedes: str = Form(""),
         ):
             dep_list = [d.strip() for d in (deps or "").split(",") if d.strip()]
+            replaced = [d.strip() for d in (supersedes or "").split(",") if d.strip()]
             try:
                 value = int(priority)
             except ValueError:
                 value = 2
-            tid = self.enqueue(
-                brain,
-                title,
-                intent or title,
-                route or "auto",
-                value,
-                dep_list,
-                needs_approval in ("1", "true", "True", "on"),
-                "user",
-                chat_id,
-                capability,
-                execution_mode,
-                idempotency_key,
-            )
+            try:
+                tid = self.enqueue(
+                    brain,
+                    title,
+                    intent or title,
+                    route or "auto",
+                    value,
+                    dep_list,
+                    needs_approval in ("1", "true", "True", "on"),
+                    "user",
+                    chat_id,
+                    capability,
+                    execution_mode,
+                    idempotency_key,
+                    supersedes=replaced,
+                )
+            except task_store.SupersedeError as e:
+                return {"ok": False, "error": localefmt.chu(
+                    "Chưa tạo việc: chỉ thay được việc đang kẹt của chính bạn trong bộ não này. Không hợp lệ: ",
+                    "Job not created: only your own blocked jobs in this brain can be replaced. Not valid: ")
+                    + ", ".join(e.ids)}
             return {"ok": True, "id": tid}
 
         @router.post("/kanban/task/move")

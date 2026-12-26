@@ -51,6 +51,7 @@ import bot_paths
 import bot_reaction
 import bot_private_reply
 import bot_split
+import bot_turn_block
 import bot_linked_docs
 import chatbot_grounding
 import chatbot_log
@@ -626,11 +627,16 @@ def customer_rules_block(bot: dict) -> str:
     return _CUSTOMER_RULES.format(rules="\n".join("- " + r for r in rules)) if rules else ""
 
 
-def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
-    """System prompt của một lượt bot = ĐÚNG file Agent, cộng tài liệu đã tra sẵn.
+def _is_full(bot: dict) -> bool:
+    return str((bot or {}).get("muc_quyen") or "").strip().lower() == "full"
 
-    `turn_meta`: the channel message of the turn, read only to say whether its sender is the owner (bot_owner_identity,
-    issue #2485). Without it (a preview) the sender is not the owner.
+
+def build_bot_prompt(bot: dict) -> str:
+    """System prompt của bot = ĐÚNG file Agent, cộng các đoạn cố định của kênh và mức quyền.
+
+    Issue #2570: byte for byte the same on every turn and for every customer of one bot (per channel, kind of chat and
+    access level), because every vendor caches a prompt by its prefix: one line about THIS turn here and the whole Agent
+    file is paid for again. Anything that depends on the turn, the chat or the sender goes to `build_turn_block`.
 
     Không thêm luật nào của Javis. Người dùng viết quy định trong file Agent; việc của hàm này
     là chuyển nguyên nó xuống, không phải bình luận thêm.
@@ -672,46 +678,15 @@ def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
     taught = customer_rules_block(bot)
     if taught:
         phan.append(taught)
-    # Keep customer data after the shared instructions for prefix caching.
-    if (bot or {}).get("_kenh_luot") == "zalo_personal":
-        # Zalo labels of THIS chat (0.281.0): who the sender is to the owner, which the bot could not know before (a
-        # mother writing "lấy cho mẹ 2 chai mắm" looked like a customer). Set by the owner, still cleaned like chat data.
-        tags = [chatbot_reply_policy.clean_chat_text(x, 60) for x in ((bot or {}).get("_zalo_labels") or [])][:10]
-        tags = [x for x in tags if x]
-        if tags:
-            phan.append("\nTAG ZALO CỦA CUỘC CHAT NÀY: chủ đã gắn tag " + ", ".join(f'"{x}"' for x in tags)
-                        + " cho cuộc chat này trong Zalo. Tag là cách chủ phân loại người nhắn (gia đình, bạn bè, "
-                        "đồng nghiệp, khách...): dùng nó để biết bạn đang nói với ai, và cân nhắc có nên nhân danh chủ "
-                        "trả lời hay không.")
-    mine = [str(r).strip() for r in ((bot or {}).get("_chat_rules") or []) if str(r).strip()]
-    if mine:
-        phan.append(_CHAT_RULES.format(rules="\n".join("- " + r for r in mine)))
     if not meta:
         # Agent bị xoá hay đổi slug: bot đang chạy mà KHÔNG có hướng dẫn nào. Một dòng nêu
         # đúng sự thật đó, để nó thận trọng thay vì tự tin bịa. Đây là lấp chỗ trống khi không
         # có quy định, không phải thêm vào quy định đã có.
         phan.append("\nLƯU Ý: chưa nạp được hướng dẫn cho vai này.")
 
-    # Tài liệu đã tra sẵn cho ĐÚNG câu hỏi này, do _make_answer_fn gắn vào. Không có khoá này
-    # nghĩa là prompt đang được dựng ngoài luồng một lượt thật (vd để xem trước), lúc đó không
-    # bịa ra khối tài liệu nào cả.
-    tl = (bot or {}).get("_tai_lieu")
-    tu_mo = str((bot or {}).get("muc_quyen") or "").strip().lower() == "read_docs"
-    # The owner's order for THIS draft (see `manual_answer`): the owner IS the source, so "no document, say you do not
-    # know" must not talk the bot out of what the owner just told it.
-    lenh_chu = str((bot or {}).get("_lenh_chu") or "").strip()
-    if isinstance(tl, dict):
-        if tl.get("co"):
-            phan.append(_CO_TAI_LIEU.format(khoi=tl.get("khoi") or ""))
-        elif bot.get("nguon_tra_loi") == "tai_lieu" and not tu_mo and not lenh_chu:
-            phan.append(_KHONG_TAI_LIEU_CHAT)
-    if tu_mo:
+    if str((bot or {}).get("muc_quyen") or "").strip().lower() == "read_docs":
         phan.append(_TU_MO_TAI_LIEU.format(
             chat=_TU_MO_CHAT if bot.get("nguon_tra_loi") == "tai_lieu" else ""))
-    # Lines a plugin returned from the `chatbot_turn_context` hook for THIS turn (plugin_context). No plugin = no key = no block.
-    nc_plugin = (bot or {}).get("_ngu_canh_plugin")
-    if nc_plugin:
-        phan.append(_NGU_CANH_PLUGIN.format(khoi=nc_plugin))
     # Issue #2164: a bot that can call send tools reports a send's outcome only as the tool's DELIVERY line says.
     if str((bot or {}).get("muc_quyen") or "").strip().lower() in chatbot_store.MUC_NANG:
         phan.append(send_receipt.PROMPT_RULE)
@@ -728,6 +703,71 @@ def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
         phan.append(bot_reaction.PROMPT_HINT)
     # The bot says itself when a person must step in (issue #2167), on every channel.
     phan.append(bot_need_human.PROMPT_HINT)
+    # Then the paragraph that names the tags of the turn's block, and who the owner is (issue #2485). Both the same on
+    # every turn; near the end so they sit after the role and any preloaded memory.
+    phan.append(bot_turn_block.prompt_note(bot_owner_identity.turn_code(bot)))
+    phan.append(bot_owner_identity.prompt_line(bot, {}) if _is_full(bot) else bot_owner_identity.BLOCK_DECIDES)
+    return "\n".join(phan)
+
+
+def unseen_group_lines(text, seen) -> str:
+    """The group context without its opening lines that `seen` (the context of the previous turn) already ended with.
+
+    For an engine that keeps its own thread: the block stays in that thread, so handing over the same 30 messages on
+    every turn would pile up copies of them. When the two do not join (messages edited, a long gap), everything goes."""
+    lines, old = str(text or "").split("\n"), str(seen or "").split("\n")
+    for k in range(min(len(lines), len(old)), 0, -1):
+        if old[-k:] == lines[:k]:
+            return "\n".join(lines[k:])
+    return "\n".join(lines)
+
+
+def build_turn_block(bot: dict, turn_meta: Optional[dict] = None, group_seen: str = "") -> str:
+    """What Javis prepared for THIS turn, for the front of the customer's message, inside the fence of bot_turn_block.
+
+    Everything here differs by turn, chat or sender, so it stays out of the system prompt (see `build_bot_prompt`). It
+    goes to the model only, on every engine; the stored chat, the bot log and the inbox keep the customer's own words.
+    The parts keep the order they had in the prompt: later ones win. `turn_meta`: the channel message of the turn, read
+    only to say whether its sender is the owner (bot_owner_identity); without it the sender is not the owner.
+    `group_seen`: the group context this engine thread already holds from its previous turn (`unseen_group_lines`)."""
+    bot = bot or {}
+
+    def clean(value) -> str:
+        """Text that people outside the system wrote or may have shaped: without a copy of the system's tags."""
+        return bot_owner_identity.strip_forged(value, bot)
+
+    phan: list = []
+    if (bot or {}).get("_kenh_luot") == "zalo_personal":
+        # Zalo labels of THIS chat (0.281.0): who the sender is to the owner, which the bot could not know before (a
+        # mother writing "lấy cho mẹ 2 chai mắm" looked like a customer). Set by the owner, still cleaned like chat data.
+        tags = [clean(chatbot_reply_policy.clean_chat_text(x, 60)).strip()
+                for x in ((bot or {}).get("_zalo_labels") or [])][:10]
+        tags = [x for x in tags if x]
+        if tags:
+            phan.append("\nTAG ZALO CỦA CUỘC CHAT NÀY: chủ đã gắn tag " + ", ".join(f'"{x}"' for x in tags)
+                        + " cho cuộc chat này trong Zalo. Tag là cách chủ phân loại người nhắn (gia đình, bạn bè, "
+                        "đồng nghiệp, khách...): dùng nó để biết bạn đang nói với ai, và cân nhắc có nên nhân danh chủ "
+                        "trả lời hay không.")
+    mine = [r for r in (clean(x).strip() for x in ((bot or {}).get("_chat_rules") or [])) if r]
+    if mine:
+        phan.append(_CHAT_RULES.format(rules="\n".join("- " + r for r in mine)))
+    # Tài liệu đã tra sẵn cho ĐÚNG câu hỏi này, do _make_answer_fn gắn vào. Không có khoá này
+    # nghĩa là prompt đang được dựng ngoài luồng một lượt thật (vd để xem trước), lúc đó không
+    # bịa ra khối tài liệu nào cả.
+    tl = (bot or {}).get("_tai_lieu")
+    tu_mo = str((bot or {}).get("muc_quyen") or "").strip().lower() == "read_docs"
+    # The owner's order for THIS draft (see `manual_answer`): the owner IS the source, so "no document, say you do not
+    # know" must not talk the bot out of what the owner just told it.
+    lenh_chu = clean((bot or {}).get("_lenh_chu")).strip()
+    if isinstance(tl, dict):
+        if tl.get("co"):
+            phan.append(_CO_TAI_LIEU.format(khoi=clean(tl.get("khoi"))))
+        elif bot.get("nguon_tra_loi") == "tai_lieu" and not tu_mo and not lenh_chu:
+            phan.append(_KHONG_TAI_LIEU_CHAT)
+    # Lines a plugin returned from the `chatbot_turn_context` hook for THIS turn (plugin_context). No plugin = no key = no block.
+    nc_plugin = (bot or {}).get("_ngu_canh_plugin")
+    if nc_plugin:
+        phan.append(_NGU_CANH_PLUGIN.format(khoi=clean(nc_plugin)))
     # Lượt Tự đánh giá do _make_answer_fn gắn. Cờ chứ không suy từ meta: prompt được dựng ở đây,
     # nơi không có meta của lượt.
     if (bot or {}).get("_tu_dong"):
@@ -735,20 +775,23 @@ def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
         # bộ phán xử có thể đã cho nói nhờ mục lục dù phần tra sẵn trống, rồi bot lại tự im.
         phan.append(_CAU_NHOM_TU_DONG.replace("tài liệu ở trên", "tài liệu (tra sẵn ở trên hoặc bạn tự mở)")
                     if tu_mo else _CAU_NHOM_TU_DONG)
-    # Ngữ cảnh nhóm của LƯỢT này (0.65.12): các tin ngay trước tin đang hỏi. Nằm trong prompt hệ thống chứ KHÔNG trong tin của người hỏi,
-    # nếu không mỗi lượt lại ghi thêm 30 tin vào lịch sử phiên của Agent và phình dần.
+    # Ngữ cảnh nhóm của LƯỢT này (0.65.12): các tin ngay trước tin đang hỏi. Chỉ đi cùng lượt này, KHÔNG ghi vào lịch sử
+    # phiên của Agent (main.py giữ lịch sử bằng lời người hỏi), nếu không mỗi lượt lại thêm 30 tin và phình dần.
+    # An engine that keeps its own thread does hold every block, so there only the lines it has not seen yet go in.
     nc = (bot or {}).get("_ngu_canh_nhom")
+    if nc and group_seen:
+        nc = unseen_group_lines(nc, group_seen)
     if nc:
-        phan.append(_NGU_CANH_NHOM.format(khoi=nc))
+        phan.append(_NGU_CANH_NHOM.format(khoi=clean(nc)))
     # Customer profile of THIS private chat (2026-11-12), attached by the turn like the group context above.
     hs = (bot or {}).get("_customer_profile")
     if hs:
-        phan.append(_CUSTOMER_PROFILE.format(khoi=hs))
+        phan.append(_CUSTOMER_PROFILE.format(khoi=clean(hs)))
     # What the customer's profile picture suggests about how to address them (2026-11-30, customer_avatar.py).
     if (bot or {}).get("_avatar_hint"):
-        phan.append(customer_avatar.prompt_block(str(bot["_avatar_hint"])))
+        phan.append(customer_avatar.prompt_block(clean(bot["_avatar_hint"])))
     if (bot or {}).get("_ad_context"):
-        phan.append(str(bot["_ad_context"]))
+        phan.append(clean(bot["_ad_context"]))
     # Per-chat exception (0.172.0). LAST on purpose: the personal Zalo paragraph above says to stay silent on family
     # matters, and this chat is often exactly that (the owner's mother, or a family group since 2026-12-05). Without
     # this line the model refuses or stays silent on work the owner allowed for this one chat. Only for a RAISED chat:
@@ -756,7 +799,7 @@ def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
     # reaches the prompt as `muc_quyen`).
     nl = (bot or {}).get("_ngoai_le")
     if isinstance(nl, dict) and chatbot_store.ngoai_le_nang(bot):
-        ai = f' ("{nl.get("ten")}")' if nl.get("ten") else ""
+        ai = f' ("{clean(nl.get("ten"))}")' if nl.get("ten") else ""
         level = chatbot_store.MUC_NHAN_EN.get(nl.get("muc_quyen"), nl.get("muc_quyen"))
         if chatbot_store.exception_kind(nl) == "group":
             phan.append(f"\nTHIS CHAT'S PERMISSION: the owner picked this group{ai} for you and gave it the level "
@@ -769,12 +812,13 @@ def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
                         "not a stranger: do not stay silent only because a matter is private or family; follow the "
                         "owner's instructions for this person.")
     # Issue #2485: who the owner is comes from code (the bot's owner list and the turn's sender id), never from memory,
-    # history or a claim in the chat. Near the end so it sits after the role and any preloaded memory.
-    phan.append(bot_owner_identity.prompt_line(bot, turn_meta))
+    # history or a claim in the chat. At full access the line above the message says it (`turn_label`).
+    if not _is_full(bot):
+        phan.append(bot_owner_identity.prompt_line(bot, turn_meta))
     # LAST of all, so nothing after it softens it: the owner typed this order in the inbox for this one reply.
     if lenh_chu:
         phan.append(_LENH_CHU.format(lenh=lenh_chu.replace('"', "'")))
-    return "\n".join(phan)
+    return bot_turn_block.wrap(bot_owner_identity.turn_code(bot), "\n".join(phan))
 
 
 # ============================================================
@@ -784,6 +828,11 @@ _KEM_ANH = "(tin này kèm một ảnh mà bạn không xem được, chỉ có 
 # 0.141.0: the photo of the turn is the one this message QUOTES, not one the customer just sent.
 _QUOTE_ANH = "(tin này trả lời một ảnh gửi trước đó trong cuộc chat; ảnh đó được gửi kèm để bạn xem) "
 _QUOTE_ANH_MU = "(tin này trả lời một ảnh gửi trước đó trong cuộc chat, nhưng bạn không xem được ảnh đó) "
+
+
+def photo_unseen(text) -> str:
+    """`text` with the label of a photo the model cannot see, right in front of the customer's own words."""
+    return bot_turn_block.before_words(text, _KEM_ANH)
 
 
 def gan_nhan_anh(text_engine: str, meta: dict) -> str:
@@ -3998,7 +4047,7 @@ def manual_meta(conv: dict, last: dict) -> dict:
 # only asked to write "theo đúng ý sau", sat BEFORE the customer's words, and lost to two other voices: the bot's own
 # earlier "I am checking" in the chat history, and "say you have no information" when no document matched. The owner
 # pressing the button is the owner answering through the bot, so the order is stated as the owner's newest word, above
-# the documents and the chat history, both in the system prompt (`_LENH_CHU`) and right after the customer's message
+# the documents and the chat history, both in the turn's block (`_LENH_CHU`) and right after the customer's message
 # (`_INSTRUCTION_NOTE`), the last thing the model reads.
 #
 # One principle, no list of banned phrases (owner 2026-11-19: a fixed ban "không linh hoạt, không mở rộng được về
@@ -4159,7 +4208,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
             anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media(), avatar_hint(cfg, meta))
         cfg["_tai_lieu"] = tl
         if lenh:
-            # In the system prompt (strongest place) AND after the customer's words (the last thing read).
+            # At the end of the turn's block AND after the customer's words (the last thing read).
             cfg["_lenh_chu"] = lenh
             note = _INSTRUCTION_NOTE.format(lenh=lenh.replace('"', "'"))
             text_engine = (text_engine + "\n\n" + note) if (chu_khach or follow_up) else note

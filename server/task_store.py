@@ -186,6 +186,15 @@ def _loads(value: Any, fallback: Any) -> Any:
         return fallback
 
 
+class SupersedeError(ValueError):
+    """A job named in `supersedes` cannot be replaced. `ids` are the ones refused. The message never says why one was
+    refused: that would tell an account about a job that is not its own."""
+
+    def __init__(self, ids):
+        self.ids = [str(i) for i in ids]
+        super().__init__("not a blocked job of this account in this brain: " + ", ".join(self.ids))
+
+
 class TaskStore:
     """Small transactional task database.
 
@@ -491,8 +500,14 @@ class TaskStore:
         dedupe_title: bool = True,
         metadata: Optional[dict] = None,
         user_id: Optional[str] = None,
+        supersedes: Optional[Iterable[str]] = None,
     ) -> str:
-        """`user_id` is the account the job belongs to; left out, it is whoever is acting now (identity.py)."""
+        """`user_id` is the account the job belongs to; left out, it is whoever is acting now (identity.py).
+
+        `supersedes` (issue #2676): blocked jobs this new one replaces. They are archived in the same transaction that
+        creates it, so an old card does not keep asking for the owner. Only blocked jobs of the same brain AND the same
+        account can be named; any other id raises SupersedeError and nothing is created. When an unfinished job with
+        this title (or key) already exists, that one is returned as always and nothing is archived."""
         root = str(brain_root)
         self.ensure_board(root)
         title = (title or intent or "Task")[:160]
@@ -504,6 +519,7 @@ class TaskStore:
         if languages:
             metadata = {**(metadata or {}), "languages": languages}
         ts = now()
+        replaced = list(dict.fromkeys(str(i).strip() for i in (supersedes or []) if str(i).strip()))
         with self._lock:
             self._tx()
             try:
@@ -516,17 +532,24 @@ class TaskStore:
                     if row:
                         self._db.commit()
                         return str(row["id"])
+                refused = [i for i in replaced if self._db.execute(
+                    "SELECT 1 FROM tasks WHERE id=? AND brain_root=? AND user_id=? AND lane<>'team' AND "
+                    "status='blocked'", (i, root, owner_of)).fetchone() is None]
+                if refused:
+                    raise SupersedeError(refused)
                 if normalized and dedupe_title:
+                    # A job being replaced is not a duplicate of its own replacement, even under the same title.
+                    skip = f" AND id NOT IN ({','.join('?' for _ in replaced)})" if replaced else ""
                     row = self._db.execute(
                         # The index is named: with `idx_tasks_board_created` in the store the planner walked every job
                         # of the brain in age order looking for the title, instead of the few unfinished ones.
                         f"""SELECT id FROM tasks INDEXED BY idx_tasks_board_status
                             WHERE brain_root=? AND normalized_title=? AND lane<>'team' AND user_id=?
-                              AND status IN ({','.join('?' for _ in ACTIVE_STATUS)})
+                              AND status IN ({','.join('?' for _ in ACTIVE_STATUS)}){skip}
                             ORDER BY created_at LIMIT 1""",
                         # Only the same account's job is the same job: merged across accounts, a new job of the owner
                         # would vanish into a held job of a locked account.
-                        (root, normalized, owner_of, *sorted(ACTIVE_STATUS)),
+                        (root, normalized, owner_of, *sorted(ACTIVE_STATUS), *replaced),
                     ).fetchone()
                     if row:
                         self._db.commit()
@@ -557,11 +580,29 @@ class TaskStore:
                         (tid, dep),
                     )
                 self._event(tid, "created", f"created by {created_by or 'user'}")
+                for old in replaced:
+                    self._supersede(old, tid, ts)
                 self._db.commit()
                 return tid
             except Exception:
                 self._db.rollback()
                 raise
+
+    def _supersede(self, old: str, new: str, ts: float) -> None:
+        """Archive the blocked job `old` that `new` replaces, inside the caller's transaction. Jobs waiting for `old`
+        wait for `new` instead: an archived parent counts as finished, so they would start before the work is done. A
+        job `new` itself waits for is left alone, or the two would wait for each other for ever."""
+        self._db.execute(
+            """UPDATE tasks SET status='archived', block_kind='', block_reason='', claimed_by='', claim_expires_at=0,
+               not_before=0, current_run_id='', updated_at=? WHERE id=?""", (ts, old))
+        self._event(old, "superseded", f"blocked -> archived: replaced by {new}")
+        self._db.execute(
+            """WITH RECURSIVE needed(id) AS (
+                   SELECT ? UNION SELECT d.depends_on_id FROM task_dependencies d JOIN needed n ON d.task_id=n.id)
+               INSERT OR IGNORE INTO task_dependencies(task_id, depends_on_id)
+               SELECT d.task_id, ? FROM task_dependencies d JOIN tasks t ON t.id=d.task_id
+               WHERE d.depends_on_id=? AND t.status='todo' AND d.task_id NOT IN (SELECT id FROM needed)""",
+            (new, new, old))
 
     def _task_from_row(self, row: sqlite3.Row, deps: Optional[list] = None) -> dict:
         task = dict(row)

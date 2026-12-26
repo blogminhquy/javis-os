@@ -87,8 +87,8 @@
     // Kết nối TỰ THÊM không có ô key khai trong catalog để "thay key", nên kết nối lại chính là
     // mở lại form của nó ở chế độ Sửa (đổi URL, header, lệnh, env).
     if ((c.connector_id || "custom") === "custom" && c.auth !== "oauth") { closeConnModal(); return openMcpForm(el, c); }
-    // Zalo: no key to change; a new QR scan renews this connection in place (zalo_login).
-    if (con && con.auth_type === "qr" && !con.qr_login) { closeConnModal(); return openQrFlow(el, con, false, c); }
+    // QR sign-in (Zalo, a Store pack): no key to change; a new scan renews this connection in place (zalo_login, qr_login).
+    if (con && con.auth_type === "qr") { closeConnModal(); return openQrFlow(el, con, false, c); }
     if (ctx && con && con.auth_type === "oauth" && hasClientFields(con)) return openOauthReKey(el, c, con, ctx);
     if ((c.auth || "") === "oauth" || (con && con.auth_type === "oauth")) {
       postJson("/connect/oauth/start", { id: c.id }).then(webSignIn).then(r => {
@@ -389,11 +389,10 @@
   // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,
   // e.g. the WhatsApp Store pack) goes through /connect/qr/*: its `warnings` sit behind (i) next to the short risk
   // line, and the QR button stays off until the owner ticks that they read them.
-  // `again`: a saved Zalo connection whose session the scan renews (Reconnect).
+  // `again`: a saved connection whose session the scan renews (Reconnect).
   function openQrFlow(el, con, isFirst, again) {
     const generic = !!con.qr_login;
     const base = generic ? "/connect/qr" : "/connect/zalo";
-    if (generic) again = null;
     const warns = generic && Array.isArray(con.warnings) ? con.warnings.filter(Boolean) : [];
     const warnList = warns.length ? '<ol class="conn-warn-list">' + warns.map(w => "<li>" + esc(w) + "</li>").join("") + "</ol>" : "";
     const warnInfo = warnList && window.JavisInfo ? window.JavisInfo.pair(warnList, window.t("cs.cn_qr_warnings")) : warnList;
@@ -422,8 +421,8 @@
       const err = m.querySelector("#qErr");
       err.textContent = "";
       const label = again ? "" : m.querySelector("#qLabel").value.trim();
-      const r = await postJson(base + "/start", generic ? { connector_id: con.id, label }
-        : (again ? { conn_id: again.id } : { label }));
+      const r = await postJson(base + "/start", Object.assign(generic ? { connector_id: con.id } : {},
+        again ? { conn_id: again.id } : { label }));
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
       K.qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
       m.querySelector("#qGo").style.display = "none";
@@ -441,6 +440,8 @@
           clearInterval(K.connPoll); K.connPoll = null; K.qrCancel = null;
           zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t(st.renewed ? "cs.cn_renewed" : "cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
             + (isFirst && !st.renewed ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
+          // The old "signed out" state is gone with the old session: check the renewed connection now, not in 10 minutes.
+          if (st.renewed) postJson("/connect/health/check", { id: st.conn_id }).catch(() => {});
           setTimeout(() => {
             closeConnModal(); renderConnect(el);
             // 0.73.0: the extra tools of this service (Zalo: send images, tag people, read group images)

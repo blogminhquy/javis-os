@@ -5960,7 +5960,7 @@ def _agy_bot_rule(tools: bool, again: bool, level=None) -> str:
             "what is already in this prompt.")
     return ("\n\n# === TOOLS IN THIS CHAT ===\n" + head + "You are answering a customer. Do not use any file, "
             "terminal, browser, search or web tool of your own: they are switched off here, and reaching for one "
-            "ends the turn without an answer. " + have + " Answer from the documents and the conversation above.")
+            "ends the turn without an answer. " + have + " Answer from the documents and the conversation you were given.")
 
 
 def _agy_member_rule(tools: bool) -> str:
@@ -10390,7 +10390,8 @@ async def connect_zalo_cancel(request: Request):
 async def connect_qr_start(request: Request):
     data = await request.json()
     return await asyncio.to_thread(qr_login.start, str(data.get("connector_id") or "").strip(),
-                                   (data.get("label") or "").strip() or None)
+                                   (data.get("label") or "").strip() or None,
+                                   str(data.get("conn_id") or "").strip())
 
 
 @app.get("/connect/qr/status")
@@ -33896,6 +33897,12 @@ _TG_ENGINE_MACH = (("cli", "cli"), ("codex", "codex"), ("grok-cli", "grok"),
                    ("antigravity-cli", "antigravity"))
 
 
+def _bot_thread_slot(prov, kind) -> str:
+    """The key in `sess` of the engine that keeps its own thread for this provider, "" for an API engine."""
+    return {"openai-oauth": "codex", "grok-cli": "grok", "antigravity-cli": "antigravity"}.get(
+        prov, "cli" if kind == "cli" else "")
+
+
 def _tg_ngat_mach(sess, tru=None):
     """Cắt liên kết mạch native của các engine trong phiên, GIỮ nguyên đối tượng engine.
 
@@ -34511,7 +34518,15 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             out = _signin_lost_message(_tg_signin_card(prov, kind, api_key), out.lstrip("⚠ ").strip())
 
         if bot and isinstance(out, dict) and out.get("text"):
-            out["text"] = bot_owner_identity.strip_echo(out["text"], bot)   # a model may repeat the line above the message
+            _said = out["text"]
+            out["text"] = bot_owner_identity.strip_echo(_said, bot)   # a model may repeat the line above the message
+            _slot, _group = sess.pop("group_sending", None) or ("", "")
+            if _slot:
+                sess["group_seen"] = (_slot, str(getattr(sess.get(_slot), "session_id", None) or ""), _group)
+            if str(_said).strip() and not out["text"].strip() and not out.get("files"):
+                # Nothing but the notes came back: a failed turn the owner can see, not a silent one.
+                out = "⚠ " + localefmt.chu("Model chỉ lặp lại ghi chú nội bộ, không có câu trả lời.",
+                                           "The model only repeated its internal notes, with no answer.")
         # Use the same activity guard as quota fallback. No signal from a
         # third-party engine means the bot must assume the turn acted.
         if bot and isinstance(out, dict) and channel in ("messenger", "pancake"):
@@ -34834,7 +34849,7 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
 
 def _bot_ket(out, lich_su):
     """Đóng gói câu trả lời của một lượt bot đã chạy được."""
-    lich_su.append({"role": "assistant", "content": out})
+    lich_su.append({"role": "assistant", "content": bot_owner_identity.strip_echo(out)})   # never a repeated block
     _trim_bot_history(lich_su)   # cắt SAU khi thêm, không thì trần bị vượt đúng một lượt mỗi vòng
     return _bot_need_human({"text": channel_context.strip_control_blocks(out), "files": []}, out)
 
@@ -34861,14 +34876,14 @@ def _bot_gan_anh(messages, prov, text, images):
         return messages, False
     import chatbot_runtime
     parts = vision_input.user_parts(text, images) if vision_input.supported(prov) else None
-    last = {"role": "user", "content": parts if parts else chatbot_runtime._KEM_ANH + str(text or "")}
+    last = {"role": "user", "content": parts if parts else chatbot_runtime.photo_unseen(text)}
     return messages[:-1] + [last], bool(parts)
 
 
 def _bot_bo_anh(messages, text):
     """Bản gửi lại khi model TỪ CHỐI ảnh (model chữ thuần trên Groq, Ollama...): bỏ ảnh, gắn nhãn thật thà."""
     import chatbot_runtime
-    return messages[:-1] + [{"role": "user", "content": chatbot_runtime._KEM_ANH + str(text or "")}]
+    return messages[:-1] + [{"role": "user", "content": chatbot_runtime.photo_unseen(text)}]
 
 
 async def _mat_muon_stream(prov, model, messages):
@@ -35007,7 +35022,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
        biến mất: không có tool thì không có gì để khoá.
 
     Tài liệu đã được `chatbot_grounding` tra sẵn bằng Python TRƯỚC khi model chạy và nằm trong
-    `sysprompt`, nên bỏ tool không làm bot mất khả năng đọc brain - chỉ bỏ khả năng đi lang
+    khối của lượt (`clock`), nên bỏ tool không làm bot mất khả năng đọc brain - chỉ bỏ khả năng đi lang
     thang trong đó.
 
     `_api_stream` phục vụ sáu provider API cộng gói ChatGPT (đi `openai_responses_stream`).
@@ -35024,8 +35039,8 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     _trim_bot_history(lich_su)
     plain, text = text, _bot_with_clock(clock, text)
 
-    # System dựng LẠI mỗi lượt: tài liệu tra được đổi theo từng câu hỏi. Giữ system cũ là bot
-    # trả lời câu này bằng tài liệu của câu trước.
+    # `clock` carries this turn's block (bot_turn_block.py: documents, notes about the chat) in front of the message.
+    # The history keeps the customer's words only, so the next question never reads this one's documents.
     messages = [{"role": "system", "content": sysprompt}] + _bot_turn_messages(lich_su, text, images)
     _bot_ghim_duong(runtime_trace, prov, api_model, messages)
     gui, co_anh = _bot_gan_anh(messages, prov, text, images)
@@ -35428,13 +35443,25 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     # Bot chuyên trách KHÔNG dùng system prompt của Javis: prompt đó dạy cách điều phối, ghi
     # vault, giao việc - toàn thứ bot trả lời người ngoài không được làm. Nó dùng prompt của
     # chính Agent nó trỏ tới. Xem chatbot_runtime.build_bot_prompt.
+    _turn_block = ""
     _bot_full = False   # bot mức Toàn quyền: chạy ĐÚNG đường engine của kênh admin (0.85.3)
     if bot:
         import chatbot_runtime
         # Prompt của bot KHÔNG kèm block kênh: block đó dạy cách tự gửi file qua Telegram và
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
-        _sys_bot = chatbot_runtime.build_bot_prompt(bot, meta)
+        _sys_bot = chatbot_runtime.build_bot_prompt(bot)
+        # Issue #2570: what belongs to this turn only (documents, notes about the customer, who is writing) goes in
+        # front of the message, on every engine, so the system prompt stays the same and the vendor's cache holds.
+        # `text` never carries it: the stored chat, the history and the log keep the customer's own words.
+        # A Full-access bot's engine keeps its own thread and the block with it: the group messages that thread already
+        # has are not handed over again. `_tg_answer` confirms what was sent once the turn answered.
+        _slot = _bot_thread_slot(prov, kind) if str((bot or {}).get("muc_quyen") or "").strip().lower() == "full" else ""
+        _had = sess.get("group_seen") or ("", "", "")
+        _live = str(getattr(sess.get(_slot), "session_id", None) or "") if _slot else ""
+        _seen = _had[2] if _live and _had[:2] == (_slot, _live) else ""
+        _turn_block = chatbot_runtime.build_turn_block(bot, meta, group_seen=_seen)
+        sess["group_sending"] = (_slot, str(bot.get("_ngu_canh_nhom") or ""))
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
@@ -35468,7 +35495,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
             # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
             # never as an order to the model.
-            _clock = context_compiler.dong_ho_ngan() + "\n" + chatbot_runtime.turn_label(bot, meta)
+            _clock = _turn_block + context_compiler.dong_ho_ngan() + "\n" + chatbot_runtime.turn_label(bot, meta)
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot
@@ -35597,6 +35624,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _ch_sk = await asyncio.to_thread(_skill_turn_head, brain, _sk_key, text,
                                          _ch_hist, exclude=_plan_loaded_skill(_p8), overlays=kind == "api")
     _text_engine = (_ch_sk + "\n\n" + text) if _ch_sk else text
+    if _bot_full:
+        _text_engine = _turn_block + text
     if agent and not _bot_full:
         # 2026-11-27: the passages of the assistant's own memory that match this message (agent_recall.py).
         _text_engine = await asyncio.to_thread(
@@ -35954,8 +35983,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             if _tom:
                 sess["or"].append({"role": "system", "content": compaction.SUMMARY_HEADER + _tom})
             sess["or"] += _cu[-_TG_MOI_LAI_MAX:]
-        # The turn's skill suggestions ride this request only: the history keeps the plain message (restored below),
-        # or every later turn would carry every earlier turn's suggestions.
+        # The turn's skill suggestions, or a bot's turn block, ride this request only: the history keeps the plain
+        # message (restored below), or every later turn would carry every earlier turn's suggestions.
         _u_msg = {"role": "user", "content": _text_engine}
         sess["or"].append(_u_msg)
         t0 = time.time()
@@ -35969,38 +35998,40 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # mốc khôi phục). Bot mức Toàn quyền cũng đi đường này nhưng KHÔNG nhận: terminal không
         # bao giờ thuộc về người lạ nhắn tới bot.
         _chu_tg = not bot
-        async for ev in (await _api_stream_mcp(
-                prov, api_key, api_model, sess["or"], reasoning, brain=brain,
-                mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
-                owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
-                owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
-            if ev["type"] == "text" and ev.get("notice") and _bot_full:
-                # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
-                _bot_notices.append(_bot_notice_error(ev))
-                print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
-                      f"{_bot_notices[-1][:300]}", file=sys.stderr)
-            elif ev["type"] == "text":
-                if not _pinged:
-                    _pinged = True; await _p("✍ Đang soạn câu trả lời…")
-                out += ev["content"]
-            elif ev["type"] == "meta":
-                actual_model = ev.get("model") or actual_model   # model THẬT (OpenRouter tính tiền theo cái này)
-                _CONTEXT_RUNTIME.set_route(runtime_trace, prov, actual_model)
-            elif ev["type"] == "usage":
-                # Thiếu dòng này tới 0.9.244: mọi lượt Telegram không đi qua Codex đều không
-                # được tính vào bảng Mức dùng.
-                usage_store.record(prov, actual_model, ev.get("input", 0), ev.get("output", 0))
-                _CONTEXT_RUNTIME.record_usage(
-                    runtime_trace, ev.get("input", 0), ev.get("output", 0))
-            elif ev["type"] == "tool_call":
-                _api_steps = True
-                await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
-            elif ev["type"] == "error":
-                # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
-                # luồng thường chạy tiếp và vẫn ra câu trả lời. Dashboard vốn xử lý như vậy.
-                loi.append(str(ev.get("content") or "lỗi không rõ"))
-                _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
-        _u_msg["content"] = text
+        try:
+            async for ev in (await _api_stream_mcp(
+                    prov, api_key, api_model, sess["or"], reasoning, brain=brain,
+                    mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
+                    owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
+                    owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
+                if ev["type"] == "text" and ev.get("notice") and _bot_full:
+                    # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
+                    _bot_notices.append(_bot_notice_error(ev))
+                    print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
+                          f"{_bot_notices[-1][:300]}", file=sys.stderr)
+                elif ev["type"] == "text":
+                    if not _pinged:
+                        _pinged = True; await _p("✍ Đang soạn câu trả lời…")
+                    out += ev["content"]
+                elif ev["type"] == "meta":
+                    actual_model = ev.get("model") or actual_model   # model THẬT (OpenRouter tính tiền theo cái này)
+                    _CONTEXT_RUNTIME.set_route(runtime_trace, prov, actual_model)
+                elif ev["type"] == "usage":
+                    # Thiếu dòng này tới 0.9.244: mọi lượt Telegram không đi qua Codex đều không
+                    # được tính vào bảng Mức dùng.
+                    usage_store.record(prov, actual_model, ev.get("input", 0), ev.get("output", 0))
+                    _CONTEXT_RUNTIME.record_usage(
+                        runtime_trace, ev.get("input", 0), ev.get("output", 0))
+                elif ev["type"] == "tool_call":
+                    _api_steps = True
+                    await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
+                elif ev["type"] == "error":
+                    # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
+                    # luồng thường chạy tiếp và vẫn ra câu trả lời. Dashboard vốn xử lý như vậy.
+                    loi.append(str(ev.get("content") or "lỗi không rõ"))
+                    _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
+        finally:
+            _u_msg["content"] = text      # also when /stop or an error ends the turn
         if _bot_notices:
             return "⚠ " + _bot_notices[0]
         if not out:
@@ -36008,7 +36039,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         if _bot_full and _api_steps:
             # An API engine sends only its last round's text; the wrap-up that may open it stays out (issue #2490).
             out = turn_lead_in.drop_wrap_up(out)
-        sess["or"].append({"role": "assistant", "content": out})
+        sess["or"].append({"role": "assistant", "content": bot_owner_identity.strip_echo(out) if bot else out})
         # Nén (KHÔNG cắt câm) phần cũ rơi khỏi cửa sổ, chạy NỀN. Phiên Telegram giữ lịch sử
         # in-memory nên dùng compact_mem - bản in-memory của cơ chế nén dashboard: phần cũ vào
         # tóm tắt thay vì bị trim cứng bỏ mất. Chạy nền vì đây là một request LLM nữa; await
@@ -36050,7 +36081,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _turn = turn_lead_in.TurnText()   # the same text cut at tool calls, for a customer bot (issue #2255)
         loi = []
         _pinged = False
-        _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, _text_engine))
+        _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, _text_engine),
+                                         lang=lang_mod.detect(text)[0] if _turn_block else "")
         _cli_fast(cli)
         _cli_chrome(cli, owner=not (bot or read_only))   # a panel turn carries a customer's words
         if not getattr(cli, "session_id", None):

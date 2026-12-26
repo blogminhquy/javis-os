@@ -44,7 +44,7 @@ calls = []
 
 
 async def _answer(text, meta=None, progress=None, channel="telegram", bot=None, **kw):
-    calls.append({"text": text, "meta": dict(meta or {}), "prompt": chatbot_runtime.build_bot_prompt(bot), "kw": kw})
+    calls.append({"text": text, "meta": dict(meta or {}), "prompt": chatbot_runtime.build_bot_prompt(bot) + chatbot_runtime.build_turn_block(bot), "kw": kw})
     return {"text": "Dạ em gửi anh lịch tập tuần này ạ.", "files": []}
 
 
@@ -85,7 +85,7 @@ c = calls[-1]
 note = chatbot_runtime._INSTRUCTION_NOTE.format(lenh=ORDER)
 check("follow-up + order: follow-up note first, the order note last",
       c["text"] == chatbot_runtime._FOLLOW_UP_NOTE + "\n\n" + note, c["text"])
-check("follow-up + order: the order is in the system prompt", ORDER in c["prompt"], c["prompt"][-300:])
+check("follow-up + order: the order is in the turn's block", ORDER in c["prompt"].split("[JAVIS_TURN ")[-1], c["prompt"][-300:])
 
 # ---- 3. unchanged paths
 waiting = [owner_1, customer]

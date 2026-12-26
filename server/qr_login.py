@@ -17,6 +17,11 @@ MCP later runs in that same HOME, so the session it saved is the one it reads). 
     {"event": "login", "id": "<account id>", "name": "<display name>"}
     {"event": "error", "message": "..."}
 
+"Reconnect" on a saved connection (issue #2711) runs the same command with that connection as its target. The scan
+fills a fresh HOME as always, and only once it reports the connection's own account does the connection switch to that
+folder; until then, and after any failure, cancel or another account, its old session is not touched. `id` must
+therefore name the ACCOUNT, not the linked device: it has to be the same every time that account signs in.
+
 Anything else on stdout is ignored. A QR given as text is drawn here with segno, so the helper needs no image library.
 """
 from __future__ import annotations
@@ -28,6 +33,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -41,8 +47,21 @@ from config import STATE_DIR
 DEFAULT_TIMEOUT_S = 300   # first run includes the package download, so longer than Zalo's 180
 MIN_TIMEOUT_S, MAX_TIMEOUT_S = 60, 600
 SESSION_TTL_S = 900
-_sessions: dict = {}      # sid -> {state, qr, label, conn_id, error, proc, home, connector_id, ts}
-_lock = threading.Lock()
+RETIRE_WAIT_S = 5         # how long a stopped connector gets to exit before its old session folder is moved away
+_sessions: dict = {}      # sid -> {state, qr, label, target, conn_id, error, proc, home, connector_id, ts}
+# Every change of a sign-in's state goes through this lock, so a cancel or the timeout can never land in the middle of
+# a finish: the session folder would be removed while a connection had just been pointed at it.
+_lock = threading.RLock()
+_OPEN = ("starting", "qr", "scanned")
+
+
+def _advance(sess, **changes) -> bool:
+    """Update a sign-in that is not over yet. False (nothing changed) once it is done, failed or cancelled."""
+    with _lock:
+        if sess.get("state") not in _OPEN:
+            return False
+        sess.update(changes)
+        return True
 
 
 def login_spec(con) -> dict:
@@ -115,16 +134,94 @@ def _same_account(connector_id: str, account_id: str):
     return None
 
 
+def _connection(connector_id: str, conn_id: str):
+    """The saved connection `conn_id` of this connector as `mcp_store.resolved` gives it, or None."""
+    try:
+        return next((c for c in mcp_store.resolved(enabled_only=False)
+                     if c.get("id") == conn_id and c.get("connector_id") == connector_id), None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _retire_home(conn: dict, new_home: str) -> None:
+    """Put the folder of the replaced session into the 30-day trash, once the connector running in it has stopped."""
+    old = str(((conn.get("env") or {}).get("HOME")) or ((conn.get("config") or {}).get("home_dir")) or "")
+    if not old or os.path.realpath(old) == os.path.realpath(new_home):
+        return
+    try:
+        import mcp_client
+        import purge
+        end = time.time() + 600       # a first package download can take minutes
+        while time.time() < end and (mcp_client.pool.dang_ban_theo_key(conn["id"])
+                                     or mcp_client.pool.is_starting_key(conn["id"])):
+            time.sleep(1)       # a call in flight, or a slow first start, still uses the old folder (`restart_after_sign_in`)
+        time.sleep(RETIRE_WAIT_S)
+        purge.trash_home(conn, old)
+    except Exception as e:  # noqa: BLE001 - a leftover folder is no reason to fail a sign-in that worked
+        print(f"[qr_login] old session folder of {conn['id']}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _renew(sess, account: str) -> None:
+    """Finish a "Reconnect": the saved connection keeps its id, name, permissions and everything attached to it, and
+    only its session folder is switched to the one this scan filled.
+
+    A switch instead of a copy, unlike Zalo: the files are the connector's own, so mixing the new session with what is
+    left of the old one could corrupt both. The switch is one write, so the connection has the old session or the new
+    one, never half of each."""
+    conn = _connection(sess["connector_id"], sess["target"])
+    if conn is None:
+        sess.update(state="error", error=localefmt.chu(
+            "Kết nối cần đăng nhập lại không còn nữa (vừa bị xoá?). Mở trang Ứng dụng rồi thử lại.",
+            "The connection to sign in again is gone (just deleted?). Open the Apps page and try again."))
+        return
+    name = str(conn.get("label") or sess["connector_id"])
+    config = dict(conn.get("config") or {})
+    had = str(config.get("account_id") or "")
+    if had and account != had:
+        sess.update(state="error", wrong_account=True, error=localefmt.chu(
+            f"Tài khoản vừa quét không phải tài khoản của kết nối \"{name}\", nên Javis không đổi gì. Quét lại bằng "
+            "đúng tài khoản đó. Muốn nối tài khoản khác thì thêm kết nối mới.",
+            f"The account you scanned is not the account of the connection \"{name}\", so Javis changed nothing. Scan "
+            "again with that account. To connect another account, add a new connection.") if account else localefmt.chu(
+            f"Không xác nhận được tài khoản vừa quét có phải của kết nối \"{name}\" không, nên Javis không đổi gì. "
+            "Bấm thử lại.",
+            f"Javis could not confirm that the account you scanned belongs to the connection \"{name}\", so it changed "
+            "nothing. Press try again."))
+        return
+    config.update(home_dir=sess["home"], account_id=account)
+    if not mcp_store.update_connection(conn["id"], {"config": config}):
+        sess.update(state="error", error=localefmt.chu("Đăng nhập được nhưng không lưu được vào kết nối, bấm thử lại.",
+                                                       "Signed in, but the connection could not be saved, press try "
+                                                       "again."))
+        return
+    sess.update(state="done", label=name[:60], conn_id=conn["id"], renewed=True)
+    try:
+        import connect_health
+        connect_health.restart_after_sign_in(conn["id"])
+    except Exception as e:  # noqa: BLE001
+        print(f"[qr_login] restart {conn['id']}: {type(e).__name__}: {e}", file=sys.stderr)
+    threading.Thread(target=_retire_home, args=(conn, sess["home"]), daemon=True).start()
+
+
 def _finish_ok(sess, obj):
+    with _lock:
+        if sess.get("state") in _OPEN:
+            _finish(sess, obj)
+
+
+def _finish(sess, obj):
     account = str(obj.get("id") or "").strip()[:80]
     dup = _same_account(sess["connector_id"], account)
+    if sess.get("target") and (dup is None or dup.get("id") == sess["target"]):
+        _renew(sess, account)
+        return
     if dup:
         name = str(dup.get("label") or account)
         sess.update(state="error", duplicate=True, error=localefmt.chu(
             f"Tài khoản vừa quét đã kết nối sẵn ở \"{name}\", nên Javis không thêm lần nữa. Nếu kết nối đó đã bị "
-            "đăng xuất (không còn chạy), xoá nó ở trang Ứng dụng rồi quét lại.",
+            "đăng xuất (không còn chạy), bấm Kết nối lại trên thẻ của nó ở trang Ứng dụng.",
             f"The account you scanned is already connected as \"{name}\", so Javis did not add it again. If that "
-            "connection was logged out (it no longer works), delete it on the Apps page and scan again."))
+            "connection was logged out (it no longer works), press Reconnect on its card on the Apps page."))
         return
     label = str(obj.get("name") or account or sess["label"] or sess["connector_id"]).strip()[:60]
     if sess["label"]:
@@ -167,19 +264,18 @@ def _reader(sid):
             if ev == "qr":
                 qr = _qr_of(obj)
                 if qr:
-                    sess.update(state="qr", qr=qr)
+                    _advance(sess, state="qr", qr=qr)
             elif ev == "scanned":
-                sess.update(state="scanned", qr="")
+                _advance(sess, state="scanned", qr="")
             elif ev == "login":
                 _finish_ok(sess, obj)
                 break
             elif ev == "error":
-                sess.update(state="error", error=str(obj.get("message") or "")[:500]
-                            or localefmt.chu("Đăng nhập thất bại", "Sign-in failed"))
+                _advance(sess, state="error", error=str(obj.get("message") or "")[:500]
+                         or localefmt.chu("Đăng nhập thất bại", "Sign-in failed"))
                 break
     except Exception as e:  # noqa: BLE001
-        if sess.get("state") not in ("done", "error"):
-            sess.update(state="error", error=f"{type(e).__name__}: {e}")
+        _advance(sess, state="error", error=f"{type(e).__name__}: {e}")
     finally:
         try:
             rc = proc.wait(timeout=15)
@@ -192,8 +288,8 @@ def _reader(sid):
                 tail = (proc.stderr.read() or "")[-300:].strip()
             except Exception:  # noqa: BLE001
                 pass
-            sess.update(state="error", error=localefmt.chu("Đăng nhập chưa xong", "Sign-in did not complete")
-                        + (f" (exit {rc})" if rc else "") + (f": {tail}" if tail else ""))
+            _advance(sess, state="error", error=localefmt.chu("Đăng nhập chưa xong", "Sign-in did not complete")
+                     + (f" (exit {rc})" if rc else "") + (f": {tail}" if tail else ""))
         if sess.get("state") != "done":
             # A half-linked or duplicate session folder holds credentials nobody would ever use or close.
             shutil.rmtree(sess["home"], ignore_errors=True)
@@ -202,9 +298,8 @@ def _reader(sid):
 def _watchdog(sid, seconds):
     time.sleep(seconds)
     sess = _sessions.get(sid)
-    if sess and sess.get("state") in ("starting", "qr", "scanned"):
-        sess.update(state="error", error=localefmt.chu("Hết giờ đăng nhập, bấm thử lại",
-                                                       "The sign-in timed out, press try again"))
+    if sess and _advance(sess, state="error", error=localefmt.chu("Hết giờ đăng nhập, bấm thử lại",
+                                                                  "The sign-in timed out, press try again")):
         cancel(sid, keep=True)
 
 
@@ -215,9 +310,14 @@ def _sweep():
         _sessions.pop(sid, None)
 
 
-def start(connector_id: str, label: str | None = None) -> dict:
-    """Start one QR sign-in. {ok, sid} or {ok: False, error}."""
+def start(connector_id: str, label: str | None = None, conn_id: str = "") -> dict:
+    """Start one QR sign-in. {ok, sid} or {ok: False, error}.
+
+    `conn_id`: the saved connection of this connector to sign in again ("Reconnect" on its card) instead of adding one."""
     _sweep()
+    conn_id = (conn_id or "").strip()
+    if conn_id and _connection(connector_id, conn_id) is None:
+        return {"ok": False, "error": localefmt.chu("Không tìm thấy kết nối này", "This connection was not found")}
     con = mcp_catalog.get(connector_id)
     spec = login_spec(con)
     if not con or not spec:
@@ -249,7 +349,10 @@ def start(connector_id: str, label: str | None = None) -> dict:
             "Cần cài Node.js 20+ (lệnh npx) trên máy chạy Javis, tải tại nodejs.org",
             "Node.js 20+ (the npx command) must be installed on the machine running Javis, from nodejs.org")}
     sid = uuid.uuid4().hex[:10]
-    home = str(STATE_DIR / "connector-home" / f"{connector_id}-{mcp_store._slugify(label or connector_id)}-{sid[:6]}")
+    # A reconnect names the folder after the connection id. `config.home_dir` points at it, and `purge` sweeps other
+    # folders by connector and slug, so a slug here could match a sibling's.
+    slug = conn_id or mcp_store._slugify(label or connector_id)
+    home = str(STATE_DIR / "connector-home" / f"{connector_id}-{slug}-{sid[:6]}")
     os.makedirs(home, exist_ok=True)
     env = dict(os.environ)
     env["HOME"] = home
@@ -267,8 +370,8 @@ def start(connector_id: str, label: str | None = None) -> dict:
         return {"ok": False, "error": localefmt.chu(f"Không chạy được lệnh đăng nhập: {e}",
                                                     f"Could not run the sign-in command: {e}")}
     with _lock:
-        _sessions[sid] = {"state": "starting", "qr": "", "label": (label or "").strip(), "conn_id": "", "error": "",
-                          "proc": proc, "home": home, "connector_id": connector_id, "ts": time.time()}
+        _sessions[sid] = {"state": "starting", "qr": "", "label": (label or "").strip(), "target": conn_id,
+                          "conn_id": "", "error": "", "proc": proc, "home": home, "connector_id": connector_id, "ts": time.time()}
     threading.Thread(target=_reader, args=(sid,), daemon=True).start()
     threading.Thread(target=_watchdog, args=(sid, timeout_s), daemon=True).start()
     return {"ok": True, "sid": sid}
@@ -280,13 +383,16 @@ def status(sid: str) -> dict:
         return {"state": "error", "error": localefmt.chu("Phiên đăng nhập không còn (hết hạn?)",
                                                        "The sign-in session is gone (expired?)")}
     return {"state": sess["state"], "qr": sess.get("qr", ""), "label": sess.get("label", ""),
-            "conn_id": sess.get("conn_id", ""), "error": sess.get("error", "")}
+            "conn_id": sess.get("conn_id", ""), "error": sess.get("error", ""),
+            "renewed": bool(sess.get("renewed"))}
 
 
 def cancel(sid: str, keep: bool = False) -> dict:
     sess = _sessions.get(sid)
     if not sess:
         return {"ok": True}
+    if not keep:
+        _advance(sess, state="error", error=localefmt.chu("Đã huỷ", "Cancelled"))
     try:
         if sess["proc"].poll() is None:
             # The whole tree: on Windows npx runs under `cmd.exe /c`, and the node grandchild would keep the session
@@ -295,7 +401,4 @@ def cancel(sid: str, keep: bool = False) -> dict:
                 sess["proc"].kill()
     except Exception:  # noqa: BLE001
         pass
-    if not keep and sess.get("state") != "done":
-        sess["state"] = "error"
-        sess["error"] = sess.get("error") or localefmt.chu("Đã huỷ", "Cancelled")
     return {"ok": True}
