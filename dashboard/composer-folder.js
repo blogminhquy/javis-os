@@ -143,7 +143,7 @@
     }
     var n = state.request(id);
     return getJson(pinUrl(id), { method: "POST", body: pinBody(p) }).then(function (d) {
-      if (!d || d.ok === false) return (d && d.error) || tw("cp.pin_failed");
+      if (!d || d.ok === false || d.detail) return (d && d.error) || tw("cp.pin_failed");
       if (state.accept(n, id)) apply(d);
       return "";
     });
@@ -213,6 +213,7 @@
       function done(msg) {
         if (msg) { err.textContent = msg; return; }
         api.close();
+        if (narrow()) return;
         if (o.focus) o.focus(); else { var i = document.getElementById("chatInput"); if (i) i.focus(); }
       }
       box.addEventListener("click", function (e) {
@@ -235,16 +236,40 @@
         if (b.dataset.pin !== undefined) { var r = list[+b.dataset.pin]; if (r) pinTo(r.path).then(done); }
       });
       input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 180); });
-      input.focus();
+      if (!narrow()) input.focus();
       load();
     };
   }
   var panel = makePanel();
+  function openChatFolder(box, api) {
+    // A bound execution owns the workspace. Show the existing lock or a way to detach first.
+    var execution = window.JavisExecution;
+    if (execution && execution.guard()) { api.close(); return; }
+    if (execution && execution.active()) {
+      box.innerHTML = '<div class="cp-empty">' + esc(tw("execution.folder_pick")) + '</div>' +
+        '<button type="button" class="cp-mi" data-remove-project>' + esc(tw("execution.detach_for_folder")) + '</button>';
+      var remove = box.querySelector("[data-remove-project]");
+      var originalSession = sid(), originalBrain = brain();
+      remove.onclick = async function () {
+        if (sid() !== originalSession || brain() !== originalBrain) { api.close(); return; }
+        remove.disabled = true;
+        var result = await execution.choose("");
+        if (!box.isConnected) return;
+        if (result.ok) panel(box, api);
+        else {
+          remove.disabled = false;
+          box.querySelector(".cp-empty").textContent = result.error || tw("cp.pin_failed");
+        }
+      };
+      return;
+    }
+    panel(box, api);
+  }
 
   function init() {
     if (!window.JavisComposerMenu) return;
     window.JavisComposerMenu.register({ id: "folder", order: 20, icon: icon(), label: "cp.pin_folder",
-      hint: function () { return folder ? chipLabel(folder.name, 18) : ""; }, panel: panel });
+      hint: function () { return folder ? chipLabel(folder.name, 18) : ""; }, panel: openChatFolder });
     window.addEventListener("javis:sessions-changed", refresh);
     window.addEventListener("resize", renderChip);
     window.addEventListener("javis:i18n", renderChip);

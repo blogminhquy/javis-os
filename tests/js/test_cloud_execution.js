@@ -23,7 +23,7 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   const vm = require("node:vm");
   const fs = require("node:fs");
   const note = { replaceChildren(){}, append(...parts) { this.textContent += parts.map(p => p.textContent ?? p).join(""); } };
-  const elements = {executionNote: note, executionProject: {lastChild:{}}};
+  const elements = {executionNote: note};
   const page = {
     JavisSessions: {current: () => "s", brain: () => "brain"}, addEventListener() {}, t: key => key,
   };
@@ -185,7 +185,11 @@ async function places() {
       },
       document: {readyState: "complete", addEventListener(){}, createElement: element, body: element("body"),
         getElementById: id => elements[id] ??= element(id)} };
+    const under = sandbox.document.getElementById("cpUnder");
+    under.prepend = child => under.children.unshift(child);
     vm.runInNewContext(source, sandbox);
+    assert.equal(under.children.some(child => child.id === "executionProject"), false,
+      "The plus menu is the only project picker before a repository is attached");
     await new Promise(resolve => setImmediate(resolve));
     const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
     const dialog = () => elements.executionDialog;

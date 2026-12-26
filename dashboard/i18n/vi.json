@@ -76,6 +76,8 @@
   "execution.command": "Lệnh này chỉ chạy trên máy. Xoá lệnh rồi bấm gửi.",
   "execution.sensitive": "Tin có thể chứa mật khẩu hoặc khoá. Xoá phần đó rồi gửi.",
   "execution.size": "Tin quá dài. Rút ngắn rồi gửi.",
+  "execution.folder_pick": "Chat đang gắn với dự án GitHub. Gỡ dự án khỏi chat để chọn thư mục làm việc.",
+  "execution.detach_for_folder": "Gỡ dự án và chọn thư mục",
   "execution.folder": "Đang ghim một thư mục. Bỏ dự án GitHub để làm với thư mục đó.",
   "execution.ref_changed": "Nhánh vừa có thay đổi mới. Bấm gửi lại.",
   "execution.worktree": "Chưa tạo được thư mục làm việc cho dự án.",

@@ -248,10 +248,9 @@
     note.append(" ", b); note.hidden = false;
   }
   function render() {
-    const button = $("executionProject"), note = $("executionNote");
-    if (!button) return;
+    const note = $("executionNote");
+    if (!note) return;
     const chip = $("ghChip");
-    button.hidden = !enabled || active() || !!chip;
     $("executionPlace")?.remove();
     if (active() && chip) {
       const b = document.createElement("button");
@@ -264,7 +263,6 @@
       chip.querySelector(".cp-pin-x")?.before(b);
       if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
     }
-    button.lastChild.textContent = t("project");
     const code = active() ? reason() : "", why = failure || run;
     note.textContent = code ? say(code) : "";
     note.hidden = !code;
@@ -703,12 +701,6 @@
     }
   }, true);
   async function init() {
-    const project = document.createElement("button");
-    project.type = "button"; project.id = "executionProject"; project.hidden = true;
-    project.setAttribute("aria-haspopup", "menu"); project.onclick = e => { e.stopPropagation(); menu(); };
-    project.innerHTML = (window.ic?.("folder") || "") + "<span></span>";
-    project.lastChild.textContent = t("project");
-    $("cpUnder").prepend(project);
     const note = document.createElement("div");
     note.id = "executionNote"; note.hidden = true; note.setAttribute("role", "status");
     $("hudVoice").prepend(note);
