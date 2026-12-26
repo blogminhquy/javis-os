@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.10] - 2026-12-26
+### Sửa lỗi
+- **Khung chat gọn hơn.** Bấm dấu + rồi chọn Chọn dự án. Khi đã chọn, tên dự án, nhánh và nơi chạy hiện phía trên ô nhập.
+
 ## [0.795.9] - 2026-12-26
 ### Sửa lỗi
 - **Đổi từ Cloud về máy** trước khi gửi vẫn mở đúng kho đã chọn trong dự án có nhiều kho.
