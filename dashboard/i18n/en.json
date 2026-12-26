@@ -76,6 +76,8 @@
   "execution.command": "This command only runs locally. Remove it, then press send.",
   "execution.sensitive": "This message may contain a password or key. Remove it, then send.",
   "execution.size": "This message is too long. Shorten it, then send.",
+  "execution.folder_pick": "This chat is attached to a GitHub project. Detach it to choose a working folder.",
+  "execution.detach_for_folder": "Detach project and choose folder",
   "execution.folder": "A folder is pinned. Remove the GitHub project to work in that folder.",
   "execution.ref_changed": "The branch just changed. Send again.",
   "execution.worktree": "The project’s working folder could not be created.",
