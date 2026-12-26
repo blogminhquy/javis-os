@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.8] - 2026-12-26
+### Fixed
+- **Choosing an assistant model on a phone** opens the keyboard only when you tap the search field. The list and search results show only connected providers.
+
 ## [0.795.7] - 2026-12-25
 ### Fixed
 - **Bots on Antigravity go silent less often over `read_file`.** When the role says to read a file, the bot is told which Javis tool to use. If the model opens a file in its own empty folder, or the description of the bot's own Javis tools, the turn goes on. The bot still cannot read any file beyond its access.
