@@ -1,0 +1,83 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 5 -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 5 -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 5 -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 5 -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 15 --retry 8 --retry-delay 10 --retry-all-errors -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 240
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 15 --retry 8 --retry-delay 10 --retry-all-errors -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 240
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = true ] && [ -n \"$JAVIS_CLOUD_URL\" ] && [ -n \"$JAVIS_CLOUD_KEY\" ] || exit 0; jq -c --arg s \"$CLAUDE_CODE_REMOTE_SESSION_ID\" '{session:$s,event:.hook_event_name,prompt:.prompt_id,agent:.agent_id,tool:.tool_name,said:(.prompt//\"\"|tostring|.[:3000]),input:((.tool_input//{})|if type==\"object\" then {description,command,file_path,notebook_path,path,url,pattern,query,skill}|with_entries(select(.value|type==\"string\")|.value|=.[:300]) else {} end),text:(.last_assistant_message//\"\"|tostring|.[:60000]),error:(.error//\"\"|tostring|.[:200]),detail:(.error_details//\"\"|tostring|.[:300]),kind:.notification_type}' | curl -fsS -m 5 -H \"Authorization: Bearer $JAVIS_CLOUD_KEY\" -H 'Content-Type: application/json' --data-binary @- \"$JAVIS_CLOUD_URL/hooks/claude/event\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
