@@ -180,6 +180,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     provider = pick["provider"]
     stage = run["status"]
 
+    prompt += run.get("upload_text", "")
+
     async def emit(kind, payload, **fields):
         nonlocal stage
         stage = fields.get("status", stage)
@@ -201,7 +203,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         await stop.slot()
         slot = True
 
-    async def speak(binary, flag, env, cwd, text):
+    async def speak(binary, flag, env, cwd, text, images=()):
         """Send one message to the thread and read the turn to its end."""
         parser = codex.Codex(reached)
 
@@ -218,6 +220,11 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                     await emit(kind, payload)
 
         argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
+        for index, (ext, data) in enumerate(images):
+            path = os.path.join(cwd, f"attachment-{index}.{ext}")
+            with open(path, "xb") as image:
+                image.write(data)
+            argv[-1:-1] = ["--image", path]
         stop.check()
         code, _, err = await process(argv, env, cwd, text, feed, stop)
         await feed(b"\n")
@@ -282,7 +289,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         nonlocal error, detail, ended
         # Say the project and the branch until a turn of this thread is known to have started with them.
         first = direct and not await asyncio.to_thread(db.confirmed, run["remote_id"])
-        parser, state, text = await speak(binary, flag, env, cwd, codex.opening(pick, prompt) if first else prompt)
+        parser, state, text = await speak(binary, flag, env, cwd, codex.opening(pick, prompt) if first else prompt,
+                                          run.get("upload_images", ()))
         # Only the provider's own end of the turn proves that no work goes on there. A CLI that died proves nothing.
         ended = parser.failed and not parser.worked
         if stop.asked.is_set() or state == "completed":

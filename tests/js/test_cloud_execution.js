@@ -194,7 +194,7 @@ async function places() {
     const press = async label => { await find(label).onclick(); await tick(); };
     const says = label => all(dialog()).some(n => n?.textContent === vi["execution." + label]);
     const send = async message => { assert.equal(page.JavisExecution.beforeSend(false, false, message), false); await tick(); };
-    return {ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, send, info};
+    return {sandbox, tick, ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, send, info};
   }
   const PLACES = "javis.execution.place";
   const text = key => vi["execution." + key];
@@ -205,6 +205,30 @@ async function places() {
   assert.equal(page.ui.remote(), false);
   assert.equal(page.note.textContent, "");
   assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "local");
+
+  // A Local tap while the Cloud PUT is still awaiting its response must win.
+  page = await open("openai-oauth", store({}));
+  const writes = [];
+  let releaseCloud;
+  page.sandbox.window.JavisSessions.current = () => "saved";
+  page.sandbox.fetch = async (url, opts) => {
+    if (opts.method !== "PUT") return {ok: true, json: async () => url.startsWith("/github/session/")
+      ? {binding: {...fresh, revision: 1}, run: {}} : page.info};
+    const data = JSON.parse(opts.body);
+    writes.push([data.effective_target, data.revision]);
+    if (writes.length === 1) await new Promise(resolve => { releaseCloud = resolve; });
+    return {ok: true, json: async () => ({binding: {...data, revision: data.revision + 1}})};
+  };
+  await page.ui.reconnect();
+  page.ui.dialog();
+  const places = () => page.all(page.dialog()).filter(n => n?.className === "ex-place");
+  places()[1].onclick();
+  await page.tick();
+  places()[0].onclick();
+  releaseCloud();
+  await page.tick();
+  assert.deepEqual(writes, [["cloud", 1], ["local", 2]]);
+  assert.equal(page.ui.beforeSend("", false, "hello").effective_target, "local");
 
   // Cloud picked once stays picked for that kind of model, and Codex sends at once.
   page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
@@ -274,10 +298,14 @@ async function places() {
   page = await open("anthropic-cli", store(claude), {}, setup);
   await page.ui.choose("org/app", "main");
   await page.send("hi");
+  assert.ok(page.all(page.dialog()).indexOf(page.find("linkOnce")) < page.all(page.dialog()).indexOf(page.find("linkFileAdd")));
   for (const [label, value] of [["linkCopyDomain", setup.domain], ["linkCopyVars", setup.variables], ["linkCopyPrompt", setup.prompt]]) {
     await page.press(label);
     assert.equal(page.copied.pop(), value);
   }
+  const beforeRefresh = page.all(page.dialog()).filter(n => n?.tag === "input");
+  beforeRefresh[0].value = "address";
+  beforeRefresh[1].value = "test-key";
   setup.file = "pull"; setup.pull = "https://github.com/org/app/pull/1";
   await page.press("linkFileAdd");
   assert.deepEqual(page.asked.pop(), ["POST", "/github/claude-link/file", {full_name: "org/app"}]);
@@ -285,6 +313,7 @@ async function places() {
   setup.answer = (url, opts) => opts.method === "PUT" ? {ok: false, code: "linkKey"} : null;
   const fields = page.all(page.dialog()).filter(n => n?.tag === "input");
   assert.deepEqual(fields.map(f => f.type), ["url", "password"]);
+  assert.deepEqual(fields.map(f => f.value), ["address", "test-key"]);
   fields[0].value = "address"; fields[1].value = "wrong";
   await page.press("linkSave");
   assert.deepEqual(page.asked.pop(), ["PUT", "/github/claude-link", {full_name: "org/app", address: "address", token: "wrong"}]);
@@ -298,6 +327,12 @@ async function places() {
   // Linked: Send starts it from this chat, like Codex.
   assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "cloud");
   assert.equal(page.opened.length, 0);
+
+  page = await open("anthropic-cli", store(claude), {}, setup);
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.beforeSend("", false, "hello", 1), false);
+  assert.equal(page.find("linkOnce"), undefined);
+  assert.ok(page.note.textContent.startsWith(text("linkUploads")));
 
   // A secret or an attached file never leaves this machine, and each refusal names its own cause.
   page = await open("anthropic-cli", store(claude));
@@ -322,6 +357,7 @@ async function places() {
     _slash: {type: "passthrough"}, ...state});
   assert.equal(refusal({}), "");
   assert.equal(refusal({atts: [{path: "a.txt"}]}), "context");
+  assert.equal(refusal({atts: [{name: "demo.py", path: "/stage/demo.py", url: "/upload/raw?name=demo.py"}]}), "");
   assert.equal(refusal({handsFree: true}), "voice");
   assert.equal(refusal({_slash: {type: "prefix"}}), "command");
   console.log("remembered place, Codex send, missing login and Claude handoff OK");

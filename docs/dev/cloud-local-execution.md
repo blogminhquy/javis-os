@@ -10,7 +10,9 @@ Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi
 | Claude Code đăng nhập Claude.ai, `anthropic-cli` | Nối dự án với Claude một lần, sau đó bấm gửi là chạy. Mỗi chat một phiên, câu trả lời hiện ngay trong chat, gửi tiếp vào cùng phiên. |
 | Các kết nối còn lại | Chỉ chạy trên máy đang cài Javis. Model vẫn có thể gọi API từ xa. |
 
-Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Tin gửi lên cloud chỉ có chữ. Tệp đính kèm, thư mục máy và brain không đi theo. Tin bị giữ lại luôn ghi đúng lý do: có tệp, đang gọi thoại hoặc dùng lệnh chỉ chạy trên máy. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
+Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. Muốn đổi thì mở chat mới từ chính nút đó. Khi dự án có nhiều kho, lựa chọn cụ thể của người dùng chỉ mở kho đã chọn. Thư mục máy và brain không đi theo.
+
+Tệp người dùng đính kèm được đọc từ vùng tạm của chủ máy. Codex Cloud và Claude đã nối nhận nội dung văn bản UTF-8. Codex còn nhận ảnh PNG, JPEG và WebP qua `--image` ở cả lượt đầu và lượt tiếp. Mỗi lượt tối đa 8 tệp, tổng 10 MiB và 32.000 ký tự tính cả lời nhắn và nhãn tệp. Liên kết gửi một lần trên trang Claude chỉ nhận chữ gõ trực tiếp. Ảnh không được quét nội dung. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
 
 ### Codex chạy thế nào
 

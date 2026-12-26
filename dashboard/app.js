@@ -2142,9 +2142,9 @@ function sendMessage(text, opts) {
     renderChips();
   }
   const queuedSid = savedSessionId, payloadBrain = window.JavisSessions?.brain();
-  // Cloud takes plain typed text. Each refusal names its own cause: voiceMode alone is only the saved call engine,
+  // Only uploads staged by this composer can travel with a Cloud message. voiceMode is the saved call engine,
   // so it says nothing about a call being on.
-  const cloudRefusal = atts.length ? "context" : _tuGiong || handsFree ? "voice"
+  const cloudRefusal = atts.some(a => !a.name || !a.url?.startsWith("/upload/raw?name=")) ? "context" : _tuGiong || handsFree ? "voice"
     : _slash.type !== "passthrough" ? "command" : "";
   if (queuedSid && (turns[queuedSid]?.running || window.JavisExecution?.stopping()) && window.JavisExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
         if (ready && savedSessionId === queuedSid && !chatInput.value && !_tinChoLuot &&
@@ -2152,10 +2152,10 @@ function sendMessage(text, opts) {
           _tinChoLuot = text; _tinChoOpts = null;
           guiTinCho();
         } else keepUnsentDraft(queuedSid, payloadBrain, text, [], false);
-      })) return;
+      }, atts.length)) return;
   const skippedRepo = window.JavisExecution?.skipped();
   const execution = window.JavisExecution?.beforeSend(cloudRefusal,
-    savedSessionId && turns[savedSessionId]?.running, msg);
+    savedSessionId && turns[savedSessionId]?.running, msg, atts.length);
   if (execution === false) return;
   const firstMessage = !savedSessionId;
   let modelSaved = true, modelClaim;
@@ -2268,7 +2268,9 @@ function sendMessage(text, opts) {
   const _isPrefix = _slash.type === "prefix";
   const _than = _isPrefix ? _slash.prefix + _slash.message : msg;
   let outMsg = _isSkill ? _slash.message : _than;
-  if (atts.length) {
+  if (execution?.effective_target === "cloud" && atts.length) {
+    outMsg = msg || window.t("execution.readUploads");
+  } else if (atts.length) {
     const lines = atts.map(a => `- ${a.path}`).join("\n");
     const src = (atts.find(a => a.sources) || {}).sources || "", attDir = (atts.find(a => a.attachments) || {}).attachments || "";
     if (_isSkill) {
@@ -2308,7 +2310,10 @@ function sendMessage(text, opts) {
     _pinWait = Promise.resolve(_pinWait).then(async () => {
       if (cancelled || !modelSaved || sid !== savedSessionId) { modelSaved = false; return; }
       payload.execution = await window.JavisExecution.claim(sid, execution);
-      if (execution.effective_target === "cloud") payload.execution_text = msg;
+      if (execution.effective_target === "cloud") {
+        payload.execution_text = outMsg;
+        if (atts.length) payload.execution_uploads = atts.map(a => a.name);
+      }
     }).catch(e => {
       modelSaved = false; sendingTurn.executionRejected = true;
       window.JavisExecution.release(sid, e.message);
