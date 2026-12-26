@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.9] - 2026-12-26
+### Sửa lỗi
+- **Đổi từ Cloud về máy** trước khi gửi vẫn mở đúng kho đã chọn trong dự án có nhiều kho.
+- Gửi mã nguồn và văn bản UTF-8 cho Codex Cloud hoặc Claude đã kết nối. Codex Cloud nhận thêm ảnh PNG, JPEG và WebP.
+- Khi chưa nối Claude, lựa chọn gửi một lần trên trang Claude nằm ngay đầu bảng hướng dẫn.
+
 ## [0.795.8] - 2026-12-26
 ### Sửa lỗi
 - **Chọn model cho trợ lý trên điện thoại** chỉ bật bàn phím khi chạm vào ô tìm kiếm. Danh sách và kết quả tìm kiếm chỉ hiện nhà cung cấp đã kết nối.
