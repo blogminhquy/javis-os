@@ -171,6 +171,10 @@ today = localefmt.now().strftime("%Y-%m-%d")
 yday = (localefmt.now() - timedelta(days=1)).strftime("%Y-%m-%d")
 long_ago = (localefmt.now() - timedelta(days=40)).strftime("%Y-%m-%d")
 t_now = int(time.time())
+# Lines for "today" sit after local midnight: just after 0:00 local time, "now minus 50 minutes" is yesterday,
+# which made this test fail every night between 0:00 and the UTC date change.
+midnight = int(datetime.combine(localefmt.now().date(), datetime.min.time(), tzinfo=localefmt.tz()).timestamp())
+t_today = max(t_now - 3000, midnight + 1)
 
 
 def usage_line(ts, day, user, provider, tin, tout, cost, **extra):
@@ -183,12 +187,12 @@ def usage_line(ts, day, user, provider, tin, tout, cost, **extra):
 lines = [
     usage_line(t_now - 40 * 86400, long_ago, "lan", "openrouter", 999, 999, 9.0),        # outside the window
     usage_line(t_now - 86400, yday, "lan", "openrouter", 1000, 200, 0.01),
-    usage_line(t_now - 3000, today, "lan", "claude", 500, 100, 0.5),                       # a plan: no cost to the owner
-    usage_line(t_now - 2000, today, "lan", "deepseek", 300, 30, None),                     # not in the price table
-    usage_line(t_now - 1500, today, "minh", "openai", 10, 10, 0.002),
-    usage_line(t_now - 1200, today, None, "openai", 77, 77, 0.3),                          # the server's own work
-    usage_line(t_now - 1000, today, "lan", "openrouter", 100, 10, 0.004, event_id="ev1"),
-    usage_line(t_now - 900, today, "lan", "openrouter", 120, 12, 0.005, event_id="ev1"),   # the same request again
+    usage_line(t_today, today, "lan", "claude", 500, 100, 0.5),                       # a plan: no cost to the owner
+    usage_line(t_today + 1000, today, "lan", "deepseek", 300, 30, None),                     # not in the price table
+    usage_line(t_today + 1500, today, "minh", "openai", 10, 10, 0.002),
+    usage_line(t_today + 1800, today, None, "openai", 77, 77, 0.3),                          # the server's own work
+    usage_line(t_today + 2000, today, "lan", "openrouter", 100, 10, 0.004, event_id="ev1"),
+    usage_line(t_today + 2100, today, "lan", "openrouter", 120, 12, 0.005, event_id="ev1"),   # the same request again
 ]
 ev_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 u = account_activity.usage_for(["lan", "minh", "nobody"], days=7)
@@ -206,7 +210,7 @@ check("marked estimated, a plan call counted, an unpriced call counted",
       tday["estimated"] is True and tday["plan_turns"] == 1 and tday["unpriced_turns"] == 1, tday)
 check("the total adds the days and leaves the old line out",
       lan_u["total"]["turns"] == 4 and lan_u["total"]["tokens_in"] == 1000 + 920, lan_u["total"])
-check("last_used is the newest line", lan_u["last_used"] == t_now - 900, lan_u["last_used"])
+check("last_used is the newest line", lan_u["last_used"] == t_today + 2100, lan_u["last_used"])
 check("an account with no use: zeros and no last use",
       u["accounts"]["nobody"]["total"]["turns"] == 0 and u["accounts"]["nobody"]["last_used"] is None)
 check("lines naming nobody are not counted for anyone",
