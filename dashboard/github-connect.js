@@ -932,7 +932,7 @@
     });
     input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 200); });
     // Opened on a question: the eye belongs on that row, and a phone must not raise its keyboard over it.
-    if (!ask) input.focus();
+    if (!ask && !narrow()) input.focus();
     draw();
     load();
   }
@@ -1021,7 +1021,7 @@
       if (!d || d.ok === false) { out.innerHTML = ""; err.textContent = (d && d.error) || tw("gh.err_net"); return; }
       all = d.items || []; def = d.default || "";
       draw();
-      input.focus();
+      if (!narrow()) input.focus();
     });
   }
   // Save the chat's base branch for one repo. An empty chat keeps it with the held repos until the first message.
