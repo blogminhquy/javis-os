@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.10] - 2026-12-26
+### Fixed
+- **A cleaner chat box.** Open the + menu and select Choose project. The project, branch and run location appear above the message box once selected.
+
 ## [0.795.9] - 2026-12-26
 ### Fixed
 - **Switching from Cloud to local** before sending keeps the selected repository in a project with multiple repositories.
