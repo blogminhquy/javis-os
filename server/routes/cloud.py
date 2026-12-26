@@ -154,8 +154,10 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                 if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
                         or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
                     raise cs.Conflict("scope")
-                # The new chat stays where the old one ran unless that is no longer offered for this model.
+                # A new chat can explicitly return to Local without changing the original Cloud session.
                 pref = original.get("target_preference") or policy.default_preference(route[0])
+                if data.get("target_preference") == "local":
+                    pref = "local"
                 data.update(provider=route[0], model_id=route[3] or "", account_ref=policy.account_ref(m, route[0]),
                             target_preference=pref, effective_target=policy.target(route[0], pref))
             pick = make_pick(db, data, m, route, codex_model) if data.get("full_name") else None

@@ -197,17 +197,24 @@
     const k = key(), id = sid();
     editing = true; binding = next; failure = null; remember(); repaint();
     saving = saving.then(async () => {
-      if (key() !== k) return false;
+      if (key() !== k || next !== binding) return false;
       await check();
       if (key() !== k || next !== binding) return false;
       if (id) {
         const result = await save(id, snapshot());
         if (k !== key()) return false;
-        keepRejected(null); binding = result;
+        keepRejected(null);
+        if (next !== binding) {
+          // A second tap during the PUT must save the newer choice against the returned revision.
+          binding.revision = result.revision;
+          return false;
+        }
+        binding = result;
       }
       render(); repaint(); return true;
     }).catch(async e => { if (k === key()) { await refresh(true); show(e.message); } return false; })
-      .finally(() => { if (k === key()) { editing = false; render(); } });
+      .finally(() => { if (k === key() && saving === operation) { editing = false; render(); } });
+    const operation = saving;
     return saving.then(ok => ({ok, error: ok ? "" : t("stale")}));
   }
   function choose(name, ref) {
@@ -398,7 +405,8 @@
     const done = change({...binding, target_preference: value}), open = () => $("executionDialog")?.open;
     if (value === "local") { $("executionDialog")?.close(); return; }
     dialog();  // Show the tick at once. The check below takes a second or two.
-    done.then(() => {
+    done.then(({ok}) => {
+      if (!ok || where() !== value) return;
       if (!open() || !active() || locked()) return;
       if (blocked() || handoff()) dialog();
       else $("executionDialog").close();
@@ -412,7 +420,8 @@
     if (locked()) {
       if (where() === "cloud") resultPanel(d);
       d.append(node("p", t("explain")));
-      if (enabled) row(d, "plus", t("another"), fork, "ex-main");
+      if (enabled && where() === "cloud") row(d, "monitor", t("newLocal"), () => fork(true), "ex-main");
+      if (enabled) row(d, "plus", t("another"), fork, where() === "cloud" ? "ex-row" : "ex-main");
     } else {
       const group = node("div", "", "ex-group");
       group.setAttribute("role", "radiogroup"); group.setAttribute("aria-labelledby", "executionTitle");
@@ -442,10 +451,10 @@
     }
     if (!d.open) d.showModal();
   }
-  async function fork() {
+  async function fork(local = false) {
     const k = key(), id = window.newSid();
     try {
-      await save(id, {brain: brain(), revision: 0, fork_from: sid(),
+      await save(id, {brain: brain(), revision: 0, fork_from: sid(), ...(local ? {target_preference: "local"} : {}),
         full_name: binding.full_name, base_ref: binding.base_ref});
       if (k !== key()) return;
       await sessions().open(id, null, {empty: true});
@@ -456,7 +465,12 @@
   // and an environment that may call Javis. Three of the steps happen on claude.ai, so each has its button to copy.
   async function linkPanel(text = "") {
     const k = key(), repo = binding.full_name, d = shell(t("linkTitle")), body = node("div", "", "ex-steps");
-    d.append(node("p", repo, "ex-repo"), body);
+    d.append(node("p", repo, "ex-repo"));
+    if (text) stepButton(d, "external-link", "linkOnce", () => { d.close(); handOff(text); }, "ex-main");
+    d.append(body);
+    // Keep the two inputs only for the lifetime of this dialog, including a refresh after merging the hook PR.
+    let address, token;
+    d.addEventListener("close", () => { if (token) token.value = ""; }, {once: true});
     const api = "/github/claude-link", gone = () => body.isConnected === false || k !== key();
     const fail = (box, e) => box.replaceChildren(node("p", t(e.message)));
     async function act(box, url, data, method, then) {
@@ -471,9 +485,8 @@
     async function draw(again) {
       let info;
       body.replaceChildren(node("p", t("checking")));
-      const once = () => { if (text) stepButton(body, "external-link", "linkOnce", () => { d.close(); handOff(text); }); };
       try { info = await json(api + params({repo})); } catch (e) {
-        if (!gone()) { fail(body, e); once(); }
+        if (!gone()) fail(body, e);
         return;
       }
       if (gone()) return;
@@ -512,7 +525,8 @@
       copyButton(env, "linkCopyDomain", info.domain);
       copyButton(env, "linkCopyVars", info.variables);
       const last = step("key-round", 4, "linkKeyTitle", "linkKeyText"), said = node("div", "", "ex-why");
-      const address = field(last, "linkUrlLabel", "url"), token = field(last, "linkTokenLabel", "password");
+      address = field(last, "linkUrlLabel", "url", address);
+      token = field(last, "linkTokenLabel", "password", token);
       last.append(said);
       stepButton(last, "plug", "linkSave", b => {
         b.disabled = true;
@@ -522,7 +536,6 @@
           await check();
         }).finally(() => { b.disabled = false; });
       }, "ex-main");
-      once();
     }
     function step(name, number, title, hint) {
       const box = node("section", "", "ex-step"), head = node("h3");
@@ -548,8 +561,8 @@
       setTimeout(() => { b.innerHTML = icon("copy"); b.append(node("span", t(label))); }, 2000);
     });
   }
-  function field(box, label, type) {
-    const wrap = node("label", "", "ex-field"), input = node("input");
+  function field(box, label, type, previous) {
+    const wrap = node("label", "", "ex-field"), input = previous || node("input");
     input.type = type; input.autocomplete = "off"; input.spellcheck = false;
     wrap.append(node("span", t(label)), input);
     box.append(wrap);
@@ -585,8 +598,9 @@
       entry.callback(entry.text, false);
     }
   }
-  function enqueue(text, refusal, callback) {
+  function enqueue(text, refusal, callback, uploads) {
     if (!active() || !binding.locked_at || where() !== "cloud") return false;
+    if (uploads) { show("waitUploads"); return true; }
     if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
     if (!inFlight()) { show("running"); return true; }
     status = "";  // The refusal note belongs to the earlier message.
@@ -604,7 +618,7 @@
     render();
     entry.callback(entry.text, ok);
   }
-  function beforeSend(refusal, running, text) {
+  function beforeSend(refusal, running, text, uploads) {
     if (editing || (loading && enabled && (active() || project()))) return false;
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
@@ -616,7 +630,12 @@
     if (where() === "cloud" && refusal) { show(refusal); return false; }
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
         (where() === "cloud" ? cap.reason : !cap.local))) { render(); if (blocked()) dialog(); return false; }
-    if (!binding.locked_at && where() === "cloud" && handoff()) { linkPanel(text); return false; }
+    if (!binding.locked_at && where() === "cloud" && handoff()) {
+      // A one-off link cannot carry uploads. Never silently drop them or put their contents in a URL.
+      linkPanel(uploads ? "" : text);
+      if (uploads) show("linkUploads");
+      return false;
+    }
     pending = true; render();
     return {...snapshot(), draftKey: draftKey()};
   }
