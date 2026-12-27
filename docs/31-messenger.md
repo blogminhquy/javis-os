@@ -8,7 +8,7 @@ Từ 0.134.0 một Bot chuyên trách trả lời được hộp thư Fanpage Fa
 |---|---|
 | Javis kết nối thế nào | Webhook: Meta gọi vào Javis, **cần tên miền HTTPS** |
 | Nhóm | Không, chỉ chat riêng với Page |
-| File | Ảnh và tài liệu, cả hai chiều |
+| File | Ảnh và tài liệu, cả hai chiều. Bot gửi nhiều ảnh liền nhau thì khách nhận một album |
 | Tin thoại | Chép thành chữ (cần một bộ nghe: gói ChatGPT, key Groq/OpenAI/Gemini hoặc bộ nghe offline) |
 | Trả lời | Chỉ trong 24 giờ kể từ tin cuối của khách |
 | Định dạng | Chữ thường: Messenger không hiện Markdown, Javis tự bỏ ký hiệu |
