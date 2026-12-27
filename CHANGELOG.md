@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.15] - 2026-12-27
+### Sửa lỗi
+- **Thêm kênh dễ nhìn hơn trên điện thoại và máy tính.** Chọn kênh nào thì danh sách gọn lại còn kênh đó, phần điền hiện ngay bên dưới thay vì nằm tận cuối danh sách. Bấm Chọn kênh khác để quay lại.
+- **Thẻ Zalo cá nhân không còn bị bóp chữ thành cột hẹp.** Thẻ này giờ giống các kênh khác, bấm vào thì hiện nút Mở Ứng dụng.
+
 ## [0.795.14] - 2026-12-27
 ### Sửa lỗi
 - **Trợ lý trưởng giao nhiều phần trong một câu không còn bị rơi mất phần nào** khi viết thiếu dấu đóng ở giữa.
