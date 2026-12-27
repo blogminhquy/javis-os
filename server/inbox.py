@@ -50,6 +50,7 @@ _LOCK = threading.RLock()
 # Trần số thư giữ lại. Hòm thư là chỗ LIẾC xem có gì mới, không phải kho lưu trữ - nội dung
 # thật vẫn nằm nguyên trong hội thoại. Giữ vô hạn thì file phình mãi mà không ai đọc tới.
 MAX_ITEMS = 300
+OLD_BODY_CHARS = 300      # of an unread item older than the page asked for (`danh_sach`, all_unread)
 
 # Loại thư. Chia làm hai nhóm ở giao diện: "Của tôi" (answer/report) và "Tin tức" (system).
 #   answer  - Javis trả lời một việc BẠN giao (task Kanban, câu hỏi chạy nền)
@@ -282,13 +283,20 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     return item
 
 
-def danh_sach(limit: int = 50, include_hidden: bool = False, user=None) -> list:
+def danh_sach(limit: int = 50, include_hidden: bool = False, user=None, all_unread: bool = False) -> list:
     """Thư MỚI NHẤT trước. `limit` chặn trên để panel không phải tải cả trăm mẩu. Hidden items (answers shown by a chat's
-    own red dot, 2026-11-19) are left out unless `include_hidden`. `user`: only that account's items (see `_for`)."""
+    own red dot, 2026-11-19) are left out unless `include_hidden`. `user`: only that account's items (see `_for`).
+
+    `all_unread` (2026-12-27, the bell): the unread items older than the newest `limit` come too. The badge counts
+    every unread item, so one that newer read or filtered notices pushed out of the list kept the red dot on, with
+    nothing in the panel to press. At most MAX_ITEMS per account, like the store, with only the start of their text:
+    the panel shows a line of it, and hundreds of full reports would make every opening of the bell heavy."""
     with _LOCK:
         items = [x for x in (_load().get("items") or []) if (include_hidden or not x.get("hidden")) and _for(x, user)]
     items.sort(key=lambda x: float(x.get("ts") or 0), reverse=True)
-    return items[:max(1, int(limit or 50))]
+    n = max(1, int(limit or 50))
+    older = [x for x in items[n:] if not x.get("read")] if all_unread else []
+    return items[:n] + [dict(x, body=str(x.get("body") or "")[:OLD_BODY_CHARS]) for x in older]
 
 
 def so_chua_doc(user=None) -> int:
@@ -310,8 +318,8 @@ def danh_dau_doc(item_id: str, user=None) -> bool:
 
 
 def mark_read_many(ids, user=None) -> int:
-    """Mark these items read (the bell's "Mark these read" for one kind, 2026-11-29). Returns how many changed."""
-    want = {str(i) for i in list(ids or [])[:100] if i}
+    """Mark these items read (the bell: one press, or "Mark these read" for one kind). Returns how many changed."""
+    want = {str(i) for i in list(ids or [])[:MAX_ITEMS] if i}
     if not want:
         return 0
     with _LOCK:

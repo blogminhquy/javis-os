@@ -24056,7 +24056,7 @@ async def javis_core_cite(request: Request, payload: dict = Body(None)):
 @app.get("/inbox")
 def inbox_list(request: Request, limit: int = 50):
     who = _account_of(request)   # each account has its own bell: its items, its unread count, its devices
-    items = inbox.danh_sach(limit, user=who)
+    items = inbox.danh_sach(limit, user=who, all_unread=True)
     for it in items:
         # 0.188.0: opening an item first switches the dashboard to the brain it belongs to.
         if it.get("brain"):
@@ -24077,7 +24077,7 @@ async def inbox_read(request: Request, payload: dict = Body(None)):
         return {"ok": True, "changed": inbox.doc_theo_phien(str(p["session_id"]), who),
                 "unread": inbox.so_chua_doc(who)}
     if isinstance(p.get("ids"), list):
-        # 2026-11-29: "Read all" of one kind in the bell's filter (at most the 40 items the bell holds).
+        # 2026-11-29: one press in the bell, or "Read all" of one kind in its filter.
         return {"ok": True, "changed": inbox.mark_read_many(p["ids"], who), "unread": inbox.so_chua_doc(who)}
     ok = inbox.danh_dau_doc(str(p.get("id") or ""), who)
     return {"ok": ok, "unread": inbox.so_chua_doc(who)}
@@ -27291,6 +27291,9 @@ def _member_inbox_item(user_id, item) -> dict:
     out = {k: item.get(k) for k in _MEMBER_INBOX_KEYS if k in item}
     sid = str(item.get("session_id") or "")
     out["session_id"] = sid if sid and _member_chat_row(user_id, sid) else ""
+    link = str(item.get("channel") or "")
+    if link.startswith(channel_holder.LINK_PREFIX):
+        out["channel"] = link       # the customer chat the notice is about, opened in the member's own inbox
     return out
 
 
@@ -27301,7 +27304,7 @@ def me_inbox(request: Request, limit: int = Query(40)):
     if refusal is not None:
         return refusal
     uid = who.user_id
-    items = inbox.danh_sach(max(1, min(int(limit or 40), 100)), user=uid)
+    items = inbox.danh_sach(max(1, min(int(limit or 40), 100)), user=uid, all_unread=True)
     return {"items": [_member_inbox_item(uid, it) for it in items], "unread": inbox.so_chua_doc(uid)}
 
 
@@ -27321,7 +27324,7 @@ async def me_inbox_read(request: Request):
     elif p.get("session_id"):
         n = await asyncio.to_thread(inbox.doc_theo_phien, str(p["session_id"])[:64], uid)
     elif isinstance(p.get("ids"), list):
-        n = await asyncio.to_thread(inbox.mark_read_many, [str(x)[:40] for x in p["ids"][:100]], uid)
+        n = await asyncio.to_thread(inbox.mark_read_many, [str(x)[:40] for x in p["ids"][:inbox.MAX_ITEMS]], uid)
     else:
         n = int(bool(await asyncio.to_thread(inbox.danh_dau_doc, str(p.get("id") or "")[:40], uid)))
     return {"ok": True, "changed": n, "unread": inbox.so_chua_doc(uid)}

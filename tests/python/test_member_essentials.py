@@ -203,6 +203,12 @@ check("bell items carry no notice-policy fields", "SIG-SECRET" not in json.dumps
 own = {x["id"]: x["session_id"] for x in b["items"]}
 check("a bell item points at its chat only when that chat is the account's own",
       own[a1["id"]] == lan_sids[0] and own[a2["id"]] == "")
+a3 = inbox.add("A customer is waiting", kind="system", user_id="lan", channel="me-inbox:42")
+a4 = inbox.add("Partner", kind="report", user_id="lan", channel="agent:owner-agent")
+links = {x["id"]: x.get("channel") for x in lan.get("/me/inbox").json()["items"]}
+check("a notice about a customer chat brings its link, any other channel stays with the owner",
+      links[a3["id"]] == "me-inbox:42" and links[a4["id"]] is None, links)
+lan.post("/me/inbox/read", json={"ids": [a3["id"], a4["id"]]})
 check("marking another account's item read changes nothing",
       lan.post("/me/inbox/read", json={"id": m1["id"]}).json()["changed"] == 0
       and lan.post("/me/inbox/read", json={"ids": [o1["id"], m1["id"]]}).json()["changed"] == 0

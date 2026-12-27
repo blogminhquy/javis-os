@@ -44,7 +44,7 @@ check("tiêu đề panel có ô đếm chưa đọc", html.indexOf('id="notifica
 check("thư riêng lấy từ /inbox", noti.indexOf('fetch("/inbox?limit=') !== -1);
 check("tin chung vẫn lấy từ /notifications như cũ", noti.indexOf('fetch("/notifications"') !== -1);
 check("chấm đỏ trên chuông đếm CẢ HAI tầng",
-  /var tong = unread\.length \+ state\.thuChuaDoc/.test(noti));
+  /var tong = unread\.length \+ unreadInbox\(\)\.length/.test(noti));
 
 // ---- 2. Bấm thư = quay về hội thoại cũ ----
 check("CANARY: mở thư gọi JavisSessions.open (quay về hội thoại đã hỏi)",
@@ -57,9 +57,9 @@ check("0.191.0: thư không gắn hội thoại thì mở trong Javis Core (ché
 // ---- 3. Đã-đọc nằm ở server ----
 check("đánh dấu đã đọc gọi /inbox/read", noti.indexOf('fetch("/inbox/read"') !== -1);
 check("CANARY: đọc tất cả ở tab thư riêng đi qua API, không chỉ tô lại màu",
-  /docThu\(\{ all: true \}\)/.test(noti));
+  /docThu\(\{ all: true \}, ids\)/.test(noti));
 check("mở một hội thoại thì thư của nó tự đánh dấu đã đọc (chống đếm hai lần)",
-  /docThu\(\{ session_id: sid \}\)/.test(noti)
+  /docThu\(\{ session_id: sid \}, ids\)/.test(noti)
   && /window\.JavisInbox\.docPhien\(id\)/.test(app));
 check("server có đủ ba lối đánh dấu (một mẩu / cả hội thoại / tất cả)",
   main.indexOf("inbox.doc_het(who)") !== -1 && main.indexOf("inbox.doc_theo_phien(") !== -1
@@ -158,7 +158,7 @@ check("moPhien mở ĐÚNG hội thoại được chỉ định, không lấy cu
                           noti.indexOf("  async function guiPhanHoi(item, axis)"));
   const goi = [];
   const ctx = {
-    docThu: () => ({ then: () => {} }), render() {}, closePanel() {},
+    readItems() {}, sameTarget: (x) => [x], render() {}, closePanel() {},
     window: {
       JavisWorkspace: { openCommand: (loai, slug, sid) => goi.push(["ws", loai, slug, sid]) },
       JavisSessions: { open: (sid) => goi.push(["chat", sid]) },
