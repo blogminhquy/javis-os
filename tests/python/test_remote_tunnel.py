@@ -118,6 +118,8 @@ check("rules with an object inside are read", rt.parse_ingress(real_line) == [
     ("*.example.com", "http://localhost:7777"), ("javis.example.com", "http://localhost:7777")], rt.parse_ingress(real_line))
 check("only the hostname that opens all of this Javis is given out: no path rule, no wildcard, no other program",
       rt.open_hosts(rt.ingress_rules(real_line)) == ["javis.example.com"])
+check("... a path that lets everything through counts as none", rt.open_hosts(rt.ingress_rules(
+    cfg_line.replace('\\"service\\":\\"http://localhost:7777', '\\"path\\":\\"^/\\",\\"service\\":\\"http://localhost:7777'))) == ["javis.example.com"])
 _m = rt.TunnelManager()
 _m.mode, _m.state = "token", "running"
 _m._note(real_line)

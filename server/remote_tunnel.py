@@ -248,7 +248,7 @@ def ingress_rules(line: str):
     m = re.search(r'config=("(?:[^"\\]|\\.)*")', line)
     try:
         found = json.loads(json.loads(m.group(1)))["ingress"] if m else []
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         found = []
     if not isinstance(found, list) or not found:
         # Not the JSON we know (another cloudflared, a line cut short): the flat rules that can still be read.
@@ -265,10 +265,10 @@ def parse_ingress(line: str):
 
 
 def open_hosts(rules) -> list:
-    """The hostnames that open the whole of this Javis: the rule leads to this server, for every path, and names one
-    host (a "*.example.com" rule names none)."""
-    return [r["hostname"] for r in rules or [] if service_points_here(r["service"]) and not r["path"]
-            and "*" not in r["hostname"]]
+    """The hostnames that open the whole of this Javis: the rule leads to this server, for every path (a pattern that
+    lets everything through is one), and names one host (a "*.example.com" rule names none)."""
+    return [r["hostname"] for r in rules or [] if service_points_here(r["service"]) and "*" not in r["hostname"]
+            and r["path"] in ("", "/", "^/", "/*", "/.*", "^/.*", ".*", "*")]
 
 
 def service_points_here(service: str) -> bool:

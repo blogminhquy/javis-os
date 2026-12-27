@@ -123,6 +123,11 @@ acheck("a link opened while the one before is being saved keeps its place", asyn
   W.open("#" + NEW);
   await sending;
   assert.equal(W.err().textContent, "", "the refusal was about the other link");
+  W = openPage("#" + TOKEN, [[200, { ok: false, paused: true, error: "x" }]]);
+  sending = W.send("longenough");
+  W.open("#" + NEW);
+  await sending;
+  assert.equal(W.err().textContent, "", "so was the pause");
   W = openPage("#" + TOKEN, [[200, { ok: true, user: "an" }]]);
   sending = W.send("longenough");
   W.open("#" + NEW);

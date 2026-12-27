@@ -211,6 +211,7 @@
             } else root.location.replace("/");
             return;
           }
+          if (sent !== token) return;      // no: the answer is about the link before this one
           if (d && d.paused) {
             // The password is saved but the account is paused (no user management): nothing more to do here.
             if (mode === "invite") cleanAddress(sent);
@@ -220,7 +221,6 @@
             sayText(d.error);
             return;
           }
-          if (sent !== token) return;      // the answer is about the link before this one
           ready((d && d.error) || t(mode === "invite" ? "pw1.err_link" : "pw1.err_net"));
         })
         .catch(function () { if (sent === token) ready(t("pw1.err_net")); });
