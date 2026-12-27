@@ -179,10 +179,11 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
         raise cs.Conflict("stale")
     if not pick["locked_at"] and coding_store.thu_muc_cua_phien(db.sid):
         raise cs.Conflict("folder")
-    # The explicit binding already suppresses automatic seeding. A project can offer several
-    # repositories, but this turn only opens the selected one.
+    # Project repositories are defaults. For an override, require the exact selection
+    # saved for this owner and web session, never a repository supplied by the socket.
     if not pick["locked_at"] and inherited and pick["full_name"].casefold() not in {n.casefold() for n in inherited}:
-        raise cs.Conflict("scope")
+        if not pick.get("binding_id") or db.get() != pick:
+            raise cs.Conflict("scope")
     if pick["effective_target"] == "cloud":
         if any(payload.get(k) for k in ("attachments", "files", "origin_chat", "wf_run")):
             raise cs.Conflict("context")

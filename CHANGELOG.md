@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.797.3] - 2026-12-27
+### Sửa lỗi
+- **Sửa trợ lý xong là có tác dụng ngay:** trước đây khách đang nhắn dở với bot **Toàn quyền** (chạy bằng Claude Code hoặc Antigravity) vẫn được trả lời theo luật cũ cho tới khi khởi động lại Javis. Giờ tin kế tiếp theo ngay luật mới, và bot vẫn nhớ cuộc trò chuyện. Khung chat của bạn với trợ lý cũng vậy.
+- **Báo cho nhiều trợ lý cùng lúc:** "Gửi trực tiếp cho Mai và Lan: mai họp 9 giờ" giờ báo được cả hai. Trước đây người thứ hai luôn bị từ chối.
+- Nói "nhắn trực tiếp Mai", "nói với Mai", hay chỉ gọi "Mai" khi trợ lý tên "Mai - Kế toán" đều được. Nội dung là câu hỏi cũng gửi được: "Nhắn cho Mai: đơn này xong chưa?"
+
+## [0.797.2] - 2026-12-27
+### Sửa lỗi
+- Chat trong dự án gửi được tin đầu tiên khi bạn chọn riêng một kho GitHub ngoài danh sách mặc định của dự án.
+
 ## [0.797.1] - 2026-12-27
 ### Cải thiện
 - Trang Mức dùng có thêm bảng "Đoạn chat ngốn nhất", bấm vào tên là mở đúng đoạn đó. Không có nút bật tắt nào phải chỉnh (#2659).
