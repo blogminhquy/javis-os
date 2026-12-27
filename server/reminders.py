@@ -1039,7 +1039,7 @@ class RemindersFeature:
         meta = {}
         # What the bell shows for this firing (owner, 2026-11-19): set per outcome below, see `_bell_notice`.
         notice = {}
-        cause = tail = details = version = ""      # why a script failed, what it printed, which script (run_failures.py)
+        cause = details = kind = ""     # why a script failed, what it printed, which failure it is (run_failures.py)
         name = notice_text.short_name(rem.get("label") or (rem.get("script") if mode == "script" else text))
         if mode == "task":
             previous = ""
@@ -1173,14 +1173,13 @@ class RemindersFeature:
             body = out
             run_failed = code != 0
             if code != 0:
-                tail = (serr or (out or "").strip()[-SCRIPT_ERR_CAP:]).strip()
                 import brain_wall
-                msg, cause, details = run_failures.script_message(
-                    str(rem.get("script") or ""), tail, code,
+                msg, cause, details, kind = run_failures.script_message(
+                    str(rem.get("script") or ""), out or "", serr or "", code,
                     brain_wall.script_hint("Permission denied", self.deps.brain_root(brain)))   # `_run_script` may open with it
                 err = cause
                 try:
-                    version = str(self._resolve_script(brain, rem.get("script", "")).stat().st_mtime_ns)
+                    kind = f"{kind}@{self._resolve_script(brain, rem.get('script', '')).stat().st_mtime_ns}"
                 except (OSError, ValueError):
                     pass
                 notice = _bell_notice("failed", name, cause, {})
@@ -1206,7 +1205,7 @@ class RemindersFeature:
         failing = rem.get("failing")
         if cause and deliver:
             failing, deliver, again = await asyncio.to_thread(
-                run_failures.failed, failing, cause, tail, dedup, VN_TZ(), version, bool(rem.get("by_hand")))
+                run_failures.failed, failing, cause, kind, dedup, VN_TZ(), bool(rem.get("by_hand")))
             msg = "\n\n".join(part for part in (msg, again, details) if part)
         elif failing and not run_failed and not stopped:
             await asyncio.to_thread(run_failures.worked, failing, name, VN_TZ())

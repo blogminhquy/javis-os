@@ -19,6 +19,10 @@ import inbox  # noqa: E402
 import reminders  # noqa: E402
 import run_failures  # noqa: E402
 
+def kind(output, code=1):
+    return run_failures.script_message("a.py", "", output, code)[3]
+
+
 DEEP = "import asyncio\n" + "async def main():\n    raise RuntimeError('the shop key expired')\nasyncio.run(main())\n"
 
 
@@ -142,28 +146,51 @@ def test_a_paused_job_tried_by_hand_leaves_no_old_state(job):
     ("2026-12-27 05:46:59,722 ERROR the shop key expired", "2026-12-28 11:02:10,004 ERROR the shop key expired", True),
     ("APIError: overloaded (req_011CSxk2)", "APIError: overloaded (req_019ZqpL7)", True),
     ("no job 550e8400-e29b-41d4-a716-446655440000", "no job 6ba7b810-9dad-11d1-80b4-00c04fd430c8", True),
+    ("retry after 37 seconds", "retry after 52 seconds", True),
+    ("read 12 orders\nno module axios", "read 7 orders\nno module axios", True),
+    ("node (pid 4121) lost the shop at 0x7f21aa90", "node (pid 733) lost the shop at 0x7f90bb10", True),
     ("HTTPError: 404 Not Found", "HTTPError: 500 Server Error", False),
+    ("curl: (22) The requested URL returned error: 503", "curl: (22) The requested URL returned error: 401", False),
+    ("the shop answered 503 again", "the shop answered 401 again", False),
+    ("POS API failed, code 10013", "POS API failed, code 10002", False),
+    ("connect ECONNREFUSED 127.0.0.1:5432", "connect ECONNREFUSED 127.0.0.1:6379", False),
+    ("No module named 'oauth2client'", "No module named 'html5lib_x'", False),
+    ("no table orders_2026", "no table customers_2026", False),
     ("the shop key expired", "the shop closed your account", False),
 ])
 def test_one_reason_is_known_again_by_its_words(one, two, same):
-    state = run_failures.failed(None, one, one, "k1", None)[0]
-    assert run_failures.failed(state, two, two, "k2", None)[1] != same
-
-
-def test_a_new_failure_is_told_whatever_line_was_picked():
-    """Two outputs whose reason line reads the same are still two failures when the rest differs."""
-    def tell(state, output):
-        return run_failures.failed(state, "exit", output, "k", None)[:2]
-    first, _ = tell(None, "read 12 orders\nno module axios\nexit")
-    assert not tell(first, "read 7 orders\nno module axios\nexit")[1]         # counts differ, the words do not
-    assert tell(first, "read 12 orders\nno module dotenv\nexit")[1]
-    cut = "x" * 40 + " a\n" + "same line\n" * 200
-    assert not tell(tell(None, cut)[0], cut[9:])[1]                            # cut at another letter
+    assert (kind(one) == kind(two)) == same
+    assert (kind(one + "\nthe report was not sent") == kind(two + "\nthe report was not sent")) == same
 
 
 def test_uuids_are_one_reason():
-    ids = [str(uuid.uuid4()) for _ in range(60)]
-    assert len({run_failures._kind(f"no job {i}", f"no job {i}") for i in ids}) == 1
+    assert len({kind(f"no job {uuid.uuid4()}") for _ in range(60)}) == 1
+
+
+def test_a_long_output_is_known_again_wherever_it_was_cut():
+    cut = "x" * 40 + " a\n" + "one line\n" * 200
+    assert kind(cut) == kind(cut[9:]) != kind(cut + "and another")
+
+
+def test_a_reason_that_was_printed_counts(job):
+    """Many scripts print why and stop, with nothing but a warning in the error output."""
+    source = ("import pathlib, sys, warnings\nwarnings.warn('old api')\nprint('Reading')\n"
+              "print(pathlib.Path('why').read_text())\nsys.exit(1)\n")
+    (job.brain / "why").write_text("the shop is down", encoding="utf-8")
+    (message,), _ = job(source)
+    assert message.splitlines()[0].endswith("failed: the shop is down") and "old api" in message
+    assert job()[0] == []
+    (job.brain / "why").write_text("the shop key expired", encoding="utf-8")
+    assert job()[0][0].splitlines()[0].endswith("failed: the shop key expired")
+    assert kind("", code=2) != kind("", code=7)
+
+
+@pytest.mark.parametrize("state", [{"count": "x", "since": "x", "told": "x", "last": "x", "key": 5}, {"key": "k"}, [], "x"])
+def test_a_spoilt_state_stops_nothing(job, state):
+    run_failures.worked(state, "Watch", None)
+    kept = {**state, "kind": "1"} if isinstance(state, dict) else state
+    assert run_failures.failed(kept, "no key", "1", "k", None)[1]
+    assert run_failures.failed({"kind": "1", "count": 1, "told": time.time() + 9e6}, "no key", "1", "k", None)[1]   # clock moved back
 
 
 @pytest.mark.parametrize("output, reason", [
@@ -191,6 +218,12 @@ def test_uuids_are_one_reason():
     ("Traceback (most recent call last):\n  File \"a.py\"\nRuntimeError: the shop key expired\nException ignored in: <function "
      "B.__del__ at 0x7f>\nTraceback (most recent call last):\n  File \"b.py\"\nRuntimeError: Event loop is closed",
      "RuntimeError: the shop key expired"),
+    ("Exception ignored in: <function B.__del__ at 0x7f>\nTraceback (most recent call last):\n  File \"b.py\"\nKeyError: 1\n"
+     "Traceback (most recent call last):\n  File \"a.py\"\nRuntimeError: the shop is down", "RuntimeError: the shop is down"),
+    ("node:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: connect ECONNREFUSED 127.0.0.1:39111\n"
+     "    at TCPConnectWrap.afterConnect (node:net:1611)\nEmitted 'error' event on ClientRequest instance at:\n"
+     "    at emitErrorEvent (node:_http_client:108:11)\n  errno: -111,\n}\n\nNode.js v22.24.0",
+     "Error: connect ECONNREFUSED 127.0.0.1:39111"),
     ("'jq' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
      "'jq' is not recognized as an internal or external command,"),
     ("  % Total    % Received % Xferd  Average Speed   Time\n                                 Dload  Upload   Total\n"
@@ -205,6 +238,7 @@ def test_uuids_are_one_reason():
     ("Could not read the orders:\n", "Could not read the orders:"),
     ("[UnhandledPromiseRejection: This error originated either by throwing. The promise rejected with the reason "
      "\"the shop key expired\".] {\n  code: 'ERR_UNHANDLED_REJECTION'\n}\n\nNode.js v22.24.0", "the shop key expired"),
+    ("/b/a.py:2: UserWarning: old api\n  warnings.warn('old api')\n", ""),
     ("  only indented\n", "only indented"), ("^^^\n", ""), ("", ""),
 ])
 def test_the_line_that_says_why(output, reason):
@@ -225,15 +259,15 @@ def test_what_the_wall_between_brains_says_is_not_folded_away(job, monkeypatch):
 
 def test_what_javis_itself_says_is_not_blamed_on_the_script(monkeypatch):
     monkeypatch.setattr(reminders.localefmt, "chu", lambda vi, en: en)
-    message, cause, details = run_failures.script_message("a.py", "script exceeded 120s -> killed", -1)
+    message, cause, details = run_failures.script_message("a.py", "", "script exceeded 120s -> killed", -1)[:3]
     assert message == "⚠ Script a.py failed: script exceeded 120s -> killed" and cause in message and not details
-    walled, cause, details = run_failures.script_message("a.py", "It may only open this brain.\n\nTraceback\nPermissionError: no", 1,
-                                                "It may only open this brain.")
+    walled, cause, details, _ = run_failures.script_message(
+        "a.py", "", "It may only open this brain.\n\nTraceback\nPermissionError: no", 1, "It may only open this brain.")
     assert cause == "PermissionError: no" and "It may only open" in walled and "Javis itself" not in walled
     assert "Traceback" in details and "It may only open" not in details
-    long = run_failures.script_message("a.py", "x" * 900, 1)
+    long = run_failures.script_message("a.py", "", "x" * 900, 1)
     assert len(long[1]) == 300 and "x" * 900 in long[2]
-    assert "exit code 3" in run_failures.script_message("a.py", "", 3)[0]
+    assert "exit code 3" in run_failures.script_message("a.py", "", "", 3)[0]
 
 
 if __name__ == "__main__":
