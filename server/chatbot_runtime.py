@@ -2608,16 +2608,11 @@ async def _answer_offhours(key: tuple, pending: dict) -> None:
                     if not ok:
                         raise RuntimeError(error)
                     sent.append(words)
-                if not group:
-                    continue
-                if not ready():
-                    return
-                async for done, ok, error in bot.send_files(group, chat):
-                    if not ok:
-                        raise RuntimeError(error)
-                    files.extend(done)
-                    if not ready():
-                        return
+                if group:
+                    async for done, ok, error in bot.send_files(group, chat, ready):
+                        if not ok:
+                            raise RuntimeError(error)
+                        files.extend(done)
         finally:
             if sent or files:
                 record_bot_message(pending["cfg"], meta, "\n\n".join(sent), files=files)

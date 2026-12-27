@@ -29,6 +29,7 @@ except Exception:
 
 import httpx  # noqa: E402
 
+import bot_gateway  # noqa: E402
 import bot_images  # noqa: E402
 import chat_files  # noqa: E402
 import chatbot_runtime as rt  # noqa: E402
@@ -62,8 +63,9 @@ class Graph:
         path = req.url.path.split("/", 2)[2]
         if path == f"{PAGE}/message_attachments":
             self.uploads.append(body)
-            if self.upload and self.upload(body):
-                return httpx.Response(400, json={"error": {"code": 100, "error_subcode": 2018047, "message": "bad photo"}})
+            refused = self.upload and self.upload(body)
+            if refused:
+                return refused if isinstance(refused, httpx.Response) else httpx.Response(400, json={"error": {"code": 100, "error_subcode": 2018047, "message": "bad photo"}})
             name = body.split('filename="', 1)[1].split('"', 1)[0]
             return httpx.Response(200, json={"attachment_id": name})
         if "multipart" in req.headers.get("content-type", ""):
@@ -131,6 +133,7 @@ for name, answer in {
     "bullets": "Models:\n- ![](a.jpg)\n- ![](b.jpg)\n\nWhich?", "numbers": "Models:\n1. ![](a.jpg)\n2. ![](b.jpg)\n\nWhich?",
     "bold": "Models:\n**![](a.jpg)**\n**![](b.jpg)**\n\nWhich?", "a table row": "Models:\n| ![](a.jpg) | ![](b.jpg) |\n\nWhich?",
     "a split mark": "Models:\n![](a.jpg)\n[TACH_TIN]\n![](b.jpg)\n[TACH_TIN]\nWhich?",
+    "a rule": "Models:\n![](a.jpg)\n\n---\n\n![](b.jpg)\n\nWhich?", "headings": "Models:\n### ![](a.jpg)\n### ![](b.jpg)\n\nWhich?",
 }.items():
     seen = turn(answer, Graph())
     check(f"{name} between photos neither break the album nor reach the customer",
@@ -138,6 +141,12 @@ for name, answer in {
 check("a price or a size between photos is not mistaken for list marks",
       bot_images.delivery_steps(["", " 200k ", "XL"], ["a", "b"]) == [("", ["a"]), ("200k", ["b"]), ("XL", [])],
       bot_images.delivery_steps(["", " 200k ", "XL"], ["a", "b"]))
+seen = turn("Shirt ![](a.jpg) 250.\nJeans ![](b.jpg) 300.", Graph())
+check("a bare number after a photo is a price, not a list number",
+      seen == ["Shirt", "a.jpg", "250.\nJeans", "b.jpg", "300."], seen)
+check("a reply without places for its photos keeps its last line as written",
+      bot_images.delivery_steps(["Sizes left:\n38."], ["a", "b"]) == [("Sizes left:\n38.", ["a", "b"])],
+      bot_images.delivery_steps(["Sizes left:\n38."], ["a", "b"]))
 seen = turn({"text": "All of them", "files": [photo("a.jpg"), photo("b.jpg")]}, Graph())
 check("a reply without places for its photos: the words, then one album", seen == ["All of them", ["a.jpg", "b.jpg"]], seen)
 
@@ -155,7 +164,8 @@ def dropped(req):
 
 one_by_one = ["Look:", "a.jpg", "Red", "b.jpg", "Blue", "Which one?"]
 for name, graph in {"an invalid parameter": Graph(refuse(400, 100, 2018074)), "an unknown refusal": Graph(refuse(400, 1893060)),
-                    "a photo Meta will not take": Graph(upload=lambda body: "b.jpg" in body)}.items():
+                    "a photo Meta will not take": Graph(upload=lambda body: "b.jpg" in body),
+                    "an answer that is not Meta's": Graph(upload=lambda body: httpx.Response(502, json={"error": "proxy"}))}.items():
     seen = turn(PAIR, graph)
     check(f"{name}: the photos go out one by one, captions kept", seen == one_by_one, seen)
 for name, answer in {"no answer from Meta": dropped, "a passing error on Meta's side": refuse(500, 2),
@@ -184,19 +194,18 @@ for chat in ("cmt:1_2", "ig:777"):
 
 
 # ---- 4. The reply after the wait for staff ------------------------------------------------------------------------------
-def offhours(graph, answers=(True,) * 20):
-    """The delayed reply with two albums; `answers`: what "is the customer still waiting" says, call by call."""
-    left = list(answers)
+def offhours(graph, staff_at=lambda: False, bot=None, **reply):
+    """The delayed reply with two albums. `staff_at()`: staff have answered by now, so the customer no longer waits."""
     segments = []
     text, files = bot_images.pick("One\n![Red](a.jpg)\n![](b.jpg)\nTwo\n![](c.jpg)\n![](d.jpg)", str(BRAIN), segments=segments)
     key = ("bot", "messenger", "page", "555")
-    pending = {"hours": {"wait_minutes": 0}, "meta": {"chat_id": "555"}, "texts": ["hi"], "bot": bot_for(), "cfg": {}}
-    ask = AsyncMock(return_value={"text": text, "files": files, "_photo_segments": segments})
+    pending = {"hours": {"wait_minutes": 0}, "meta": {"chat_id": "555"}, "texts": ["hi"], "bot": bot or bot_for(), "cfg": {}}
+    ask = AsyncMock(return_value=reply or {"text": text, "files": files, "_photo_segments": segments})
 
     async def go():
         rt._OFFHOURS[key] = pending
         with graph.patched(), patch.object(rt, "_make_answer_fn", return_value=ask), \
-                patch.object(rt, "_still_waiting", lambda *a: left.pop(0) if left else False), \
+                patch.object(rt, "_still_waiting", lambda *a: not staff_at()), \
                 patch.object(rt, "record_bot_message") as record:
             await rt._answer_offhours(key, pending)
         return record
@@ -208,13 +217,40 @@ def offhours(graph, answers=(True,) * 20):
 seen, filed = offhours(Graph())
 check("the delayed reply sends albums too", seen == ["One", ["a.jpg", "b.jpg"], "Red", "Two", ["c.jpg", "d.jpg"]], seen)
 check("and files the whole reply once", filed == [("One\n\nTwo", ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])], filed)
-# Asked: after the wait, after the answer, before "One", before its album, after the album.
-seen, filed = offhours(Graph(), (True, True, True, True, False))
-check("staff answering after the first album stops the rest", seen == ["One", ["a.jpg", "b.jpg"], "Red"], seen)
+g = Graph()
+seen, filed = offhours(g, lambda: bool(g.uploads))
+check("staff answering while the photos upload: no album arrives after them", seen == ["One"] and filed == [("One", [])],
+      (seen, filed))
+g = Graph()
+seen, filed = offhours(g, lambda: bool(g.albums))
+check("staff answering after the first album: its captions and the rest stay unsent", seen == ["One", ["a.jpg", "b.jpg"]], seen)
 check("only what went out is filed", filed == [("One", ["a.jpg", "b.jpg"])], filed)
+g = Graph(upload=lambda body: True)
+seen, filed = offhours(g, lambda: "a.jpg" in g.seen)
+check("photos sent one by one after a refused album stop for staff too", seen == ["One", "a.jpg", "Red"]
+      and filed == [("One", ["a.jpg"])], (seen, filed))
 seen, filed = offhours(Graph(dropped))
 check("an unconfirmed album stops the delayed reply and is not filed as sent", seen == ["One"] and filed == [("One", [])],
       (seen, filed))
+
+
+class OneByOne(bot_gateway.HangLuot):
+    """A channel without albums (Zalo OA)."""
+    out = []
+
+    async def send_text(self, chat, text):
+        self.out.append(text)
+        return True, ""
+
+    async def send_file(self, path, caption="", chat=None):
+        self.out.append((Path(path).name, caption))
+        return True, ""
+
+
+_seen, filed = offhours(Graph(), bot=OneByOne(), text="Sizes left:\n38.", files=[photo("a.jpg", "Red"), photo("b.jpg")])
+check("a channel without albums: the words as written, then each photo with its caption",
+      OneByOne.out == ["Sizes left:\n38.", ("a.jpg", "Red"), ("b.jpg", "")]
+      and filed == [("Sizes left:\n38.", ["a.jpg", "b.jpg"])], (OneByOne.out, filed))
 
 # ---- 5. The echo ------------------------------------------------------------------------------------------------------------
 chat_files.forget_all()

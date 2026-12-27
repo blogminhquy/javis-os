@@ -1063,11 +1063,12 @@ class MessengerBot(HangLuot):
                     return False, d.get("error", "")
         return True, ""
 
-    async def send_images(self, paths, chat):
+    async def send_images(self, paths, chat, ready=None):
         """Several photos in one private message: each is uploaded to Meta first, then one message carries them all.
 
         `fallback`: Meta refused the album and nothing reached the person, so the photos may be sent one by one. Any
-        other failure may have been delivered, or would refuse a single photo as well: never sent again."""
+        other failure may have been delivered, or would refuse a single photo as well: never sent again. `ready()` is
+        asked once the uploads are done; when it says False nothing is sent (`stopped`)."""
         if not chat or is_comment_chat(chat) or is_instagram_chat(chat) or not MIN_ALBUM <= len(paths) <= MAX_ALBUM:
             return {"ok": False, "error": "invalid Messenger album"}
         if not all(is_photo(path) for path in paths):
@@ -1086,11 +1087,10 @@ class MessengerBot(HangLuot):
                         resp = await client.post(f"{GRAPH}/{self.page_id}/message_attachments", params=self._params(),
                             data={"message": json.dumps({"attachment": {"type": "image", "payload": {"is_reusable": True}}})},
                             files={"filedata": (p.name, photo, photo_type(p))})
-                    d = resp.json() or {}
-                    if not resp.is_error and d.get("attachment_id"):
+                    d = resp.json()
+                    if not resp.is_error and isinstance(d, dict) and d.get("attachment_id"):
                         return str(d["attachment_id"])
-                    e = d.get("error") or {}
-                    refused.append(f"{p.name}: {e.get('message') or 'upload failed'} ({e.get('code') or resp.status_code})")
+                    refused.append(f"{p.name}: HTTP {resp.status_code} {resp.text[:300]}")
                 except (httpx.HTTPError, ValueError, OSError) as e:
                     refused.append(f"{p.name}: {type(e).__name__}")
                 return ""
@@ -1100,6 +1100,8 @@ class MessengerBot(HangLuot):
             if refused:
                 print(f"[messenger album] not uploaded, sending one by one: {refused[0]}", file=sys.stderr)
                 return {"ok": False, "fallback": True}
+            if ready and not ready():
+                return {"ok": False, "stopped": True}
             result = await self._post_json(client, f"{self.page_id}/messages", {
                 "recipient": {"id": raw_chat_id(chat)}, "messaging_type": "RESPONSE",
                 "message": {"attachments": [{"type": "image", "payload": {"attachment_id": i}} for i in ids],
@@ -1116,26 +1118,31 @@ class MessengerBot(HangLuot):
             "Chưa xác nhận được đã gửi ảnh. Kiểm tra Messenger trước khi gửi lại.",
             "Delivery unconfirmed. Check Messenger before resending.")}
 
-    async def send_files(self, files, chat):
+    async def send_files(self, files, chat, ready=None):
         """The files of one answer, in order (see `HangLuot.send_files`). In a Page's private chat, photos that follow
         each other go out as one album, and their captions as one message under it, a line per photo: Messenger puts no
         text on a photo. Anything else goes one by one: a single photo, another file type, comments, Instagram, and an
         album Meta refused."""
         for group in album_groups(files, chat):
+            if ready and not ready():
+                return
             if len(group) > 1:
                 pairs = [bot_images.path_and_caption(f) for f in group]
-                r = await self.send_images([path for path, _caption in pairs], chat)
+                r = await self.send_images([path for path, _caption in pairs], chat, ready)
+                if r.get("stopped"):
+                    return
                 if not r.get("fallback"):
                     if not r.get("ok"):
                         print(f"[messenger album] {r.get('error')}", file=sys.stderr)
-                    else:
-                        lines = list(dict.fromkeys(c for c in (str(cap or "").strip() for _path, cap in pairs) if c))
-                        ok, err = await self.send_text(chat, "\n".join(lines)) if lines else (True, "")
-                        if not ok:      # the photos are out: only their words are missing
-                            print(f"[messenger album] captions: {err}", file=sys.stderr)
+                    # Before the captions go: the caller files the photos as sent even when it is stopped right here.
                     yield group, bool(r.get("ok")), str(r.get("error") or "")
+                    captions = list(dict.fromkeys(c for c in (str(cap or "").strip() for _path, cap in pairs) if c))
+                    if r.get("ok") and captions and (not ready or ready()):
+                        ok, err = await self.send_text(chat, "\n".join(captions))
+                        if not ok:
+                            print(f"[messenger album] captions: {err}", file=sys.stderr)
                     continue
-            async for one in super().send_files(group, chat):
+            async for one in super().send_files(group, chat, ready):
                 yield one
 
     async def send_file(self, path, caption="", chat=None):

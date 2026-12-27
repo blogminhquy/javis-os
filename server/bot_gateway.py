@@ -276,11 +276,14 @@ class HangLuot:
             await self._send(client, chat, reply)
         return True
 
-    async def send_files(self, files, chat):
-        """Send the files of one answer in order. An async generator of (files, ok, error), one item per message sent, so
-        the caller can stop between two messages. A channel that can carry several photos in one message overrides this."""
+    async def send_files(self, files, chat, ready=None):
+        """Send the files of one answer in order. An async generator of (files, ok, error), one item per message that
+        carried files. `ready()` is asked right before each message; False ends the sending there. A channel that can
+        carry several photos in one message overrides this."""
         import bot_images
         for f in files or []:
+            if ready and not ready():
+                return
             path, caption = bot_images.path_and_caption(f)
             ok, err = await self.send_file(path, caption, chat=chat)
             if not ok:
