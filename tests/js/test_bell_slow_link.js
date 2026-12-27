@@ -161,15 +161,17 @@ async function start(rows) {
   assert.ok(has("q") && has("r") && badge() === 2, "a refused delete does not hide the notice: " + badge());
   refuse = false;
 
-  // 10. An answer arrives for the chat on screen (app.js calls docPhien): read, though the list held nothing unread.
+  // 10. A notice arrives for the last chat opened in this tab (app.js calls docPhien). That says nothing about anyone
+  // looking at it: the tab may be hidden, or the notice (a plain reminder) is not in the chat at all. It stays unread.
   await start([]);
-  db = [notice("v", { session_id: "chat-1" })];
+  db = [notice("v", { session_id: "chat-1", level: "urgent" })];
   window.JavisInbox.docPhien("chat-1");
   await wait();
-  assert.strictEqual(unread(), 1, "opening a chat with nothing unread in the list asks the server nothing");
-  window.JavisInbox.docPhien("chat-1", true);
+  assert.strictEqual(unread(), 1, "nobody has seen it: the server keeps it unread");
+  window.JavisInbox.refresh();
   await wait();
-  assert.ok(unread() === 0 && badge() === 0, "no red dot for an answer the owner is looking at");
+  openBell();
+  assert.ok(has("v") && badge() === 1, "and the bell shows it");
 
   // 11. A staff member's bell: a notice about a customer chat opens that chat in their own inbox and reads its siblings.
   const went = [], chats = [];

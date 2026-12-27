@@ -68,7 +68,7 @@ check("server có đủ ba lối đánh dấu (một mẩu / cả hội thoại 
 // ---- 4. Chấm đỏ cập nhật sống qua WebSocket ----
 check("app.js xử lý sự kiện 'inbox' từ WebSocket", /data\.type === "inbox"/.test(app));
 check("thư của hội thoại ĐANG mở thì đánh dấu đọc luôn, còn lại chỉ làm tươi chuông",
-  /sid === savedSessionId\) window\.JavisInbox\.docPhien\(sid, true\)/.test(app));
+  /sid === savedSessionId\) window\.JavisInbox\.docPhien\(sid\)/.test(app));
 
 // ---- 5. Thông báo đẩy: không tự ý xin quyền ----
 check("CANARY: chỉ xin quyền TRONG hàm bat() (do người dùng bấm), không gọi lúc tải trang",

@@ -626,12 +626,11 @@
   window.JavisInbox = {
     refresh: function () { taiThu(); },
     // Hội thoại đang mở thì thư của nó coi như đã đọc - không thì một kết quả bị đếm hai lần.
-    // `fresh`: a notice of this chat has just arrived, so the list we hold does not have it yet.
-    docPhien: function (sid, fresh) {
+    docPhien: function (sid) {
       if (!sid) return;
       // Performance (2026-11-05): every chat switch posted a "read" and reloaded the inbox, two round trips, even
       // when nothing was unread. Skip them when the inbox we hold says this chat has nothing unread.
-      if (!fresh && !coThuChuaDocCua(sid)) return;
+      if (!coThuChuaDocCua(sid)) return;
       var ids = noteRead(state.thu.filter(function (x) { return x && x.session_id === sid; }));
       if (ids.length) render();
       docThu({ session_id: sid }, ids).then(function () { taiThu(); });

@@ -268,9 +268,7 @@ function switchListeners() {
   ctx.state.thu = [{ session_id: "y", read: false }, { session_id: "x", read: true }];
   check("unread for another chat only: no round trip", has("x") === false);
   check("unread for this chat: marked read", has("y") === true);
-  // The list holds every unread notice (2026-12-27); one that has just arrived is not in it yet, so app.js says so.
-  check("docPhien goes through that check, except for a notice that has just arrived",
-    /if \(!fresh && !coThuChuaDocCua\(sid\)\) return;/.test(noti) && /window\.JavisInbox\.docPhien\(sid, true\)/.test(APP));
+  check("docPhien goes through that check", /if \(!coThuChuaDocCua\(sid\)\) return;/.test(noti));
   const gop = require(path.join(ROOT, "dashboard", "fetch-gop.js"));
   check("the model bar and the project chip share one meta request",
     gop.gopDuoc("/sessions/abc123/meta", undefined, "http://x") && !gop.gopDuoc("/sessions/abc123?limit=30", undefined, "http://x"));
