@@ -85,6 +85,16 @@ def _mo_ta_trinh_duyet() -> dict:
     }
 
 
+def _describe_full_browser() -> dict:
+    return {
+        "id": "browser_full",
+        "ten": localefmt.chu("Chromium bản đầy đủ", "Full Chromium"),
+        "mo_ta": localefmt.chu("Để cài tiện ích vào trang Trình duyệt, việc bản nhẹ không làm được.",
+                               "Lets the Browser page run extensions, which the light version cannot."),
+        "dung_luong_uoc": localefmt.chu("tải khoảng 210 MB, chiếm khoảng 430 MB", "about 210 MB to download, 430 MB on disk"),
+    }
+
+
 def _mo_ta_tai_offline() -> dict:
     import local_stt
     return local_stt.describe()
@@ -92,7 +102,9 @@ def _mo_ta_tai_offline() -> dict:
 
 # 0.435.0: the offline ear (`local_stt`) is the second optional tool. Its own module says how it is checked, installed
 # and removed; the branches below only route to it.
-CONG_CU = {"browser": _mo_ta_trinh_duyet, "local_ear": _mo_ta_tai_offline}
+# `browser_full`: the whole Chromium, for extensions on the Browser page. It sits next to the headless shell of `browser`
+# in BROWSERS_DIR; removing it leaves the shell alone.
+CONG_CU = {"browser": _mo_ta_trinh_duyet, "browser_full": _describe_full_browser, "local_ear": _mo_ta_tai_offline}
 
 
 # ─────────────────────────── dò xem đã có gì chưa ───────────────────────────
@@ -364,6 +376,37 @@ def _trang_thai_browser(d: dict, viec: dict) -> dict:
     return d
 
 
+def _full_builds() -> list:
+    return [d for d in _cac_ban_da_tai() if not d.name.startswith("chromium_headless_shell")]
+
+
+def full_browser() -> str:
+    """A browser on this machine that can run extensions: the full Chromium Javis downloaded, else the machine's own
+    Chrome or Edge. "" when there is none."""
+    return next((p for p in map(_binary_trong, _full_builds()) if p), "") or _chrome_he_thong()
+
+
+def _status_full_browser(d: dict, job: dict) -> dict:
+    builds, path = _full_builds(), full_browser()
+    if job.get("dang_chay"):
+        state, why = "dang_cai", localefmt.chu("Đang tải về, việc này mất vài phút.",
+                                               "Downloading, this takes a few minutes.")
+    elif path and path.startswith(str(BROWSERS_DIR)):
+        state, why = "san_sang", localefmt.chu("Javis đã tải sẵn một bản riêng.", "Javis has downloaded its own copy.")
+    elif path:
+        state, why = "san_sang", localefmt.chu(f"Dùng trình duyệt có sẵn trên máy: {path}",
+                                               f"Using the browser already on this machine: {path}")
+    elif builds:
+        state, why = "chua_cai", localefmt.chu("Bản tải về hỏng dở. Bấm Gỡ rồi tải lại.",
+                                               "The download broke midway. Press Remove, then download again.")
+    else:
+        state, why = "chua_cai", localefmt.chu("Chưa có thì trang Trình duyệt vẫn chạy, chỉ không cài được tiện ích.",
+                                               "Without it the Browser page still works, it just cannot take extensions.")
+    d.update({"trang_thai": state, "ly_do": why, "go_duoc": bool(builds), "duong_dan": path,
+              "dung_luong": doc_mb(sum(_dung_luong(b) for b in builds)) if builds else ""})
+    return d
+
+
 def trang_thai(cong_cu: str = "browser") -> dict:
     """Trạng thái một công cụ tuỳ chọn, đủ để vẽ thẻ trên màn hình."""
     if cong_cu not in CONG_CU:
@@ -374,6 +417,8 @@ def trang_thai(cong_cu: str = "browser") -> dict:
     if cong_cu == "local_ear":
         import local_stt
         d = local_stt.status(d, viec)
+    elif cong_cu == "browser_full":
+        d = _status_full_browser(d, viec)
     else:
         d = _trang_thai_browser(d, viec)
     d.update({
@@ -417,8 +462,9 @@ def _lenh_cai(cong_cu: str) -> tuple:
     # MCP chạy ẩn trên máy chủ. 0.64.18 từng đổi sang bản đầy đủ để model ChatGPT Web có cửa
     # qua Cloudflare; model đó gỡ ở 0.64.20 nên quay về bản nhẹ. Máy nào đã tải bản đầy đủ thì
     # vẫn dùng được, `duong_dan_chrome()` còn ưu tiên nó.
+    which = "--no-shell" if cong_cu == "browser_full" else "--only-shell"
     return (
-        ["npx", "-y", "playwright@latest", "install", "--only-shell", "chromium"],
+        ["npx", "-y", "playwright@latest", "install", which, "chromium"],
         str(BROWSERS_DIR), moi_truong, TAI_TIMEOUT,
         localefmt.chu("Máy này không có Node (npx), không tải được trình duyệt.",
                       "This machine has no Node (npx), so the browser cannot be downloaded."),
@@ -489,7 +535,7 @@ def _cai_xong(cong_cu: str) -> bool:
     if cong_cu == "local_ear":
         import local_stt
         return local_stt.installed()
-    return bool(duong_dan_chrome())
+    return bool(full_browser() if cong_cu == "browser_full" else duong_dan_chrome())
 
 
 def bat_dau_cai(cong_cu: str = "browser") -> dict:
@@ -517,6 +563,8 @@ def go(cong_cu: str = "browser") -> dict:
         import local_stt
         _viec.pop(cong_cu, None)
         return local_stt.remove()
+    if cong_cu == "browser_full":
+        return _remove_full_browser()
     goc = BROWSERS_DIR
     if not _da_tai():
         return {"ok": False, "error": localefmt.chu("Không có bản nào do Javis cài để gỡ.",
@@ -531,6 +579,24 @@ def go(cong_cu: str = "browser") -> dict:
         return {"ok": True}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+def _remove_full_browser() -> dict:
+    """Only the full build goes: the light one next to it is what everything else uses."""
+    if (_viec.get("browser_full") or {}).get("dang_chay"):
+        return {"ok": False, "error": localefmt.chu("Đang tải, chờ xong rồi gỡ.", "Downloading, wait until it finishes.")}
+    builds = _full_builds()
+    if not builds:
+        return {"ok": False, "error": localefmt.chu("Không có bản nào do Javis cài để gỡ.",
+                                                    "There is no copy installed by Javis to remove.")}
+    for b in builds:
+        shutil.rmtree(b, ignore_errors=True)
+    _viec.pop("browser_full", None)
+    if _full_builds():
+        return {"ok": False, "error": localefmt.chu("Chưa gỡ hết: tắt trình duyệt ở trang Trình duyệt rồi thử lại.",
+                                                    "Not all of it could be removed: turn the browser off on the "
+                                                    "Browser page and try again.")}
+    return {"ok": True}
 
 
 def _env_on(name: str) -> bool:
