@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.801.0] - 2026-12-27
+### Added
+- **A shorter Models page: all your AI providers fit on one screen.** A card shows only its name, one state line and its badges. Tap it to open its settings: background work, model, accounts, sign-in, version, disconnect.
+- **Every account has its own quota ring** (Claude Code, ChatGPT). Press the ring to see how much of the 5 hours and of the week is used.
+### Improved
+- **Reorder with two small arrows** on each card and each account, in place of the Swap button. Dragging still works.
+- **A card that needs you says so in the list** (out of quota, not signed in, a locked account, a token about to end), with one button.
+
 ## [0.800.5] - 2026-12-27
 ### Fixed
 - Staff who may set reminders and background jobs now have a **Tasks** item in the left menu, instead of a card at the bottom of the Account page.
