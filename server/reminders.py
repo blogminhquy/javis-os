@@ -142,6 +142,7 @@ LIVE_STATUSES = ("pending", "paused")
 MAX_KEEP = 500                 # trần số bản ghi giữ lại mỗi brain
 SCRIPT_TIMEOUT_S = 120         # trần thời gian chạy 1 job script
 SCRIPT_OUT_CAP = 3500          # trần ký tự stdout đẩy về Telegram
+SCRIPT_ERR_CAP = 1500        # of what a failed script printed
 # Pictures a `task` run made, sent to the asking chat on channels that need the file itself (#1285).
 RUN_IMAGES_MAX = 4
 RUN_IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -1169,8 +1170,7 @@ class RemindersFeature:
             body = out
             run_failed = code != 0
             if code != 0:
-                err = (serr or out or "").strip()
-                tail = err[-1500:]
+                tail = (serr or (out or "").strip()[-SCRIPT_ERR_CAP:]).strip()
                 notice = _bell_notice("failed", notice_text.short_name(rem.get("label") or rem.get("script")), tail, {})
                 msg = localefmt.chu(f"⚠ Job script '{rem.get('script')}' lỗi (exit {code})",
                                     f"⚠ Script job '{rem.get('script')}' failed (exit {code})") + (":\n" + tail if tail else "")
@@ -1387,6 +1387,7 @@ class RemindersFeature:
         env["JAVIS_BRAIN_ROOT"] = str(self.deps.brain_root(brain))
         import brain_wall                # a script of one brain is that brain's work, whoever scheduled it
         root = str(self.deps.brain_root(brain))
+        plain = argv
         with brain_wall.coworker(root):
             argv = await asyncio.to_thread(brain_wall.command, argv, root, root)
         try:
@@ -1413,6 +1414,12 @@ class RemindersFeature:
                                      f"script exceeded {SCRIPT_TIMEOUT_S}s → killed"), -1
         out = (out_b or b"").decode("utf-8", "replace")
         err = (err_b or b"").decode("utf-8", "replace")
+        if proc.returncode:
+            # Only the end of a long traceback, and last: the bell shows the last line. What may explain it, that the
+            # script ran behind the wall between brains, comes first and is never cut.
+            hint = brain_wall.script_hint(err or out, root) if argv != plain else ""
+            err = (err.strip() or out.strip())[-SCRIPT_ERR_CAP:]
+            err = f"{hint}\n\n{err}" if hint else err
         return out, err, (proc.returncode if proc.returncode is not None else -1)
 
     async def _send_run_images(self, brain: str, rem: dict, body: str, t0: float) -> int:

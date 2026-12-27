@@ -1037,6 +1037,18 @@ class SessionStore:
         rows = self._read("SELECT user_id FROM session_users WHERE session_id = ?", (str(session_id or ""),))
         return identity.created_by(rows[0][0] if rows else "")
 
+    def owner_chats(self, ids) -> Dict[str, Dict[str, Any]]:
+        """{id: {title, channel, brain}} of those `ids` that are the owner's own chats and still exist (the usage table). Chats of
+        other accounts, of chatbots with customers and the engine threads of a team are not in it."""
+        ids = [str(i) for i in ids][:200]
+        if not ids:
+            return {}
+        rows = self._read(
+            "SELECT s.id, s.title, s.channel, s.brain FROM sessions s LEFT JOIN session_users su ON su.session_id = s.id "
+            f"WHERE su.session_id IS NULL AND s.id IN ({','.join('?' * len(ids))})", ids)
+        return {r[0]: {"title": r[1] or "", "channel": r[2] or "", "brain": r[3] or ""} for r in rows
+                if not str(r[2] or "").startswith(KENH_BOT + KENH_TEAM)}
+
     def session_ids_of_user(self, user_id: str) -> list:
         """Chats that belong to an account other than the owner. The owner's chats are the ones without a row."""
         uid = identity.creator(user_id)
