@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.798.1] - 2026-12-27
+### Fixed
+- **Speech that mixes Vietnamese and English comes out right more often.** A correct transcript is no longer thrown away because the browser heard the English words as something else, and ordinary Vietnamese words are no longer turned into product names.
+- **What you said no longer disappears.** A recording is no longer cut short when the browser's own recognizer gives up, and it is sent again when the transcriber does not answer. If that fails too, a note says so.
+### Improved
+- **Every chat box records the same way:** the main chat, partners, teams, customer replies and the talk with an agent all have the X to drop it, the sound wave, the timer, stop and Send. The box says whether the microphone is opening, listening or writing.
+- **The sentence is rewritten from two transcripts** (the transcriber's and the browser's), and numbers and negations are kept. A machine that only has the ChatGPT plan and no API key now gets this step right after transcribing too.
+
 ## [0.798.0] - 2026-12-27
 ### Added
 - **A tag in the Inbox and a label in the Zalo app are now one thing.** Create, rename, recolour, delete, put on or take off on one side and the other follows. For personal Zalo accounts, nothing to turn on.
