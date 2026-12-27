@@ -10,7 +10,7 @@
   // `f` the filter (all, need, done, remind, news), `view` list / filtered (Javis Core kept them quiet) / filter (its
   // settings), `menu` the filter menu open, `pop` the notice whose ... menu is open.
   var state = { items: [], read: new Set(), loadedAt: 0, loading: false,
-                thu: [], thuChuaDoc: 0, f: "all", view: "list", menu: false, pop: null, note: {}, policy: null,
+                thu: [], f: "all", view: "list", menu: false, pop: null, note: {}, policy: null,
                 // 0.408.0 (owner: "read notices must hide, Mark all read must clear them"): the list shows unread only;
                 // `xemDaDoc` is the "Show N read" link at the bottom, for this opening of the panel only.
                 xemDaDoc: false, an: new Set(), flash: "" };
@@ -27,8 +27,7 @@
     // Newest 300 are plenty: the feed itself only carries the last few dozen.
     try { localStorage.setItem(HIDE_KEY, JSON.stringify(Array.from(state.an).slice(-300))); } catch (e) {}
   }
-  // Ngày giờ đi theo NGÔN NGỮ đang chọn, không viết cứng "vi-VN": người đọc bản tiếng Anh
-  // mà thấy định dạng ngày kiểu Việt là lạc quẻ. Cả dashboard lấy locale từ đúng chỗ này.
+  // Dates follow the chosen language.
   function LOC() { return (window.JavisI18n && JavisI18n.locale()) || "vi-VN"; }
 
   function byId(id) { return document.getElementById(id); }
@@ -78,8 +77,7 @@
   function firstRun(items) {
     try {
       if (state.serverInit || localStorage.getItem(INIT_KEY) === "1") return;
-      // Không biến toàn bộ lịch sử phiên bản thành hàng trăm tin chưa đọc ở lần mở đầu.
-      // Chỉ giữ unread cho bản đang dùng/bản mới và thông báo cộng đồng ưu tiên cao.
+      // A first opening keeps only important news unread, not the whole release history.
       items.forEach(function (item) {
         var important = item.priority === "high" &&
           (item.kind !== "update" || item.is_current || item.update_available);
@@ -111,15 +109,9 @@
     state.xemDaDoc = false;
     var f = state.f, n = unreadOf(f);
     if (f === "all") {
-      if (state.thuChuaDoc || state.thu.some(function (t) { return !t.read; })) {
-        state.thu.forEach(function (t) { t.read = true; });
-        state.thuChuaDoc = 0;
-        docThu({ all: true }).then(render);   // read state of the inbox is on the server
-      }
-    } else {
-      var ids = state.thu.filter(function (x) { return !x.read && !x.filtered && catOf(x) === f; }).map(function (x) { x.read = true; return x.id; });
-      if (ids.length) { state.thuChuaDoc = Math.max(0, state.thuChuaDoc - ids.length); docThu({ ids: ids }).then(render); }
-    }
+      var ids = noteRead(state.thu);
+      if (ids.length) docThu({ all: true }, ids);   // read state of the inbox is on the server
+    } else readItems(state.thu.filter(function (x) { return !x.filtered && catOf(x) === f; }));
     if ((f === "all" || f === "news") && unreadItems().length) {
       state.items.forEach(function (item) { state.read.add(String(item.id)); });
       saveRead();
@@ -136,16 +128,42 @@
     if (x.channel === "store:updates" || x.group === "update") return "news";
     return "done";
   }
+  // Counted from the list, which holds every unread notice (/inbox): the badge and the panel cannot disagree.
+  function unreadInbox() { return state.thu.filter(function (x) { return !x.read; }); }
   // Unread notices of a kind; "all" is the bell's own count.
   function unreadOf(f) {
     var news = f === "all" || f === "news" ? unreadItems().length : 0;
-    if (f === "all") return news + state.thuChuaDoc;
-    return news + state.thu.filter(function (x) { return !x.read && !x.filtered && catOf(x) === f; }).length;
+    if (f === "all") return news + unreadInbox().length;
+    return news + unreadInbox().filter(function (x) { return !x.filtered && catOf(x) === f; }).length;
   }
-  function readInboxItem(item) {
-    if (!item.read) { item.read = true; state.thuChuaDoc = Math.max(0, state.thuChuaDoc - 1); }
-    docThu({ id: item.id }).then(render);
+  // 2026-12-27: a press reads a notice at once, before the server answers. A load that left before the press and came
+  // back after it still said "unread" and brought the notice back with its red dot, so every load is corrected with
+  // what was read (`readHere`) or deleted (`goneHere`) on this page. A read that never reached the server
+  // (`lostReads`) goes out again with the next load.
+  var readHere = new Set(), lostReads = new Set(), goneHere = new Set();
+  // On this page only. Returns the ids that were unread.
+  function noteRead(items) {
+    var ids = [];
+    items.forEach(function (x) {
+      if (x.read) return;
+      x.read = true;
+      readHere.add(String(x.id));
+      ids.push(x.id);
+    });
+    return ids;
+  }
+  function readItems(items) {
+    var ids = noteRead(items);
+    if (!ids.length) return;
     render();
+    docThu({ ids: ids }, ids);
+  }
+  function readInboxItem(item) { readItems([item]); }
+  // Notices about one customer chat open the same chat: pressing one reads them all.
+  function sameTarget(item) {
+    var ch = String(item.channel || "");
+    if (!/^(?:chatbot-chat|me-inbox):[1-9]/.test(ch)) return [item];
+    return [item].concat(state.thu.filter(function (x) { return x !== item && x.channel === ch; }));
   }
   function openUpdates() {
     closePanel();
@@ -174,31 +192,25 @@
     return d.toLocaleDateString(LOC(), { day: "2-digit", month: "2-digit" }) + " " +
            d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
   }
-  // Could this chat have an unread inbox item? Only a sure "no" returns false: the inbox has loaded, and either nothing
-  // is unread at all, or every unread item is in the list we hold and none of them is this chat's.
+  // Could this chat have an unread inbox item? Only a sure "no" returns false: the inbox has loaded and none is its.
   function coThuChuaDocCua(sid) {
-    if (!state.thuTai) return true;
-    if (!state.thuChuaDoc) return false;
-    var chua = (state.thu || []).filter(function (x) { return x && !x.read; });
-    if (chua.length < state.thuChuaDoc) return true;
-    return chua.some(function (x) { return x.session_id === sid; });
+    return !state.thuTai || unreadInbox().some(function (x) { return x.session_id === sid; });
   }
-  async function docThu(body) {
+  async function docThu(body, ids) {
+    ids = (ids || []).map(String);
     try {
       var opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
       var r = await (window.JavisAccount && window.JavisAccount.member() ? fetch("/me/inbox/read", opts) : fetch("/inbox/read", opts));
-      var d = await r.json();
-      if (typeof d.unread === "number") state.thuChuaDoc = d.unread;
-    } catch (e) {}
+      if (r.ok === false) throw new Error("HTTP " + r.status);
+      ids.forEach(function (id) { lostReads.delete(id); });
+    } catch (e) { ids.forEach(function (id) { lostReads.add(id); }); }
   }
-  // Kênh của hội thoại đích, dạng "agent:<slug>" / "workflow:<slug>" (server ghi vào mẩu thư).
-  // Thư CŨ không có trường này nên trả null và mọi thứ chạy y như trước.
+  // The partner or workflow a notice's chat belongs to; null for a plain chat and for old notices without a channel.
   function congSuCuaThu(item) {
     var m = /^(agent|workflow):(.+)$/.exec(String((item && item.channel) || ""));
     return m ? { loai: m[1], slug: m[2] } : null;
   }
-  // Bấm một mẩu thư = quay về ĐÚNG hội thoại đã hỏi. Mở hội thoại MỚI ở đây là sai: toàn bộ
-  // ngữ cảnh nằm trong hội thoại cũ, hỏi tiếp ở chỗ khác là phải kể lại từ đầu.
+  // A press goes back to the chat that asked, never to a new one: the context is there.
   // 0.188.0 (Javis Core spec 9): an item of another brain switches the dashboard to that brain FIRST (only on this
   // click, never when a report arrives), so the chat opens in the right brain and what you type goes there.
   // Returns true when it switched (the caller then waits for the pages to redraw on the new brain).
@@ -212,8 +224,19 @@
     return true;
   }
   function moThu(item) {
-    item.read = true;
-    docThu({ id: item.id }).then(render);
+    readItems(sameTarget(item));
+    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
+    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
+    if (mMine && window.Alpine) {
+      closePanel();
+      var want = +mMine[1];
+      var nap = window.JavisNapCham;
+      var open = function () { if (window.JavisMemberInbox) window.JavisMemberInbox.openId(want); };
+      if (window.JavisMemberInbox) open();
+      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
+      try { Alpine.store("nav").go("conversations"); } catch (e) {}
+      return;
+    }
     if (window.JavisAccount && window.JavisAccount.member()) {
       // Its own chat when the notice points at one (the server sends session_id only then), else just read.
       closePanel();
@@ -245,18 +268,6 @@
       closePanel();
       window.JavisExtHash = { id: "ext:" + mExt[1], hash: mExt[2] || "" };
       try { Alpine.store("nav").go("ext:" + mExt[1]); } catch (e) {}
-      return;
-    }
-    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
-    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
-    if (mMine && window.Alpine) {
-      closePanel();
-      var want = +mMine[1];
-      var nap = window.JavisNapCham;
-      var open = function () { if (window.JavisMemberInbox) window.JavisMemberInbox.openId(want); };
-      if (window.JavisMemberInbox) open();
-      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
-      try { Alpine.store("nav").go("conversations"); } catch (e) {}
       return;
     }
     // #1864: a bot's "needs a human" opens that customer chat.
@@ -295,15 +306,10 @@
     })();
   }
   function moThuTiep(item) {
-    // Hội thoại của một TRỢ LÝ / QUY TRÌNH phải mở ở trang Cộng sự, không đổ vào khung chat
-    // của bộ não chính. Đổ nhầm thì hai chuyện xảy ra cùng lúc: người dùng nhìn một đoạn chat
-    // với trợ lý trên màn Javis mà không hiểu vì sao, và phiên đang mở trở thành phiên của
-    // trợ lý - tin gõ tiếp bay thẳng vào đó (đúng lỗi bản 0.59.15 đã chữa cho đường rời
-    // trang, hòm thư mở lại nó bằng một cửa khác).
-    // Thư về một NHÓM chat (kênh "team:<id>", vd. việc nhóm bị chặn) mở đúng nhóm ở trang Nhóm, nơi có nút giải quyết.
-    // Đổ vào khung chat chính thì tin gõ tiếp thành tin không tác giả trong phiên nhóm.
+    // A partner's or workflow's chat opens on the Partners page and a team's on the Team page, never in the main chat:
+    // there the next message typed would go into that session (0.59.15).
     var mNhom = /^team:(.+)$/.exec(String(item.channel || ""));
-    // teams.js nạp chậm từ 0.417.0 (nap-cham.js): chưa có thì nạp rồi mở, đừng rơi sang mở nhầm khung chat chính.
+    // teams.js loads lazily: load it, then open.
     if (mNhom && !window.JavisTeams && window.JavisNapCham) {
       var nhomCho = mNhom[1];
       window.JavisNapCham.goi(["congviec", "teams"], function () {
@@ -372,11 +378,7 @@
       if (body.axis === "not_needed") {
         state.flash = state.note[item.id];
         delete state.note[item.id];
-        if (!item.read) {
-          item.read = true;
-          state.thuChuaDoc = Math.max(0, state.thuChuaDoc - 1);
-          docThu({ id: item.id }).then(render);
-        }
+        readItems([item]);
       }
       render();
     } catch (e) { state.note[item.id] = window.t("noti.react_err"); render(); }
@@ -415,14 +417,14 @@
   // X on an inbox card: gone from the queue for good (`/inbox/delete`), on every device. It leaves the list at once;
   // a failed delete brings it back on the next load.
   async function xoaThu(item) {
+    goneHere.add(String(item.id));
     state.thu = state.thu.filter(function (x) { return x !== item; });
-    if (!item.read) state.thuChuaDoc = Math.max(0, state.thuChuaDoc - 1);
     render();
     try {
-      var d = await (await fetch("/inbox/delete", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: item.id }) })).json();
-      if (d && typeof d.unread === "number") { state.thuChuaDoc = d.unread; render(); }
-    } catch (e) { taiThu(); }
+      var r = await fetch("/inbox/delete", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }) });
+      if (r.ok === false) throw new Error("HTTP " + r.status);
+    } catch (e) { goneHere.delete(String(item.id)); taiThu(); }
   }
   // X on a news card: read, and hidden on this device for good.
   function anTin(id) {
@@ -454,7 +456,7 @@
     if (!trigger || !badge) return;
     var unread = unreadItems();
     // Chấm đỏ trên chuông đếm CẢ HAI tầng: thư riêng chưa đọc + tin chung chưa đọc.
-    var tong = unread.length + state.thuChuaDoc;
+    var tong = unread.length + unreadInbox().length;
     trigger.classList.toggle("has-unread", tong > 0);
     badge.hidden = tong === 0;
     badge.textContent = tong > 99 ? "99+" : String(tong);
@@ -470,16 +472,20 @@
       if (l) l.innerHTML = '<div class="noti-empty">' + esc(window.t("noti.load_fail")) + "</div>";
     });
   }
-  // Hòm thư tải RIÊNG và tải thường xuyên hơn /notifications: thư riêng là thứ vừa xảy ra,
-  // còn changelog thì nửa tiếng mới đổi một lần. Nhốt chung một nhịp là hoặc thư về chậm,
-  // hoặc hỏi GitHub quá dày.
+  // The inbox loads apart from /notifications and more often: it is what just happened, the changelog rarely changes.
   async function taiThu() {
     try {
       var d = await (await (window.JavisAccount && window.JavisAccount.member() ? fetch("/me/inbox?limit=40", { cache: "no-store" })
         : fetch("/inbox?limit=40", { cache: "no-store" }))).json();
-      state.thu = Array.isArray(d.items) ? d.items : [];
-      state.thuChuaDoc = Number(d.unread) || 0;
+      var again = [];
+      state.thu = (Array.isArray(d.items) ? d.items : []).filter(function (x) { return !goneHere.has(String(x.id)); });
+      state.thu.forEach(function (x) {
+        if (x.read || !readHere.has(String(x.id))) return;   // see readHere: this load is older than the press
+        x.read = true;
+        if (lostReads.has(String(x.id))) again.push(x.id);
+      });
       state.thuTai = true;
+      if (again.length) docThu({ ids: again }, again);
       render();
       // Header status line (status-line.js, lazy: ask now, idle loading comes after the big groups).
       if (window.JavisNapCham) window.JavisNapCham.cho("statusline");
@@ -522,9 +528,7 @@
     if (trigger) trigger.setAttribute("aria-expanded", "false");
   }
   // ---------- Công tắc thông báo đẩy ----------
-  // `loi`: thông báo vừa hỏng thì GIỮ NGUYÊN lý do trên màn hình. Bản đầu vẽ lại dòng ghi
-  // chú mặc định ngay sau khi báo lỗi, nên người dùng bấm "Bật" thấy y hệt như chưa bấm -
-  // không rõ là chưa chạy, đang chạy, hay đã hỏng.
+  // `loi`: a failed press keeps its reason on screen.
   // The push row is one switch (owner, 2026-11-30). Its note says the state: on here and how many devices get it (naming
   // a failing one), off, or why this browser cannot push at all. Send test and the two options are in the filter
   // settings (bell-panel.js).
@@ -627,7 +631,9 @@
       // Performance (2026-11-05): every chat switch posted a "read" and reloaded the inbox, two round trips, even
       // when nothing was unread. Skip them when the inbox we hold says this chat has nothing unread.
       if (!coThuChuaDocCua(sid)) return;
-      docThu({ session_id: sid }).then(function () { taiThu(); });
+      var ids = noteRead(state.thu.filter(function (x) { return x && x.session_id === sid; }));
+      if (ids.length) render();
+      docThu({ session_id: sid }, ids).then(function () { taiThu(); });
     },
     // For the header status line (status-line.js).
     open: function () { state.f = "all"; state.view = "list"; openPanel(); },
@@ -651,9 +657,7 @@
     },
   };
 
-  // Từ điển về BẤT ĐỒNG BỘ (i18n/index.js fetch xong mới bắn "javis:i18n"). Hòm thư có thể
-  // đã vẽ xong trước lúc đó và in ra mã khoá; đổi ngôn ngữ giữa chừng cũng không ăn nếu
-  // không nghe. Vẽ lại thẻ, và vẽ lại cả ô thông báo đẩy khi ô đó đang hiện.
+  // The dictionary arrives after the first draw, and the language can change: draw again.
   window.addEventListener("javis:i18n", function () {
     render();
     var hop = byId("notificationPush");
