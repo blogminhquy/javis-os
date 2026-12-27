@@ -33,7 +33,7 @@ check("sort co tiebreak theo chi so goc (on dinh, khong phu thuoc engine)",
 // 0.351.0: signed-in cards follow the server's usage order; the cards still to connect keep this sorted list.
 check("the chua ket noi dung ban da sap xep",
   CONSOLE_JS.includes("const offList = provList.filter(p => order.indexOf(p.id) < 0);")
-  && CONSOLE_JS.includes("offList.map(p => provCard(p, null))"));
+  && CONSOLE_JS.includes("offList.map(p => provCard(p))"));
 check("the da dang nhap theo thu tu dung cua server",
   CONSOLE_JS.includes("const order = (R.order || []).filter(") && CONSOLE_JS.includes("connList.map((p, i) =>"));
 check("hop Doi model viec nen chi liet ke nha da dang nhap",

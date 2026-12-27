@@ -124,12 +124,18 @@ for name, text in (("system prompt (CLAUDE.md)", CLAUDE_MD),
     # CLAUDE.md nay là tiếng Anh (0.50.0) nên canh thêm biến thể tiếng Anh của cùng nhãn.
     check(f'{name} không còn nhãn "chat-only"', "chat-only" not in text.lower())
 
-check("nhãn kiểu của provider API là 'MCP Javis', không phải 'chat'",
-      '"MCP Javis"' in CONSOLE_JS and re.search(r'p\.kind === "cli" \? "MCP/skill" : "chat"', CONSOLE_JS) is None)
+# 2026-12-27: the tag after a card's name says what pays for it (the plan, or an API key), never what it "can only" do.
+_tag = CONSOLE_JS[CONSOLE_JS.index("const kindTag = (p) => {"):]
+_tag = _tag[:_tag.index("\n    };")]
+check("nhãn của provider API nói nguồn trả tiền, không phải 'chat'",
+      '"models.tag_api"' in _tag and "chat" not in _tag.lower().replace("tag_chatgpt", "")
+      and re.search(r'p\.kind === "cli" \? "MCP/skill" : "chat"', CONSOLE_JS) is None)
 _vi_i18n_api = (ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8")
 # 0.351.0: the Main Model box gave way to the usage order (its top card is MAIN); each card still names its kind.
-check("thẻ trong thứ tự dùng vẫn ghi kiểu MCP Javis cho provider API",
-      '"MCP Javis"' in CONSOLE_JS and '"models.h_order"' in _vi_i18n_api)
+check("thẻ trong thứ tự dùng ghi nhãn đó cho mọi provider, chữ không nhắc tới 'chat'",
+      "${esc(kindTag(p))}" in CONSOLE_JS and '"models.h_order"' in _vi_i18n_api
+      and not any("chat" in v.lower() for k, v in __import__("json").loads(_vi_i18n_api).items()
+                  if k.startswith("models.tag_") and "chatgpt" not in v.lower()))
 
 # Gemini từng bị sót khỏi MCP_PROVIDERS nên trang Ứng dụng báo nhầm "chưa hỗ trợ gọi công cụ"
 # dù _api_stream_mcp đã phục vụ nó. Danh sách trên UI phải khớp danh sách thật ở server.

@@ -250,6 +250,7 @@
 "GET /plan-accounts/login-poll": "member",
 "GET /plan-limits": "owner",
 "GET /plan-limits/account": "owner",
+"GET /plan-limits/accounts": "owner",
 "GET /plugins": "owner",
 "GET /profile": "owner",
 "GET /projects": "owner",

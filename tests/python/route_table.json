@@ -9840,6 +9840,16 @@
  {
   "order": 987,
   "type": "APIRoute",
+  "path": "/plan-limits/accounts",
+  "name": "plan_limits_accounts",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 988,
+  "type": "APIRoute",
   "path": "/plan-limits/account",
   "name": "plan_limits_account",
   "methods": [
@@ -9848,7 +9858,7 @@
   "trong": null
  },
  {
-  "order": 988,
+  "order": 989,
   "type": "APIRoute",
   "path": "/plan-limits/use",
   "name": "plan_limits_use",
@@ -9858,7 +9868,7 @@
   "trong": null
  },
  {
-  "order": 989,
+  "order": 990,
   "type": "APIRoute",
   "path": "/grok/update",
   "name": "grok_update_now",
@@ -9868,7 +9878,7 @@
   "trong": null
  },
  {
-  "order": 990,
+  "order": 991,
   "type": "APIRoute",
   "path": "/antigravity/update",
   "name": "antigravity_update_now",
@@ -9878,7 +9888,7 @@
   "trong": null
  },
  {
-  "order": 991,
+  "order": 992,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -9886,67 +9896,67 @@
   "trong": null
  },
  {
-  "order": 992,
+  "order": 993,
   "type": "APIRoute",
   "path": "/resources/cache",
   "name": "preview",
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
-  "order": 993,
+  "order": 994,
   "type": "APIRoute",
   "path": "/resources/cleanup",
   "name": "cleanup",
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
-  "order": 994,
+  "order": 995,
   "type": "APIRoute",
   "path": "/resources/usage",
   "name": "usage",
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
-  "order": 995,
+  "order": 996,
   "type": "APIRoute",
   "path": "/resources/limits",
   "name": "save_limits",
   "methods": [
    "POST"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
-  "order": 996,
+  "order": 997,
   "type": "APIRoute",
   "path": "/resources/live",
   "name": "live",
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
-  "order": 997,
+  "order": 998,
   "type": "APIRoute",
   "path": "/resources/history",
   "name": "history",
   "methods": [
    "GET"
   ],
-  "trong": 991
+  "trong": 992
  },
  {
-  "order": 998,
+  "order": 999,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -9954,235 +9964,235 @@
   "trong": null
  },
  {
-  "order": 999,
+  "order": 1000,
   "type": "APIWebSocketRoute",
   "path": "/ws/browser",
   "name": "browser_ws",
   "methods": [],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1000,
+  "order": 1001,
   "type": "APIRoute",
   "path": "/browser/status",
   "name": "browser_status",
   "methods": [
    "GET"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1001,
+  "order": 1002,
   "type": "APIRoute",
   "path": "/browser/close",
   "name": "browser_close",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1002,
+  "order": 1003,
   "type": "APIRoute",
   "path": "/browser/save-login/preview",
   "name": "save_preview",
   "methods": [
    "GET"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1003,
+  "order": 1004,
   "type": "APIRoute",
   "path": "/browser/save-login",
   "name": "save_login",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1004,
+  "order": 1005,
   "type": "APIRoute",
   "path": "/browser/downloads",
   "name": "downloads_list",
   "methods": [
    "GET"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1005,
+  "order": 1006,
   "type": "APIRoute",
   "path": "/browser/downloads/delete",
   "name": "downloads_delete",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1006,
+  "order": 1007,
   "type": "APIRoute",
   "path": "/browser/downloads/cleanup",
   "name": "downloads_cleanup",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1007,
+  "order": 1008,
   "type": "APIRoute",
   "path": "/browser/downloads/auto-clean",
   "name": "downloads_auto_clean",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1008,
+  "order": 1009,
   "type": "APIRoute",
   "path": "/browser/bookmarks",
   "name": "bookmarks_list",
   "methods": [
    "GET"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1009,
+  "order": 1010,
   "type": "APIRoute",
   "path": "/browser/bookmarks",
   "name": "bookmarks_add",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1010,
+  "order": 1011,
   "type": "APIRoute",
   "path": "/browser/bookmarks/update",
   "name": "bookmarks_update",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1011,
+  "order": 1012,
   "type": "APIRoute",
   "path": "/browser/bookmarks/delete",
   "name": "bookmarks_delete",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1012,
+  "order": 1013,
   "type": "APIRoute",
   "path": "/browser/bookmarks/move",
   "name": "bookmarks_move",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1013,
+  "order": 1014,
   "type": "APIRoute",
   "path": "/browser/bookmarks/import",
   "name": "bookmarks_import",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1014,
+  "order": 1015,
   "type": "APIRoute",
   "path": "/browser/extensions",
   "name": "extensions_list",
   "methods": [
    "GET"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1015,
+  "order": 1016,
   "type": "APIRoute",
   "path": "/browser/extensions/prepare",
   "name": "extensions_prepare",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1016,
+  "order": 1017,
   "type": "APIRoute",
   "path": "/browser/extensions/prepare-file",
   "name": "extensions_prepare_file",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1017,
+  "order": 1018,
   "type": "APIRoute",
   "path": "/browser/extensions/install",
   "name": "extensions_install",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1018,
+  "order": 1019,
   "type": "APIRoute",
   "path": "/browser/extensions/update",
   "name": "extensions_update",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1019,
+  "order": 1020,
   "type": "APIRoute",
   "path": "/browser/extensions/enable",
   "name": "extensions_enable",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1020,
+  "order": 1021,
   "type": "APIRoute",
   "path": "/browser/extensions/remove",
   "name": "extensions_remove",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1021,
+  "order": 1022,
   "type": "APIRoute",
   "path": "/browser/extensions/options",
   "name": "extensions_options",
   "methods": [
    "POST"
   ],
-  "trong": 998
+  "trong": 999
  },
  {
-  "order": 1022,
+  "order": 1023,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sub-brain",
   "name": "account_sub_brain_new",
@@ -10192,7 +10202,7 @@
   "trong": null
  },
  {
-  "order": 1023,
+  "order": 1024,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sub-brains",
   "name": "account_sub_brains",
@@ -10202,7 +10212,7 @@
   "trong": null
  },
  {
-  "order": 1024,
+  "order": 1025,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sub-brain/release",
   "name": "account_sub_brain_release",
@@ -10212,7 +10222,7 @@
   "trong": null
  },
  {
-  "order": 1025,
+  "order": 1026,
   "type": "APIRoute",
   "path": "/me/background",
   "name": "me_background",
@@ -10222,7 +10232,7 @@
   "trong": null
  },
  {
-  "order": 1026,
+  "order": 1027,
   "type": "APIRoute",
   "path": "/me/background/cancel",
   "name": "me_background_cancel",
@@ -10232,7 +10242,7 @@
   "trong": null
  },
  {
-  "order": 1027,
+  "order": 1028,
   "type": "APIRoute",
   "path": "/me/background/switch",
   "name": "me_background_switch",
@@ -10242,7 +10252,7 @@
   "trong": null
  },
  {
-  "order": 1028,
+  "order": 1029,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sessions",
   "name": "account_sessions",
@@ -10252,7 +10262,7 @@
   "trong": null
  },
  {
-  "order": 1029,
+  "order": 1030,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sessions/{session_id}/messages",
   "name": "account_session_messages",
@@ -10262,7 +10272,7 @@
   "trong": null
  },
  {
-  "order": 1030,
+  "order": 1031,
   "type": "APIRoute",
   "path": "/view-as",
   "name": "view_as_page",
@@ -10272,7 +10282,7 @@
   "trong": null
  },
  {
-  "order": 1031,
+  "order": 1032,
   "type": "APIRoute",
   "path": "/callback",
   "name": "local_mcp_callback",
@@ -10282,7 +10292,7 @@
   "trong": null
  },
  {
-  "order": 1032,
+  "order": 1033,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

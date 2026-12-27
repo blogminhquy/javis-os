@@ -194,6 +194,10 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   tạm dừng, xoá) ở chân thẻ; trên điện thoại thanh này chia hai dòng, nút có chữ.
 - **Trên điện thoại, thông tin phụ của một dòng nằm dưới tên** (14/12), không chen thêm cột. Dòng danh sách chỉ
   còn ô tích, chấm, tên và nút "..."; quyền và trạng thái là dòng chữ nhỏ bên dưới.
+- **Thẻ nhiều cài đặt thì ngoài gọn, bấm vào mới mở** (21/12, trang Models). Thẻ trong danh sách chỉ có logo, tên, một
+  dòng trạng thái, nhãn và mũi tên; việc cần xử lý ngay hiện một dòng vàng kèm một nút. Mọi cài đặt nằm trong cửa sổ
+  giữa màn hình trên máy tính, tấm kéo lên trên điện thoại. Các khối trên cùng một trang rộng bằng nhau (760px). Mẫu ở
+  `dashboard/models-panel.js` và `models-panel.css`.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển
@@ -212,7 +216,8 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - kéo để đổi chỗ;
   - không có mũi tên lên xuống (ngoại lệ 17/12: hộp Sắp xếp dùng chung, `reorder-dialog.js`, giữ cả tay cầm kéo
     lẫn hai nút mũi tên 48px, vì hộp đó có cả hai từ trước và màn Sắp xếp menu của tài khoản phải bấm được trên điện
-    thoại);
+    thoại; ngoại lệ 21/12: trang Models, thẻ nhà cung cấp và dòng tài khoản có hai mũi tên nhỏ để đổi thứ tự ngay ở
+    ngoài, vẫn kéo được);
   - không có nút mắt ẩn hiện.
 - **Thứ đã cài thì đang bật, không có nút bật tắt** (20/12, thẻ gói trên Javis Store). Cài xong là chạy, không dùng
   thì gỡ. Màn đồng ý cài không có công tắc "bật ngay sau khi cài"; cảnh báo mã trên màn đó là lời đồng ý. Gói nào lỡ

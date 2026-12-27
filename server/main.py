@@ -4755,6 +4755,7 @@ def _plan_main_signed_in(provider: str) -> None:
         model_routing.clear_rest(provider, plan_accounts.MAIN)
     except Exception as e:  # noqa: BLE001 - a sign-in must never fail on this
         print(f"[plan accounts] clear rest {provider}: {type(e).__name__}: {e}", file=sys.stderr)
+    plan_limits.forget_account(provider, plan_accounts.MAIN)   # 2026-12-27: the ring starts empty, never another login's
     _PIN_LIMITED.pop(provider, None)
     _SIGNED_OUT.pop(provider, None)        # 2026-11-12: a fresh sign-in lifts the signed-out mark at once
     _SIGNED_OUT_TOLD.pop(provider, None)   # and the next loss is worth telling the owner again
@@ -8975,6 +8976,7 @@ def _plan_login_ok(provider: str, account_id: str, entry: dict) -> dict:
     holder = p.get("holder") or identity.OWNER_ID
     folder = plan_accounts.home(provider, account_id)
     plan_accounts.mark_signed_in(provider, folder)
+    plan_limits.forget_account(provider, account_id)       # its ring starts empty: another login may stand here now
     with cfgmod._SETTINGS_LOCK:
         cfg = cfgmod.read_settings()
         m = cfg["model"]
@@ -44510,6 +44512,37 @@ async def plan_limits_get(goi: int = 0):
                "grok": plan_limits.ten_goi(grok_k.get("plan") or "", "grok"), "agy": ""}
     return {"claude": d.get("claude"), "codex": d.get("codex"), "grok": d.get("grok"), "agy": d.get("agy"),
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+@app.get("/plan-limits/accounts")
+async def plan_limits_accounts():
+    """2026-12-27: the ring on each account row of the Models page: every plan account's own 5-hour and weekly meter,
+    as its CLI last reported it. An account a person on the team signed in is left out: its numbers are theirs, as
+    its name and plan are (plan_accounts.view)."""
+    def _read():
+        import plan_limits, ai_accounts
+        m = cfgmod.read_settings().get("model") or {}
+        ask = {}
+        for pid, brain in (("anthropic-cli", "claude"), ("openai-oauth", "codex")):
+            if not plan_accounts.in_use(pid):
+                continue
+            ids = [a["id"] for a in plan_accounts.accounts(m, pid)
+                   if a["id"] == plan_accounts.MAIN or ai_accounts.holder(m, pid, a["id"]) == ai_accounts.OWNER]
+            ask[brain] = {i: (_codex_sessions_of(i) if brain == "codex" else None) for i in ids}
+        got = plan_limits.by_account(ask)
+        return {"anthropic-cli": got.get("claude") or {}, "openai-oauth": got.get("codex") or {}}
+    import plan_limits
+    return {"ok": True, "accounts": await asyncio.to_thread(_read),
+            "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+def _codex_sessions_of(account_id: str) -> str:
+    """Where one ChatGPT account's Codex keeps its session files ("" when the account has no folder)."""
+    import plan_limits
+    if account_id == plan_accounts.MAIN:
+        return plan_limits._codex_dir()
+    folder = plan_accounts.home("openai-oauth", account_id, create=False)
+    return str(Path(folder) / "sessions") if folder else ""
 
 
 @app.get("/plan-limits/account")
