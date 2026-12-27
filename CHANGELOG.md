@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.800.1] - 2026-12-27
+### Cải thiện
+- **Tin nhắn cũ hiện cả ngày tháng năm.** Dưới mỗi tin trong khung chat với Javis, cộng sự, Coding và Team, tin hôm nay vẫn chỉ ghi giờ, tin ngày khác ghi thêm ngày ngay cạnh, ví dụ 22:58 · 22/12/2026. Trên điện thoại, chạm vào tin để xem.
+- **Team trên điện thoại xem được giờ gửi.** Nhấn giữ một tin, giờ và ngày hiện ở đầu bảng Trả lời, Sao chép.
+
 ## [0.800.0] - 2026-12-27
 ### Thêm mới
 - **Chọn Claude Code, chọn Cloud, gửi là chạy.** Javis tự mở phiên trên claude.ai bằng gói Claude đã đăng nhập, không còn bốn bước nối dự án.

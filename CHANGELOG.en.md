@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.800.1] - 2026-12-27
+### Improved
+- **Older messages show their full date.** Under each message in the chats with Javis, assistants, Coding and Team, a message from today still shows only the time, and one from another day shows its date next to it, for example 22:58 · 22/12/2026. On a phone, tap the message to see it.
+- **Team on a phone shows when a message was sent.** Hold a message: its time and date sit on top of the Reply and Copy card.
+
 ## [0.800.0] - 2026-12-27
 ### Added
 - **Pick Claude Code, pick Cloud, send.** Javis opens the session on claude.ai with the Claude plan you are signed in to. The four linking steps are gone.
