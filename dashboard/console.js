@@ -297,7 +297,7 @@
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
       ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
-      ask("tasks", "/me/background?menu=1", d => !!d.shown)]);
+      ask("tasks", "/me/background?menu=1", d => !!d.shown), ask("models", "/me/ai-accounts", d => !!d.on)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _memberRead = true;
     const nav = Alpine.store("nav"), want = railOpenSaved(), ids = g => railGroupIds().find(x => x.id === g)?.ids || [];
@@ -959,18 +959,17 @@
     // code-term.js (Terminal) and backup-link.js (the sync box of the Self-learning page). mcp-form-parse.js joined
     // "packs", which the Apps page already waits for.
     logins: ["logins"], terminal: ["terminal"], learn: ["learn"],
-    // 2026-12-13: the Settings page, the Mascot page and the Usage and Updates pages are drawn by console-settings.js.
+    // 2026-12-13: drawn by console-settings.js.
     settings: ["settings"], pet: ["settings"], logs: ["settings"],
-    // 2026-12-14: the Models page is drawn by console-models.js, which joined the group its two helper files (the
-    // provider presets and the CLI updates) were already in; the Apps page (mcp, above) by console-apps.js.
+    // 2026-12-14: drawn by console-models.js; the Apps page (mcp, above) by console-apps.js.
     models: ["models"],
     resources: ["resources"],
-    // 2026-12-21: the Sharing page is drawn by share-page.js.
     share: ["share"],
   };
-  // A member's own Chatbot (C6), Partners and Tasks pages: [its lazy group, the owner's group, its module].
+  // A member's own Chatbot (C6), Partners, Tasks and Models pages: [its lazy group, the owner's group, its module].
   const MEMBER_VIEWS = { conversations: ["memberinbox", "hoithoai", "JavisMemberInbox"],
-    workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"] };
+    workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"],
+    models: ["membermodels", "models", "JavisMemberModels"] };
   for (const id in MEMBER_VIEWS) Object.defineProperty(NHOM_TRANG, id, { enumerable: true, get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
@@ -1988,13 +1987,9 @@
   // Trang Tự cải thiện (Nhiệm vụ tự động chạy nền)
   // ============================================
   // ============================================
-  // Plugins page ("Công cụ"). Redesigned 2026-11-20 from an HTML mock-up the owner approved: "thiết kế lại trang plugin
-  // cho nó tối giản, dễ hiểu hơn ... các nút trong cũng không được đẹp kiểu như trang nhiệm vụ". Same shape as the Tasks
-  // page: a left column that filters (status, source, software on this machine), ONE flat list of rows sorted by name
-  // (owner: "phần tất cả không cần chia ra thành 3 phần mà thêm tag vào"), and a drawer for everything else (commands,
-  // slug, version, folder, remove). One "Add a tool" button gathers the three ways in (store, chat, .zip); the .zip
-  // button also stays on its own beside it (owner: "bị thiếu nút cài file zip rồi"). Phone: the left column becomes a
-  // row of chips, "+" floats in the corner and the drawer slides up from the bottom.
+  // Plugins page ("Công cụ"). Redesigned 2026-11-20, same shape as the Tasks page: a left column that filters (status,
+  // source, software on this machine), ONE flat list sorted by name, a drawer for everything else. One "Add a tool"
+  // button gathers the ways in, the .zip button stays beside it. Phone: chips, "+" in the corner, a drawer from below.
   // ============================================
   // The left-column choice survives leaving the page and coming back. The Apps page sets it to "machine" when it
   // sends someone here because Playwright has no browser (warnMissingTool in console-apps.js).
@@ -4616,11 +4611,8 @@
     _thaCuon(neo);
   }
   // ===== Cho tab "Thư mục" của khung chat MƯỢN chính panel Vault =====
-  // Không dựng lại cây thứ hai. Bản đầu của tính năng này viết hẳn một module cây riêng, và
-  // chủ repo chỉ ra ngay: "sao không bê nguyên cái cây y hệt bên Javis sang mà phải dựng lại".
-  // Đúng - cây Vault đã có sẵn tìm theo tên/nội dung, tạo file, tạo thư mục, làm mới, tô sáng
-  // file đang mở. Dựng bản thứ hai là chép lại từng đó thứ rồi để hai bản trôi lệch nhau.
-  // Mượn node y như cách trang này vẫn mượn #chatArea: cùng một cây, chỉ đổi chỗ đứng.
+  // Mượn node y như cách trang này mượn #chatArea: cùng một cây (tìm, tạo file, tạo thư mục, tô sáng file đang mở),
+  // chỉ đổi chỗ đứng. Dựng cây thứ hai thì hai bản trôi lệch nhau.
   // ===== Trình sửa file đứng TRÊN khung chat khi mở file từ tab Thư mục =====
   // Ở màn chính, trình sửa là lớp nổi đè lên visual não - chỗ đó rỗng nên đè là hợp lý. Ở
   // trang Trò chuyện, desktop XẾP CHỒNG: trình sửa trên, khung chat rút gọn ở dưới - chủ
@@ -4635,15 +4627,8 @@
   // Cột trái của .chatpage: MỘT bản luật cho mọi trang dùng khung này
   // ============================================================
   //
-  // Trang Trò chuyện và trang Code dùng CHUNG bộ lớp `.chatpage*`, nhưng trước 0.64.13 mỗi
-  // trang tự viết phần bật/tắt cột trái, và trang Code viết sai: nó `toggle("side-thu")` -
-  // lớp THU GỌN của máy tính - trong khi màn hẹp chỉ hiểu lớp `side-open`. Kết quả trên điện
-  // thoại là bấm nút lịch sử mà không có gì xảy ra (chủ repo báo 23/09, dựng lại được ở 390px:
-  // sau cú bấm, cột trái vẫn nằm ở x = -315).
-  //
-  // Nên phần này thành MỘT hàm dùng chung. Trang nào cũng gọi nó thì không còn chỗ để hai bản
-  // trôi lệch nhau - đúng lý lẽ mà chính coding.js đã viết khi nó quyết định mượn bộ lớp
-  // `.chatpage*` thay vì chép ra bộ thứ hai.
+  // Trang Trò chuyện và trang Code dùng CHUNG bộ lớp `.chatpage*` và MỘT hàm bật/tắt cột trái: máy tính thu gọn bằng
+  // `side-thu`, màn hẹp mở ngăn kéo bằng `side-open`. Mỗi trang tự viết thì lệch nhau (0.64.13).
   //
   //   page: node `.chatpage`    sideEl: node cột trái    slot: khung nội dung (có thể null)
   //

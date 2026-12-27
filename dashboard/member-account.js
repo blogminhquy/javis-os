@@ -68,7 +68,6 @@
   var page = null, data = { links: [], channels: {} }, name = "", codes = {}, busy = {}, errs = {}, askAll = false;
   var ticker = 0, poller = 0, ppFresh = true;
   var secOpen = false, pwHost = null;   // the Security section, and the form kept across redraws
-  var aiHost = null;                     // AI accounts for staff (ai-share-slot.js), kept across redraws
   var botHost = null;     // handed channels (member-agents.js, 2026-12-22), the same way
 
   async function getJson(url, opts) {
@@ -176,17 +175,6 @@
         (info_ ? info_.btn(t("info.more")) : "") + "</div>" + (info_ ? info_.body(esc(t("macc.pw_info"))) : "") +
         '<div class="ma-pw"></div></div>' : "") + "</section>";
   }
-  // AI accounts for staff (2026-12-22, ai-share-slot.js): the accounts this member uses or may add, drawn by the
-  // plugin that runs it; empty without one. Kept across redraws like the form below.
-  function placeAi() {
-    var slot = page.querySelector(".ma-ai");
-    if (!slot) return;
-    if (!aiHost) {
-      aiHost = document.createElement("div");
-      root.JavisAiSlot.mountMember(aiHost);
-    }
-    slot.appendChild(aiHost);
-  }
   function placeAgents() {
     var b = page.querySelector(".ma-bots");
     if (b && root.JavisMemberBots) {
@@ -222,12 +210,10 @@
       }).join("") + "</section>" : "") +
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
       CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") +
-      (root.JavisAiSlot ? '<div class="ma-ai"></div>' : "") +
       (root.JavisMemberBots ? '<div class="ma-bots"></div>' : "") +
       securityHtml() + dangerHtml();
     placeForm();
     placeAgents();
-    placeAi();
     if (inForm) try { inForm.focus(); } catch (e) {}
     var pp = page.querySelector(".ma-pp");
     if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role"), fresh: ppFresh });
@@ -325,7 +311,6 @@
   async function render(el) {
     stop();
     ppFresh = true;
-    aiHost = null;      // a new page loads the account's AI accounts afresh
     botHost = null;
     page = document.createElement("div");
     page.className = "ma-page";

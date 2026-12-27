@@ -5,7 +5,9 @@
    - a plugin with `JBAI.decorate` gets the account section of each card, once, and draws no list of its own;
    - a plugin without it draws its list under the core's rows, and the core's "Add account" goes only when that list
      has one (Antigravity is added by the core on every plugin);
-   - two redraws close together: the answer of the first, landing last, writes nothing. */
+   - two redraws close together: the answer of the first, landing last, writes nothing;
+   - a person's own Models page (`staff`): the plugin's data and the cards they may sign in on; the plugin writes on the
+     core's rows, and one that cannot gets a list of its own in their place, with one "Add account". */
 "use strict";
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -64,5 +66,33 @@ const CARDS = [{ id: "anthropic-cli", signin: true }, { id: "antigravity-cli", s
   assert.deepEqual([await one, await two], [false, true]);
   assert.deepEqual(calls, [2]);
   console.log("ok   an older answer landing last writes nothing");
+
+  const mine = (id, rows) => {
+    const add = { hidden: false }, list = { hidden: false }, kids = [];
+    return { add, list, kids, insertBefore(k) { kids.push(k); },
+             querySelector: (q) => (q === "[data-addacc]" ? add : q === ".ord-accts" ? (rows ? list : null) : null) };
+  };
+  calls = [];
+  const data = { supported: true, own_accounts: true, may_add: ["anthropic-cli", "openrouter"] };
+  P = page(CARDS.concat({ id: "openrouter", signin: false }), { load: () => Promise.resolve(data),
+    decorateStaff: (sec, id, d, h) => calls.push([id, h.signin, d === data, typeof h.again]) });
+  let S = await P.slot.staff();
+  assert.equal(JSON.stringify(S.may), '["anthropic-cli"]', "the core signs in there and the plugin allows it");
+  let a = mine("anthropic-cli", true), g = mine("antigravity-cli", true);
+  S.card(a, "anthropic-cli", () => {}); S.card(g, "antigravity-cli", () => {});
+  assert.deepEqual(calls, [["anthropic-cli", true, true, "function"], ["antigravity-cli", false, true, "function"]]);
+  assert.deepEqual([a.add.hidden, g.add.hidden, a.list.hidden], [false, true, false]);
+  console.log("ok   a person's page: the plugin writes on the core's rows, and adding is offered only where allowed");
+
+  P = page(CARDS, { load: () => Promise.resolve(data), accounts: () => ({}) });
+  S = await P.slot.staff(); a = mine("anthropic-cli", true); S.card(a, "anthropic-cli", () => {});
+  assert.deepEqual([a.list.hidden, a.add.hidden, a.kids.length], [true, true, 1]);
+  console.log("ok   an older plugin draws its own list in place of the core's rows");
+
+  P = page(CARDS, { load: () => Promise.resolve({ supported: false }) });
+  assert.equal(await P.slot.staff(), null);
+  P = page(CARDS, { load: () => Promise.reject(new Error("offline")) });
+  assert.equal(await P.slot.staff(), null);
+  console.log("ok   no data from the plugin: the page keeps the core's part");
   console.log("\nALL OK");
 })().catch((e) => { console.error("FAIL " + e.message); process.exit(1); });

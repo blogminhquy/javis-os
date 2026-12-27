@@ -93,7 +93,7 @@
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
   <link rel="stylesheet" href="/static/style.css?v=198">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=155">
+  <link rel="stylesheet" href="/static/console.css?v=156">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -1139,7 +1139,7 @@
   <script src="/static/fetch-gop.js?v=2"></script>
   <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
        file that calls the server: a member's page never sends an owner route (2026-12-17). -->
-  <script src="/static/account-mode.js?v=4"></script>
+  <script src="/static/account-mode.js?v=5"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
@@ -1258,20 +1258,27 @@
   "/static/profile-picture.js?v=1",
   "/static/set-password.js?v=1",
   "/static/member-background.js?v=3",
-  "/static/ai-share-slot.css?v=1",
-  "/static/ai-share-slot.js?v=2",
   "/static/member-agents.js?v=5",
-  "/static/member-account.js?v=7"
+  "/static/member-account.js?v=8"
+ ],
+ "membermodels": [
+  "/static/ai-share-slot.css?v=2",
+  "/static/ai-share-slot.js?v=3",
+  "/static/models-order.js?v=2",
+  "/static/models-panel.css?v=1",
+  "/static/models-panel.js?v=2",
+  "/static/member-models.css?v=1",
+  "/static/member-models.js?v=1"
  ],
  "models": [
   "/static/provider-presets.js?v=1",
   "/static/cli-updates.js?v=2",
-  "/static/ai-share-slot.css?v=1",
-  "/static/ai-share-slot.js?v=2",
+  "/static/ai-share-slot.css?v=2",
+  "/static/ai-share-slot.js?v=3",
   "/static/models-order.js?v=2",
   "/static/models-panel.css?v=1",
-  "/static/models-panel.js?v=1",
-  "/static/console-models.js?v=4"
+  "/static/models-panel.js?v=2",
+  "/static/console-models.js?v=5"
  ],
  "browser": [
   "/static/browser-panel.css?v=1",
@@ -1320,7 +1327,7 @@
   <script src="/static/auto-domain.js?v=1"></script>
   <script src="/static/i18n/index.js?v=3"></script>
   <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
-  <script src="/static/rail-layout.js?v=6"></script>
+  <script src="/static/rail-layout.js?v=7"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>
   <script src="/static/vendor/lucide-icons.js?v=21"></script>
@@ -1487,7 +1494,7 @@
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=230"></script>
+  <script src="/static/console.js?v=231"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=5"></script>

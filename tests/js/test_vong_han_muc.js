@@ -76,8 +76,9 @@ check("a press on a ring opens that account's meters, a second press closes them
 check("the meters open inside the row, as wide as the row", /\.ord-lp \{ grid-column: 1 \/ -1;/.test(pcss));
 check("plan-limit.js lends the Models page its numbers and wording",
   ["api.load = ", "api.data = ", "api.resetText = resetText"].every(k => src.indexOf(k) !== -1));
-check("card meter text is escaped", models.indexOf("${esc(label)}") !== -1 && models.indexOf("${esc(rs)}") !== -1);
-check("the meters turn red by the ring's own rule for the card's model", models.indexOf("PL.hetApplies(h, model)") !== -1);
+const panel = fs.readFileSync(path.join(ROOT, "dashboard/models-panel.js"), "utf8");   // the meters, shared with a person's own page
+check("card meter text is escaped", panel.indexOf("${esc(label)}") !== -1 && panel.indexOf("${esc(rs)}") !== -1);
+check("the meters turn red by the ring's own rule for the card's model", panel.indexOf("PL.hetApplies(h, model)") !== -1);
 check("brand names come from plan-limit.js, not a copy", src.indexOf("api.BRAND = BRAND") !== -1 && models.indexOf("PLAN_BRAND") === -1);
 check("the account rings stay out of the start-up bundle", src.indexOf("plan-limits/accounts") === -1 && src.indexOf("data-ring") === -1);
 // Phone card head: no grip (a long press drags), the logo centred beside the name, the status line says each part once.

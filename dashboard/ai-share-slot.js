@@ -1,4 +1,4 @@
-/* ai-share-slot.js - AI accounts for staff on the Models page and on a member's Account page (2026-12-22,
+/* ai-share-slot.js - AI accounts for staff on the owner's Models page and on a person's own one (2026-12-22,
    server/ai_accounts.py).
 
    The core keeps who holds each AI account and asks the permission provider who may use it. A plugin that runs AI
@@ -11,8 +11,8 @@
      the state line), `[data-share-warn]` (one warning strip), puts its own rows for the ⋯ of an account on
      `li._shareMenu` ([{ic, label, sub, run}]) and may open its form to add an account in `[data-share-form]`.
      A plugin without it draws its own list under the core's, as before;
-   - a member's Account page: a "Tài khoản AI" card with one part per AI card the member uses or may add to
-     (`mountMember`).
+   - a person's own Models page (`staff`, member-models.js, 2026-12-27; before, a card of their Account page): the same
+     hooks through `JBAI.decorateStaff`. A plugin without it draws its own list in place of the core's rows.
 
    With no such plugin (`on` false) nothing is drawn and no script loads. The hooks handed to JBAI sign in through the
    core's own plan sign-in routes (/plan-accounts/login-*): `link({provider, choice})` starts one and gives its link,
@@ -31,11 +31,6 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function logo(pid) {
-    var L = root.JavisProviderLogos, s = L && L.svg ? L.svg(pid) : "";
-    return '<span class="ais-logo">' + (s || "") + "</span>";
-  }
-
   function getJson(url) {
     return fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); });
   }
@@ -168,38 +163,37 @@
     }).catch(function () { return false; });
   }
 
-  // A member's Account page: the cards it uses or may add to, each with its own part.
-  function mountMember(host) {
-    if (!host) return Promise.resolve(false);
+  // A person's own Models page (member-models.js): the plugin's data, the plan cards this person may add an account to,
+  // and `card(sec, provider, again)`, which lets the plugin write on one card of that page: names and tags on the
+  // rows, the rows of their own accounts in the ⋯, the form behind "Add account". null without such a plugin.
+  function staff() {
     return info(true).then(function (d) {
-      if (!d.on || !d.script) { host.innerHTML = ""; return false; }
+      if (!d.on || !d.script) return null;
       return script(d.script).then(function (JBAI) {
         return JBAI.load().then(function (data) {
-          if (!data || !data.supported) { host.innerHTML = ""; return false; }
-          var mayAdd = data.own_accounts === true ? (data.may_add || []) : [];
-          var has = function (pid) {
-            return (data.accounts || []).concat(data.usable || []).some(function (a) { return a.provider === pid; });
-          };
-          var cards = (d.cards || []).filter(function (c) { return has(c.id) || (c.signin && mayAdd.indexOf(c.id) >= 0); });
-          var JI = root.JavisInfo;
-          host.innerHTML = '<section class="ma-card ais-m"><div class="ma-card-h"><div class="ma-nm">' +
-            esc(t("aislot.title")) + "</div>" + (JI ? JI.btn(t("info.more")) : "") + "</div>" +
-            (JI ? JI.body(esc(t("aislot.info"))) : "") +
-            (cards.length ? "" : '<p class="ais-none">' + esc(t("aislot.none")) + "</p>") +
-            '<div class="ais-cards"></div></section>';
-          var list = host.querySelector(".ais-cards");
-          cards.forEach(function (c) {
-            var one = document.createElement("div");
-            one.className = "ais-card";
-            one.innerHTML = '<div class="ais-card-h">' + logo(c.id) + "<b>" + esc(c.label) + "</b></div>";
-            list.appendChild(one);
-            part(one, c.id, c, data, JBAI, c.signin && mayAdd.indexOf(c.id) >= 0);
-          });
-          return true;
+          if (!data || !data.supported) return null;
+          var may = data.own_accounts !== true ? [] : (d.cards || []).filter(function (c) {
+            return c.signin && (data.may_add || []).indexOf(c.id) >= 0;
+          }).map(function (c) { return c.id; });
+          return { data: data, may: may, card: function (sec, pid, again) {
+            var mayAdd = may.indexOf(pid) >= 0, add = sec.querySelector("[data-addacc]"), rows = sec.querySelector(".ord-accts");
+            if (add) add.hidden = !mayAdd;
+            if (typeof JBAI.decorateStaff === "function") {
+              JBAI.decorateStaff(sec, pid, data, { signin: mayAdd, again: again });
+              return;
+            }
+            // An older pack only knows its own list: that one, with its own "Add account".
+            if (rows) rows.hidden = true;
+            if (add) add.hidden = true;
+            var host = document.createElement("div");
+            host.className = "ais-card";
+            sec.insertBefore(host, sec.querySelector(".ord-acts") || null);
+            part(host, pid, null, data, JBAI, mayAdd);
+          } };
         });
       });
-    }).catch(function () { host.innerHTML = ""; return false; });
+    }).catch(function () { return null; });
   }
 
-  root.JavisAiSlot = { info: info, mountCards: mountCards, mountMember: mountMember, hooks: hooks };
+  root.JavisAiSlot = { info: info, mountCards: mountCards, staff: staff, hooks: hooks };
 })(window);
