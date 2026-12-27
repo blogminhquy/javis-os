@@ -81,7 +81,7 @@ const vm = require("vm");
 const ovpSrc = CON.slice(CON.indexOf("  function openVaultPath(fullPath) {"),
   CON.indexOf("\n  }\n", CON.indexOf("  function openVaultPath(fullPath) {")) + 4);
 const lineRe = (/\n  const LINE_SUFFIX_RE = [^\n]+/.exec(CON) || [""])[0];
-const exts = ["VT_IMG_EXTS", "VT_TEXT_EXTS"].map((n) => (new RegExp("\\n  const " + n + " = \\[[^\\]]*\\];").exec(CON) || [""])[0]);
+const exts = ["VT_IMG_EXTS", "VT_TEXT_EXTS", "VT_VIDEO_EXTS"].map((n) => (new RegExp("\\n  const " + n + " = \\[[^\\]]*\\];").exec(CON) || [""])[0]);
 function openOn(dockable) {
   const opened = [];
   const ctx = {
