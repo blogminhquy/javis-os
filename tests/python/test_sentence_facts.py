@@ -107,6 +107,8 @@ SAME = (
     ("2005", "hai nghìn không trăm lẻ năm"),
     ("12 giờ đêm", "00:00 đêm"),
     ("claude 4 6", "Claude 4.6"),
+    ("size 38 39 40 41", "Size 38, 39, 40, 41."),
+    ("thứ hai tư vấn cho khách", "Thứ Hai, tư vấn cho khách."),
     ("claude bốn sáu", "Claude 4.6"),
     ("python 3 12", "Python 3.12"),
     ("hai mươi phẩy ba phần trăm", "20,3%"),
@@ -202,6 +204,7 @@ CHANGED = (
     ("otp 012345", "OTP 12345."),
     ("giao năm đơn", "Giao 6 đơn."),
     ("giao hai đơn", "Giao ba đơn."),
+    ("size 38 39 40 41", "Size 38, 39, 40, 42."),
     ("chờ mười phút", "Chờ 20 phút."),
     ("họp ngày ba tháng năm", "Họp ngày 4/6."),
     ("nhắc anh 7 giờ tối uống thuốc", "Nhắc anh 7 giờ uống thuốc."),
@@ -245,13 +248,14 @@ check("... and with their own words without punctuation", len(odd) * 100 <= len(
 
 # ---- Nothing raises ----
 raised = []
-for text in ("", " ", "²", "③ ₂ ½ Ⅳ ٣ १२ 五", "9" * 9000, "1." * 4000, "không " * 1500, "mười " * 1500, "5 giờ " * 1500, "... , : 5:", ":", "1.500.000 phẩy 1.500.000"):
+for text in ("", " ", "²", "③ ₂ ½ Ⅳ ٣ १२ 五", "9" * 9000, "1." * 4000, "không " * 1500, "mười " * 1500, "5 giờ " * 1500, "... , : 5:", ":", "1.500.000 phẩy 1.500.000",
+             "2,5 chục 5 phẩy 3", "1,5 mốt chấm 7", "giá 1,5 trăm 5 phẩy 2"):
     for a, b in ((text, text), (text, "5"), ("5 giờ", text)):
         try:
             keeps_facts(a, b)
         except Exception as e:  # noqa: BLE001
             raised.append((a[:20], b[:20], repr(e)[:80]))
-bits = "không một hai năm lăm mười mươi trăm nghìn k triệu tỷ lẻ rưỡi giờ h : pm chiều đêm đồng phẩy phần kém 0 00 5 15 1.500.000 1,5 0.797.3 24 2026 . , ² ① 0912 345 678".split()
+bits = "không một hai năm lăm mười mươi trăm nghìn k triệu tỷ lẻ rưỡi giờ h : pm chiều đêm đồng phẩy phần chục chấm mốt kém 0 00 5 15 1.500.000 1,5 0.797.3 24 2026 . , ² ① 0912 345 678".split()
 for _ in range(20000):
     a, b = (" ".join(random.choice(bits) for _ in range(random.randint(0, 7))) for _ in "ab")
     try:

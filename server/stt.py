@@ -154,7 +154,7 @@ OUTRO_WORDS = frozenset("cảm ơn các bạn được rồi hôm nay hẹn gặ
                         "kênh này để ủng hộ đăng ký theo dõi lắng nghe tiếp theo nhé nha ạ chúc lành".split())
 # Such a line speaks to an audience. "Cảm ơn em nhé" and "Đăng ký tên miền này" are made of the same words and do not.
 OUTRO_SIGNS = ({"các", "bạn"}, {"ủng", "hộ"}, {"đăng", "ký", "kênh"}, {"like", "share"}, {"video", "tiếp", "theo"},
-               {"cảm", "ơn", "dõi"})
+               {"cảm", "ơn", "dõi"}, {"cảm", "ơn", "nghe"}, {"cảm", "ơn", "video"}, {"cảm", "ơn", "hẹn", "lại"})
 SHARED_DRAFT_PART = 0.4
 SHARED_SOUND = 0.5
 _NUMBER_WORDS = {"một": "1", "hai": "2", "ba": "3", "bốn": "4", "tư": "4", "năm": "5", "sáu": "6", "bảy": "7",

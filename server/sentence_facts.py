@@ -101,13 +101,13 @@ def _amount(words: list, i: int):
     while j < len(words) and (j == i or words[j].joined):
         word, one = words[j].text, _single(words[j])
         if one is not None:
-            # "hai lăm" is 25, unless more digits follow ("hai lăm sáu bảy...").
-            if unit and word in _AFTER_TENS and not group and not (j + 1 < len(words) and words[j + 1].text in _DIGIT):
+            # "hai lăm" is 25, unless more digits follow ("hai lăm sáu bảy..."), and "thứ hai tư vấn" is a Monday.
+            if unit and word in _AFTER_TENS and not group and not (i and words[i - 1].text == "thứ") and not (j + 1 < len(words) and words[j + 1].text in _DIGIT):
                 group, ten, unit, sure = unit * 10, 1, None, True
             if unit is not None:
                 break
             unit, sure = one, sure or words[j].number
-        elif word in _POINT and isinstance(unit or group, int) and (unit is not None or group):     # "hai mươi phẩy ba"
+        elif word in _POINT and isinstance(group + (unit or 0), int) and (unit is not None or group):     # "hai mươi phẩy ba"
             tail, end = _decimals(words, j + 1)
             if not tail:
                 break
@@ -165,7 +165,8 @@ def _read_out(words: list, i: int):
     readings = {whole} | ({whole[1:]} if first == "năm" else set())      # "năm hai không hai sáu": the year
     if last in ("năm", "không"):                                          # "hai lăm năm", "... ba hai một không"
         readings.add(whole[:-1])
-    parts = frozenset(_plain(said)) if number and len(said) < 4 else frozenset()     # four and more are one code
+    # Four and more digits are one code, "38 39 40 41" is a list.
+    parts = frozenset(_plain(said)) if number and (len(said) < 4 or min(map(len, said)) > 1) else frozenset()
     dotted = {".".join(said)} if len(said) == 2 else set()                # "Claude 4 6" is Claude 4.6
     sure = number or len(said) >= _CODE_WORDS or any(_inner_zero(words, k, i, j) for k in range(i, j))
     return _Number(i, j, frozenset(_plain(readings) | dotted), parts, sure, "digits")
