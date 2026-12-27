@@ -1988,13 +1988,9 @@
   // Trang Tự cải thiện (Nhiệm vụ tự động chạy nền)
   // ============================================
   // ============================================
-  // Plugins page ("Công cụ"). Redesigned 2026-11-20 from an HTML mock-up the owner approved: "thiết kế lại trang plugin
-  // cho nó tối giản, dễ hiểu hơn ... các nút trong cũng không được đẹp kiểu như trang nhiệm vụ". Same shape as the Tasks
-  // page: a left column that filters (status, source, software on this machine), ONE flat list of rows sorted by name
-  // (owner: "phần tất cả không cần chia ra thành 3 phần mà thêm tag vào"), and a drawer for everything else (commands,
-  // slug, version, folder, remove). One "Add a tool" button gathers the three ways in (store, chat, .zip); the .zip
-  // button also stays on its own beside it (owner: "bị thiếu nút cài file zip rồi"). Phone: the left column becomes a
-  // row of chips, "+" floats in the corner and the drawer slides up from the bottom.
+  // Plugins page ("Công cụ"). Redesigned 2026-11-20, same shape as the Tasks page: a left column that filters (status,
+  // source, software on this machine), ONE flat list sorted by name, a drawer for everything else. One "Add a tool"
+  // button gathers the ways in, the .zip button stays beside it. Phone: chips, "+" in the corner, a drawer from below.
   // ============================================
   // The left-column choice survives leaving the page and coming back. The Apps page sets it to "machine" when it
   // sends someone here because Playwright has no browser (warnMissingTool in console-apps.js).
@@ -4611,11 +4607,8 @@
     _thaCuon(neo);
   }
   // ===== Cho tab "Thư mục" của khung chat MƯỢN chính panel Vault =====
-  // Không dựng lại cây thứ hai. Bản đầu của tính năng này viết hẳn một module cây riêng, và
-  // chủ repo chỉ ra ngay: "sao không bê nguyên cái cây y hệt bên Javis sang mà phải dựng lại".
-  // Đúng - cây Vault đã có sẵn tìm theo tên/nội dung, tạo file, tạo thư mục, làm mới, tô sáng
-  // file đang mở. Dựng bản thứ hai là chép lại từng đó thứ rồi để hai bản trôi lệch nhau.
-  // Mượn node y như cách trang này vẫn mượn #chatArea: cùng một cây, chỉ đổi chỗ đứng.
+  // Mượn node y như cách trang này mượn #chatArea: cùng một cây (tìm, tạo file, tạo thư mục, tô sáng file đang mở),
+  // chỉ đổi chỗ đứng. Dựng cây thứ hai thì hai bản trôi lệch nhau.
   // ===== Trình sửa file đứng TRÊN khung chat khi mở file từ tab Thư mục =====
   // Ở màn chính, trình sửa là lớp nổi đè lên visual não - chỗ đó rỗng nên đè là hợp lý. Ở
   // trang Trò chuyện, desktop XẾP CHỒNG: trình sửa trên, khung chat rút gọn ở dưới - chủ
@@ -4630,15 +4623,8 @@
   // Cột trái của .chatpage: MỘT bản luật cho mọi trang dùng khung này
   // ============================================================
   //
-  // Trang Trò chuyện và trang Code dùng CHUNG bộ lớp `.chatpage*`, nhưng trước 0.64.13 mỗi
-  // trang tự viết phần bật/tắt cột trái, và trang Code viết sai: nó `toggle("side-thu")` -
-  // lớp THU GỌN của máy tính - trong khi màn hẹp chỉ hiểu lớp `side-open`. Kết quả trên điện
-  // thoại là bấm nút lịch sử mà không có gì xảy ra (chủ repo báo 23/09, dựng lại được ở 390px:
-  // sau cú bấm, cột trái vẫn nằm ở x = -315).
-  //
-  // Nên phần này thành MỘT hàm dùng chung. Trang nào cũng gọi nó thì không còn chỗ để hai bản
-  // trôi lệch nhau - đúng lý lẽ mà chính coding.js đã viết khi nó quyết định mượn bộ lớp
-  // `.chatpage*` thay vì chép ra bộ thứ hai.
+  // Trang Trò chuyện và trang Code dùng CHUNG bộ lớp `.chatpage*` và MỘT hàm bật/tắt cột trái: máy tính thu gọn bằng
+  // `side-thu`, màn hẹp mở ngăn kéo bằng `side-open`. Mỗi trang tự viết thì lệch nhau (0.64.13).
   //
   //   page: node `.chatpage`    sideEl: node cột trái    slot: khung nội dung (có thể null)
   //
