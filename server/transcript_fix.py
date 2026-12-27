@@ -74,7 +74,7 @@ import aux_engine
 import model_routing
 import nghe_sua
 import openai_responses
-from sentence_facts import keeps_facts
+from sentence_facts import keeps_facts, words_without_spelling
 
 TIMEOUT_S = 3.0
 _CACHE_MAX = 200
@@ -399,7 +399,9 @@ def is_safe_rewrite(original: str, rewritten: str, other: str = "") -> bool:
     n_orig = len(original.split())
     n_new = len(rewritten.split())
     n_long, chars = max(n_orig, len(other.split())), max(len(original), len(other))
-    if n_new < max(1, n_orig // 2) or n_new > int(n_long * 1.6) + 4:
+    # Ten digits read out come back as one phone number.
+    n_low = min(n_orig, words_without_spelling(original)) if re.search(r"\d", rewritten) else n_orig
+    if n_new < max(1, n_low // 2) or n_new > int(n_long * 1.6) + 4:
         return False
     return len(rewritten) <= int(chars * 1.8) + 40
 
@@ -490,15 +492,20 @@ async def _ask_quick_api(pick, prompt: str, sentence: str) -> str:
 
 def plan_model(cfg: dict):
     """The model the ChatGPT plan rewrites a dictation with, or None when the plan cannot be asked now (not signed in,
-    paused after a lock, out of quota). The light pick of an Automatic background model, else the first model of the
-    card ("" lets the engine choose)."""
+    paused after a lock, out of quota; a person's turn looks at that person's own account). The light pick of an
+    Automatic background model, else the first model of the card ("" lets the engine choose)."""
     m = (cfg or {}).get("model") or {}
     o = m.get("openai_oauth") or {}
     if not (o.get("access_token") or o.get("refresh_token")):
         return None
     try:
+        import ai_accounts
+        import plan_accounts
         import voice_brain
-        if voice_brain._chatgpt_main_resting():
+        if ai_accounts.member_turn():
+            if model_routing.resting_until("openai-oauth", plan_accounts.current(m, "openai-oauth")):
+                return None
+        elif voice_brain._chatgpt_main_resting():
             return None
         return str(model_routing.background_picks(m, "openai-oauth").get("light") or "")
     except Exception:   # noqa: BLE001 - one model less to ask, never a lost dictation
@@ -585,17 +592,18 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         t1 = time.monotonic()
         try:
             out = clean_rewrite(await asyncio.wait_for(run(), min(limit, left)))
+            whole, same_facts = is_safe_rewrite(by_rules, out, other), keeps_facts(by_rules, out, other)
         except Exception as e:  # timeout, signed out, network, odd JSON: try the next one
             steps.append(f"{source} failed {time.monotonic() - t1:.1f}s ({type(e).__name__})")
             continue
         took = f"{time.monotonic() - t1:.1f}s"
-        if not is_safe_rewrite(by_rules, out, other):
+        if not whole:
             steps.append(f"{source} {took} not a rewrite ({len(out)} chars)")
             continue
         if not keeps_language(by_rules, out):
             steps.append(f"{source} {took} changed the language")
             continue
-        if not keeps_facts(by_rules, out, other):
+        if not same_facts:
             steps.append(f"{source} {took} changed a number or a negation")
             continue
         steps.append(f"{source} ok {took}")

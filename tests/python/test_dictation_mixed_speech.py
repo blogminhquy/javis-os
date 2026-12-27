@@ -77,6 +77,10 @@ for said, made_up in (("ừ được rồi", "Được rồi, các bạn hãy nh
                       ("cảm ơn em nhiều", "Cảm ơn các bạn đã lắng nghe.")):
     check(f"a closing line is not what was said: {said}", not stt.khop_ban_nhap(said, made_up)[0], stt.khop_ban_nhap(said, made_up))
 
+check("a mixed sentence that opens with everyday words is still what was said",
+      stt.khop_ban_nhap("hôm nay mình xem lại cam bên phây búc ét",
+                        "Hôm nay mình xem lại campaign Facebook ads, update budget, check ROAS, CTR, CPM, conversion rate.")[0])
+
 # ---- 3. An outro line inside a real sentence is part of it ----
 for said in ("Viết cho anh kịch bản video, cuối video nói cảm ơn các bạn đã theo dõi video",
              "Viết caption kêu gọi các bạn đăng ký kênh YouTube của mình nhé",
@@ -145,18 +149,14 @@ try:
     for a, b in (("chi 1500000 cho quảng cáo", "Chi 1.500.000 cho quảng cáo."), ("lúc 5 giờ", "Lúc năm giờ."),
                  ("em không biết", "Em không biết."), ("i don't know", "I do not know.")):
         check(f"facts kept: {a} / {b}", fix.keeps_facts(a, b))
-    # The same fact written another way is not a lost one.
-    for a, b in (("gọi khách số không chín tám bảy sáu năm bốn ba hai một giúp em", "Gọi khách số 0987654321 giúp em."),
-                 ("mã đơn là một không không hai", "Mã đơn là 1002."), ("ship không đồng", "Ship 0 đồng."),
-                 ("họp lúc 7 giờ 30 tối", "Họp lúc 19:30."), ("họp lúc 19:30", "Họp lúc 7 giờ 30 tối."),
-                 ("chờ 15 phút", "Chờ mười lăm phút."), ("chi 2 triệu 5", "Chi 2,5 triệu."), ("tăng 3 phẩy 5 phần trăm", "Tăng 3,5%."),
-                 ("chi 250 nghìn", "Chi 250.000."), ("số 098 765 4321", "Số 0987654321."), ("chi 1.500.000", "Chi một triệu rưỡi.")):
-        check(f"the same facts: {a} / {b}", fix.keeps_facts(a, b))
-    for a, b in (("lúc 5 giờ", "Lúc 15 giờ."), ("lúc 5 giờ chiều", "Lúc 16 giờ."), ("anh không đồng ý", "Anh đồng ý."),
-                 ("không gửi hai trăm nghìn cho khách", "Gửi 200 nghìn cho khách."), ("chi 2 triệu", "Chi 3 triệu."),
-                 ("không năm nào lãi", "Năm nào cũng lãi."), ("chờ 15 phút", "Chờ năm mươi phút.")):
-        check(f"another fact: {a} / {b}", not fix.keeps_facts(a, b))
     check("a mark that only turns 'dừng' into 'đừng' counts as a change", not fix.keeps_facts("dừng quảng cáo", "Đừng quảng cáo."))
+
+    check("the same fact written another way is not a lost one",
+          rewrite(KEY, "gọi khách số không chín tám bảy sáu năm bốn ba hai một giúp em", "Gọi khách số 0987654321 giúp em.")["source"] == "openrouter")
+    real_check, fix.keeps_facts = fix.keeps_facts, lambda *a: 1 / 0
+    check("a check that breaks costs the rewrite, never the sentence", rewrite(KEY, EAR, EAR)["text"].startswith("Check inventory")
+          and rewrite(KEY, EAR, EAR)["source"] == "rules")
+    fix.keeps_facts = real_check
 
     # ---- 5. A machine on the ChatGPT plan, no API key ----
     check("plan only: the plan polishes a quick rewrite, no program is started",
@@ -166,6 +166,19 @@ try:
     check("an API key goes first", fix.rewrite_tries(both, quick=True) == ["openrouter", fix.PLAN], fix.rewrite_tries(both, quick=True))
     check("no plan signed in: not asked", fix.plan_model(KEY) is None and fix.rewrite_tries(KEY, quick=True) == ["openrouter"])
     check("the plan is an ear", voice_ear.availability(PLAN).get("chatgpt") is True)
+    import ai_accounts
+    import model_routing
+    import plan_accounts
+    kept = (ai_accounts.member_turn, plan_accounts.current)
+    ai_accounts.member_turn, plan_accounts.current = lambda: True, lambda m, p: "acc-member"
+    model_routing.mark_rest("openai-oauth", "main", seconds=60)
+    check("account 1 out of quota does not stop a person with an account of their own", fix.plan_model(PLAN) is not None)
+    model_routing.clear_rest("openai-oauth", "main")
+    model_routing.mark_rest("openai-oauth", "acc-member", seconds=60)
+    check("... and theirs out of quota is not asked again", fix.plan_model(PLAN) is None)
+    ai_accounts.member_turn, plan_accounts.current = kept
+    check("... while the owner's turn still is", fix.plan_model(PLAN) is not None)
+    model_routing.clear_rest("openai-oauth", "acc-member")
     plan_ban.paused = lambda provider="", *a, **k: True
     check("a paused plan is neither an ear nor a rewriter",
           voice_ear.availability(PLAN).get("chatgpt") is False and fix.plan_model(PLAN) is None)

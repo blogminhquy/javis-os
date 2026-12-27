@@ -225,6 +225,8 @@ async function press(nav, more, keep) {
   const d2 = D.create({ box: () => box2, onStream: () => {}, onState: () => {}, onText: () => {} });
   d2.start(); await settle();
   const before = said2();
+  d.hint();
+  check("drawn anew while another box records: that one keeps its line", said2() === before && said() === "", [said(), said2()]);
   heard(); await settle();
   check("a box that ends leaves the line of the box recording now", !d.busy() && before === "dict.hint_listening" && said2() === before, [before, said2()]);
   d2.cancel(); await settle();

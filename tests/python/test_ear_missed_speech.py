@@ -161,6 +161,9 @@ try:
     check("... and real silence stays silence, two calls at most", not res["ok"] and len(CALLS) == 2, (CALLS, res))
     res = hear(draft="", seconds=20, chatgpt=[SILENT, ok("Được rồi, các bạn hãy nhớ like và share video này để ủng hộ mình nhé.")])
     check("... also when the louder copy makes the ear write a closing line", not res["ok"] and len(CALLS) == 2, (CALLS, res))
+    for short in ("Mở Facebook ads.", "Xem lịch hôm nay.", "Gọi cho mẹ.", "今日の予定を見せて"):
+        check(f"a short sentence heard on the louder copy is kept: {short}",
+              hear(draft="", seconds=9, chatgpt=[SILENT, ok(short)])["text"] == short)
     res = hear(draft="", seconds=3, chatgpt=[ok(CUT)])
     check("no draft, 2 words in 3 seconds: one call", res["ok"] and len(CALLS) == 1, CALLS)
     res = hear(draft="", seconds=10, chatgpt=[ok(FULL)])

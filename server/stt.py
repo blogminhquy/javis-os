@@ -151,7 +151,7 @@ NGUONG_KHOP_TU = 0.4
 # made of do not count: "ừ được rồi" and "Được rồi, các bạn hãy nhớ like và share video này..." share two words too.
 SHARED_WORDS_MIN = 2
 OUTRO_WORDS = frozenset("cảm ơn các bạn được rồi hôm nay hẹn gặp lại xin chào mình chúng ta tôi và đã hãy nhớ like share video "
-                        "kênh này để ủng hộ đăng ký theo dõi xem lắng nghe tiếp theo nhé nha ạ".split())
+                        "kênh này để ủng hộ đăng ký theo dõi lắng nghe tiếp theo nhé nha ạ".split())
 SHARED_DRAFT_PART = 0.4
 SHARED_SOUND = 0.5
 _NUMBER_WORDS = {"một": "1", "hai": "2", "ba": "3", "bốn": "4", "tư": "4", "năm": "5", "sáu": "6", "bảy": "7",
@@ -164,8 +164,14 @@ def compare_words(text) -> list:
 
 
 def telling_words(words) -> int:
-    """How many of `words` say something of their own: a closing line the ear made up has few of them."""
+    """How many of `words` say something of their own."""
     return sum(1 for w in words if w not in OUTRO_WORDS)
+
+
+def like_an_outro(text) -> bool:
+    """Most of the words are the ones a made-up opening or closing line is made of."""
+    words = compare_words(text)
+    return telling_words(words) * 2 < len(words)
 
 
 def khop_ban_nhap(nhap, nghe) -> tuple:
@@ -190,7 +196,9 @@ def khop_ban_nhap(nhap, nghe) -> tuple:
         am = difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
     except Exception:
         pass
-    mixed = telling_words(shared) >= SHARED_WORDS_MIN and (len(shared) >= SHARED_DRAFT_PART * len(wa) or am >= SHARED_SOUND)
+    # "Hôm nay mình xem lại..." shares nothing else, but in front of a sentence of its own that is no closing line.
+    enough = telling_words(shared) >= SHARED_WORDS_MIN or (len(shared) >= 2 * SHARED_WORDS_MIN and not like_an_outro(b))
+    mixed = enough and (len(shared) >= SHARED_DRAFT_PART * len(wa) or am >= SHARED_SOUND)
     return (tu >= NGUONG_KHOP_TU or am >= NGUONG_KHOP_AM or mixed), round(tu, 2), round(am, 2)
 
 

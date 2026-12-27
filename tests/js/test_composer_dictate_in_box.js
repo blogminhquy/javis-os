@@ -134,6 +134,14 @@ const sendTap = () => els.hudVoice.dispatchEvent({ type: "click", target: { clos
   check("send, then " + (times ? "still in the same chat: it goes out" : "another chat opened: it waits in the box"),
     sent === times && inp.value === "Nói cho cuộc một.");
 });
+// The recording started in one chat and Send was pressed in the next one: it goes out where it was pressed.
+inp.value = ""; sent = 0; open = "chat-1";
+els.dictBtn.click();
+engine.opts.onState("listening");
+open = "chat-2";
+sendTap();
+engine.opts.onState("transcribing"); engine.opts.onText("Gửi ở đây.", true); engine.opts.onState("idle");
+check("another chat opened first, then send: it goes out there", sent === 1);
 delete global.window.JavisChatApi;
 
 // Phones keep the words for the end (owner, 2026-11-05).
@@ -166,7 +174,7 @@ check("the box is written live only on a computer, never with the final text ear
   /var live = !\(D\.isPhoneUA && D\.isPhoneUA\(\)\);/.test(COMP) && /if \(!final && live && S\.state === "listening"\)/.test(COMP));
 const done = COMP.slice(COMP.indexOf("function finished()"), COMP.indexOf("function start()"));
 check("the final words land before Send-while-recording sends them",
-  done.indexOf("write(D.joinText(S.base, words))") !== -1 && done.indexOf("write(D.joinText(S.base, words))") < done.indexOf("o.send(S.key)"));
+  done.indexOf("write(D.joinText(S.base, words))") !== -1 && done.indexOf("write(D.joinText(S.base, words))") < done.indexOf("o.send(S.key, S.sentFrom)"));
 
 if (fails.length) { console.log("\nFAIL - test_composer_dictate_in_box: " + fails.length); process.exit(1); }
 console.log("\nOK - test_composer_dictate_in_box: all pass");

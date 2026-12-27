@@ -99,7 +99,7 @@
   //   sendBtn        selector of the send button inside the host: the bar goes right before it
   //   mic            selector of the mic inside the host
   //   bar()          the bar already in the page (the main chat); without it a copy of that bar is put in the host
-  //   send(key)      send what is in the box; false when it could not
+  //   send(key, from)  send what is in the box; false when it could not. `from`: the chat open when Send was pressed
   //   note(i18nKey)  tell the owner in the screen's own way
   //   context(), session()  see dictate.js
   //   busy()         the i18n key of why the mic cannot be used now, or ""
@@ -265,7 +265,7 @@
       if (newest) current = null;
       var inp = input();
       if (!inp || S.dropped) return;
-      if (send && inp.value.trim() && o.send(S.key) !== false) return;
+      if (send && inp.value.trim() && o.send(S.key, S.sentFrom) !== false) return;
       // A phone keeps the keyboard down: it would cover the text and start the trap described at the top. One tap on
       // the box brings it up when the owner wants to edit. Another box already recording keeps the focus where it is.
       if (touch() || !newest) return;
@@ -338,6 +338,7 @@
     function sendNow() {
       if (!S.dict) return;
       S.sendAfter = true;
+      S.sentFrom = o.key ? o.key() : "";
       stop();
     }
 
@@ -412,9 +413,9 @@
         return v && (v.classList.contains("handsfree") || v.classList.contains("in-call")) ? "dict.in_call" : "";
       },
       // One box for every chat, so what is in it moves along to the chat opened meanwhile, but never goes out there.
-      send: function (key) {
+      send: function (key, from) {
         var b = $("sendBtn");
-        if (!b || b.disabled || key !== sid()) return false;
+        if (!b || b.disabled || from !== sid()) return false;
         b.click();
       }
     });

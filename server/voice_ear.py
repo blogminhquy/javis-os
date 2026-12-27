@@ -223,9 +223,6 @@ HOLE_WORDS = 5
 # so well under one a second over a recording of some length is a hole, or somebody thinking: one more try either way.
 NO_DRAFT_MIN_SECONDS = 8.0
 NO_DRAFT_WORDS_PER_SECOND = 0.6
-# A sentence nothing backs up (no draft and silence at first, or against the draft) needs this many words that a made-up
-# closing line does not have (stt.OUTRO_WORDS).
-TELLING_WORDS_MIN = 4
 
 
 def seconds_of(value) -> float:
@@ -325,7 +322,7 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
             retried = True
             res2, text2 = await again(name, wlang, "hut cau", text)
             # Nothing heard and no draft: the louder copy of a silence makes an ear write a closing line of its own.
-            invented = not draft and not text and stt.telling_words(stt.compare_words(text2)) < TELLING_WORDS_MIN
+            invented = not draft and not text and stt.like_an_outro(text2)
             if res2.get("ok") and len(text2.split()) > len(text.split()) and not invented:
                 res, text = res2, text2
         if not res.get("ok"):
@@ -342,7 +339,7 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
                 if res2.get("ok") and stt.khop_ban_nhap(draft, text2)[0]:
                     res, text, ok = res2, text2, True
             # Two ears that wrote the same sentence outvote the browser, which heard it in one language only.
-            if not ok and stt.telling_words(stt.compare_words(text)) >= TELLING_WORDS_MIN and stt.loc_ao_giac(text) == text:
+            if not ok and len(text.split()) >= 4 and stt.loc_ao_giac(text) == text and not stt.like_an_outro(text):
                 ok = any(stt.khop_ban_nhap(r, text)[1] >= 0.7 for r in rejected)
             print(f"[stt] tai={name} audio={len(data) // 1024}KB nhap={len(draft.split())}tu tai={len(text.split())}tu "
                   f"giong_tu={word_sim} giong_am={sound_sim} -> {'tai' if ok else 'GIU NHAP'}", file=sys.stderr)

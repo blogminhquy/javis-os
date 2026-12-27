@@ -177,10 +177,10 @@
   }
 
   // The empty text box says what is going on, on a layer over it: its own placeholder belongs to chat-suggest.js.
-  // `who` is the recording it is about: one that ends leaves the line of another box alone.
+  // `who` is the recording it is about: only one that starts takes the line away from another box.
   var hintEl = null, hintBox = null, hintHost = null, hintWho = null;
   function hint(box, st, who) {
-    if (st === "idle" && hintWho !== who) return;
+    if (hintWho !== who && (hintWho ? st !== "opening" && st !== "listening" : st === "idle")) return;
     if (hintEl) hintEl.remove();
     if (hintBox) hintBox.classList.remove("dict-blank");
     if (hintHost) hintHost.style.position = "";
