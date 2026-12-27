@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.804.0] - 2026-12-28
+### Improved
+- **Page bots send several photos as one album.** A customer in a private chat gets photos that follow each other in one message instead of one message per photo. Their captions come together in one message right under the album.
+- When the bot writes words between photos (a name or price for each item), the order stays as before. Page comments and Instagram still get one photo per message.
+### Fixed
+- **Albums sent by hand from the Conversations page** are now uploaded the way Facebook asks. When Facebook refuses an album, Javis sends the photos one by one.
+
 ## [0.803.0] - 2026-12-27
 ### Added
 - **Send images to Claude in the cloud.** Paste or attach them in the first message or any later one, and Claude sees them in the session. About 3 MB of images per message, Javis shrinks heavy ones for you.
