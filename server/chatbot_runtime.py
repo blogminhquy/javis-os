@@ -3123,24 +3123,36 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
         print(f"[chatbot conversations] {type(e).__name__}: {e}", file=sys.stderr)
         return 0
 
-async def _tra_tai_lieu(bot_id: str, cfg: dict, text: str, chat_id: str = "") -> dict:
+async def _tra_tai_lieu(bot_id: str, cfg: dict, text: str, chat_id: str = "", meta: Optional[dict] = None) -> dict:
     """Tra brain của bot cho MỘT câu hỏi. Quét đĩa + chấm điểm là việc CHẶN, đẩy sang thread để
     không chẹn event loop (poller của các bot khác và của cả Javis đều chạy chung một loop).
 
     `chat_id` (0.338.0): the chat of the message, from the channel, so that chat's scoped documents join the search
-    (see `chatbot_grounding.scoped_docs`). "" searches the shared documents only."""
+    (see `chatbot_grounding.scoped_docs`). "" searches the shared documents only.
+
+    `meta` (PR #2532): the turn. A short question of a private chat is searched together with what the bot's last answer
+    was about (`chatbot_grounding.thu_thap`)."""
     tl = {"co": False, "khoi": "", "nguon": []}
     try:
         root = _deps["brain_root"](cfg["brain"])
         linked = await asyncio.to_thread(_linked_docs, cfg)
         files = await asyncio.to_thread(bot_doc_files, cfg)
-        tl = await asyncio.to_thread(chatbot_grounding.thu_thap, root, text, 4, linked["docs"], chat_id, files)
+        last = await asyncio.to_thread(_last_answer, cfg, meta, text) if meta else ""
+        tl = await asyncio.to_thread(chatbot_grounding.thu_thap, root, text, 4, linked["docs"], chat_id, files, last)
         if linked["warnings"]:
             # The answer still goes out; the owner sees why a linked file was left out on the bot card.
             tl = dict(tl, canh_bao_link=" · ".join(linked["warnings"])[:500])
     except Exception as e:
         print(f"[chatbot {bot_id}] tra tài liệu lỗi: {e}", file=sys.stderr)
     return tl
+
+
+def _last_answer(cfg: dict, meta: dict, question: str) -> str:
+    """The newest answer from our side in this private chat, "" in a group (`private_history` has none there)."""
+    for e in reversed(private_history(cfg, meta, 4, question)):
+        if e.get("role") == "assistant":
+            return str(e.get("content") or "")
+    return ""
 
 
 def bot_doc_files(cfg: dict) -> tuple:
@@ -3582,12 +3594,12 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
                 record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True, "reaction": dec.reaction or None}
             rp_dec = dec
-            tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta)
         elif tu_dong:
             if not chatbot_tu_dong.nhin_nhu_cau_hoi(text)[0]:
                 record_customer_message(cfg, meta or {}, text)      # left alone, still filed (see `FILED_SILENCES`)
                 return {"text": "", "files": [], "im_lang": True}
-            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta)
             ma = "" if tl.get("co") else "khong_co_tai_lieu"
             if ma:
                 _ghi_bo_qua(bot_id, cfg, meta, text, ma, tl)
@@ -3639,7 +3651,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         async def docs_found():
             # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
             # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
-            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta)
         # The documents, the profile-picture hint (customer_avatar.py), the plugins' lines and the customer's photo or
         # voice do not depend on one another: run them together, so the customer waits for the slowest instead of the
         # sum (2026-12-14; before, only the picture hint overlapped the documents and the rest ran one after another).
@@ -4242,7 +4254,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         # 2026-11-18: "A.I. viết" felt slow). The picture hint ran alone before them until 2026-12-14 and could hold a
         # new customer's draft for up to `customer_avatar.WAIT_S` before the documents were even searched.
         tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]), cfg["_avatar_hint"] = await asyncio.gather(
-            _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"]), plugin_context(cfg, meta, kenh, _aid),
+            _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"], meta), plugin_context(cfg, meta, kenh, _aid),
             anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media(), avatar_hint(cfg, meta))
         cfg["_tai_lieu"] = tl
         if lenh:

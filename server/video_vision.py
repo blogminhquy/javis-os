@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -42,7 +41,9 @@ Transcribe = Callable[[bytes, str], Awaitable[dict]]
 
 def available() -> bool:
     """ffmpeg and ffprobe on PATH (installed by install.sh and the Docker image)."""
-    return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+    import winproc
+    # cached: asked on the event loop for every video look
+    return bool(winproc.which_cached("ffmpeg") and winproc.which_cached("ffprobe"))
 
 
 async def _run(*args: str, timeout: float = FFMPEG_TIMEOUT) -> tuple:

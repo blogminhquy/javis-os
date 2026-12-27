@@ -24,7 +24,6 @@ Phân loại quyền (khai trong system/mcp-catalog.json):
 import asyncio
 import json
 import re
-import shutil
 import winproc         # lệnh con câm lặng trên Windows
 from urllib.parse import quote
 
@@ -233,7 +232,7 @@ async def _req(method, url, headers, body=None, params=None):
         qs = "&".join(f"{k}={quote(str(v))}" for k, v in params.items() if v is not None)
         if qs:
             url += ("&" if "?" in url else "?") + qs
-    curl = shutil.which("curl") or "curl"
+    curl = winproc.which_cached("curl") or "curl"   # cached: this runs on the event loop
     argv = [curl, "-s", "-X", method, "--max-time", "45", "-w", "\n%{http_code}"]
     for k, v in headers.items():
         argv += ["-H", f"{k}: {v}"]

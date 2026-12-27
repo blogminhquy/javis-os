@@ -88,7 +88,8 @@ check("a viewer that did not load falls back to the download card, never to a bl
 check("a file that is not there keeps the screen that looks for the nearest name",
   /missing: \(\) => _neRenderMissing\(body, actions, rel, it\)/.test(hand) && /res === "missing" && c\.host\.isConnected\) c\.missing\(\)/.test(src));
 check("Excel and Word count as viewable in the Files list and in its search results",
-  (js.match(/\|\| VT_DOC_EXTS\.includes\((it|target)\.ext\)/g) || []).length === 2);
+  /const isViewable = \(ext\) => \[[^\]]*\bVT_DOC_EXTS\b[^\]]*\]\.some\(l => l\.includes\(ext\)\);/.test(js)
+  && /isViewable\(it\.ext\)/.test(js) && /isViewable\(target\.ext\)/.test(js));
 
 // ---- a PDF: the browser's viewer where there is one, the reading view where there is none ----
 // Node has a read-only `navigator` of its own: replace it outright.

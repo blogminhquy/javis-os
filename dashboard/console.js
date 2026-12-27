@@ -826,7 +826,7 @@
     // Không có dấu chấm trong tên = thư mục, cùng luật với openFilesAt và chat-render.js.
     const laThuMuc = /\/$/.test(raw) || !base || base.indexOf(".") < 0;
     const duoi = base.indexOf(".") >= 0 ? "." + base.split(".").pop().toLowerCase() : "";
-    if (!laThuMuc && VT_TEXT_EXTS.includes(duoi)) {
+    if (!laThuMuc && (VT_TEXT_EXTS.includes(duoi) || VT_VIDEO_EXTS.includes(duoi))) {
       // Màn rộng: trình sửa đính bên cây. Màn hẹp: modal của file-editor.js - ở đây người dùng
       // bấm ĐÚNG một file nên đừng chặn như nhánh node đồ thị.
       // A page with no place for the docked editor (see _neCanDock) also gets the popup.
@@ -1593,7 +1593,7 @@
     const searchMeta = el.querySelector("#fmSearchMeta"), missEl = el.querySelector("#fmMiss");
     const fixEl = el.querySelector("#fmFix");
     const TEXT_EDIT_EXTS = VT_TEXT_EXTS;   // một danh sách duy nhất với trình sửa - hai bản sao là hai luật lệch nhau
-    const IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];   // .svg = sửa text
+    const isViewable = (ext) => [VT_IMG_EXTS, VT_FRAME_EXTS, VT_DOC_EXTS, VT_VIDEO_EXTS].some(l => l.includes(ext));   // .svg = sửa text
     // URL tĩnh phục vụ file inline (ảnh hiện, pdf mở tab). dl=1 → ép tải về.
     const rawUrl = (rel, dl) => `/files/raw?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}${dl ? "&dl=1" : ""}`;
     let homeRel = "";   // tiền tố nhà brain (server trả trong /files/list) - để cắt cho gọn khi hiện đường dẫn
@@ -1806,7 +1806,7 @@
       const div = document.createElement("div"); div.className = "fm-row fm-search-row";
       const target = { name: it.name, ext: it.ext || "", type: "file", size: 0 };
       const editable = TEXT_EDIT_EXTS.includes(target.ext);
-      const viewable = IMG_EXTS.includes(target.ext) || target.ext === ".pdf" || VT_DOC_EXTS.includes(target.ext);
+      const viewable = isViewable(target.ext);
       const match = it.match === "content"
         ? `${window.t("cs.fm_in_content")}${it.line ? " · " + window.t("cs.fm_line", { so: it.line }) : ""}`
         : window.t("cs.fm_match_name");
@@ -1839,7 +1839,7 @@
       const div = document.createElement("div"); div.className = "fm-row" + (it.type === "dir" ? " is-dir" : "");
       const rel = cur ? cur + "/" + it.name : it.name;
       const editable = it.type === "file" && TEXT_EDIT_EXTS.includes(it.ext);
-      const viewable = it.type === "file" && (IMG_EXTS.includes(it.ext) || it.ext === ".pdf" || VT_DOC_EXTS.includes(it.ext));
+      const viewable = it.type === "file" && isViewable(it.ext);
       let acts = "";
       if (editable) acts += `<button data-act="edit" title="${window.t("cs.fm_edit_title")}">${window.t("common.edit")}</button>`;
       else if (viewable) acts += `<button data-act="view" title="${window.t("cs.fm_view_title")}">${window.t("cs.fm_view")}</button>`;
@@ -4984,6 +4984,7 @@
   // ============================================================
   const VT_IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];
   const VT_FRAME_EXTS = [".pdf"];   // trình duyệt tự hiện được -> xem tại chỗ, không mời tải về
+  const VT_VIDEO_EXTS = [".mp4", ".webm", ".mov", ".m4v"];   // played in place (the same list as file-editor.js)
   // 2026-12-14: viewed inside Javis (doc-view.js), no longer a download card.
   const VT_DOC_EXTS = [".xlsx", ".xlsm", ".docx"];
   const VT_TEXT_EXTS = [".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".js", ".ts", ".py",
@@ -6129,6 +6130,16 @@
       pic.onload = () => {
         if (!window.JavisPanZoom || !pic.isConnected || !pic.naturalWidth) return;
         _nePz = window.JavisPanZoom.attach(pic.parentNode, pic, { w: pic.naturalWidth, h: pic.naturalHeight });
+      };
+      _neCommonBtns(actions, rel, it); _vtMarkActive(null); return;
+    }
+    if (VT_VIDEO_EXTS.includes(ext)) {
+      body.innerHTML = `<div class="ne-img"><video src="${_vtRaw(rel)}" controls playsinline preload="metadata"></video></div>`;
+      // A format this browser cannot play still has the download card.
+      const clip = body.querySelector("video");
+      clip.onerror = () => {
+        if (!clip.isConnected) return;      // another file was opened before this one failed
+        actions.innerHTML = ""; _neRenderDownload(body, actions, rel, it);
       };
       _neCommonBtns(actions, rel, it); _vtMarkActive(null); return;
     }

@@ -65,6 +65,7 @@ import tool_finder
 import tool_images
 import tool_pins
 import tool_result_shaper
+import tool_schema
 import zalo_voice_history
 import tool_result_reuse   # 2026-11-17: compact JSON + per-turn repeat references for CLI engines
 import section_select   # 2026-11-18: load the parts of a long menu-style skill a task needs
@@ -3624,9 +3625,11 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
             tools = chat_bridge.tool_specs(mode) + [_gate_brain_spec(t, listed_route.get(t["fn"])) for t in tools]
         if tool_allowlist is not None:
             tools, _ = _scope_tools(tools, {t["fn"]: {} for t in tools}, tool_allowlist)
+        # Antigravity CLI hands the schemas on to Gemini as they are.
+        fit = tool_schema.for_gemini if _ambient_kind(include_ambient) == "antigravity" else (lambda s: s)
         return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [
             {"name": t["fn"], "description": (t.get("description") or t["fn"]),
-             "inputSchema": t.get("schema") or {"type": "object", "properties": {}}}
+             "inputSchema": fit(t.get("schema") or {"type": "object", "properties": {}})}
             for t in tools]}}
     if method == "tools/call":
         name = params.get("name") or ""

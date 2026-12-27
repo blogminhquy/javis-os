@@ -3870,9 +3870,15 @@ async def _next_prompt_ask(prompt: str) -> str:
     judge: an empty folder, no MCP, every tool refused, so a chat that reads like an order is only guessed at."""
     if _side_work_paused():
         raise RuntimeError("paused: the plan allowance is nearly used up")
-    base = _reply_policy_sandbox_engine(next_prompt.SYSTEM, "next-prompt", cwd_name="next_prompt_cwd")
-    cli = aux_engine.strip_tools(_aux_swap(base, mode="suggest", tag="next-prompt"), base)
-    if not cli.is_available():
+    def build():
+        # In a worker thread: the engine swap reads the providers view, which looks up CLI binaries on disk;
+        # on a machine under load that lookup alone froze the event loop for 92.9 s (2026-12-06).
+        base = _reply_policy_sandbox_engine(next_prompt.SYSTEM, "next-prompt", cwd_name="next_prompt_cwd")
+        eng = aux_engine.strip_tools(_aux_swap(base, mode="suggest", tag="next-prompt"), base)
+        return eng, eng.is_available()
+
+    cli, ready = await asyncio.to_thread(build)
+    if not ready:
         raise RuntimeError("background brain not ready")
     final = ""
     async for ev in cli.query(prompt):
@@ -8146,6 +8152,7 @@ def claude_status(refresh: bool = False):
     Nút "Kiểm tra lại" trên thẻ truyền refresh=1; còn lúc vẽ trang thì đọc bản nhớ, khỏi đẻ một
     tiến trình Node mỗi lần mở trang Models.
     """
+    claude_cli.forget_binaries(misses_only=True)
     d = claude_auth_status(bo_qua_cache=bool(refresh))
     # "Kiểm tra lại" xác nhận CLI đang đăng nhập → tắt ngay đèn 'chưa kết nối Model AI'
     # (kể cả đèn đỏ do lượt chạy cũ bật), đừng bắt người dùng chờ vòng probe 10 phút.
@@ -8429,6 +8436,24 @@ async def _install_count_on_start():
 
 
 @app.on_event("startup")
+async def _warm_cli_probes():
+    """Look up the CLI binaries and read their `--help` once, on a worker thread and in the background.
+
+    Turn code asks `claude_cli.co_co` and the providers view asks for each binary path; both used to do it on
+    the event loop and froze the server for 61 s and 92.9 s on a loaded machine (2026-12-06). Once warmed here,
+    they answer from memory. Not awaited: a slow disk must not hold the server's start."""
+    def run():
+        for name, probe in (("claude", claude_cli.warm_help), ("codex", claude_cli.find_codex_cli),
+                            ("grok", grok_cli._help_text), ("agy", antigravity_cli._help_text)):
+            try:
+                probe()
+            except Exception as e:  # noqa: BLE001 - the first caller looks it up instead
+                print(f"[cli warm] {name}: {type(e).__name__}: {e}", file=sys.stderr)
+    import threading
+    threading.Thread(target=run, name="cli-warm", daemon=True).start()
+
+
+@app.on_event("startup")
 async def _usage_ledger_compact_on_start():
     """2026-11-13: drop the Team replay snapshots earlier versions kept in usage.json (usage_store._TEAM_SNAPSHOTS).
 
@@ -8511,6 +8536,7 @@ async def _tu_cap_nhat_claude():
 @app.get("/antigravity/status")
 def antigravity_status():
     """Trạng thái Antigravity CLI cho trang Models."""
+    claude_cli.forget_binaries(misses_only=True)
     d = antigravity_cli.auth_status()
     d["cli_path"] = antigravity_cli.find_antigravity_cli() or ""
     d["cai_lenh"] = antigravity_cli.lenh_cai()
@@ -8740,6 +8766,7 @@ def grok_status():
     `chan_doan` chỉ có TÊN file và TÊN khoá, không bao giờ có giá trị - giá trị trong
     `~/.grok/auth.json` chính là thứ đăng nhập được vào tài khoản xAI của người dùng.
     """
+    claude_cli.forget_binaries(misses_only=True)
     d = grok_cli.auth_status()
     d["cli_path"] = grok_cli.find_grok_cli() or ""
     d["cai_lenh"] = grok_cli.lenh_cai()
@@ -10224,8 +10251,7 @@ async def connect_substack_resolve_uid(q: str = Query("")):
     # Substack đứng sau Cloudflare - chặn httpx theo TLS fingerprint (403), nhưng để curl qua.
     # Dùng curl (có sẵn cả trên Windows lẫn Docker image); handle đã validate + truyền dạng argv
     # riêng (không qua shell) nên không có nguy cơ chèn lệnh/SSRF.
-    import shutil
-    curl = shutil.which("curl") or "curl"
+    curl = winproc.which_cached("curl") or "curl"   # cached: a cold `which` on the event loop can stall it
     url = f"https://substack.com/api/v1/user/{handle}/public_profile"
     try:
         proc = await asyncio.create_subprocess_exec(
