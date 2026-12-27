@@ -116,6 +116,13 @@ for agent in ("AhrefsBot", "SemrushBot", "SomeNewCrawler"):
 # CANARY. Google only drops a page it can fetch: blocked by robots.txt, a leaked link can stay listed bare.
 for agent in ("Googlebot", "Bingbot", "coccocbot", "Applebot"):
     check(f"CANARY robots.txt: {agent} may fetch, to read the 403 + noindex", rp.can_fetch(agent, "/"))
+# Meta checks the Messenger app's privacy page before the app can go Live; its crawlers may read that page only.
+for agent in bs.META_AGENTS:
+    check(f"robots.txt: {agent} may read the Messenger privacy page", rp.can_fetch(agent, "/messenger/privacy"))
+    check(f"robots.txt: {agent} may read nothing else",
+          not any(rp.can_fetch(agent, p) for p in ("/", "/s/x/", "/messenger/webhook", "/agents")))
+    check(f"robots.txt names {agent} in one group only", bs.robots_txt().lower().count(f"user-agent: {agent.lower()}\n") == 1)
+check("the privacy page stays closed to other AI crawlers", not rp.can_fetch("GPTBot", "/messenger/privacy"))
 check("robots.txt has no em or en dash", "\u2014" not in bs.robots_txt() and "\u2013" not in bs.robots_txt())
 
 

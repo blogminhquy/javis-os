@@ -38171,7 +38171,7 @@ async def messenger_private_reply_setting(request: Request):
     return {"ok": True, "account": _ms_account_view(channel_accounts.get_account(aid) or a)}
 
 
-@app.get("/messenger/privacy")
+@app.api_route("/messenger/privacy", methods=["GET", "HEAD"])   # Meta checks the address with HEAD too
 async def messenger_privacy():
     """Privacy policy and data deletion page for the owner's Meta app (needed to go Live)."""
     try:

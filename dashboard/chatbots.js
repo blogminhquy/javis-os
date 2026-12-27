@@ -1464,7 +1464,7 @@
       try {
         var d = await api("/chatbots/chats?account_ids=" + encodeURIComponent(ids) +
           (sua ? "&bot_id=" + encodeURIComponent(b.id) : "") +
-          "&chat_type=" + encodeURIComponent(pkTab) + "&q=" + encodeURIComponent(pkQ) + "&limit=80" +
+          "&chat_type=" + encodeURIComponent(pkTab) + "&q=" + encodeURIComponent(pkQ) + "&limit=1000" +
           (dangTick ? "&chon=" + encodeURIComponent(dangTick) : ""));
         if (lan !== pkSeq) return;       // có lần tải mới hơn rồi
         chats = d.chats || [];

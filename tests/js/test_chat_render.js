@@ -197,6 +197,26 @@ check("brain video: an inline player", has(h, '<video class="jv-video" controls 
 check("brain audio: still an audio player, no video", has(mdToHtml("[nghe](notes/a.mp3)"), "<audio ") && !has(mdToHtml("[nghe](notes/a.mp3)"), "<video"));
 check("web video URL: a link only, no player", !has(mdToHtml("[v](https://example.com/a.mp4)"), "<video"));
 check("other download file: no player", !has(mdToHtml("[v](clips/a.mkv)"), "<video") && !has(mdToHtml("[d](docs/a.pdf)"), "<video"));
+// #2748: the image form of a media file plays too, it was a broken picture.
+h = mdToHtml("![clip](attachments/demo.mp4)");
+check("![](x.mp4): a player, no picture", has(h, '<video class="jv-video"') && !has(h, "<img"));
+check("![](x.mp3): an audio player", has(mdToHtml("![nghe](notes/a.mp3)"), "<audio ") && !has(mdToHtml("![nghe](notes/a.mp3)"), "<img"));
+check("![[x.mp4]]: a player", has(mdToHtml("![[demo.mp4]]"), '<video class="jv-video"'));
+check("![[x.mp4]] not at the brain root: attachments/ is tried next, like a picture",
+  /<video [^>]*data-jv-thu="[^"]*attachments[^"]*demo\.mp4[^"]*" onerror="jvImgGone\(this\)"/.test(mdToHtml("![[demo.mp4]]")));
+check("the note editor keeps the picture tag, so saving gives the same markdown back",
+  has(mdToHtml("![clip](attachments/demo.mp4)", "", { trinhSua: true }), "<img"));
+check("a video on an unknown web host is not loaded on its own",
+  !has(mdToHtml("![x](https://example.com/a.mp4)", "", { chat: true }), "<video"));
+// #2688: Zalo text styles a bot wrote, drawn in the inbox.
+const { zaloStyleHtml, zaloStylePlain } = require("../../dashboard/chat-render.js");
+h = zaloStyleHtml(mdToHtml("Giá {red:**99k**} nhé, {big:{green:rẻ}}"));
+check("zalo style: a coloured span around formatted words", /<span class="zs-red"><strong>99k<\/strong><\/span>/.test(h));
+check("zalo style: nested", has(h, '<span class="zs-big"><span class="zs-green">rẻ</span></span>'));
+check("zalo style: code stays as written", has(zaloStyleHtml(mdToHtml("`{red:x}`")), "{red:x}"));
+check("zalo style: other braces stay", zaloStyleHtml("{blue:x} {a}") === "{blue:x} {a}");
+check("zalo style: escaped words stay escaped", !has(zaloStyleHtml(mdToHtml("{red:<script>x</script>}")), "<script"));
+check("zalo style: the list preview is plain words", zaloStylePlain("Giá {red:99k}, {big:{green:rẻ}}") === "Giá 99k, rẻ");
 h = mdToHtml("[note](notes/ke-hoach.md)");
 check("note md: van mo editor noi bo", has(h, 'class="jv-floc"') && !has(h, "jv-fdownload"));
 h = mdToHtml("[website](https://example.com/demo.html)");

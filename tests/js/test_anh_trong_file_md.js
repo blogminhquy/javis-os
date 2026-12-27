@@ -134,6 +134,14 @@ function duPhong(html) {
   check("hỏng lần 2 thì sang chỗ cuối", el.attrs.src === "/files/raw?path=C" && !el.attrs._dathay,
     el.attrs.src);
   check("hết chỗ thử thì bỏ thuộc tính đi", el.attrs["data-jv-thu"] === undefined);
+  // #2748: the link under a video follows the file that plays.
+  const v = imgGia("/files/raw?brain=b&path=clip.mp4", "/files/raw?brain=b&path=attachments%2Fclip.mp4");
+  const link = { href: "", "data-vault-path": "clip.mp4" };
+  v.tagName = "VIDEO"; v.parentNode = { tagName: "P" };
+  v.nextSibling = { tagName: "A", getAttribute: (k) => link[k], setAttribute(k, x) { link[k] = x; } };
+  CR.imgGone(v);
+  check("the link under a video points at the file that plays", link["data-vault-path"] === "attachments/clip.mp4"
+    && link.href === "/files/raw?brain=b&path=attachments%2Fclip.mp4&dl=1" && v.attrs.src.endsWith("clip.mp4"), JSON.stringify(link));
 }
 
 // ---- 9. HAI trình sửa .md đều phải TRUYỀN thư mục vào, không thì bản vá trên vô nghĩa ----

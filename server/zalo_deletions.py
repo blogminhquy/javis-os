@@ -12,7 +12,21 @@ _WRAPPER = re.compile(r"^\s*\[(chat\.(?:delete|undo|recall|revoke))\s*[:\]]", re
 _RECALL = {"chat.undo", "chat.recall", "chat.revoke", "undo", "recall", "revoke"}
 
 
+def recall_ids(msg: dict) -> list:
+    """The ids of the message a recall event takes back: Zalo's own (`globalMsgId`) and the sender's client id, written
+    `cli:<id>`. javis-zalo 1.17.0 hands them over in `recall`; older copies leave them in the payload (#2686)."""
+    named = msg.get("recall") if isinstance(msg.get("recall"), dict) else {}
+    data = _payload(msg)
+    data = data if isinstance(data, dict) else {}
+    out = [str(named.get("msgId") or data.get("globalMsgId") or "")]
+    cli = str(named.get("cliMsgId") or data.get("cliMsgId") or "")
+    out.append("cli:" + cli if cli and cli != "0" else "")
+    return [i for i in out if i.removeprefix("cli:").isdigit() and i != "0"]
+
+
 def kind(msg: dict) -> str:
+    if isinstance(msg.get("recall"), dict):
+        return "recall"
     att = msg.get("attachment")
     for value in (msg.get("type"), msg.get("msgType"), msg.get("message_type"),
                   att.get("type") if isinstance(att, dict) else None):
@@ -62,6 +76,7 @@ def notice(msg: dict, event: str, external_id: str, created_at: float) -> dict:
     else:
         text = localefmt.chu("Tin nhắn đã bị xóa", "Message deleted")
 
+    ids = recall_ids(msg) if event == "recall" else []
     if not external_id or external_id == "0":
         # Live timestamps are receive times. Prefer the targets, then the client
         # event id. A conversation already scopes the store's unique index.
@@ -74,4 +89,5 @@ def notice(msg: dict, event: str, external_id: str, created_at: float) -> dict:
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         external_id = f"zalo:{event}:{digest}"
     return {"sender_type": "system", "sender_id": "", "sender_name": "", "message_type": "text",
-            "text": text, "external_message_id": external_id, "metadata": {"zalo_event": event}}
+            "text": text, "external_message_id": external_id,
+            "metadata": dict({"zalo_event": event}, **({"recalled_ids": ids} if ids else {}))}

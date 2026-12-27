@@ -1110,7 +1110,7 @@
               ic("ellipsis") + '</span></span>' +
           '<span class="ht-item-sub">' +
             '<small>' + (pre ? '<span class="ib-pre">' + esc(pre) + ' </span>' : "") +
-              esc(window.JavisHtMedia ? window.JavisHtMedia.tomTat(c.last_message || "", window.t) : (c.last_message || "")) + '</small>' +
+              esc(window.JavisHtMedia ? window.JavisHtMedia.tomTat(lastWords(c), window.t) : lastWords(c)) + '</small>' +
             // Messages in the whole conversation (0.148.0), grey; the red number is only the UNREAD ones (owner, 2026-10-28:
             // v5 dropped it and he reads it to see how far a chat has gone).
             (c.message_count ? '<span class="ht-count" title="' + esc(window.t("ht.so_tin_title", { count: c.message_count })) + '">' +
@@ -1726,6 +1726,16 @@
         var cuoi = _msgs.length ? _msgs[_msgs.length - 1].id : 0;
         moi = (d.messages || []).filter(function (m) { return m.id > cuoi; });
         _msgs = _msgs.concat(moi);
+        // A message recalled on Zalo after it was drawn: an "after=id" poll brings no edits, so the answer names them.
+        var gone = {}, taken = {};
+        (d.recalled || []).forEach(function (r) { gone[r] = true; });
+        _msgs = _msgs.map(function (m) {
+          if (!gone[m.id] || (m.metadata && m.metadata.recalled)) return m;
+          _dauVetTin = "";
+          if (m.external_message_id) taken[m.external_message_id] = true;
+          return Object.assign({}, m, { text: window.t("ht.zalo_recall"), message_type: "text", metadata: { recalled: true } });
+        });
+        if (Object.keys(taken).length) _msgs = _msgs.map(function (m) { return withoutQuote(m, taken); });
         // Metadata on an existing AI message changes after the Zalo send.
         // An "after=id" poll returns no such edits; refresh only while pending,
         // and repaint once the transport has reported an outcome. Only the last 30 are asked for, so an older one
@@ -3532,6 +3542,12 @@
     return name ? esc(name) : "";
   }
 
+  // The last message as the list shows it: a bot's Zalo colour marks are not words.
+  function lastWords(c) {
+    var s = c.last_message || "";
+    return window.JavisZaloStyle ? window.JavisZaloStyle.plain(s) : s;
+  }
+
   // One message of the open chat. `side` is the CSS class of the row (khach = customer, bot = AI agent, nguoi = a person
   // of the business, hethong = system); those class names are a CSS contract shared with every inbox stylesheet.
   function renderMessage(t) {
@@ -3545,6 +3561,7 @@
         ' <span class="ht-notice-time">· ' + esc(gio(t.created_at)) + '</span></span></div>';
     }
     var who = senderName(t);
+    var recalled = !!(t.metadata && t.metadata.recalled);
     if (t.message_type === "reaction") return renderReaction(t, side, who);
     var body;
     // Photos and files (0.171.0, ht-media.js): a photo shows inside the bubble, a file becomes a card to download. Only
@@ -3552,12 +3569,17 @@
     // Owner, 2026-10-25: a photo the owner (or the bot) sends must show as a photo too, so they can check what went out;
     // it used to read "image https://...zdn.vn/....jpg". Any non-text message goes through the same parser.
     var wantMedia = t.sender_type === "customer" || (t.message_type && t.message_type !== "text");
-    var media = (wantMedia && window.JavisHtMedia) ? window.JavisHtMedia.phanTich(t, t.conversation_id) : null;
+    var media = (wantMedia && !recalled && window.JavisHtMedia) ? window.JavisHtMedia.phanTich(t, t.conversation_id) : null;
     var hasMedia = !!(media && (media.anh || media.file || media.label || media.items));
-    if (hasMedia) {
+    if (recalled) {
+      body = '<em class="ht-recalled">' + esc(window.t("ht.zalo_recall")) + "</em>";
+    } else if (hasMedia) {
       body = window.JavisHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
     } else if (t.sender_type === "ai" && window.mdToHtml) {
-      try { body = window.mdToHtml(t.text || "", "", { chat: true }); } catch (e) { body = esc(t.text || ""); }
+      try {
+        body = window.mdToHtml(t.text || "", "", { chat: true });
+        if (window.JavisZaloStyle) body = window.JavisZaloStyle.html(body);
+      } catch (e) { body = esc(t.text || ""); }
     } else {
       body = esc(t.text || "");
     }
@@ -3627,6 +3649,14 @@
         '<span>' + esc(tr(has ? "ht.cmt_priv_open" : "ht.priv_private")) + '</span></button>';
     }
     return html + '</div>';
+  }
+
+  // A drawn reaction or reply without the words of a message that was recalled (`taken`: its channel ids).
+  function withoutQuote(m, taken) {
+    var md = m.metadata || {}, r = md.reaction, q = md.replyTo;
+    if (r && taken[r.target_msg_id]) return Object.assign({}, m, { metadata: Object.assign({}, md, { reaction: Object.assign({}, r, { target_text: "" }) }) });
+    if (q && taken[q.msgId]) return Object.assign({}, m, { metadata: Object.assign({}, md, { replyTo: Object.assign({}, q, { text: window.t("ht.zalo_recall") }) }) });
+    return m;
   }
 
   // An emoji reaction (0.334.0): one small line beside the side that reacted, the emoji and what it was put on, instead

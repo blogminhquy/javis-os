@@ -920,7 +920,9 @@ def register(app, deps: ConversationsDeps):
         # Pinned messages ride along (2026-11-24) so a pin made in another tab shows on the next beat; a chat with none
         # costs nothing more.
         pins = conversations.pins_of(conv_id) if d.get("pin_ids") else []
-        return {"ok": True, "conversation": d, "messages": msgs, "pins": pins, "bot_silence": _bot_silence(d, cuoi),
+        return {"ok": True, "conversation": d, "messages": msgs, "pins": pins,
+                "recalled": conversations.recalled_ids(conv_id) if moi and d.get("channel") == "zalo_personal" else [],
+                "bot_silence": _bot_silence(d, cuoi),
                 "has_more": (False if moi else (bool(msgs) and conversations.co_tin_cu(conv_id, msgs[0]["id"]))),
                 "bot_running": bool(bot_id and (_DEPS.bot_status(bot_id) or {}).get("running"))}
 
