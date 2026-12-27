@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.800.2] - 2026-12-27
+### Sửa lỗi
+- **Link mời không còn hỏng giữa chừng.** Tải lại trang, bấm "Mở bằng trình duyệt" từ Zalo, hay mở link mới ngay trong tab đang mở đều dùng được.
+- **Link gửi ra ngoài dùng đúng địa chỉ** khi bạn đang bật truy cập từ xa bằng Cloudflare, kể cả khi chưa đặt tên miền trong Cài đặt.
+### Cải thiện
+- **Đặt xong mật khẩu thì trang hiện tên đăng nhập** để lần sau vào bằng máy khác. Ai mở lại link đã dùng thì có nút Đăng nhập, link bị cắt mất phần cuối thì trang nói rõ cách làm.
+
 ## [0.800.1] - 2026-12-27
 ### Cải thiện
 - **Tin nhắn cũ hiện cả ngày tháng năm.** Dưới mỗi tin trong khung chat với Javis, cộng sự, Coding và Team, tin hôm nay vẫn chỉ ghi giờ, tin ngày khác ghi thêm ngày ngay cạnh, ví dụ 22:58 · 22/12/2026. Trên điện thoại, chạm vào tin để xem.
