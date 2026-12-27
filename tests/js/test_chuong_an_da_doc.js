@@ -124,7 +124,7 @@ const list = el("notificationList");
   check("Có ích / Không cần báo vẫn gửi cho Javis Core qua /inbox/react", /A\.guiPhanHoi\(x\.it, act\)/.test(PANEL) && /"\/inbox\/react"/.test(JS)
     && /data-pa="' \+ act/.test(PANEL) && /b\("needed", "bell"/.test(PANEL) && /b\("not_needed", "bell-off"/.test(PANEL));
   check("Không cần báo cũng đánh dấu đã đọc, nên thẻ rời danh sách",
-    /if \(body\.axis === "not_needed"\) \{[\s\S]{0,200}item\.read = true;/.test(JS));
+    /if \(body\.axis === "not_needed"\) \{[\s\S]{0,200}readItems\(\[item\]\);/.test(JS));
 
   for (const k of ["noti.dismiss", "noti.show_read", "noti.hide_read", "noti.empty_title", "noti.mk_useful", "noti.mk_mute"]) {
     check("có chữ " + k + " cả tiếng Việt lẫn tiếng Anh", !!VI[k] && !!EN[k]);
