@@ -180,10 +180,16 @@ check("the kenh khong xoa duoc o day thi chi duong sang trang Ket noi",
       SRC.includes("ht-acc-ket-noi") && SRC.includes('window.t("ht.mo_ket_noi")') &&
       /kn\.onclick = function \(\) \{ try \{ window\.JavisNav\.go\("mcp"\)/.test(SRC));
 
-// 3. Nut cuoi hang kenh bi bop lai cho vua cho con thua, chu gay lam hai dong ("Mo / Ket noi").
-check("nut o hang kenh giu nguyen be ngang cua no",
-      /\.ht-src > button \{[^}]*flex: none/.test(CSS) &&
-      /\.ht-src > button \{[^}]*white-space: nowrap/.test(CSS));
+// 3. Add channel (2026-12-27): personal Zalo was a row with its text squeezed beside a button on a phone, and the form sat
+// under the whole list, so a pick near the top changed nothing on screen.
+check("every channel is the same card, none is a row with a button beside its text",
+      !/kenhKhac|class="ht-src"/.test(SRC) && !/\.ht-src\b/.test(CSS));
+check("a pick hides the other cards and offers the way back",
+      SRC.includes("n.hidden = n.dataset.k !== id;") && SRC.includes("ht-pick-back") &&
+      /\.ht-pick-back\[hidden\], \.ht-form \.cb-kenh-o\[hidden\] \{ display: none; \}/.test(CSS) &&
+      !!VI["ht.chon_kenh_khac"]);
+check("a channel connected on the Apps page shows its button once picked",
+      /if \(k\.kind === "account"\) \{[\s\S]{0,400}ht-di-ket-noi/.test(SRC));
 
 check("khong dung ky tu em dash", !SRC.includes("\u2014") && !CB.includes("\u2014"));
 
