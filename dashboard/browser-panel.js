@@ -8,6 +8,9 @@
 // console.js calls window.JavisBrowser.render(el) when the page opens and window.JavisBrowser.leave() when it closes.
 // The pure helpers at the top (typing diff, picture fit, coordinates, frame parsing) have no DOM and are exported for
 // tests/js/test_browser_panel_input.js.
+//
+// Bookmarks and extensions are their own files, browser-marks.js and browser-exts.js: each is given the helpers of this
+// one (helpers() below) and keeps its own state.
 // ============================================================
 (function () {
   "use strict";
@@ -65,6 +68,22 @@
     var head;
     try { head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))); } catch (e) { return null; }
     return { head: head, jpeg: new Uint8Array(buf, 4 + n) };
+  }
+
+  /** Add an input packet that may wait for the next screen refresh (a move, a scroll step): of a kind, the latest
+   *  position is enough and scroll steps add up, so a fast wheel or finger sends one packet a refresh, not ten. */
+  function mergeSoft(list, m) {
+    var same = function (o) {
+      return o.type === m.type && o.kind === m.kind && o.to === m.to && !!o.pressed === !!m.pressed &&
+        (o.points || []).length === (m.points || []).length;
+    };
+    for (var i = 0; i < list.length; i++) {
+      if (!same(list[i])) continue;
+      list[i] = m.type === "wheel" ? Object.assign({}, m, { dx: list[i].dx + m.dx, dy: list[i].dy + m.dy }) : m;
+      return list;
+    }
+    list.push(m);
+    return list;
   }
 
   function modsOf(e) { return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0); }
@@ -136,7 +155,7 @@
 
   var api = { SENT: SENT, diffInput: diffInput, fitRect: fitRect, clampView: clampView, toPage: toPage,
     parseFrame: parseFrame, keyFor: keyFor, modsOf: modsOf, displayUrl: displayUrl, hostOf: hostOf,
-    showsHome: showsHome, homeAnswer: homeAnswer, isNewTab: isNewTab, afterSessionEnd: afterSessionEnd,
+    mergeSoft: mergeSoft, showsHome: showsHome, homeAnswer: homeAnswer, isNewTab: isNewTab, afterSessionEnd: afterSessionEnd,
     SESSION_END_WAIT_MS: SESSION_END_WAIT_MS, SESSION_END_ASKS: SESSION_END_ASKS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
@@ -199,6 +218,9 @@
       mode: "desktop", pageW: 0, pageH: 0, gotFrame: false,
       z: 1, left: 0, top: 0,
       dialog: null, pop: "", popData: null, dlNew: false, editable: false,
+      soft: [], softRaf: 0,         // moves and scroll steps waiting for the next screen refresh
+      typeTo: "",                   // "popup" while an extension's popup has the keyboard
+      restarting: false,            // the browser is being opened again (the first extension came)
       homeGo: {},                   // tab id -> {saw}: an address sent from that tab, and whether it began loading
       homeText: {}, homeTab: "",    // what was typed on each tab's start page, and the tab the box now holds
       homeNew: 0, homeKnown: {},    // New tab presses not answered yet, and the tabs there were when it was pressed
@@ -215,18 +237,22 @@
     leave();
     _decoding = false; _nextFrame = null;
     S = fresh(el);
+    var h = helpers();
+    S.marks = window.JavisBrowserMarks(h);
+    S.exts = window.JavisBrowserExts(h);
     S.mode = savedMode(S.phone);
     el.innerHTML = '<div class="brw">' +
-      '<div class="bw-tb"></div><div class="bw-tabs"></div>' +
+      '<div class="bw-tb"></div><div class="bw-marks" hidden></div><div class="bw-tabs"></div>' +
       '<div class="bw-frame"><canvas class="bw-canvas" tabindex="-1"></canvas>' +
       '<textarea class="bw-sink" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" ' +
       'aria-hidden="true" tabindex="-1"></textarea>' + homeHtml() + '<div class="bw-fx"></div></div><div class="bw-over"></div></div>';
     S.root = el.querySelector(".brw");
     S.tb = el.querySelector(".bw-tb");
     S.tabsEl = el.querySelector(".bw-tabs");
+    S.marksEl = el.querySelector(".bw-marks");
     S.frame = el.querySelector(".bw-frame");
     S.canvas = el.querySelector(".bw-canvas");
-    S.ctx = S.canvas.getContext("2d");
+    S.ctx = S.canvas.getContext("2d", { alpha: false });
     S.sink = el.querySelector(".bw-sink");
     S.fx = el.querySelector(".bw-fx");
     S.over = el.querySelector(".bw-over");
@@ -236,8 +262,35 @@
     buildToolbar();
     bindFrame();
     bindChrome();
+    S.marks.bind();
+    S.exts.bind();
     drawAll();
     connect();
+  }
+
+  /** What browser-marks.js and browser-exts.js get to work with. */
+  function helpers() {
+    return { st: function () { return S; }, live: live, on: on, send: send, soft: soft, go: go, tw: tw, ic: ic, esc: esc,
+      toast: toast, head: head, infoBtn: infoBtn, infoBody: infoBody, setHtml: setHtml, openPop: openPop, closePop: closePop,
+      drawPop: drawPop, drawFx: drawFx, syncToolbar: syncToolbar, focusSink: focusSink, displayUrl: displayUrl,
+      toPage: toPage, modsOf: modsOf, call: call, pickFile: pickFile };
+  }
+  /** One request to the server: a GET, or a POST of `body` (a form when a file is in it). Always resolves, with
+   *  {ok: false, error} when Javis could not be reached. */
+  function call(url, body) {
+    var opt = {}, keys = Object.keys(body || {});
+    if (keys.some(function (k) { return body[k] instanceof Blob; })) {
+      opt = { method: "POST", body: new FormData() };
+      keys.forEach(function (k) { opt.body.append(k, body[k]); });
+    } else if (body) opt = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    return fetch(url, opt).then(function (r) { return r.json(); })
+      .catch(function () { return { ok: false, error: tw("brw.net_error") }; });
+  }
+  function pickFile(accept, fn) {
+    var inp = document.createElement("input");
+    inp.type = "file"; inp.accept = accept;
+    inp.onchange = function () { if (inp.files[0] && S) fn(inp.files[0]); };
+    inp.click();
   }
 
   function leave() {
@@ -248,6 +301,7 @@
     clearTimeout(s.retryTimer);
     clearTimeout(s.toastTimer);
     clearTimeout(s.hintTimer);
+    cancelAnimationFrame(s.softRaf);
     s.cleanup.forEach(function (fn) { try { fn(); } catch (e) {} });
     if (s.ws) { try { s.ws.close(1000); } catch (e) {} }
   }
@@ -264,7 +318,7 @@
       '<input type="text" enterkeyhint="go" autocapitalize="off" autocomplete="off" spellcheck="false" ' +
       'aria-label="' + esc(tw("brw.addr_ph")) + '" placeholder="' + esc(tw(p ? "brw.addr_ph_short" : "brw.addr_ph")) + '">' +
       (p ? '<button type="button" class="bw-key" data-act="save" title="' + esc(tw("brw.save_login")) + '">' + ic("key-round") +
-        "</button>" : "") + "</div>";
+        "</button>" : '<button type="button" class="bw-key bw-star" data-mkact="star">' + ic("star") + "</button>") + "</div>";
     if (p) {
       S.tb.innerHTML = btn("back", "arrow-left", "brw.back") + addr +
         '<button type="button" class="bw-tabcount" data-act="tabs" title="' + esc(tw("brw.tabs")) + '"><span>0</span></button>' +
@@ -274,7 +328,8 @@
         btn("reload", "rotate-cw", "brw.reload") + addr +
         '<button type="button" class="bw-chip" data-act="save"><span class="bw-chip-ic">' + ic("key-round") + "</span><span>" +
         esc(tw("brw.save_login")) + "</span></button>" +
-        btn("dl", "download", "brw.downloads") + btn("menu", "ellipsis", "brw.more");
+        '<span class="bw-exts"></span>' + btn("ext", "puzzle", "brw.ext") + btn("dl", "download", "brw.downloads") +
+        btn("menu", "ellipsis", "brw.more");
     }
     S.addr = S.tb.querySelector(".bw-addr input");
     S.tabsEl.hidden = p;
@@ -287,7 +342,7 @@
   // ---------------- drawing ----------------
   function live() { return S && S.state === "live"; }
 
-  function drawAll() { syncToolbar(); drawTabs(); drawFx(); drawPop(); }
+  function drawAll() { syncToolbar(); S.marks.drawBar(); S.marks.drawTiles(); drawTabs(); drawFx(); drawPop(); }
 
   // ---------------- start page ----------------
   // A real input on the dashboard, not a page inside the browser: the phone keyboard, autocorrect off and the Go key
@@ -298,7 +353,7 @@
       '<input type="text" enterkeyhint="go" autocapitalize="off" autocomplete="off" spellcheck="false" ' +
       'aria-label="' + esc(tw("brw.home_ph")) + '" placeholder="' + esc(tw("brw.home_ph")) + '">' +
       '<button type="submit" class="bw-home-go" title="' + esc(tw("brw.home_go")) + '" aria-label="' + esc(tw("brw.home_go")) +
-      '">' + ic("arrow-right") + "</button></div></form></div>";
+      '">' + ic("arrow-right") + '</button></div><div class="bw-tiles" hidden></div></form></div>';
   }
   var NEXT = "+";     // S.homeTab while New tab is on its way: what is typed meanwhile belongs to the last new tab
   function homeShown() {
@@ -403,7 +458,19 @@
       if (chip.lastChild.textContent !== label) chip.lastChild.textContent = label;
       chip.title = lg ? tw("brw.saved_as", { name: lg.name }) : tw("brw.save_login");
     }
-    var key = S.tb.querySelector(".bw-key");
+    var star = S.tb.querySelector(".bw-star");
+    if (star) {
+      var saved = S.marks.saved();
+      star.hidden = !live() || !S.marks.here();
+      star.classList.toggle("bw-on", saved);
+      star.title = tw(saved ? "brw.star_edit" : "brw.star");
+      star.setAttribute("aria-label", star.title);
+    }
+    var pins = S.tb.querySelector(".bw-exts");
+    if (pins) setHtml(pins, live() ? S.exts.pinned() : "");
+    var xb = q("ext");
+    if (xb) xb.classList.toggle("bw-open", S.pop === "ext");
+    var key = S.phone && S.tb.querySelector(".bw-key");
     if (key) {
       key.hidden = !live() || !site;
       key.classList.toggle("bw-on", !!lg);
@@ -457,7 +524,7 @@
     if (live() && n.loading && !home) h += '<div class="bw-loadbar"></div>';
     if (S.state === "connecting" || (live() && !S.everFrame && !n.crashed && !home)) {
       h += '<div class="bw-empty"><div class="bw-big">' + ic("loader-circle", { cls: "bw-spin" }) + "</div><b>" +
-        esc(tw(S.state === "connecting" ? "brw.starting" : "common.loading")) + "</b></div>";
+        esc(tw(S.state !== "connecting" ? "common.loading" : S.restarting ? "brw.restarting" : "brw.starting")) + "</b></div>";
     } else if (S.state === "reconnecting") {
       h += '<div class="bw-empty"><div class="bw-big">' + ic("loader-circle", { cls: "bw-spin" }) + "</div><b>" +
         esc(tw("brw.reconnecting")) + "</b></div>";
@@ -495,6 +562,7 @@
       h += '<div class="bw-hint">' + esc(tw("brw.pinch_hint")) + "</div>";
       if (!S.hintTimer) S.hintTimer = setTimeout(function () { if (S) { S.hintShown = true; drawFx(); } }, 5000);
     }
+    if (live()) h += S.exts.offerHtml();
     if (S.dialog) h += dialogHtml(S.dialog);
     if (h === S.fxHtml) return;
     S.fxHtml = h;
@@ -555,8 +623,13 @@
   function drawPop() {
     if (!S) return;
     if (!S.pop) { S.over.innerHTML = ""; return; }
+    // A redraw replaces every element: the box being typed in gets its caret back, a scrolled list stays where it was.
+    var ae = document.activeElement, keep = S.over.contains(ae) && ae.dataset.keep, from = keep ? ae.selectionStart : 0;
+    var boxNow = S.over.lastElementChild, scrolled = boxNow && S.drawnPop === S.pop ? boxNow.scrollTop : 0;
+    S.drawnPop = S.pop;
     var inner = S.pop === "menu" ? menuHtml() : S.pop === "save" ? saveHtml() : S.pop === "dl" ? dlHtml() :
-      S.pop === "clean" ? cleanHtml() : S.pop === "tabs" ? tabsSheetHtml() : S.pop === "copy" ? copyHtml() : "";
+      S.pop === "clean" ? cleanHtml() : S.pop === "tabs" ? tabsSheetHtml() : S.pop === "copy" ? copyHtml() :
+      S.pop === "ext" ? S.exts.html() : S.marks.html(S.pop);
     if (S.pop === "clean" || S.pop === "copy") {
       S.over.innerHTML = '<div class="bw-scrim" data-act="closepop"></div><div class="bw-modal">' + inner + "</div>";
     } else if (S.phone) {
@@ -565,6 +638,9 @@
       S.over.innerHTML = '<div class="bw-scrim bw-clear" data-act="closepop"></div><div class="bw-pop">' + inner + "</div>";
       placePop();
     }
+    if (scrolled) S.over.lastElementChild.scrollTop = scrolled;
+    var typing = keep && S.over.querySelector('[data-keep="' + keep + '"]');
+    if (typing) { typing.focus(); try { typing.setSelectionRange(from, from); } catch (e) {} }
     var nm = S.over.querySelector("[data-name]");
     if (nm && S.popData && S.popData.focusName) { S.popData.focusName = false; nm.focus(); nm.select(); }
   }
@@ -572,9 +648,17 @@
   function placePop() {
     var pop = S.over.querySelector(".bw-pop");
     if (!pop) return;
-    var anchor = S.tb.querySelector(S.pop === "save" ? '[data-act="save"]' : S.pop === "menu" ? '[data-act="menu"]' : '[data-act="dl"]');
+    var by = { save: '[data-act="save"]', menu: '[data-act="menu"]', ext: '[data-act="ext"]', mark: ".bw-star",
+      marks: S.marksEl.hidden ? '[data-act="menu"]' : '[data-mkact="all"]' };
+    var anchor = S.pop === "folder" ? S.popData.at : S.root.querySelector(by[S.pop] || '[data-act="dl"]');
+    if (anchor && !anchor.offsetWidth) anchor = null;
     var rr = S.root.getBoundingClientRect();
     var ar = anchor ? anchor.getBoundingClientRect() : { right: rr.right - 12, bottom: rr.top + 56 };
+    if (S.pop === "folder") {        // a folder opens under its name, wherever on the bar that is
+      pop.style.top = Math.round(ar.bottom - rr.top + 6) + "px";
+      pop.style.left = Math.max(12, Math.min(Math.round((ar.left || 0) - rr.left), rr.width - pop.offsetWidth - 12)) + "px";
+      return;
+    }
     pop.style.top = Math.round(ar.bottom - rr.top + 6) + "px";
     pop.style.right = Math.max(12, Math.round(rr.right - ar.right)) + "px";
   }
@@ -590,9 +674,16 @@
     if (S.phone) {
       rows += mrow("forward", "arrow-right", tw("brw.forward"), !okv || !n.can_forward) +
         mrow("reload", "rotate-cw", tw("brw.reload"), !okv) +
-        mrow("dl", "download", tw("brw.downloads"), false, S.dlNew ? '<i class="bw-dot" style="position:static"></i>' : "") +
-        '<div class="bw-sepl"></div>';
+        '<button type="button" class="bw-mrow' + (S.marks.saved() ? " bw-starred" : "") + '" data-mkact="star"' +
+        (okv && S.marks.here() ? "" : " disabled") + ">" + ic("star") + '<span class="bw-grow">' +
+        esc(tw(S.marks.saved() ? "brw.star_edit" : "brw.star")) + '</span></button><div class="bw-sepl"></div>';
     }
+    rows += mrow("marks", "bookmark", tw("brw.marks"), false, count(S.marks.count()));
+    if (S.phone) {
+      rows += mrow("ext", "puzzle", tw("brw.ext"), false, count(S.exts.count())) +
+        mrow("dl", "download", tw("brw.downloads"), false, S.dlNew ? '<i class="bw-dot" style="position:static"></i>' : "");
+    }
+    rows += '<div class="bw-sepl"></div>';
     rows += '<div class="bw-segrow"><span class="bw-grow">' + esc(tw("brw.view")) + '</span><span class="bw-seg">' +
       '<button type="button" data-mode="desktop" class="' + (S.mode === "desktop" ? "bw-on" : "") + '">' + ic("monitor") +
       esc(tw("brw.view_desktop")) + '</button><button type="button" data-mode="mobile" class="' + (S.mode === "mobile" ? "bw-on" : "") +
@@ -605,6 +696,7 @@
       '<span class="bw-grow">' + esc(tw("brw.power_off")) + "</span></button>";
     return rows;
   }
+  function count(n) { return n ? '<span class="bw-cnt">' + n + "</span>" : ""; }
   function mrow(act, icon, label, dis, tail) {
     return '<button type="button" class="bw-mrow" data-act="' + act + '"' + (dis ? " disabled" : "") + ">" + ic(icon) +
       '<span class="bw-grow">' + esc(label) + "</span>" + (tail || "") + "</button>";
@@ -849,6 +941,7 @@
     ws.onclose = function (ev) {
       if (!S || gen !== S.gen || S.gone) return;
       S.ws = null;
+      S.exts.gone();
       if (ev.code === 1008) { sessionEnded(gen); return; }
       if (S.state === "taken" || S.state === "error") return;
       S.state = "reconnecting"; drawAll();
@@ -879,8 +972,30 @@
     S.retryTimer = setTimeout(connect, wait);
   }
   function send(obj) {
-    if (S && S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(obj)); return true; }
-    return false;
+    if (!S || !S.ws || S.ws.readyState !== 1) return false;
+    // What waits goes first: a click lands where the pointer has got to. Answers to the server do not wait for it.
+    if (obj.type !== "ack" && obj.type !== "pong") flushSoft();
+    S.ws.send(JSON.stringify(obj));
+    return true;
+  }
+  function flushSoft() {
+    var list = S.soft;
+    if (!list.length) return;
+    S.soft = [];
+    list.forEach(function (m) { S.ws.send(JSON.stringify(m)); });
+  }
+  /** Send a move or a scroll step at the next screen refresh, and only once the line has taken what was sent before:
+   *  on a slow upload they add up here instead of queueing in front of the next click. */
+  function soft(m) {
+    mergeSoft(S.soft, m);
+    if (!S.softRaf) S.softRaf = requestAnimationFrame(softTick);
+  }
+  function softTick() {
+    if (!S) return;
+    S.softRaf = 0;
+    if (!S.ws || S.ws.readyState !== 1) { S.soft = []; return; }
+    if (S.ws.bufferedAmount > 1024) { S.softRaf = requestAnimationFrame(softTick); return; }
+    flushSoft();
   }
   function sendResize() {
     if (!S || !S.frame) return;
@@ -891,14 +1006,22 @@
 
   function onMessage(m) {
     switch (m.type) {
+      case "ping": send({ type: "pong", id: m.id }); break;
+      case "restarting":
+        S.state = "connecting"; S.restarting = true; S.gotFrame = S.everFrame = false; S.dialog = null;
+        S.exts.gone();
+        drawAll();
+        break;
+      case "popup": S.exts.opened(m); break;
+      case "popup_closed": S.exts.gone(m.id); break;
       case "hello":
-        S.state = "live"; S.err = null; S.off = ""; S.homeGo = {}; S.homeFocus = false;
+        S.state = "live"; S.restarting = false; S.err = null; S.off = ""; S.homeGo = {}; S.homeFocus = false;
         S.tabs = m.tabs || []; S.active = m.active || ""; S.maxTabs = m.max_tabs || 6; S.idleMin = m.idle_min || 10;
         // A new connection while New tab was on its way: if the new tab came, what was typed (and a Go) is its own.
         var at = S.tabs.filter(function (t) { return t.id === S.active; })[0];
         if (S.homeNew && at && at.own && !S.homeKnown[S.active]) { S.homeNew = 0; newTabHere(S.active); } else dropNewTab();
         pruneHome();
-        S.mem = m.mem_mb || S.mem;
+        S.exts.load();
         drawAll();          // first: the tab strip appears and the frame takes its final size
         sendResize();
         if (document.visibilityState === "hidden") send({ type: "pause" });
@@ -939,14 +1062,14 @@
       case "download": onDownload(m); break;
       case "focus_editable":
         S.editable = !!m.editable;
-        if (S.phone && !S.editable && document.activeElement === S.sink) S.sink.blur();
+        if (S.phone && !S.editable && !S.typeTo && document.activeElement === S.sink) S.sink.blur();
         syncToolbar();
         break;
       case "copy": onCopy(m.text || ""); break;
       case "notice": toast(m.message || "", { warn: true }); break;
       case "error":
         if (S.state !== "live" || m.code === "missing" || m.code === "disabled") {
-          S.state = "error"; S.err = m; drawAll();
+          S.state = "error"; S.restarting = false; S.err = m; drawAll();
         } else {
           // An address refused before it began to load: its start page comes back with the text. Once it loads, an
           // error is about something else (a download), and the load bar stays.
@@ -968,6 +1091,7 @@
         if (m.reason === "server") { S.state = "reconnecting"; drawAll(); break; }
         S.state = "off"; S.off = m.reason || "manual"; S.tabs = []; S.active = ""; S.nav = {}; S.dialog = null;
         S.login = { site: "", login: null }; S.gotFrame = false;
+        S.exts.gone();
         drawAll();
         break;
     }
@@ -1008,6 +1132,7 @@
   function onFrame(buf) {
     var f = parseFrame(buf);
     if (!f) return;
+    if (f.head.popup) { S.exts.frame(f); return; }
     if (_decoding) {
       if (_nextFrame && S) send({ type: "ack", seq: _nextFrame.head.seq });
       _nextFrame = f;
@@ -1054,7 +1179,6 @@
 
   // ---------------- mouse ----------------
   var BTN = ["left", "middle", "right"];
-  var _moveQ = null, _moveRaf = 0;
   function bindFrame() {
     var c = S.canvas, fr = S.frame;
     on(c, "mousedown", function (e) {
@@ -1078,8 +1202,7 @@
       var p = pagePoint(e.clientX, e.clientY);
       if (!p) return;
       S.lastPoint = p;
-      _moveQ = { type: "mouse", kind: "move", x: p.x, y: p.y, pressed: e.buttons > 0, button: e.buttons & 2 ? "right" : "left", mods: modsOf(e) };
-      if (!_moveRaf) _moveRaf = requestAnimationFrame(function () { _moveRaf = 0; if (_moveQ) { send(_moveQ); _moveQ = null; } });
+      soft({ type: "mouse", kind: "move", x: p.x, y: p.y, pressed: e.buttons > 0, button: e.buttons & 2 ? "right" : "left", mods: modsOf(e) });
     });
     on(c, "contextmenu", function (e) { e.preventDefault(); });
     on(c, "dragstart", function (e) { e.preventDefault(); });
@@ -1089,7 +1212,7 @@
       var p = pagePoint(e.clientX, e.clientY);
       if (!p) return;
       var k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? S.pageH : 1, s = scaleNow() || 1;
-      send({ type: "wheel", x: p.x, y: p.y, dx: e.deltaX * k / s, dy: e.deltaY * k / s, mods: modsOf(e) });
+      soft({ type: "wheel", x: p.x, y: p.y, dx: e.deltaX * k / s, dy: e.deltaY * k / s, mods: modsOf(e) });
     }, { passive: false });
     bindTouch(fr);
     bindSink();
@@ -1097,6 +1220,7 @@
       var t = 0;
       var ro = new ResizeObserver(function () {
         layout();
+        S.exts.place();
         clearTimeout(t);
         t = setTimeout(sendResize, 200);
       });
@@ -1119,10 +1243,10 @@
       var ps = [];
       list.forEach(function (q) { var p = pagePoint(q.x, q.y); if (p) ps.push(p); });
       if (kind !== "end" && !ps.length) return;
-      send({ type: "touch", kind: kind, points: ps, mods: 0 });
+      (kind === "move" ? soft : send)({ type: "touch", kind: kind, points: ps, mods: 0 });
     };
     on(fr, "touchstart", function (e) {
-      if (!live() || e.target.closest(".bw-empty, .bw-veil, .bw-pagedlg, .bw-toast, .bw-zoom, .bw-scrim, .bw-home")) return;
+      if (!live() || e.target.closest(".bw-empty, .bw-veil, .bw-pagedlg, .bw-toast, .bw-zoom, .bw-offer, .bw-scrim, .bw-home")) return;
       e.preventDefault();
       var p = pts(e);
       if (p.length >= 2) {
@@ -1161,7 +1285,7 @@
       }
       if ((dx || dy) && S.mode === "desktop") {
         var q = pagePoint(T.x, T.y), s = scaleNow() || 1;
-        if (q) send({ type: "wheel", x: q.x, y: q.y, dx: -dx / s, dy: -dy / s, mods: 0 });
+        if (q) soft({ type: "wheel", x: q.x, y: q.y, dx: -dx / s, dy: -dy / s, mods: 0 });
       }
     }, { passive: false });
     var end = function (e) {
@@ -1202,19 +1326,24 @@
     S.sink.value = SENT; S.buf = SENT;
     try { S.sink.setSelectionRange(1, 1); } catch (e) {}
   }
+  /** Keys and text: to the page, or to the extension popup that is open over it. */
+  function sendTyped(m) {
+    if (S.typeTo) m.to = S.typeTo;
+    send(m);
+  }
   function sendKey(k) {
-    send({ type: "key", kind: "down", key: k.key, code: k.code, key_code: k.key_code, mods: k.mods, commands: k.commands });
-    send({ type: "key", kind: "up", key: k.key, code: k.code, key_code: k.key_code, mods: k.mods });
+    sendTyped({ type: "key", kind: "down", key: k.key, code: k.code, key_code: k.key_code, mods: k.mods, commands: k.commands });
+    sendTyped({ type: "key", kind: "up", key: k.key, code: k.code, key_code: k.key_code, mods: k.mods });
   }
   function flushInput() {
     var v = S.sink.value, d = diffInput(S.buf, v);
     S.buf = v;
-    if (d.back) send({ type: "backspace", count: d.back });
+    if (d.back) sendTyped({ type: "backspace", count: d.back });
     if (d.text) {
       // A line break typed on a phone keyboard comes as text: it is the Enter key on the page.
       d.text.split("\n").forEach(function (part, i) {
         if (i > 0) sendKey({ key: "Enter", code: "Enter", key_code: 13, mods: 0, commands: [] });
-        if (part) send({ type: "text", text: part });
+        if (part) sendTyped({ type: "text", text: part });
       });
     }
     if (!S.composing && (v.indexOf(SENT) !== 0 || v.length > 200 || v.indexOf("\n") >= 0)) resetSink();
@@ -1229,6 +1358,7 @@
       var low = (e.key || "").toLowerCase(), cmd = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (cmd && low === "v") return;                 // the paste event below sends the text
       e.preventDefault();
+      if (e.key === "Escape" && S.exts.popupOpen()) { S.exts.closePopup(); return; }
       if (cmd && low === "c") { send({ type: "copy_request" }); return; }
       if (cmd && low === "x") send({ type: "copy_request" });
       sendKey(k);
@@ -1240,7 +1370,7 @@
     on(sk, "paste", function (e) {
       e.preventDefault();
       var text = (e.clipboardData && e.clipboardData.getData("text/plain")) || "";
-      if (text && live()) send({ type: "text", text: text.slice(0, 20000) });
+      if (text && live()) sendTyped({ type: "text", text: text.slice(0, 20000) });
     });
     on(sk, "focus", function () { syncToolbar(); });
     on(sk, "blur", function () { resetSink(); syncToolbar(); });
@@ -1332,6 +1462,7 @@
   function onClick(e) {
     if (!S) return;
     var t = e.target;
+    if (S.marks.click(t, e) || S.exts.click(t)) return;
     var tabClose = t.closest("[data-close]");
     if (tabClose) { e.stopPropagation(); send({ type: "tab_close", tab: tabClose.dataset.close }); return; }
     var tab = t.closest("[data-tab]");
@@ -1370,6 +1501,8 @@
       case "tabs": openPop("tabs"); break;
       case "menu": openPop("menu"); break;
       case "dl": openPop("dl"); break;
+      case "marks": openPop("marks"); break;
+      case "ext": openPop("ext"); break;
       case "save": if (live() && S.login.site) openPop("save"); break;
       case "closepop": closePop(); break;
       case "fold": S.popData.fold = !S.popData.fold; drawPop(); break;

@@ -18,7 +18,9 @@ Trình duyệt chạy trên máy cài Javis. Dashboard chỉ nhận ảnh chụp
 
 - **Quay lại, Đi tới, Tải lại** như Chrome.
 - **Ô địa chỉ:** gõ tên trang (`shopee.vn`) là mở trang, gõ chữ khác là tìm trên Google. Chỉ mở được địa chỉ `http` và `https`: `file://`, `javascript:` và `chrome://` bị từ chối.
+- **Ngôi sao** cuối ô địa chỉ: lưu trang đang xem làm dấu trang (trên điện thoại nằm trong nút ba chấm).
 - **Chip Lưu đăng nhập:** cất phiên của trang đang xem vào trang Cookies. Trang đã có đăng nhập trong kho thì chip hiện tên đăng nhập đó.
+- **Mảnh ghép:** danh sách tiện ích. Tiện ích đang bật có biểu tượng riêng cạnh đó, tối đa 4 cái (trên điện thoại nằm trong nút ba chấm).
 - **Nút tải xuống:** mở bảng Tệp đã tải.
 - **Nút ba chấm:** đổi giao diện trang giữa Máy tính và Điện thoại, sao chép chữ đang chọn, mở trang Cookies, xem RAM đang dùng, và Tắt trình duyệt.
 - **Dải tab** ở dưới thanh công cụ, tối đa 6 tab. Trang mở cửa sổ mới (liên kết `target=_blank`, nút đăng nhập bằng Google) thì cửa sổ đó thành một tab mới.
@@ -28,6 +30,37 @@ Trang không có tiêu đề trang (từ 14/12/2026 không trang nào còn): tha
 **Trang mở đầu.** Tab trống (lúc mới bật, hay bấm Tab mới) hiện một ô gõ địa chỉ lớn ngay giữa, gõ xong bấm mũi tên hoặc phím Đi trên bàn phím điện thoại. Trên máy tính ô này nhận bàn phím luôn; trên điện thoại chạm vào ô mới bật bàn phím, trừ khi vừa bấm Tab mới. Địa chỉ bị từ chối thì trang mở đầu quay lại, giữ nguyên chữ đã gõ. Mỗi tab giữ chữ riêng của nó, nên tab mới luôn bắt đầu bằng ô trống. Cửa sổ trống do chính trang web mở ra (hoá đơn, bản xem trước khi in) không có trang mở đầu che lên, vì trang có thể đã viết nội dung vào đó.
 
 Hộp thoại của trang (thông báo, xác nhận, hỏi nhập chữ, hỏi "rời trang?") hiện thành popup của Javis với đúng nội dung và nút.
+
+## Dấu trang
+
+- **Lưu:** bấm ngôi sao, trang được lưu ngay. Ô nhỏ hiện ra để đổi tên hoặc xếp vào thư mục, không cần thì bỏ qua.
+- **Mở:** trên máy tính, dấu trang nằm thành thanh dưới ô địa chỉ, kéo để đổi thứ tự hoặc thả vào thư mục. Trên cả máy tính lẫn điện thoại, tab mới hiện sẵn các dấu trang thành ô bấm.
+- **Mang từ Chrome sang:** ở Chrome, Edge, Cốc Cốc hay Firefox mở trang quản lý dấu trang, chọn Xuất dấu trang. Ở Javis mở danh sách dấu trang (mũi tên cuối thanh, hoặc nút ba chấm trên điện thoại), bấm **Nhập** rồi chọn file vừa xuất. Dấu trang đã có thì được bỏ qua.
+- Xoá nhầm thì bấm **Hoàn tác** ngay trên thông báo.
+
+Dấu trang lưu trên máy chạy Javis, dùng chung cho mọi brain và mọi thiết bị mở dashboard.
+
+## Tiện ích
+
+Cài được tiện ích Chrome vào trình duyệt của Javis (ví dụ uBlock Origin Lite, Bitwarden, Google Dịch):
+
+1. Bấm mảnh ghép rồi **Mở Chrome Web Store**, tìm tiện ích và mở trang của nó. Nút **Cài vào trình duyệt Javis** hiện ngay trên trang. Cũng có thể dán link của tiện ích vào ô trong danh sách, hoặc cài từ file `.crx`, `.zip`.
+2. Javis tải về, kiểm chữ ký, rồi ghi rõ tiện ích đó được quyền làm gì. Bấm **Cài** mới cài thật.
+3. Tiện ích đầu tiên làm trình duyệt mở lại một lần, các tab và phiên đăng nhập giữ nguyên. Trang đang mở từ trước cần tải lại thì tiện ích mới chạy ở đó.
+
+Trong danh sách bạn bật, tắt, cập nhật, mở cài đặt hoặc gỡ từng tiện ích. Javis không tự cập nhật tiện ích: bấm **Cập nhật** khi cần, bản mới đòi thêm quyền thì Javis hỏi lại.
+
+Cần **Chromium bản đầy đủ** (tải khoảng 210 MB) hoặc Chrome, Edge có sẵn trên máy, vì bản nhẹ không chạy được tiện ích. Chưa có thì danh sách tiện ích hiện nút **Tải về**. Khi có tiện ích đang bật, trình duyệt dùng bản đầy đủ và tốn thêm RAM; tắt hết tiện ích thì lần bật sau quay lại bản nhẹ.
+
+Điều nên biết:
+
+- **Chỉ cài tiện ích bạn tin.** Nhiều tiện ích đọc và sửa được mọi trang bạn mở, kể cả trang đang đăng nhập. Javis hiện quyền cho bạn xem nhưng không kiểm tra được bên trong nó làm gì.
+- Tiện ích không đọc được file trên máy, không gọi được vào Javis, và không vào được địa chỉ của chính máy chạy Javis (`localhost`, `127.0.0.1`).
+- Vì vậy khi có tiện ích đang bật, bạn cũng không mở được các địa chỉ đó trong tab. Cần mở thì tắt hết tiện ích, tắt trình duyệt rồi bật lại. Địa chỉ khác trong mạng nội bộ vẫn mở bình thường.
+- Còn hai ngách không chặn: địa chỉ của máy đó trong mạng nội bộ, và tên khác trỏ về `127.0.0.1` (tên miền công cộng, hoặc tên đặt trong file hosts của máy). Dịch vụ khác chạy trên máy đó vẫn nên có mật khẩu.
+- Máy chạy Javis ra mạng qua một proxy đặt trên chính nó, cài bằng file PAC hoặc trong cài đặt mạng của Linux: khi có tiện ích đang bật có thể không trang nào mở được. Tắt tiện ích rồi bật lại trình duyệt là trở lại bình thường.
+- Cài đặt và dữ liệu của tiện ích nằm trên đĩa của máy chạy Javis và còn nguyên sau khi tắt trình duyệt. Gỡ tiện ích là xoá luôn dữ liệu đó. Cookie của các tab vẫn chỉ nằm trong RAM.
+- Không chạy được: tiện ích theo chuẩn cũ (Manifest V2), phần nào cần chương trình cài kèm trên máy, và file do tiện ích tự tải về (file bạn bấm tải trên trang web vẫn vào brain như thường).
 
 ## Đăng nhập rồi lưu vào Cookies
 
@@ -79,12 +112,12 @@ Thư mục này không bị bộ dọn ảnh tự động của Javis đụng t�
 
 - Trang Trình duyệt đòi **đăng nhập dashboard thật**, giống trang Cookies và Terminal. Token API, kể cả token toàn quyền, không mở được, không xem được hình và không lưu được đăng nhập.
 - **AI không điều khiển trình duyệt này.** Đây là trình duyệt của riêng bạn. AI vẫn dùng trình duyệt Playwright riêng của nó (trang Ứng dụng) và chỉ lấy phiên đăng nhập qua trang Cookies.
-- Trang web mở trong đó không gọi được vào chính Javis (cổng của Javis trên máy) hay dịch vụ thông tin của máy chủ đám mây (`169.254.169.254` và tương tự). Các cổng khác trong mạng nội bộ vẫn mở bình thường.
-- Không có tiện ích, không lưu mật khẩu, không đồng bộ tài khoản Google.
+- Trang web mở trong đó không gọi được vào chính Javis (cổng của Javis trên máy) hay dịch vụ thông tin của máy chủ đám mây (`169.254.169.254` và tương tự). Các cổng khác trong mạng nội bộ vẫn mở bình thường (có tiện ích đang bật thì chặt hơn, xem mục Tiện ích).
+- Không lưu mật khẩu, không đồng bộ tài khoản Google. Tiện ích chỉ có khi bạn tự cài (mục Tiện ích).
 
 ## Cài trình duyệt
 
-Javis dùng theo thứ tự: đường dẫn trong biến `JAVIS_BROWSER_PATH`, bản Chromium đã tải ở trang Công cụ (bản headless shell nhẹ hơn được ưu tiên), rồi Chrome hoặc Edge có sẵn trên máy. Chưa có cái nào thì trang hiện nút sang trang Công cụ để tải Chromium.
+Javis dùng theo thứ tự: đường dẫn trong biến `JAVIS_BROWSER_PATH`, bản Chromium đã tải ở trang Công cụ (bản headless shell nhẹ hơn được ưu tiên), rồi Chrome hoặc Edge có sẵn trên máy. Có tiện ích đang bật thì bản đầy đủ được ưu tiên. Chưa có cái nào thì trang hiện nút sang trang Công cụ để tải Chromium.
 
 ## Cấu hình
 
@@ -99,6 +132,6 @@ Javis dùng theo thứ tự: đường dẫn trong biến `JAVIS_BROWSER_PATH`, 
 
 ## Chi tiết kỹ thuật
 
-Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): trên Linux và macOS không mở cổng mạng nào. Trên Windows thì dùng một cổng ở `127.0.0.1`, trang mở trong trình duyệt không gọi được vào cổng đó, và trình duyệt nằm trong một Job object của Windows: Javis tắt kiểu gì, kể cả bị treo hay bị tắt từ Task Manager, trình duyệt cũng tắt theo. Hình lấy bằng `Page.startScreencast` (JPEG, chất lượng tự hạ khi mạng chậm), mỗi lúc chỉ một khung hình đi tới dashboard, khung mới nhất đứng chờ. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
+Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): trên Linux và macOS không mở cổng mạng nào. Trên Windows thì dùng một cổng ở `127.0.0.1`, trang mở trong trình duyệt không gọi được vào cổng đó, và trình duyệt nằm trong một Job object của Windows: Javis tắt kiểu gì, kể cả bị treo hay bị tắt từ Task Manager, trình duyệt cũng tắt theo. Hình lấy bằng `Page.startScreencast` (JPEG). Javis đo độ trễ và tốc độ đường truyền tới dashboard rồi gửi khung hình vừa đúng sức đường truyền đó: khung mới nhất đứng chờ, khung cũ bị bỏ, và khi trang đang chuyển động trên mạng chậm thì khung nhẹ hơn. Cuộn và rê chuột được gộp lại trước khi gửi, nên dừng tay là trang dừng. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
 
-Mã nguồn: `server/browser_panel.py` (vòng đời trình duyệt, tab, hình, thao tác, nạp và lưu đăng nhập), `server/cdp_client.py` (kết nối DevTools), `server/browser_downloads.py` (tệp đã tải, dọn dẹp), `server/routes/browser.py` (WebSocket `/ws/browser` và các route `/browser/...`), trang `dashboard/browser-panel.js` và `dashboard/browser-panel.css`. Đặc tả: `docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt`.
+Mã nguồn: `server/browser_panel.py` (vòng đời trình duyệt, tab, hình, thao tác, nạp và lưu đăng nhập), `server/browser_stream.py` (nhịp gửi hình và gộp thao tác), `server/browser_bookmarks.py` (dấu trang), `server/browser_extensions.py` và `server/browser_ext_host.py` (tiện ích), `server/cdp_client.py` (kết nối DevTools), `server/browser_downloads.py` (tệp đã tải, dọn dẹp), `server/routes/browser.py` (WebSocket `/ws/browser` và các route `/browser/...`), trang `dashboard/browser-panel.js`, `dashboard/browser-marks.js`, `dashboard/browser-exts.js` và `dashboard/browser-panel.css`. Đặc tả: `docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt`.

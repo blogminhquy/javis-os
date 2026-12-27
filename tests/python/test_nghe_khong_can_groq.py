@@ -184,7 +184,7 @@ check("not installed -> not offered to the chain", not local_stt.installed())
 r = run(local_stt.transcribe(b"x", "a.ogg", "vi"))
 check("not installed -> thieu_key", r.get("ly_do") == "thieu_key", r)
 ids = [d["id"] for d in ot.danh_sach()]
-check("CANARY: the Tools page lists the offline ear next to the browser", ids[:2] == ["browser", "local_ear"], ids)
+check("CANARY: the Tools page lists the offline ear right after the browsers", ids[:3] == ["browser", "browser_full", "local_ear"], ids)
 d = ot.trang_thai("local_ear")
 check("its card says not installed, with a size hint", d["trang_thai"] == "chua_cai" and d.get("dung_luong_uoc"), d)
 check("its card has both languages", local_stt.describe()["ten"])
