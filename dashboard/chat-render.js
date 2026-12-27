@@ -525,10 +525,17 @@
         // The <a> boc ngoai phai di theo, khong thi bam vao anh lai mo dung cai URL vua hong.
         var a = el.parentNode;
         if (a && a.tagName === "A" && a.className === "jv-img-link") a.setAttribute("href", ke);
+        // A player's link stands right under it (mediaHtml): it downloads the file that plays, not the missing one.
+        var under = el.nextSibling, at = ke.match(/[?&]path=([^&]*)/);
+        if (at && under && under.tagName === "A" && under.getAttribute("data-vault-path")) {
+          under.setAttribute("href", ke + "&dl=1");
+          under.setAttribute("data-vault-path", decodeQueryPart(at[1]));
+        }
         el.setAttribute("src", ke);
         return;
       }
     } catch (e) {}
+    if (/^(VIDEO|AUDIO)$/.test(el.tagName || "")) return;   // the file's link stands under the player already
     var box = document.createElement("span");
     box.className = "chat-img-gone";
     var ten = "";
@@ -610,12 +617,39 @@
       if (b === btn && at >= 0 && box.children[at] && box.children[at].focus) box.children[at].focus({ preventScroll: true });
     });
   }
+  // The players a video or audio file gets, by the extension of its path ("" for any other file). One place for both
+  // ways a model writes the file: a link [x](a.mp4) and an image ![x](a.mp4) (#2241, #2748).
+  // more: other places to try when the file is not at `url`, like a picture (ungVienAnh).
+  function playerHtml(path, url, more) {
+    path = String(path || "").split(/[?#]/)[0];
+    more = (more || []).map(phienBanAnh).filter(function (x) { return x && x !== url; });
+    var retry = more.length ? ' data-jv-thu="' + esc(more.join("|")) + '" onerror="jvImgGone(this)"' : "";
+    if (AUDIO_EXT_RE.test(path)) return '<audio class="jv-audio" controls preload="none" src="' + esc(url) + '"' + retry + '></audio> ';
+    if (VIDEO_EXT_RE.test(path)) return '<video class="jv-video" controls playsinline preload="metadata" src="' + esc(url) + '"' + retry + '></video>';
+    return "";
+  }
+  // ![caption](clip.mp4): an <img> cannot show it, so draw the player with the file's link under it. A file on another
+  // server is only linked: a player would call that server by itself, which is what the held picture above prevents.
+  // The .md editor never comes here: its save turns the <img> back into the exact markdown.
+  function mediaHtml(u, alt, rawpath, more) {
+    var vault = !!(rawpath && isVaultRel(rawpath)), path = rawpath || u;
+    var player = playerHtml(path, u, vault ? more : null);
+    if (!player) return "";
+    var name = esc(alt || String(path).split(/[?#]/)[0].split("/").pop());
+    var href = safeHref(u);
+    if (vault) return player + "<a " + vaultLink(path) + ">" + name + "</a>";
+    if (!href) return name;
+    var link = '<a href="' + esc(href) + '" title="' + esc(href) + '" target="_blank" rel="noopener">' + name + "</a>";
+    return (_chatForRender && remoteImageHost(u)) ? link : player + link;
+  }
   // attrs: extra attributes for the <img> tag (wiki, size, alias). data-vault-path sits ON the
   // <img> so the editor's turndown rule "wikiimg" recognizes it and saves back exactly ![[..]] /
   // ![](..); otherwise the image saves as ![x](/files/raw?brain=...) with the brain name baked in.
   function imgHtml(u, alt, rawpath, duPhong, attrs) {
     u = phienBanAnh(u);
     attrs = attrs || {};
+    var player = _choTrinhSua ? "" : mediaHtml(u, alt, rawpath, duPhong);
+    if (player) return player;
     var held = _chatForRender ? remoteImageHost(u) : "";
     if (held) return heldImageHtml(held, u, alt);
     var con = (duPhong || []).map(phienBanAnh).filter(function (x) { return x && x !== u; });
@@ -1069,10 +1103,7 @@
         var vp = decodeVaultPath(href);
         var lk = '<a ' + vaultLink(vp) + ">" + chuLink(t) + "</a>";
         // An audio file in the brain (a voice note, server/voice_note.py) gets a player by its link; a video one too (#2241).
-        var vf = vp.split(/[?#]/)[0], url = esc(fileUrl(vp.replace(/^\.?\//, "")));
-        if (AUDIO_EXT_RE.test(vf)) lk = '<audio class="jv-audio" controls preload="none" src="' + url + '"></audio> ' + lk;
-        else if (VIDEO_EXT_RE.test(vf)) lk = '<video class="jv-video" controls playsinline preload="metadata" src="' + url + '"></video>' + lk;
-        return put(lk);
+        return put(playerHtml(vp, fileUrl(vp.replace(/^\.?\//, ""))) + lk);
       }
       var resolved = resolveSrc(href);
       return put('<a href="' + esc(resolved) + '" title="' + esc(resolved) + '" target="_blank" rel="noopener">' + chuLink(t) + "</a>");

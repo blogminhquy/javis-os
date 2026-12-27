@@ -210,7 +210,7 @@
             (canReply(c.level) ? "" : '<span class="mi-lock" title="' + esc(t("mi.view_only")) + '" aria-label="' +
               esc(t("mi.view_only")) + '">' + ic("lock") + '</span>') +
             '<small class="ht-item-time">' + esc(when(c.last_message_at)) + '</small></span>' +
-          '<span class="ht-item-sub"><small><span class="ib-pre">' + esc(pre) + '</span>' + esc(c.last_message) + '</small>' +
+          '<span class="ht-item-sub"><small><span class="ib-pre">' + esc(pre) + '</span>' + esc(window.JavisZaloStyle ? window.JavisZaloStyle.plain(c.last_message) : c.last_message) + '</small>' +
             (c.unread_count ? '<span class="ht-badge">' + esc(c.unread_count) + '</span>' : "") + '</span>' +
           (many ? '<span class="ht-item-sub mi-acc"><small>' + esc(c.account_name) + '</small></span>' : "") +
         '</span></button>';
@@ -242,6 +242,8 @@
     drawList();
   }
 
+  function sameKey(m) { return [m.id, m.text]; }
+
   async function loadMessages(quiet, before) {
     var id = S.open;
     var r = await getJson(messagesUrl(id, before || 0)).catch(function () { return { ok: false, data: {} }; });
@@ -260,7 +262,9 @@
     }
     var msgs = r.data.messages || [];
     var last = S.msgs.length ? S.msgs[S.msgs.length - 1].id : null;
-    var changed = !quiet || !msgs.length || msgs[msgs.length - 1].id !== last;
+    // A recalled message keeps its id and loses its words, so the words count too, not only the newest id.
+    var shown = JSON.stringify(S.msgs.slice(-msgs.length).map(sameKey));
+    var changed = !quiet || !msgs.length || msgs[msgs.length - 1].id !== last || JSON.stringify(msgs.map(sameKey)) !== shown;
     if (!quiet) S.olderMore = !!r.data.has_more;
     if (changed) {
       // A quiet refresh keeps the older pages already read when the newest message is still there.
@@ -274,7 +278,7 @@
     var me = root.JavisAccount && root.JavisAccount.user ? root.JavisAccount.user() : "";
     var who = senderLabel(m, me, !!(S.conv && S.conv.chat_type === "group"), t);
     var body = m.message_type && m.message_type !== "text" && !m.text ? '<span class="ht-loai">' + ic("paperclip") + ' ' +
-      esc(m.message_type) + '</span>' : esc(m.text);
+      esc(m.message_type) + '</span>' : esc(m.sender_type === "ai" && root.JavisZaloStyle ? root.JavisZaloStyle.plain(m.text) : m.text);
     return '<div class="ht-msg ' + side + '"><div class="ht-bubble">' + body + '</div>' +
       '<div class="ht-msg-h">' + (who ? esc(who) + ' · ' : '') + esc(when(m.created_at)) + '</div></div>';
   }

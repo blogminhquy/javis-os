@@ -3219,6 +3219,10 @@ body.aa-crop-open { overflow:hidden; }
   background: var(--surface-2); border: 1px solid var(--hairline); white-space: pre-wrap; word-break: break-word; }
 .ht-msg.bot .ht-bubble { background: var(--accent-wash); border-color: var(--accent-line); }
 .ht-msg.nguoi .ht-bubble { background: var(--bg3); }
+/* Zalo's own text colours and sizes, as the phone shows them ({orange:...} in a bot reply). */
+.zs-red { color: #db342e; } .zs-orange { color: #f27806; } .zs-yellow { color: #f7b503; } .zs-green { color: #15a85f; }
+.zs-big { font-size: 1.25em; } .zs-small { color: var(--text2); }
+.ht-recalled { opacity: .75; }
 /* Dictation draft (2026-11-06): the words heard so far, faded and dashed like the main chat's bubble. */
 .ht-msg.hethong .ht-bubble { background: none; border-style: dashed; color: var(--text3); font-size: 12.5px; }
 .ht-bubble p { margin: 0 0 .5em; } .ht-bubble p:last-child { margin: 0; }

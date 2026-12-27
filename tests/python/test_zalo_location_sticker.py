@@ -69,6 +69,12 @@ e = zc.chuan_hoa_tin(CONN, raw(2, type="chat.location.new", text="12 Nguyễn Hu
 check("a map link gives the coordinates, the title the address",
       e and e["text"] == "[location: 10.7769, 106.7009 - 12 Nguyễn Huệ, Quận 1]", e and e["text"])
 
+e = zc.chuan_hoa_tin(CONN, raw(21, type="chat.location.new", text="[chat.location.new]",
+                               attachment={"type": "chat.location.new", "url": None, "description": "Nhà riêng",
+                                           "params": '{"latitude":10.776889,"longitude":106.700806}'}), NAMES)
+check("javis-zalo 1.17.0 hands the params over in the attachment (#2646)",
+      e and e["text"] == "[location: 10.776889, 106.700806 - Nhà riêng]", e and e["text"])
+
 e = zc.chuan_hoa_tin(CONN, raw(3, msgType="chat.location.new",
                                content={"title": "Nhà riêng", "params": {"lat": "21.0285", "lng": "105.8542"}}), NAMES)
 check("an older MCP's raw content and params dict also work",

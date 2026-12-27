@@ -49,7 +49,7 @@ def danh_sach(accounts: List[dict], q: str = "", limit: int = 60,
     `da_chon` (nằm trong `groups`/`people`). Trả các dòng {id, loai, ten, kenh, luc, da_chon, cho}.
     """
     q = str(q or "").strip()
-    n = max(1, min(int(limit or 60), 200))
+    n = max(1, min(int(limit or 60), conversations.MAX_PICKER))
     chat_type = chat_type if chat_type in ("group", "private") else ""
     groups = (bot or {}).get("groups") or []
     people = (bot or {}).get("people") or []

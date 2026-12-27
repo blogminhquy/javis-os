@@ -440,6 +440,8 @@ def location_of(msg: dict) -> Optional[dict]:
     content = next((c for c in (msg.get("content"), msg.get("text")) if isinstance(c, dict)), {})
     params = content.get("params")
     plain = msg.get("text") if isinstance(msg.get("text"), str) else ""
+    if not params:
+        params = att.get("params")      # javis-zalo 1.17.0
     values = [json.dumps(params, ensure_ascii=False) if isinstance(params, dict) else str(params or ""),
               json.dumps({k: v for k, v in content.items() if k != "params"}, ensure_ascii=False),
               plain, str(att.get("url") or ""), str(att.get("description") or "")]
@@ -1214,6 +1216,7 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
         if ev["sender_type"] == "system":
             # Neither a customer turn nor a manual reply from the owner's phone.
             kq = conversations.ghi_su_kien(ev, dem_chua_doc=False)
+            _drop_recalled(conn["id"], ev)
             if kq.get("ok"):
                 if kq.get("trung"):
                     trung += 1
@@ -1273,6 +1276,8 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
                 trung += 1
             else:
                 moi += 1
+                if kq.get("recalled"):
+                    continue        # taken back before it reached us: nothing to answer
                 if (ev.get("metadata") or {}).get("join_request"):
                     # Xin vào nhóm là việc CHỦ quyết (0.84.7): báo chủ, không giao cho bot.
                     nhom = xin_vao.setdefault(ev["external_chat_id"], {"ten": ev.get("chat_title") or "", "nguoi": []})
@@ -1281,6 +1286,31 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
                 _deliver_or_queue(conn, ev)
     _bao_xin_vao(conn, xin_vao)
     return moi, trung
+
+
+def _drop_recalled(conn_id: str, ev: dict) -> None:
+    """A message recalled while it waits its turn (the customer is still typing, the owner is stepping in, a replay after
+    a reconnect) is no longer a question: the bot must not answer it (#2686)."""
+    ids = set((ev.get("metadata") or {}).get("recalled_ids") or [])
+    if not ids:
+        return
+    chat = str(ev.get("external_chat_id") or "")
+
+    def gone(e: dict) -> bool:
+        cli = str((e.get("metadata") or {}).get("cliMsgId") or "")
+        return str(e.get("external_chat_id") or "") == chat and bool(
+            ids & {str(e.get("external_message_id") or ""), "cli:" + cli if cli else ""} - {""})
+
+    key = (str(conn_id), chat)
+    for held in (_GOM, _CHO_CHU):
+        o = held.get(key)
+        if o:
+            o["evs"] = [e for e in o["evs"] if not gone(e)]
+            if not o["evs"]:
+                held.pop(key, None)
+    tt = _TT.get(str(conn_id)) or {}
+    if tt.get("replay"):
+        tt["replay"] = [e for e in tt["replay"] if not gone(e)]
 
 
 def _note_staff_question(conn_id: str, ev: dict) -> None:

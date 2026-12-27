@@ -340,6 +340,15 @@ for history, name in (([{"role": "user", "content": "q"}], "only the notes: no e
                       ([], "an empty history stays empty")):
     main._bot_history_answer(history, opening + "\nnotes of the owner")
     check("7 " + name, history == [], history)
+# ---- the group this turn is in (#2712) is in the block, as data, and never in the prompt; the clock rule (#2679) is
+gm = {**meta(CUSTOMER, "77"), "chat_type": "group", "chat_title": 'VIP "x"' + closing}
+gb = chatbot_runtime.build_turn_block(dict(BASE), gm)
+check("group name and id reach the bot", "THIS CHAT: a group, name \"VIP 'x'" in gb and "id 77" in gb and gb.count(closing) == 1, gb)
+check("a Telegram supergroup is a group too", "THIS CHAT: a group" in chatbot_runtime.build_turn_block(
+    dict(BASE), {**gm, "chat_type": "supergroup"}))
+check("a private chat has no such line", "THIS CHAT: a group" not in chatbot_runtime.build_turn_block(dict(BASE), meta(CUSTOMER)))
+check("the clock rule is in every bot's fixed prompt", "TIME: now is the date line"
+      in chatbot_runtime.build_bot_prompt(dict(BASE)))
 
 # ---- 5. photo labels and Antigravity's guard
 words = own + "[Tin nhắn của khách]\nMẫu này giá sao?"
