@@ -68,7 +68,7 @@ async def attempt(sess):
 
 
 async def scenario():
-    z = Session("npx", ["-y", "--prefer-offline", "https://git.javisos.com/javis-zalo/archive/v1.16.0.tar.gz",
+    z = Session("npx", ["-y", "--prefer-offline", "https://git.javisos.com/javis-zalo/archive/v1.18.0.tar.gz",
                         "mcp", "start"], key="zalo-1")
     first = await attempt(z)
     check("the first start runs npx and fails", SPAWNS["n"] == 1 and "E503" in first, first)

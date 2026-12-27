@@ -101,9 +101,13 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Viên ghim dưới khung chat có nút X (21/11):** bỏ ghim phải có nút X rõ ràng, ở khung chat lẫn trong bảng
   chọn. Viên thư mục và viên repo là một nhóm: tên mở bảng chọn, nút X ở cuối bỏ ghim trong một lần chạm. Nút X luôn
   hiện (nền tròn nhạt), không chờ rê chuột, kể cả khi hai viên chỉ còn icon. Trang Nhóm theo cùng kiểu.
-- **Nút mục lục "≡ n/m" không đè lên tin nhắn** (30/11, trang Cộng sự): nó đứng cùng hàng với tên
-  cộng sự. Trên điện thoại nó đứng ở hàng nhãn có sẵn: cạnh nút phóng to ở màn Javis, cuối thanh trang Trò chuyện, cuối
-  hàng tên cộng sự ở trang Cộng sự. Màn có khung chat mới thì chừa chỗ cho nó ở hàng đầu (`chat-marks.js`, `choNut`).
+- **Đầu khung chat trên điện thoại là hai hàng** (27/12), giống nhau ở trang Trò chuyện, Coding và Cộng sự: hàng trên là
+  các nút, chip thư mục nằm ở mép phải; hàng dưới bên trái là tên (tên đoạn chat, hoặc ảnh và tên cộng sự), bên phải là
+  nút mục lục. Trước đó trang Trò chuyện dồn hết vào một hàng nên ở màn 360px tên chỉ còn chừng 40px. Kiểu nút nằm một
+  chỗ trong `console.css` ("Phone chat top bar").
+- **Nút mục lục "≡ n/m" không đè lên tin nhắn** (30/11, sửa 27/12): trên điện thoại nó đứng cuối hàng tên, ở màn Javis
+  thì cạnh nút phóng to, và có từ câu hỏi đầu tiên. Màn có khung chat mới thì chừa chỗ cho nó ở hàng tên
+  (`chat-marks.js`, `choNut`).
 - **Nút cài app:** luôn có nút "Cài lên điện thoại" trong menu; đã cài thì ẩn đi.
 
 ## 4. Màu, sáng và tối

@@ -11,8 +11,9 @@ Rules this module holds:
   first, then Zalo; the most recently linked chat of a channel first. The link goes to the first chat that takes it,
   never to several.
 - The full link needs the core's public address (`routes.domain.public_base_url`: the domain set in Settings,
-  DOMAIN_NAME, or the address the login page found answering as this Javis). There is no request here to read a host
-  from, so with no public address nothing is made: `{"delivered": "", "reason": "no_public_address"}`.
+  DOMAIN_NAME, the address the login page found answering as this Javis, or the running Cloudflare tunnel, a quick one
+  included: the link is used within days). There is no request here to read a host from, so with no public address
+  nothing is made: `{"delivered": "", "reason": "no_public_address"}`.
 - Not sent is never "here is the link instead": the answer is `{"delivered": "", "reason": ...}` (no_linked_chat,
   no_public_address, send_failed) and nothing is left behind (invites.create_sent: no token kept, the password of a
   reset untouched, the earlier link still working).
@@ -103,7 +104,7 @@ def linked_chats(user_id) -> list:
 def public_base() -> str:
     try:
         from routes import domain
-        return str(domain.public_base_url() or "").rstrip("/")
+        return str(domain.public_base_url(temporary=True) or "").rstrip("/")
     except Exception as e:  # noqa: BLE001 - unknown address: nothing is sent
         print(f"[invite delivery] no public address: {type(e).__name__}", file=sys.stderr)
         return ""

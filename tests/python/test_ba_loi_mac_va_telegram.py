@@ -231,7 +231,8 @@ finally:
 
 _src_cli = (SERVER / "claude_cli.py").read_text(encoding="utf-8")
 check("CANARY: cả claude lẫn codex đều dùng đường tìm mở rộng",
-      'tim_binary("claude")' in _src_cli and 'tim_binary("codex")' in _src_cli)
+      'find_binary("claude")' in _src_cli and 'find_binary("codex")' in _src_cli
+      and "path = tim_binary(ten)" in _src_cli)
 check("CANARY: không còn shutil.which trần cho hai binary đó",
       'shutil.which("claude")' not in _src_cli and 'shutil.which("codex")' not in _src_cli)
 

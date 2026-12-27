@@ -31,6 +31,7 @@ Contract:
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -485,6 +486,7 @@ class FakeWS:
         return [f for f in self.sent if f.get("type") == kind and (sid is None or f.get("session_id") == sid)]
 
 
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 RUNS = []
 ENGINE = {"prov": ("openrouter", "api", "key-123", "some/model"), "events": None, "hold": None}
 
@@ -646,6 +648,34 @@ async def socket_scenarios():
         if prov == "antigravity-cli":
             check("5. antigravity gets the hub at the account's level", run["kw"].get("muc_quyen") == "full", run["kw"])
     ENGINE["prov"] = ("openrouter", "api", "key-123", "some/model")
+
+    # issue #2763: a picture this account attached reaches the model; one of the owner's upload area never does
+    stage = Path(mcp_hub.STATE_DIR) / ".staging"
+    mine, theirs = main.staging_area.area(stage, "lan") / "a.png", stage / "owner.png"
+    for f in (mine, theirs):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(PNG)
+
+    def attached(*paths):
+        return "[File đính kèm để ĐỌC (đường dẫn):\n" + "".join(f"- {p}\n" for p in paths) + "]\nảnh gì đây"
+
+    def pictures(run):
+        c = run["messages"][-1]["content"]
+        return [] if isinstance(c, str) else [x for x in c if x.get("type") == "image_url"]
+
+    n = len(RUNS)
+    await ws.inbox.put({"message": attached(mine, theirs), "session_id": "lan-pic", "brain": str(work)})
+    await until(lambda: ws.of("turn_done", "lan-pic"))
+    check("5. #2763: the account's own picture is in the turn, the owner's is not", len(RUNS) == n + 1
+          and len(pictures(RUNS[-1])) == 1, RUNS[-1]["messages"][-1])
+    ENGINE["events"] = [{"type": "error", "content": "400 this model does not support image input"}]
+    n = len(RUNS)
+    ws.sent.clear()
+    await ws.inbox.put({"message": attached(mine), "session_id": "lan-pic2", "brain": str(work)})
+    await until(lambda: ws.of("turn_done", "lan-pic2"))
+    check("5. #2763: a model that refuses the picture gets the turn once without it", len(RUNS) == n + 2
+          and pictures(RUNS[n]) and not pictures(RUNS[n + 1]), [r["messages"][-1] for r in RUNS[n:]])
+    ENGINE["events"] = None
 
     # Claude Code names a tool call under "tool"
     ENGINE["events"] = [{"type": "tool_call", "tool": "mcp__javis__javis_read_file"}, {"type": "text", "content": "ok"}]

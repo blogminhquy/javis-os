@@ -378,6 +378,25 @@ check("CANARY: the owner's turn still falls back to account 1",
 plan_accounts.apply = _apply
 
 # ============================================================
+# Issue #2763: another model's look at a person's picture runs on an account that person may use, never on account 1.
+# ============================================================
+_doc = main._claude_sub_doc
+main._claude_sub_doc = lambda cli, prompt, m: cli
+LOOK = [{"role": "system", "content": "Describe."}, {"role": "user", "content": "x"}]
+ANSWER["fn"] = lambda q: False
+with ai_accounts.acting_as("lan"):
+    got = attempt(main._claude_sub_stream, "sonnet", LOOK)
+check("a person who may use no Claude account gets no look on the owner's", isinstance(got, ai_accounts.NoAccount), got)
+ANSWER["fn"] = lambda q: True
+with ai_accounts.acting_as("lan"):
+    got = attempt(main._claude_sub_stream, "sonnet", LOOK)
+check("one who may use it gets it", not isinstance(got, Exception), got)
+ANSWER["fn"] = lambda q: False
+got = attempt(main._claude_sub_stream, "sonnet", LOOK)
+check("CANARY: the server's own work still runs on account 1", not isinstance(got, Exception), got)
+main._claude_sub_doc = _doc
+
+# ============================================================
 # Finding 13: no Javis Business version number in the core's words.
 # ============================================================
 # Its release note left changelog.d with the release, as every note does: it is read where it is now, the 0.795.0 entry.

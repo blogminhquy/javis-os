@@ -119,7 +119,8 @@ def bat(conn_id: str, on: bool) -> dict:
         name_task.get_loop().call_soon_threadsafe(name_task.cancel)
     if on:
         # Bật là bắt đầu từ BÂY GIỜ: bỏ cursor cũ để không kéo lại bộ đệm cũ của một lần bật trước.
-        _TT.pop(cid, None)
+        # A label sync that is still running stays known: two at once would send the same edits twice.
+        _TT[cid] = {k: v for k, v in _TT.get(cid, {}).items() if k == "label_task"}
         start()
     wake()
     return {"ok": True, "id": cid, "theo_doi": bool(on)}
@@ -244,6 +245,151 @@ async def labels_of_chat(conn_id: str, thread_id: str) -> List[str]:
 async def label_names(conn_id: str) -> List[str]:
     """Every label name of a connection, for the bot form's picker; [] when unknown."""
     return list((await _labels_of_conn(str(conn_id or ""))).get("names") or [])
+
+
+# ============================================================
+# Labels <-> inbox tags, both ways (owner, 2026-12-27): the merge is in zalo_label_sync.py, this is when it runs
+# ============================================================
+LABEL_SYNC_FIRST = 20        # seconds after an account's first pass (javis-zalo is starting)
+LABEL_SYNC_SOON = 1.5        # after a tag edit in Javis: a few edits in a row go to Zalo together
+LABEL_SYNC_OPEN = 60         # while the inbox is open on some screen
+LABEL_SYNC_QUIET = 300       # while nobody looks
+LABEL_SYNC_RETRY_MAX = 900
+LABEL_NOTICE_AFTER = 3       # failed syncs in a row before the owner hears of edits Zalo does not take
+LABEL_NOTICE_GAP = 24 * 3600
+_INBOX_OPEN_S = 90           # the open page reloads its list at least this often
+_inbox_seen = 0.0
+
+
+def _label_accounts() -> List[str]:
+    """Accounts the read loop follows (inbox on, or a bot on duty)."""
+    return list({k for k, v in _cau_hinh().items() if v} | set(_BOTS))
+
+
+def sync_labels_soon(wait: float = LABEL_SYNC_SOON) -> None:
+    """The owner edited a tag: sync every followed account in a moment. Safe from any thread."""
+    due = time.time() + wait
+    for cid in _label_accounts():
+        tt = _TT.get(cid)
+        if tt is not None and "labels_due" in tt:
+            tt["labels_due"] = min(due, float(tt["labels_due"]))
+            tt["labels_asked"] = True
+    wake()
+
+
+def inbox_open() -> None:
+    """The inbox list was read by a page: labels changed on the phone should show soon, not in five minutes."""
+    global _inbox_seen
+    now = time.time()
+    was_open, _inbox_seen = now - _inbox_seen < _INBOX_OPEN_S, now
+    if not was_open:
+        sync_labels_soon(0)
+
+
+def _keep_skip_labels(conn_id: str, renamed: Dict[str, str]) -> None:
+    """Labels got other names (`{old: new}`): the bots of this account told to stay out of chats with them must keep
+    staying out. The old name stays in a bot's list too while another label it covers still has it."""
+    import channel_accounts
+    import chatbot_store
+    import zalo_label_sync
+    key = chatbot_store._label_key
+    new_of = {key(old): new for old, new in renamed.items()}
+    for b in chatbot_store.bots_using_account(conn_id):
+        others = []                      # label names not renamed now; None = an account whose labels nobody knows
+        for account in chatbot_store.account_ids_of(b):
+            known = zalo_label_sync.known_labels(account)
+            if known is None and (channel_accounts.get_account(account) or {}).get("channel", KENH) != KENH:
+                continue                 # a Messenger page, a Telegram bot: no Zalo labels there
+            others += [None] if known is None else [key(n) for n in known if account != conn_id or n not in renamed.values()]
+        names, out = list(b.get("skip_labels") or []), []
+        for n in names:
+            if key(n) not in new_of or key(n) in others or None in others:
+                out.append(n)
+            if key(n) in new_of:
+                out.append(new_of[key(n)])
+        out = list({key(n): n for n in out}.values())
+        if out != names:
+            chatbot_store.update_bot(b["id"], {"skip_labels": out})
+
+
+async def _label_turn(conn: dict, tt: dict) -> None:
+    """One label sync of one account, and when the next one is due. Never raises."""
+    import mcp_store
+    import zalo_label_sync
+    cid = str(conn.get("id") or "")
+    tt["labels_asked"] = False
+
+    def prepare() -> str:
+        ids = [c["id"] for c in mcp_store.list_connections()]
+        if cid in ids:
+            zalo_label_sync.forget_accounts(ids)
+        return _registry_self(cid)[0]
+
+    def remember(now_have: list) -> None:
+        _LABELS[cid] = dict(_label_map({"labels": now_have}), at=time.time(), ok=True)
+
+    def on_rename(renamed: Dict[str, str], now_have: list) -> None:
+        _keep_skip_labels(cid, renamed)
+        remember(now_have)               # with the old names still cached, the bot would answer until they run out
+    try:
+        uid = await asyncio.to_thread(prepare)
+        labels = await zalo_label_sync.sync(cid, lambda tool, args: _goi(conn, tool, args), uid=uid,
+                                            on_rename=on_rename)
+        if labels is not None:
+            remember(labels)
+        tt["labels_failed"] = 0
+        wait = LABEL_SYNC_OPEN if time.time() - _inbox_seen < _INBOX_OPEN_S else LABEL_SYNC_QUIET
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:      # noqa: BLE001
+        tt["labels_failed"] = n = int(tt.get("labels_failed") or 0) + 1
+        print(f"[zalo-personal {conn.get('label')}] label sync: {type(e).__name__}: {str(e)[:400]}", file=sys.stderr)
+        if n >= LABEL_NOTICE_AFTER and isinstance(e, zalo_label_sync.LabelSyncError):
+            _notice_labels(conn)
+        wait = min(LABEL_SYNC_RETRY_MAX, LABEL_SYNC_OPEN * 2 ** min(n - 1, 5))
+    if not tt.get("labels_asked"):
+        tt["labels_due"] = time.time() + wait
+
+
+def _notice_labels(conn: dict) -> None:
+    """Zalo keeps refusing tag edits made in Javis: say so on the bell, once a day at most."""
+    key = f"zalo_label_bell:{conn.get('id')}"
+    if NOTIFY_OWNER is None or time.time() - float(conversations.doc_trang_thai(key, "0") or 0) < LABEL_NOTICE_GAP:
+        return
+    conversations.ghi_trang_thai(key, str(time.time()))
+    tk = conn.get("label") or "Zalo"
+    t = asyncio.get_running_loop().create_task(NOTIFY_OWNER("", localefmt.chu(
+        f"Zalo ({tk}) chưa nhận thay đổi nhãn làm trong Javis. Javis vẫn tự thử lại. Nếu mãi không được: thử đổi nhãn "
+        "đó ngay trong app Zalo, hoặc bấm Kiểm tra ở trang Ứng dụng.",
+        f"Zalo ({tk}) has not taken a label change made in Javis. Javis keeps trying. If it stays like this: change that "
+        "label in the Zalo app, or click Check on the Apps page."), kind="system", label="Zalo", source="zalo"))
+    _VIEC.add(t)
+    t.add_done_callback(_VIEC.discard)
+
+
+def _start_label_turn(conn: dict, tt: dict, now: float) -> None:
+    """Run `_label_turn` beside the read loop when it is due. Only with full permission and with the label tools allowed:
+    an account the owner set to read or draft only must not have its labels changed."""
+    if str(conn.get("perm") or "full") != "full" or {"zalo_get_labels", "zalo_edit_labels"} & set(conn.get("deny_tools") or []):
+        tt.pop("labels_due", None)
+        return
+    if "labels_due" not in tt:
+        tt["labels_due"] = now + LABEL_SYNC_FIRST
+        return
+    task = tt.get("label_task")
+    if (task is not None and not task.done()) or now < float(tt["labels_due"]):
+        return
+    task = tt["label_task"] = asyncio.create_task(_label_turn(conn, tt))
+    task.add_done_callback(lambda _t: wake())
+
+
+def _label_wait(tt: dict, now: float) -> List[float]:
+    """Seconds until the account's next label sync, as a list of none or one. None while one runs: its end wakes the
+    loop."""
+    task = tt.get("label_task")
+    if "labels_due" not in tt or (task is not None and not task.done()):
+        return []
+    return [max(0.05, float(tt["labels_due"]) - now)]
 
 
 def _json_cua(raw: Any) -> Any:
@@ -1451,6 +1597,7 @@ async def _vong() -> None:
                     luc = time.time()
                     if luc < float(tt.get("nghi_toi") or 0):
                         continue
+                    _start_label_turn(conn, tt, luc)
                     # Vòng có thể thức dày hơn NHIP (một tài khoản khác đang nóng): tài khoản chưa tới
                     # hạn thì để yên, khỏi tăng số lần gọi MCP của mọi tài khoản theo một cuộc chat.
                     if luc < float(tt.get("doc_toi") or 0):
@@ -1550,6 +1697,8 @@ def _loop_wait(conns: List[dict], on_ids: set, now: Optional[float] = None) -> O
             continue
         tt = _TT.get(cid) or {}
         rest = float(tt.get("nghi_toi") or 0)
+        if rest <= now:
+            waits += _label_wait(tt, now)
         if rest > now:
             waits.append(rest - now)
         elif zalo_push.pending(cid):
@@ -1756,6 +1905,8 @@ def _listen_for_wake_sources() -> None:
             mcp_client.STDIO_EXIT_LISTENERS.append(_on_mcp_exit)
     except Exception as e:      # noqa: BLE001
         print(f"[zalo-personal] exit listener not set: {type(e).__name__}: {e}", file=sys.stderr)
+    if sync_labels_soon not in conversations.TAG_LISTENERS:
+        conversations.TAG_LISTENERS.append(sync_labels_soon)
     try:
         import mcp_store
         if wake not in mcp_store.ON_SAVE:
@@ -1771,9 +1922,10 @@ def stop() -> None:
         _task.cancel()
     _task = None
     for state in _TT.values():
-        task = state.pop("missing_name_task", None)
-        if task is not None:
-            task.cancel()
+        for key in ("missing_name_task", "label_task"):
+            task = state.pop(key, None)
+            if task is not None:
+                task.cancel()
     try:
         import zalo_friend_intake
         zalo_friend_intake.cancel_all()

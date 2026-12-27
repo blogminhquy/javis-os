@@ -44,7 +44,7 @@ check("tiêu đề panel có ô đếm chưa đọc", html.indexOf('id="notifica
 check("thư riêng lấy từ /inbox", noti.indexOf('fetch("/inbox?limit=') !== -1);
 check("tin chung vẫn lấy từ /notifications như cũ", noti.indexOf('fetch("/notifications"') !== -1);
 check("chấm đỏ trên chuông đếm CẢ HAI tầng",
-  /var tong = unread\.length \+ state\.thuChuaDoc/.test(noti));
+  /var tong = unread\.length \+ unreadInbox\(\)\.length/.test(noti));
 
 // ---- 2. Bấm thư = quay về hội thoại cũ ----
 check("CANARY: mở thư gọi JavisSessions.open (quay về hội thoại đã hỏi)",
@@ -57,9 +57,9 @@ check("0.191.0: thư không gắn hội thoại thì mở trong Javis Core (ché
 // ---- 3. Đã-đọc nằm ở server ----
 check("đánh dấu đã đọc gọi /inbox/read", noti.indexOf('fetch("/inbox/read"') !== -1);
 check("CANARY: đọc tất cả ở tab thư riêng đi qua API, không chỉ tô lại màu",
-  /docThu\(\{ all: true \}\)/.test(noti));
+  /docThu\(\{ all: true \}, ids\)/.test(noti));
 check("mở một hội thoại thì thư của nó tự đánh dấu đã đọc (chống đếm hai lần)",
-  /docThu\(\{ session_id: sid \}\)/.test(noti)
+  /docThu\(\{ session_id: sid \}, ids\)/.test(noti)
   && /window\.JavisInbox\.docPhien\(id\)/.test(app));
 check("server có đủ ba lối đánh dấu (một mẩu / cả hội thoại / tất cả)",
   main.indexOf("inbox.doc_het(who)") !== -1 && main.indexOf("inbox.doc_theo_phien(") !== -1
@@ -67,8 +67,24 @@ check("server có đủ ba lối đánh dấu (một mẩu / cả hội thoại 
 
 // ---- 4. Chấm đỏ cập nhật sống qua WebSocket ----
 check("app.js xử lý sự kiện 'inbox' từ WebSocket", /data\.type === "inbox"/.test(app));
-check("thư của hội thoại ĐANG mở thì đánh dấu đọc luôn, còn lại chỉ làm tươi chuông",
-  /sid === savedSessionId\) window\.JavisInbox\.docPhien\(sid\)/.test(app));
+// 2026-12-27: run app.js's own branches. A new notice reloads the bell whichever chat is open; it is read on arrival only
+// once its text went into the chat ("inbox_in_chat") and the owner is reading that chat.
+const branch = app.slice(app.indexOf('if (data.type === "inbox") {'), app.indexOf('if (data.type === "status") {'));
+const onFrame = new Function("data", "sid", "isActive", "window", branch);
+function frame(data, isActive, reading) {
+  const did = [];
+  onFrame(data, data.session_id, isActive, {
+    JavisInbox: { refresh: () => did.push("refresh"), seen: (id) => did.push("seen " + id), docPhien: () => did.push("docPhien") },
+    JavisPush: { reading: (sid) => reading && sid === data.session_id }, JavisStar: { moment: () => did.push("star") } });
+  return did.join(",");
+}
+const NEW = { type: "inbox", session_id: "c1" }, TOLD = { type: "inbox_in_chat", session_id: "c1", id: "n1" };
+check("thư mới: chuông tải lại ngay, cuộc nào đang mở cũng vậy, và không tự đánh dấu đã đọc",
+  [frame(NEW, true, true), frame(NEW, true, false), frame(NEW, false, false)].every((x) => x === "refresh,star"));
+check("nội dung thư vừa hiện trong đúng khung chat đang đọc thì thư đó là đã đọc", frame(TOLD, true, true) === "seen n1");
+check("tab ẩn, trang khác hay cuộc khác thì thư vẫn chưa đọc",
+  frame(TOLD, true, false) === "" && frame(TOLD, false, false) === "", frame(TOLD, true, false));
+check("thư được duyệt xong chỉ làm tươi chuông", frame({ type: "inbox", session_id: "", cleared: true }, false, false) === "refresh");
 
 // ---- 5. Thông báo đẩy: không tự ý xin quyền ----
 check("CANARY: chỉ xin quyền TRONG hàm bat() (do người dùng bấm), không gọi lúc tải trang",
@@ -158,7 +174,7 @@ check("moPhien mở ĐÚNG hội thoại được chỉ định, không lấy cu
                           noti.indexOf("  async function guiPhanHoi(item, axis)"));
   const goi = [];
   const ctx = {
-    docThu: () => ({ then: () => {} }), render() {}, closePanel() {},
+    readItems() {}, sameTarget: (x) => [x], render() {}, closePanel() {},
     window: {
       JavisWorkspace: { openCommand: (loai, slug, sid) => goi.push(["ws", loai, slug, sid]) },
       JavisSessions: { open: (sid) => goi.push(["chat", sid]) },

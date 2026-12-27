@@ -183,11 +183,21 @@ def audit_fields() -> dict:
     return {"team_gate": g.gate_id, "team_id": g.team_id, "task_id": g.task_id, "step_id": g.step_id}
 
 
+CALL_SHOWN = 6000
+
+
+def shown(text: str, limit: int = CALL_SHOWN) -> str:
+    """A call as the approval card lists it. The owner approves what they read, so a cut is long and says it is one
+    (issue #2764: a command stopped in the middle with nothing to tell)."""
+    t = str(text)
+    return t if len(t) <= limit else t[:limit] + f"… (+{len(t) - limit})"
+
+
 def _trim(args: Any) -> Any:
     if isinstance(args, dict):
-        return {str(k)[:80]: (v if isinstance(v, (int, float, bool)) or v is None else str(v)[:600])
+        return {str(k)[:80]: (v if isinstance(v, (int, float, bool)) or v is None else shown(v, 4000))
                 for k, v in list(args.items())[:20]}
-    return str(args)[:600]
+    return shown(args, 4000)
 
 
 def decide(g: Gate, kind: str, name: str, args: Any, label: str) -> tuple:

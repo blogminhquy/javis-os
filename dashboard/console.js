@@ -197,8 +197,7 @@
   // `menu_order`). The owner keeps the app's order: null here.
   let _menuOrder = null;
   // Member dashboard (2026-12-17): an account that is not the owner sees and opens only the pages it can use
-  // (rail-layout.js MEMBER_PAGES, plugin items). Known at once from the page (account-mode.js), so the owner's menu is
-  // never drawn first for them. The owner: every page, exactly as before.
+  // (rail-layout.js MEMBER_PAGES, plugin items), known at once from the page (account-mode.js). The owner: every page.
   const isMember = () => !!(typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.member());
   function pageOpen(id) {
     if (!isMember()) return true;
@@ -281,9 +280,10 @@
       },
     });
   }
-  // The pages the server opens for a member: Chatbot (an inbox it holds, C6) and Partners (a partner or workflow it may
-  // use). A read that failed changes nothing.
+  // The pages the server opens for a member (rail-layout.js MEMBER_OPTIONAL). A read that failed changes nothing.
   const _memberHas = {};
+  // The first answer is in; the page refused last (navigateTo); the group boot opened, the saved one being empty.
+  let _memberRead = false, _refusedPage = "", _railFell = "";
   async function loadMemberPages() {
     const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
     if (!who || !who.member || !L) return;
@@ -293,14 +293,24 @@
         if (r.ok || r.status === 403) _memberHas[id] = r.ok && has(await r.json());
       } catch (e) {}
     };
+    const had = _memberHas.tasks, first = !_memberRead;
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
-      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
+      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
+      ask("tasks", "/me/background?menu=1", d => !!d.shown)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
+    _memberRead = true;
+    const nav = Alpine.store("nav"), want = railOpenSaved(), ids = g => railGroupIds().find(x => x.id === g)?.ids || [];
+    // The saved group has items now: it opens, unless the person opened another or is on a page of this one.
+    if (_railFell && nav.opened === _railFell && ids(want)[0] && !ids(_railFell).includes(nav.active)) nav.opened = want;
     _railTick();
+    if (nav.active === OWNER_ONLY_PAGE) {      // a link came before the answer
+      if (pageOpen(_refusedPage)) nav.go(_refusedPage); else if (first) renderOwnerOnly(body());
+    } else if (nav.active === "tasks" && had !== _memberHas.tasks) {
+      if (had) window.JavisMemberBackground?.refresh(); else renderPage("tasks");
+    }
   }
-  // Its rights can change while it is signed in: the menu asks again when it touches the page or comes back to it, at
-  // most every 30 seconds.
+  // Its rights can change while it is signed in: asked again on a touch or a return, at most every 30 seconds.
   let _memberAsked = Date.now();
   function memberMenuAgain() {
     if (!isMember() || document.hidden || Date.now() - _memberAsked < 30000) return;
@@ -644,9 +654,7 @@
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
-    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
-    if (!pageOpen("conversations")) return false;
-    if (isMember()) return false;   // C6: no deep link
+    if (isMember()) return false;   // its own page, or the "only the owner" line: no module to wait for
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -658,7 +666,7 @@
   // this brain does not have leaves the reader on the Tasks page with a line saying so, never on a blank screen.
   async function openTaskLink(id) {
     Alpine.store("nav").go("tasks");
-    if (!pageOpen("tasks")) return false;   // a member: the "only the owner" line, no wait and no "link missing" toast
+    if (isMember()) return false;   // as in openConvLink, and no "link missing" toast
     for (let i = 0; i < 150; i++) {
       const nv = window.JavisTasks;
       if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
@@ -672,11 +680,12 @@
     return false;
   }
   const TRANG_CUOI_KEY = "javis_last_page";
-  // The pseudo page a member lands on for a page only the owner can use (navigateTo, renderPage).
+  // Where a member lands for a page only the owner can use (navigateTo, renderPage).
   const OWNER_ONLY_PAGE = "owner-only";
   function renderOwnerOnly(el) {
+    const k = _memberRead ? "rail.owner_only" : "common.loading";   // loadMemberPages knows more in a moment
     // data-i18n: on a cold load this can draw before the dictionary is in; applyDom fills the words in then.
-    el.innerHTML = '<div class="owner-only"><p data-i18n="rail.owner_only">' + esc(window.t("rail.owner_only")) + '</p>' +
+    el.innerHTML = '<div class="owner-only"><p data-i18n="' + k + '">' + esc(window.t(k)) + '</p>' +
       '<button type="button" class="owner-only-back">' + ic("message-circle") + ' <span data-i18n="rail.back_to_chat">' +
       esc(window.t("rail.back_to_chat")) + "</span></button></div>";
     const b = el.querySelector(".owner-only-back");
@@ -734,8 +743,12 @@
     let tab = oldTab || (id === "settings" ? arguments[2] || "general" : null);
     if (tab && !["general", "voice", "pet", "usage", "updates"].includes(tab)) tab = "general";
     if (oldTab) id = "settings";
-    // A page a member cannot use (a link, a voice command, an old bookmark): the "only the owner" line in its place.
-    if (!pageOpen(id)) { id = OWNER_ONLY_PAGE; tab = null; }
+    // A page a member cannot open: the "only the owner" line in its place.
+    if (!pageOpen(id)) {
+      _refusedPage = id;
+      if (MEMBER_VIEWS[id]) loadMemberPages();   // it may be open by now
+      id = OWNER_ONLY_PAGE; tab = null;
+    }
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
     // A page holding unsaved edits (the mascot menu card) asks first: OK drops them, Cancel stays on the page.
     if (window.JavisLeaveGuard && !window.JavisLeaveGuard.ok()) return;
@@ -826,7 +839,7 @@
     // Không có dấu chấm trong tên = thư mục, cùng luật với openFilesAt và chat-render.js.
     const laThuMuc = /\/$/.test(raw) || !base || base.indexOf(".") < 0;
     const duoi = base.indexOf(".") >= 0 ? "." + base.split(".").pop().toLowerCase() : "";
-    if (!laThuMuc && VT_TEXT_EXTS.includes(duoi)) {
+    if (!laThuMuc && (VT_TEXT_EXTS.includes(duoi) || VT_VIDEO_EXTS.includes(duoi))) {
       // Màn rộng: trình sửa đính bên cây. Màn hẹp: modal của file-editor.js - ở đây người dùng
       // bấm ĐÚNG một file nên đừng chặn như nhánh node đồ thị.
       // A page with no place for the docked editor (see _neCanDock) also gets the popup.
@@ -955,9 +968,10 @@
     // 2026-12-21: the Sharing page is drawn by share-page.js.
     share: ["share"],
   };
-  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js.
-  Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
-  Object.defineProperty(NHOM_TRANG, "workspace", { enumerable: true, get: () => isMember() ? ["account"] : ["congviec"] });
+  // A member's own Chatbot (C6), Partners and Tasks pages: [its lazy group, the owner's group, its module].
+  const MEMBER_VIEWS = { conversations: ["memberinbox", "hoithoai", "JavisMemberInbox"],
+    workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"] };
+  for (const id in MEMBER_VIEWS) Object.defineProperty(NHOM_TRANG, id, { enumerable: true, get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
@@ -1054,7 +1068,7 @@
     const cv = document.getElementById("cview");
     if (cv) cv.classList.toggle("cview-hoi-thoai", id === "conversations" || id === "chatbots");
     // 0.422.0: the Tasks page carries its own title at the top of its left column (owner's design), no page header.
-    if (cv) cv.classList.toggle("cview-nv", id === "tasks");
+    if (cv) cv.classList.toggle("cview-nv", id === "tasks" && !isMember());
     // 2026-11-20: the Plugins page took the Tasks page's shape, its own title at the top of its left column.
     if (cv) cv.classList.toggle("cview-pl", id === "plugins");
     // 2026-11-09 (owner): the Account page's own Account | Security tabs sit at the very top, no page header above them.
@@ -1082,8 +1096,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
-    if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
-    if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);
+    if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
@@ -1593,7 +1606,7 @@
     const searchMeta = el.querySelector("#fmSearchMeta"), missEl = el.querySelector("#fmMiss");
     const fixEl = el.querySelector("#fmFix");
     const TEXT_EDIT_EXTS = VT_TEXT_EXTS;   // một danh sách duy nhất với trình sửa - hai bản sao là hai luật lệch nhau
-    const IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];   // .svg = sửa text
+    const isViewable = (ext) => [VT_IMG_EXTS, VT_FRAME_EXTS, VT_DOC_EXTS, VT_VIDEO_EXTS].some(l => l.includes(ext));   // .svg = sửa text
     // URL tĩnh phục vụ file inline (ảnh hiện, pdf mở tab). dl=1 → ép tải về.
     const rawUrl = (rel, dl) => `/files/raw?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}${dl ? "&dl=1" : ""}`;
     let homeRel = "";   // tiền tố nhà brain (server trả trong /files/list) - để cắt cho gọn khi hiện đường dẫn
@@ -1806,7 +1819,7 @@
       const div = document.createElement("div"); div.className = "fm-row fm-search-row";
       const target = { name: it.name, ext: it.ext || "", type: "file", size: 0 };
       const editable = TEXT_EDIT_EXTS.includes(target.ext);
-      const viewable = IMG_EXTS.includes(target.ext) || target.ext === ".pdf" || VT_DOC_EXTS.includes(target.ext);
+      const viewable = isViewable(target.ext);
       const match = it.match === "content"
         ? `${window.t("cs.fm_in_content")}${it.line ? " · " + window.t("cs.fm_line", { so: it.line }) : ""}`
         : window.t("cs.fm_match_name");
@@ -1839,7 +1852,7 @@
       const div = document.createElement("div"); div.className = "fm-row" + (it.type === "dir" ? " is-dir" : "");
       const rel = cur ? cur + "/" + it.name : it.name;
       const editable = it.type === "file" && TEXT_EDIT_EXTS.includes(it.ext);
-      const viewable = it.type === "file" && (IMG_EXTS.includes(it.ext) || it.ext === ".pdf" || VT_DOC_EXTS.includes(it.ext));
+      const viewable = it.type === "file" && isViewable(it.ext);
       let acts = "";
       if (editable) acts += `<button data-act="edit" title="${window.t("cs.fm_edit_title")}">${window.t("common.edit")}</button>`;
       else if (viewable) acts += `<button data-act="view" title="${window.t("cs.fm_view_title")}">${window.t("cs.fm_view")}</button>`;
@@ -1975,13 +1988,9 @@
   // Trang Tự cải thiện (Nhiệm vụ tự động chạy nền)
   // ============================================
   // ============================================
-  // Plugins page ("Công cụ"). Redesigned 2026-11-20 from an HTML mock-up the owner approved: "thiết kế lại trang plugin
-  // cho nó tối giản, dễ hiểu hơn ... các nút trong cũng không được đẹp kiểu như trang nhiệm vụ". Same shape as the Tasks
-  // page: a left column that filters (status, source, software on this machine), ONE flat list of rows sorted by name
-  // (owner: "phần tất cả không cần chia ra thành 3 phần mà thêm tag vào"), and a drawer for everything else (commands,
-  // slug, version, folder, remove). One "Add a tool" button gathers the three ways in (store, chat, .zip); the .zip
-  // button also stays on its own beside it (owner: "bị thiếu nút cài file zip rồi"). Phone: the left column becomes a
-  // row of chips, "+" floats in the corner and the drawer slides up from the bottom.
+  // Plugins page ("Công cụ"). Redesigned 2026-11-20, same shape as the Tasks page: a left column that filters (status,
+  // source, software on this machine), ONE flat list sorted by name, a drawer for everything else. One "Add a tool"
+  // button gathers the ways in, the .zip button stays beside it. Phone: chips, "+" in the corner, a drawer from below.
   // ============================================
   // The left-column choice survives leaving the page and coming back. The Apps page sets it to "machine" when it
   // sends someone here because Playwright has no browser (warnMissingTool in console-apps.js).
@@ -2276,7 +2285,7 @@
     // ---------- software on this machine ----------
     function drawMachine(host) {
       const ST = { san_sang: ["ok", "cs.ct_san_sang"], dang_cai: ["busy", "cs.ct_dang_cai"], chua_cai: ["none", "cs.ct_chua_cai"] };
-      const ICON = { browser: "globe", local_ear: "mic" };
+      const ICON = { browser: "globe", browser_full: "puzzle", local_ear: "mic" };
       host.innerHTML = `<p class="pl-intro">${esc(tt("cs.ct_intro"))}</p><div class="pl-list">` + ui.tools.map(ct => {
         const s = ST[ct.trang_thai] || ST.chua_cai;
         const size = ct.dung_luong || (ct.trang_thai === "chua_cai" ? ct.dung_luong_uoc : "") || "";
@@ -4525,12 +4534,7 @@
        gõ cứng rgba(24,24,34,.6) nên tông sáng lòi ra một dải xám đen giữa nền giấy. */
     .chatpage-slot .hud-voice{ background:var(--bg2); border:1px solid var(--border); border-radius:24px; }
     .chatpage-slot .attach-bar{ flex:none; }
-    /* Màn hẹp: cả hàng tiêu đề phải nằm gọn MỘT dòng. Trước đây tiêu đề "Trò chuyện với Javis"
-       xuống bốn dòng và chữ "Thu nhỏ" xuống hai dòng, đẩy khung chat tụt hẳn xuống - chủ repo
-       chụp lại đúng cảnh đó. Nay hàng này nhẹ hẳn: tiêu đề tĩnh, nhãn engine và nút "Thu nhỏ" về
-       màn Javis đều đã bỏ (nút này bỏ 28/11/2026: bộ não không còn là trang chính, và nó chiếm chỗ
-       khiến nút mục lục dính vào chip project), chỉ còn nút mở ngăn hội thoại, tên cuộc chat và
-       chip project ở mép phải (tự cắt, xem style.css). */
+    /* 2026-12-27: on a phone the bar is two rows, the buttons and then the name: console.css "Phone chat top bar". */
     @media (max-width:860px){
       /* Màn hẹp không đủ chỗ xếp chồng trình sửa + chat → trình sửa chiếm chỗ như cũ. */
       .chatpage-main.edit-on > .chatpage-slot{ display:none; }
@@ -4603,11 +4607,8 @@
     _thaCuon(neo);
   }
   // ===== Cho tab "Thư mục" của khung chat MƯỢN chính panel Vault =====
-  // Không dựng lại cây thứ hai. Bản đầu của tính năng này viết hẳn một module cây riêng, và
-  // chủ repo chỉ ra ngay: "sao không bê nguyên cái cây y hệt bên Javis sang mà phải dựng lại".
-  // Đúng - cây Vault đã có sẵn tìm theo tên/nội dung, tạo file, tạo thư mục, làm mới, tô sáng
-  // file đang mở. Dựng bản thứ hai là chép lại từng đó thứ rồi để hai bản trôi lệch nhau.
-  // Mượn node y như cách trang này vẫn mượn #chatArea: cùng một cây, chỉ đổi chỗ đứng.
+  // Mượn node y như cách trang này mượn #chatArea: cùng một cây (tìm, tạo file, tạo thư mục, tô sáng file đang mở),
+  // chỉ đổi chỗ đứng. Dựng cây thứ hai thì hai bản trôi lệch nhau.
   // ===== Trình sửa file đứng TRÊN khung chat khi mở file từ tab Thư mục =====
   // Ở màn chính, trình sửa là lớp nổi đè lên visual não - chỗ đó rỗng nên đè là hợp lý. Ở
   // trang Trò chuyện, desktop XẾP CHỒNG: trình sửa trên, khung chat rút gọn ở dưới - chủ
@@ -4622,15 +4623,8 @@
   // Cột trái của .chatpage: MỘT bản luật cho mọi trang dùng khung này
   // ============================================================
   //
-  // Trang Trò chuyện và trang Code dùng CHUNG bộ lớp `.chatpage*`, nhưng trước 0.64.13 mỗi
-  // trang tự viết phần bật/tắt cột trái, và trang Code viết sai: nó `toggle("side-thu")` -
-  // lớp THU GỌN của máy tính - trong khi màn hẹp chỉ hiểu lớp `side-open`. Kết quả trên điện
-  // thoại là bấm nút lịch sử mà không có gì xảy ra (chủ repo báo 23/09, dựng lại được ở 390px:
-  // sau cú bấm, cột trái vẫn nằm ở x = -315).
-  //
-  // Nên phần này thành MỘT hàm dùng chung. Trang nào cũng gọi nó thì không còn chỗ để hai bản
-  // trôi lệch nhau - đúng lý lẽ mà chính coding.js đã viết khi nó quyết định mượn bộ lớp
-  // `.chatpage*` thay vì chép ra bộ thứ hai.
+  // Trang Trò chuyện và trang Code dùng CHUNG bộ lớp `.chatpage*` và MỘT hàm bật/tắt cột trái: máy tính thu gọn bằng
+  // `side-thu`, màn hẹp mở ngăn kéo bằng `side-open`. Mỗi trang tự viết thì lệch nhau (0.64.13).
   //
   //   page: node `.chatpage`    sideEl: node cột trái    slot: khung nội dung (có thể null)
   //
@@ -4984,6 +4978,7 @@
   // ============================================================
   const VT_IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];
   const VT_FRAME_EXTS = [".pdf"];   // trình duyệt tự hiện được -> xem tại chỗ, không mời tải về
+  const VT_VIDEO_EXTS = [".mp4", ".webm", ".mov", ".m4v"];   // played in place (the same list as file-editor.js)
   // 2026-12-14: viewed inside Javis (doc-view.js), no longer a download card.
   const VT_DOC_EXTS = [".xlsx", ".xlsm", ".docx"];
   const VT_TEXT_EXTS = [".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".js", ".ts", ".py",
@@ -6132,6 +6127,16 @@
       };
       _neCommonBtns(actions, rel, it); _vtMarkActive(null); return;
     }
+    if (VT_VIDEO_EXTS.includes(ext)) {
+      body.innerHTML = `<div class="ne-img"><video src="${_vtRaw(rel)}" controls playsinline preload="metadata"></video></div>`;
+      // A format this browser cannot play still has the download card.
+      const clip = body.querySelector("video");
+      clip.onerror = () => {
+        if (!clip.isConnected) return;      // another file was opened before this one failed
+        actions.innerHTML = ""; _neRenderDownload(body, actions, rel, it);
+      };
+      _neCommonBtns(actions, rel, it); _vtMarkActive(null); return;
+    }
     // .pdf: trình duyệt tự đọc được, nên xem NGAY tại chỗ thay vì mời tải về. Popup cũ của trang
     // Tệp tin có sẵn khung xem này; bỏ popup mà không mang theo là mất một thứ đang chạy tốt.
     // 0.332.0 (owner, phone): Safari on an iPhone grows a PDF iframe to the whole document, so scrolling
@@ -6568,10 +6573,11 @@
     window.addEventListener("hashchange", runDeepLink);
 
     if (member) {
-      // A saved or default group the member's menu does not have opens the first one it has, so Account is in sight.
+      // A group the member does not have: the first one it has opens, so Account is in sight.
       try {
-        const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id);
+        const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id), was = nav.opened;
         if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || "";
+        if (nav.opened !== was) _railFell = nav.opened;
       } catch (e) {}
       graphEnabled = false;
       recomputeGraph();

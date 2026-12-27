@@ -914,7 +914,7 @@ async def _agent_notice(vault_root, op, args, recipient):
         display = dict(agents).get(slug, "")
         if _resolve_agent(vault_root, display, agents)[0] != slug:
             display = ""
-        address = await agent_notices.address(vault_root, slug, display, update=op == "update")
+        address = await agent_notices.address(vault_root, slug, display, update=op == "update", names=agents)
         if op == "notify":
             await agent_notices.send(vault_root, address, message)
             return f"Đã gửi thông báo vào chat riêng của '{slug}'."
@@ -928,8 +928,7 @@ async def _agent_notice(vault_root, op, args, recipient):
 
 
 def _account_loop_note() -> str:
-    return (" This account has no Tasks page: the loop is under My background work on the Account page, where the "
-            "account switches it on.")
+    return " The loop is under Tasks in the account's own menu, where the account switches it on."
 
 
 async def _account_schedule(op: str, args: dict, vault_root: str, who: str) -> str:
@@ -1014,7 +1013,7 @@ async def _account_create(args, vault_root, who, kind, name, prompt, schedule, c
         out += "."
     if view.get("mode") == "task":
         out += f" Level {view.get('muc_quyen')}."
-    return out + " The result comes back to this chat. It is listed under My background work on the Account page."
+    return out + " The result comes back to this chat. It is listed under Tasks in the account's own menu."
 
 
 async def javis_schedule(args: dict, cctx) -> str:

@@ -66,6 +66,7 @@ import limit_learner
 import localefmt
 import send_receipt
 import signin_loss
+import thread_rules
 import vision_input
 
 # Kênh -> lớp vận chuyển: tra SỔ ĐĂNG KÝ KÊNH (server/channels). Trước 0.61.0 là một bảng chép
@@ -635,6 +636,25 @@ def _is_full(bot: dict) -> bool:
     return str((bot or {}).get("muc_quyen") or "").strip().lower() == "full"
 
 
+def _agent_file(bot: dict) -> tuple:
+    """`(frontmatter, body)` of the bot's Agent file, empty when it is gone or cannot be read."""
+    a = (bot or {}).get("agent") or {}
+    try:
+        reader = _deps.get("read_agent")
+        if reader:
+            return reader(a.get("brain") or "brain", a.get("slug") or "")
+    except Exception as e:
+        print(f"[chatbot prompt] đọc agent lỗi: {e}", file=sys.stderr)
+    return {}, ""
+
+
+def owner_rules(bot: dict) -> str:
+    """The part of `build_bot_prompt` the owner writes: the Agent file and the taught rules. "" when the file cannot be
+    read. An open engine thread follows it (thread_rules.py), whatever else differs between two turns of the bot."""
+    role = thread_rules.role_of(*_agent_file(bot))
+    return role and role + customer_rules_block(bot)
+
+
 def build_bot_prompt(bot: dict) -> str:
     """System prompt của bot = ĐÚNG file Agent, cộng các đoạn cố định của kênh và mức quyền.
 
@@ -649,14 +669,7 @@ def build_bot_prompt(bot: dict) -> str:
     theo ngay. Agent biến mất thì bot vẫn phải trả lời được chứ không sập - và trang Chatbot
     có việc báo cho chủ biết.
     """
-    a = (bot or {}).get("agent") or {}
-    meta, than = {}, ""
-    try:
-        reader = _deps.get("read_agent")
-        if reader:
-            meta, than = reader(a.get("brain") or "brain", a.get("slug") or "")
-    except Exception as e:
-        print(f"[chatbot prompt] đọc agent lỗi: {e}", file=sys.stderr)
+    meta, than = _agent_file(bot)
 
     ten = str(meta.get("name") or bot.get("name") or "Trợ lý")
     vai = str(meta.get("role") or "")
@@ -1317,6 +1330,8 @@ MAX_RECALL_LOOK = 500            # newest messages of the chat looked at for one
 FULL_MARK = "bot_full_mark"
 # Issue #2073: the mark the last full-access turn started from, used again when that turn sent nothing.
 FULL_MARK_PREV = "bot_full_mark_prev"
+# (ids, ids): the inbox messages the notes of earlier turns carried, and those of this turn's note (`with_notes`).
+FULL_NOTED = "bot_full_noted"
 # A stored message counts as one the bot already holds, or as part of the message being answered, when this share of
 # its words is in the other text: the same words arrive in two shapes (a burst of messages joined into one turn, the
 # bot's reply before its markers and images came off).
@@ -1391,6 +1406,9 @@ def _history_entries(rows: list) -> list:
     return out
 
 
+_OPENED_NOTE = "[Written to the customer earlier in this chat, before the message below:\n{lines}]"
+
+
 def _as_history(entries: list) -> list:
     """Entries as engine history: neighbours of one role joined, and the list opens with a `user` message, as some
     providers require.
@@ -1410,7 +1428,7 @@ def _as_history(entries: list) -> list:
         else:
             out.append({"role": e["role"], "content": e["content"]})
     if lead:
-        note = "[Written to the customer earlier in this chat, before the message below:\n" + "\n".join(lead) + "]"
+        note = _OPENED_NOTE.format(lines="\n".join(lead))
         if out:
             out[0]["content"] = note + "\n" + out[0]["content"]
         else:
@@ -1535,6 +1553,44 @@ def forget_private_history(sess: dict) -> None:
         sess.pop(HISTORY_MARK, None)
 
 
+def _own_turn(row: dict) -> bool:
+    """The bot's own reply. The separate agent discussion never reaches its engine thread, so an approved reply of that
+    one is not."""
+    return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
+
+
+def with_notes(said: list, sess: dict, cfg: dict, meta: dict, question: str) -> list:
+    """`said` (`[(time, role, text)]` from the session store) for a new engine thread of a Full-access bot, together with
+    what the notes of `full_turn_catch_up` told the old one on its earlier turns (staff, owner, Page, customer messages
+    nobody answered), each in its place by time. The session store has none of that. Never raises."""
+    m, (earlier, now) = meta or {}, sess.get(FULL_NOTED) or ((), ())
+    noted = set(earlier) - set(now)
+    try:
+        if not said or not noted or _rp_is_group(m) or not m.get("chat_id"):
+            return said
+        aid, kenh = _tai_khoan_cua(cfg or {}, m)
+        rows = conversations.tin_gan_day(kenh, aid, str(m["chat_id"]), conversations.MAX_TIN_MOT_LAN)
+        at = lambda x: float(x.get("created_at") or 0)      # noqa: E731
+        # Nothing from before a reply that is not told: it would stand there without its answer.
+        first = max((i for i, x in enumerate(rows) if _own_turn(x) and at(x) < said[0][0]), default=-1) + 1
+        told = [(at(x), e["role"],
+                 e["content"] if e["role"] == "user" else f"{_HISTORY_WHO.get(e['who'], 'Staff')}: {e['content']}")
+                for x in rows[first:] if int(x.get("id") or 0) in noted
+                for e in _history_entries([x])]
+        # A question whose turn failed was in the next note too, and it is in `said`.
+        asked = [(x[0], x[2]) for x in said if x[1] == "user"]
+        told = [t for t in told if t[1] != "user" or not any(t[2] in q and -60 <= when - t[0] <= 900 for when, q in asked)]
+        out = sorted(said + told, key=lambda x: x[0])
+        lead = next((i for i, x in enumerate(out) if x[1] == "user"), 0)
+        if lead:        # some providers require a `user` message first, as in `_as_history`
+            note = _OPENED_NOTE.format(lines="\n".join(x[2] for x in out[:lead]))
+            out = [(out[lead][0], "user", note + "\n" + out[lead][2])] + out[lead + 1:]
+        return out
+    except Exception as e:      # noqa: BLE001 - the thread starts from the session store alone
+        print(f"[chatbot with notes] {type(e).__name__}: {e}", file=sys.stderr)
+        return said
+
+
 def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: int, label: str = "") -> str:
     """The question for a bot at full access in a PRIVATE chat, with a note of what was said there since the bot last
     looked (issue #1839).
@@ -1557,21 +1613,19 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         rows, newest = conversations.history_window(kenh, aid, str(m["chat_id"]), n + 1)
         mark = sess.get(FULL_MARK)
 
-        # The separate agent discussion never reaches this engine thread. Include its approved replies in the note.
-        def own_turn(row):
-            return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
-
-        if mark is not None and not any(own_turn(x) and int(x.get("id") or 0) > int(mark) for x in rows):
+        if mark is not None and not any(_own_turn(x) and int(x.get("id") or 0) > int(mark) for x in rows):
             # Issue #2073: the previous turn sent nothing (it failed, or the bot chose silence), so its note may never
             # have reached the engine thread: show what it was shown again rather than lose a staff message.
             mark = sess.get(FULL_MARK_PREV, mark)
         sess[FULL_MARK_PREV], sess[FULL_MARK] = mark, int(newest or 0)
         if mark is None:
-            last_reply = max((i for i, x in enumerate(rows) if own_turn(x)), default=-1)
+            last_reply = max((i for i, x in enumerate(rows) if _own_turn(x)), default=-1)
             rows = rows[last_reply + 1:]
         else:
             rows = [x for x in rows if int(x.get("id") or 0) > int(mark)]
-        rows = [x for x in _without_current(rows, m, q) if not own_turn(x)]
+        rows = [x for x in _without_current(rows, m, q) if not _own_turn(x)]
+        earlier, now = sess.get(FULL_NOTED) or ([], [])
+        sess[FULL_NOTED] = (earlier + now)[-conversations.MAX_TIN_MOT_LAN:], [int(x.get("id") or 0) for x in rows]
         lines = []
         for e in _history_entries(rows):
             text = e["content"]
@@ -3123,24 +3177,36 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
         print(f"[chatbot conversations] {type(e).__name__}: {e}", file=sys.stderr)
         return 0
 
-async def _tra_tai_lieu(bot_id: str, cfg: dict, text: str, chat_id: str = "") -> dict:
+async def _tra_tai_lieu(bot_id: str, cfg: dict, text: str, chat_id: str = "", meta: Optional[dict] = None) -> dict:
     """Tra brain của bot cho MỘT câu hỏi. Quét đĩa + chấm điểm là việc CHẶN, đẩy sang thread để
     không chẹn event loop (poller của các bot khác và của cả Javis đều chạy chung một loop).
 
     `chat_id` (0.338.0): the chat of the message, from the channel, so that chat's scoped documents join the search
-    (see `chatbot_grounding.scoped_docs`). "" searches the shared documents only."""
+    (see `chatbot_grounding.scoped_docs`). "" searches the shared documents only.
+
+    `meta` (PR #2532): the turn. A short question of a private chat is searched together with what the bot's last answer
+    was about (`chatbot_grounding.thu_thap`)."""
     tl = {"co": False, "khoi": "", "nguon": []}
     try:
         root = _deps["brain_root"](cfg["brain"])
         linked = await asyncio.to_thread(_linked_docs, cfg)
         files = await asyncio.to_thread(bot_doc_files, cfg)
-        tl = await asyncio.to_thread(chatbot_grounding.thu_thap, root, text, 4, linked["docs"], chat_id, files)
+        last = await asyncio.to_thread(_last_answer, cfg, meta, text) if meta else ""
+        tl = await asyncio.to_thread(chatbot_grounding.thu_thap, root, text, 4, linked["docs"], chat_id, files, last)
         if linked["warnings"]:
             # The answer still goes out; the owner sees why a linked file was left out on the bot card.
             tl = dict(tl, canh_bao_link=" · ".join(linked["warnings"])[:500])
     except Exception as e:
         print(f"[chatbot {bot_id}] tra tài liệu lỗi: {e}", file=sys.stderr)
     return tl
+
+
+def _last_answer(cfg: dict, meta: dict, question: str) -> str:
+    """The newest answer from our side in this private chat, "" in a group (`private_history` has none there)."""
+    for e in reversed(private_history(cfg, meta, 4, question)):
+        if e.get("role") == "assistant":
+            return str(e.get("content") or "")
+    return ""
 
 
 def bot_doc_files(cfg: dict) -> tuple:
@@ -3582,12 +3648,12 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
                 record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True, "reaction": dec.reaction or None}
             rp_dec = dec
-            tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta)
         elif tu_dong:
             if not chatbot_tu_dong.nhin_nhu_cau_hoi(text)[0]:
                 record_customer_message(cfg, meta or {}, text)      # left alone, still filed (see `FILED_SILENCES`)
                 return {"text": "", "files": [], "im_lang": True}
-            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta)
             ma = "" if tl.get("co") else "khong_co_tai_lieu"
             if ma:
                 _ghi_bo_qua(bot_id, cfg, meta, text, ma, tl)
@@ -3639,7 +3705,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         async def docs_found():
             # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
             # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
-            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta)
         # The documents, the profile-picture hint (customer_avatar.py), the plugins' lines and the customer's photo or
         # voice do not depend on one another: run them together, so the customer waits for the slowest instead of the
         # sum (2026-12-14; before, only the picture hint overlapped the documents and the rest ran one after another).
@@ -4242,7 +4308,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         # 2026-11-18: "A.I. viết" felt slow). The picture hint ran alone before them until 2026-12-14 and could hold a
         # new customer's draft for up to `customer_avatar.WAIT_S` before the documents were even searched.
         tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]), cfg["_avatar_hint"] = await asyncio.gather(
-            _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"]), plugin_context(cfg, meta, kenh, _aid),
+            _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"], meta), plugin_context(cfg, meta, kenh, _aid),
             anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media(), avatar_hint(cfg, meta))
         cfg["_tai_lieu"] = tl
         if lenh:

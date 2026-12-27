@@ -646,7 +646,8 @@ async def panel_checks():
             return None
 
     async def fake_launch(path, kind):
-        return types.SimpleNamespace(proc=types.SimpleNamespace(pid=1), conn=Quiet(), context="c", kind=kind)
+        return types.SimpleNamespace(proc=types.SimpleNamespace(pid=1), conn=Quiet(), context="c", kind=kind,
+                                     ext=None)
 
     async def no_logins():
         return None

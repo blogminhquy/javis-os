@@ -55,7 +55,7 @@ function world() {
     function onMessage() {} function onFrame() {}
     ${code}
     return {
-      enter: function () { S = { ws: null, gen: 0, retry: 0, retryTimer: 0, gone: false, state: "connecting", err: null }; connect(); return S; },
+      enter: function () { S = { ws: null, gen: 0, retry: 0, retryTimer: 0, gone: false, state: "connecting", err: null, exts: { gone: function () {} } }; connect(); return S; },
       leave: function () { var s = S; S = null; s.gone = true; clearTimeout(s.retryTimer); },
     };`);
   w.page = make(w);

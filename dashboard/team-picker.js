@@ -347,8 +347,10 @@
 
   function listHtml(roster, st) {
     var sel = st.selected || [];
-    var owner = st.mode === "create" ? '<div class="tmp-row tmp-owner"><span class="tmp-face tmp-initial tmp-you" aria-hidden="true">' +
-      esc(tw("teams.pick.you").charAt(0)) + '</span><span class="tmp-text"><span class="tmp-name">' + esc(tw("teams.pick.you")) +
+    var A = typeof window !== "undefined" && window.JavisAccount, photo = A && A.avatar && A.avatarUrl ? A.avatarUrl(A.avatar()) : "";
+    var owner = st.mode === "create" ? '<div class="tmp-row tmp-owner"><span class="tmp-face tmp-initial tmp-you' +
+      (photo ? " tm-ava-img" : "") + '" aria-hidden="true">' + (photo ? '<img src="' + esc(photo) + '" alt="">'
+        : esc(tw("teams.pick.you").charAt(0))) + '</span><span class="tmp-text"><span class="tmp-name">' + esc(tw("teams.pick.you")) +
       '</span><span class="tmp-role">' + esc(tw("teams.pick.you_role")) + '</span></span><span class="tmp-badge">' +
       esc(tw("teams.pick.owner_badge")) + "</span></div>" : "";
     if (st.rosterState === "loading" && !live(roster).length) {

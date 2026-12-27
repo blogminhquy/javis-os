@@ -8,6 +8,8 @@ files listed in the Documents section of the bot's Agent, the chat-scoped folder
 files linked from the Agent (unchanged). No bot on the turn, no Agent, or an Agent with no file: no shared document."""
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
+import os
+import unicodedata
 from pathlib import Path
 
 import chatbot_doc_tools
@@ -154,9 +156,144 @@ def test_frequent_price_word_cannot_crowd_out_matching_sku(tmp_path, monkeypatch
     assert "SP9482 199" in _search(tmp_path, monkeypatch, files, q)
 
 
+def test_a_listed_folder_stands_for_the_documents_inside_it(tmp_path):
+    r = tmp_path / "brain"
+    for rel, text in {
+        "wiki/lx.md": "# Baoyu LX\nLX-280 giá website 450.000đ.\n",
+        "sources/catalog/items/lx-280.md": "# Lọc treo LX-280\nGiá website 450.000đ.\n",
+        "sources/catalog/noi-bo.md": "# Nội bộ\nGiá vốn LX-280 200.000đ.\n",
+        "sources/catalog/Giá vốn 2026.md": "# Giá\nLX-280 200.000đ.\n",
+        "sources/catalog/internal/margin.md": "# Margin\nLX-280 50%.\n",
+        "sources/catalog/memory/x.md": "# Ký ức\nbí mật\n",
+        "sources/catalog/vip.md": "---\nchat_scope: 42\n---\n# Giá VIP\nLX-280 400.000đ.\n",
+        "secret.md": "# Bí mật\nkhông được thấy\n",
+    }.items():
+        p = r / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    (r / "sources" / "catalog.zip").write_bytes(b"PK")
+    listed = ("wiki", "sources/catalog", "sources/catalog.zip")
+    G.xoa_cache()
+    # The Agent's order, nothing the folder marks as internal, no operating folder, no private file of a chat.
+    assert G.ds_tai_lieu(r, None, listed) == ["wiki/lx.md", "sources/catalog/items/lx-280.md"]
+    assert "sources/catalog/vip.md" in G.ds_tai_lieu(r, "42", listed)
+    # A file the owner lists by its own name counts, and the brain itself is never a "folder of documents".
+    assert G.ds_tai_lieu(r, None, ("sources/catalog/noi-bo.md",)) == ["sources/catalog/noi-bo.md"]
+    assert G.ds_tai_lieu(r, None, (".", "./", "wiki/..")) == []
+
+
+def test_a_link_inside_a_listed_folder_brings_nothing_in(tmp_path):
+    r = tmp_path / "brain"
+    (r / "wiki").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "x.md").write_text("# Ngoài\n", encoding="utf-8")
+    (r / "wiki" / "a.md").write_text("# A\n", encoding="utf-8")
+    try:
+        (r / "wiki" / "link").symlink_to(tmp_path / "outside", target_is_directory=True)
+        (r / "wiki" / "link.md").symlink_to(tmp_path / "outside" / "x.md")
+    except OSError:
+        return      # Windows without the right to make links
+    G.xoa_cache()
+    assert G.ds_tai_lieu(r, None, ("wiki",)) == ["wiki/a.md"]
+
+
+def test_the_cap_drops_from_the_last_folder(tmp_path, monkeypatch):
+    r = tmp_path / "brain"
+    for rel in ("wiki/z.md", "a/1.md", "a/2.md", "a/3.md"):
+        (r / rel).parent.mkdir(parents=True, exist_ok=True)
+        (r / rel).write_text("# X\n", encoding="utf-8")
+    monkeypatch.setattr(G, "MAX_FILE_LISTED", 2)
+    G.xoa_cache()
+    assert G.ds_tai_lieu(r, None, ("wiki", "a")) == ["wiki/z.md", "a/1.md"]
+
+
+def test_names_that_say_internal():
+    for name in ("noi-bo", "Nội bộ", "Giá vốn 2026", "gia_von", "BangGiaVon", "banggiavon", "TaiLieuNoiBo", "TàiLiệuNộiBộ",
+                 "Giá nhập", "gia_nhap_hang", "Tối mật", "bi-mat", "InternalNotes", "secret", "Trade secrets", "CONFIDENTIAL",
+                 "cost-prices", "wholesale-cost", "supplier prices", "margin", "unit_costs",
+                 # accents typed on the wrong letter, or one missing: still the same words
+                 "Bảng gía vốn", "Giá vôn", "giá vồn", "Nôi bộ", "Nội bô", "giávốn", "nộibộ", "bimat", "banggianhap",
+                 "Bí mật kinh doanh",
+                 # one long word, the private part in the middle
+                 "banggiavonthang12", "giavonthang12", "giavontrasua", "banggiavonsanpham", "tailieunoibocongty"):
+        assert G._says_private(name), name
+        assert G._says_private(unicodedata.normalize("NFD", name)), name      # how macOS writes a name
+    for name in ("Bảng giá sỉ", "Giá bán lẻ", "Giá vòng tay", "gia-vong-tay", "Giá voucher", "Nồi bò kho", "Nội thất",
+                 "Giao hàng nội thành", "Gia nhập hội viên", "Chính sách bảo mật", "Hướng dẫn nói bot", "retail", "wholesale",
+                 "shipping-cost", "private-label", "Victoria's Secret", "Costa Rica", "international-shipping", "LX-280",
+                 "hanoiboutique", "hanoibooks", "Private room prices", "internal-doors", "Bị mất đơn", "giavongtay"):
+        assert not G._says_private(name), name
+
+
+def _shelf(tmp_path, files):
+    r = tmp_path / "brain"
+    for rel, text in files.items():
+        (r / rel).parent.mkdir(parents=True, exist_ok=True)
+        (r / rel).write_text(text, encoding="utf-8")
+    G.xoa_cache()
+    return r
+
+
+def test_a_swapped_file_is_noticed_even_with_an_old_date(tmp_path):
+    r = _shelf(tmp_path, {"cat/a.md": "# LX-280\nGiá 450.000đ.\n", "cat/z.md": "# Bảo hành\n12 tháng.\n"})
+    ask = lambda: G.thu_thap(r, "giá LX-280", 4, None, None, ("cat",))["khoi"]
+    assert "450.000" in ask()
+    st = (r / "cat" / "a.md").stat()
+    (r / "cat" / "a.md").unlink()
+    (r / "cat" / "b.md").write_text("# LX-280\nGiá 390.000đ.\n", encoding="utf-8")
+    os.utime(r / "cat" / "b.md", ns=(st.st_atime_ns, st.st_mtime_ns - 10**12))     # put back from a backup
+    assert "390.000" in ask() and "450.000" not in ask()
+
+
+def test_the_agent_order_reaches_the_search(tmp_path, monkeypatch):
+    r = _shelf(tmp_path, {**{f"cat/{i}.md": f"# SP{i}\nMô tả.\n" for i in range(6)}, "zz.md": "# Phí ship\nHà Nội 30.000đ.\n"})
+    monkeypatch.setattr(G, "MAX_FILE_LISTED", 3)
+    assert G.thu_thap(r, "phí ship Hà Nội", 4, None, None, ("zz.md", "cat"))["nguon"] == ["zz.md"]
+    assert len(G._folder_docs(r / "cat")) == 3      # one flat folder stops at the cap too
+
+
+def test_one_question_lists_the_folder_once(tmp_path, monkeypatch):
+    r = _shelf(tmp_path, {f"cat/{i}.md": f"# SP{i}\nGiá {i}.000đ.\n" for i in range(5)})
+    walks, real = [], G._folder_docs
+    monkeypatch.setattr(G, "_folder_docs", lambda p: walks.append(p) or real(p))
+    ask = lambda: G.thu_thap(r, "SP3 giá sao", 4, None, "1", ("cat",), "Dạ SP3 loại tốt ạ")
+    first = ask()
+    assert first["nguon"] and len(walks) == 1
+    (r / "cat" / "9.md").write_text("# SP3 mới\nGiá SP3 77.000đ.\n", encoding="utf-8")
+    assert "77.000" in ask()["khoi"] and len(walks) == 2      # the next question looks again
+
+
+def test_a_short_question_is_about_what_the_bot_just_said(tmp_path, monkeypatch):
+    r = tmp_path / "brain"
+    (r / "wiki").mkdir(parents=True)
+    (r / "wiki" / "lx.md").write_text("# Lọc treo Baoyu LX-280\nGiá website 450.000đ.\n", encoding="utf-8")
+    for n, (title, text) in enumerate((("Giao hàng", "Giá vận chuyển nội thành 30.000đ."), ("Lắp đặt", "Giá lắp đặt 100.000đ."),
+                                       ("Bảo hành", "Giá gia hạn bảo hành 50.000đ."), ("Sửa chữa", "Giá sửa máy 80.000đ."))):
+        (r / "wiki" / f"d{n}.md").write_text(f"# {title}\n{text}\n", encoding="utf-8")
+    last = ("Dạ bên em có lọc treo Baoyu LX-280 ạ. Anh chị cần tư vấn thêm về công suất, kích thước hồ hay cách lắp thì "
+            "nhắn em, em hỗ trợ ngay trong buổi sáng nay luôn nhé.")
+    G.xoa_cache()
+    hit = lambda q, before="": G.thu_thap(r, q, 4, None, None, ("wiki",), before)
+    assert "wiki/lx.md" not in hit("Nay giá sao ạ")["nguon"]                    # five documents say "giá", four fit
+    assert hit("Nay giá sao ạ", last)["nguon"][0] == "wiki/lx.md"
+    assert "wiki/d0.md" in hit("phí giao hàng?", last)["nguon"][:2]              # a new topic is still found
+    long_q = "giá vận chuyển nội thành bao nhiêu tiền một chuyến"
+    assert hit(long_q, last) == hit(long_q)
+    assert hit("ok", "Dạ vâng ạ") == hit("ok")
+
+    monkeypatch.setitem(chatbot_runtime._deps, "brain_root", lambda b: r)
+    monkeypatch.setattr(chatbot_runtime, "bot_doc_files", lambda cfg: ("wiki",))
+    monkeypatch.setattr(chatbot_runtime, "_linked_docs", lambda cfg: {"docs": [], "warnings": []})
+    monkeypatch.setattr(chatbot_runtime, "private_history", lambda cfg, meta, n, q="": [
+        {"role": "user", "content": "có lọc treo không"}, {"role": "assistant", "content": last}])
+    ask = lambda **kw: asyncio.run(chatbot_runtime._tra_tai_lieu("b", {"brain": "x"}, "Nay giá sao ạ", "1", **kw))
+    assert ask(meta={"chat_id": "1"})["nguon"][0] == "wiki/lx.md"
+    assert "wiki/lx.md" not in ask()["nguon"]
+
+
 def test_every_bot_call_site_passes_the_agent_files():
     rt = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
-    assert "chatbot_grounding.thu_thap, root, text, 4, linked[\"docs\"], chat_id, files)" in rt
+    assert "chatbot_grounding.thu_thap, root, text, 4, linked[\"docs\"], chat_id, files, last)" in rt
     assert "chatbot_doc_tools.table_of_contents, root, chatbot_doc_tools.INDEX_MAX, chat_id,\n" in rt
     assert "chatbot_grounding.chi_muc(root, None, files)" in rt and "has_scoped_docs(root, files)" in rt
     assert "list_doc_titles(root)" not in rt

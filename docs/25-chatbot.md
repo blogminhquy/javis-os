@@ -325,7 +325,7 @@ Thẻ cũng cảnh báo khi **Agent của bot không còn** (bạn xoá hoặc �
 
 Lượt bot chuyên trách có thể gồm hướng dẫn của Agent, lịch sử trò chuyện, thông tin khách, quy tắc áp dụng, đoạn trích tài liệu và kết quả gọi công cụ. Xem **Mức dùng** để kiểm tra số token theo nhà cung cấp và mô hình.
 
-**Muốn giảm lượng chữ gửi mỗi lượt**, hãy giữ vai trò và quy tắc bắt buộc trong hướng dẫn Agent. Javis gửi nguyên phần này mỗi lượt. Hãy đưa bảng giá, danh mục và câu hỏi thường gặp vào các tệp riêng trong mục **Tài liệu của trợ lý**. Chia tệp theo tiêu đề sản phẩm và ghi mã hàng ngay cạnh giá, đơn vị tính và điều kiện áp dụng.
+**Muốn giảm lượng chữ gửi mỗi lượt**, hãy giữ vai trò và quy tắc bắt buộc trong hướng dẫn Agent. Javis gửi nguyên phần này mỗi lượt. Hãy đưa bảng giá, danh mục và câu hỏi thường gặp vào các tệp riêng trong mục **Tài liệu của trợ lý**. Chia tệp theo tiêu đề sản phẩm và ghi mã hàng ngay cạnh giá, đơn vị tính và điều kiện áp dụng. Ghi đường dẫn một thư mục thì bot đọc mọi tệp `.md` và `.txt` bên trong, trừ tệp có tên nội bộ như "giá vốn" hay "nội bộ". Muốn bot đọc một tệp như vậy, hãy ghi đích danh tệp đó.
 
 ## Bot trả lời dựa trên cái gì
 

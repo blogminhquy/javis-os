@@ -52,7 +52,8 @@ global.fetch = (url, init) => {
 };
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 const ctx = () => ["Anh vừa thêm Groq", "Dạ, em đã thấy khoá Groq."];
 

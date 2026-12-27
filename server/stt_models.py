@@ -105,8 +105,8 @@ def rank_openai(models: list) -> str:
         transcribe = "transcribe" in low
         if not (transcribe or low.startswith("whisper")):
             continue
-        if _has(low, ("diarize", "realtime", "tts", "translate", "preview")):
-            continue           # another answer shape, or not a plain transcription model
+        if _has(low, ("diarize", "realtime", "live", "tts", "translate", "preview")):
+            continue           # another answer shape, or a model of a streaming session only (gpt-live-transcribe)
         light = _has(low, ("mini", "nano", "lite", "turbo"))
         cands.append(((transcribe, not light, _version(mid), not _dated(mid), int((m or {}).get("created") or 0)),
                       mid))

@@ -76,7 +76,7 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _home_dir, _no_window, _yield_cpu, tim_binary
+from claude_cli import _home_dir, _no_window, _yield_cpu, find_binary
 
 try:                       # Python 3.11+ có sẵn; đọc TOML, KHÔNG ghi được.
     import tomllib
@@ -143,7 +143,7 @@ def find_grok_cli() -> Optional[str]:
                 return envp
         except Exception:
             pass
-    cli = tim_binary("grok")
+    cli = find_binary("grok")
     if cli:
         return cli
     home = _home_dir()
@@ -202,12 +202,23 @@ _HELP_TTL_LOI = 120.0  # kết quả RỖNG cũng nhớ (TTL ngắn hơn): binar
                        # 20s mỗi lượt là biến một CLI hỏng thành cả app chậm theo.
 
 
+def _binary_sig(cli: str):
+    try:
+        st = os.stat(cli)
+        return (cli, st.st_size, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
 def _help_text() -> str:
     """Nội dung `grok --help`, nhớ trong RAM. Rỗng nếu không chạy được."""
     cli = find_grok_cli()
     if not cli:
         return ""
     now = time.time()
+    sig = _binary_sig(cli)
+    if sig and _HELP_CACHE["text"] and _HELP_CACHE["ts"] and _HELP_CACHE.get("sig") == sig:
+        return _HELP_CACHE["text"]     # the same binary says the same: turn code asks on the event loop (PR #2332)
     if _HELP_CACHE["path"] == cli and now - _HELP_CACHE["ts"] < (
             _HELP_TTL if _HELP_CACHE["text"] else _HELP_TTL_LOI):
         return _HELP_CACHE["text"]
@@ -220,7 +231,7 @@ def _help_text() -> str:
         txt = (r.stdout or "") + "\n" + (r.stderr or "")
     except Exception:
         txt = ""
-    _HELP_CACHE.update(path=cli, text=txt, ts=now)
+    _HELP_CACHE.update(path=cli, text=txt, ts=now, sig=sig)
     return txt
 
 

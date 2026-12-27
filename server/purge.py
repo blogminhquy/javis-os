@@ -39,6 +39,7 @@ nối" là một lệnh rmtree trỏ đi đâu cũng được.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import time
@@ -78,20 +79,39 @@ def _an_toan_de_xoa(p: Path, base: Path) -> bool:
         return False
 
 
+def _homes_of_others(conn: dict) -> set:
+    """The home folders the other connections run in, as `mcp_store.resolved` works them out."""
+    import mcp_store
+    out, homes = set(), mcp_store.home_dirs()
+    for c in mcp_store.list_connections():
+        if c.get("id") == conn.get("id"):
+            continue
+        named = homes.get(c.get("id")) or ""
+        out.add((Path(named) if named else HOME_DIR / f"{c.get('connector_id')}-{c.get('slug')}").resolve())
+    return out
+
+
 def _thu_muc_home(conn: dict) -> list[Path]:
     """Mọi thư mục home cô lập có thể thuộc về connection này.
 
     Đọc `config.home_dir` TRƯỚC vì đó là đường dẫn thật đã dùng lúc chạy (`mcp_store.resolved`
-    coi nó là nguồn chân lý). Rồi mới quét thêm theo TIỀN TỐ, vì `zalo_login` đặt tên dạng
+    coi nó là nguồn chân lý). Rồi mới tìm thêm theo TÊN, vì `zalo_login` đặt tên dạng
     `zalo-<slug>-<sid6>` chứ không phải `<connector_id>-<slug>`: chỉ suy theo công thức là bỏ
     sót đúng loại thư mục có credential.
+
+    Only names of exactly those two shapes, and never a folder another connection uses. The search used to take
+    everything that starts with `zalo-shop`, so deleting the account "shop" also took the folder of "shop 2"
+    (`zalo-shop-2-<sid6>`), and that account was signed out.
     """
+    import mcp_store
     ra: list[Path] = []
-    khai = ((conn.get("config") or {}).get("home_dir") or "").strip()
+    khai = ((conn.get("config") or {}).get("home_dir") or "").strip() or mcp_store.home_dirs().get(conn.get("id")) or ""
+    others = _homes_of_others(conn)
     if khai:
         p = Path(khai)
         if _an_toan_de_xoa(p, HOME_DIR):
-            ra.append(p)
+            if p.resolve() not in others:
+                ra.append(p)
         else:
             # Người dùng trỏ home ra ngoài vùng Javis quản. Không đụng, nhưng phải NÓI RA
             # thay vì im lặng bỏ qua, kẻo họ tưởng đã xoá.
@@ -99,8 +119,10 @@ def _thu_muc_home(conn: dict) -> list[Path]:
     cid = conn.get("connector_id") or ""
     slug = conn.get("slug") or ""
     if cid and slug and HOME_DIR.is_dir():
-        for p in HOME_DIR.glob(f"{cid}-{slug}*"):
-            if p.is_dir() and _an_toan_de_xoa(p, HOME_DIR) and p not in ra:
+        name = re.compile(re.escape(f"{cid}-{slug}") + r"(-[0-9a-f]{6})?")
+        for p in sorted(HOME_DIR.iterdir()):
+            if (name.fullmatch(p.name) and p.is_dir() and _an_toan_de_xoa(p, HOME_DIR) and p not in ra
+                    and p.resolve() not in others):
                 ra.append(p)
     return ra
 

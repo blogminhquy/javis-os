@@ -410,6 +410,34 @@ else:
     p = first("echo 1 > f && mkdir -p d1 && mv f d1/ && cat d1/f && rm -r d1")
     check("and mv between folders falls back to a copy", p.returncode == 0 and p.stdout.strip() == "1", p.stderr)
 
+    # A scheduled script that opens the data of another brain: the error says what happened (issue #2743)
+    import asyncio  # noqa: E402
+    import reminders  # noqa: E402
+    scripts = A / "Javis" / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "other.py").write_text(f"import sqlite3; sqlite3.connect('{B}/shop.db').execute('select 1 from t')", encoding="utf-8")
+    (scripts / "typo.py").write_text("print('half'); raise ValueError('bad date')", encoding="utf-8")
+    jobs = reminders.RemindersFeature(reminders.RemindersDeps(
+        brain_root=lambda _b: str(A), atomic_write_text=lambda p, t: None, send_telegram=None, build_system_prompt=lambda _b: "",
+        aux_model=lambda: None, safe_tools=[], readonly_tools=[], scheduler_brains=lambda: [str(A)]))
+    out, err, code = asyncio.run(jobs._run_script(str(A), "other.py"))
+    check("a script kept out of another brain fails with the reason", code == 1 and "unable to open database file" in err
+          and "Brain Default" in err.splitlines()[0], err)
+    bell = reminders._bell_notice("failed", "Sales", err, {})["summary"]
+    (scripts / "deep.py").write_text(f"def f(n):\n    return open('{B}/notes/x.md') if not n else (f(n - 1) or {'0 + ' * 60}0)\nf(9)",
+                                     encoding="utf-8")
+    out, err, code = asyncio.run(jobs._run_script(str(A), "deep.py"))
+    check("a long traceback is cut, the reason never is", "Brain Default" in err.splitlines()[0] and len(err) < 2300
+          and "Permission denied" in err.splitlines()[-1], err)
+    check("the bell keeps the error itself", "unable to open database file" in bell, bell)
+    check("a refusal by a database or a git server is not about the brains", not any(bw.script_hint(e, str(A)) for e in (
+        "psycopg2.errors.InsufficientPrivilege: permission denied for table orders",
+        "git@github.com: Permission denied (publickey).", "ValueError: bad date", "")))
+    check("a refusal worded by a Rust program is", bool(bw.script_hint("rg: /b/data.db: Permission denied (os error 13)", str(A))))
+    out, err, code = asyncio.run(jobs._run_script(str(A), "typo.py"))
+    check("any other error is what the script printed, nothing added", code == 1 and out.strip() == "half"
+          and err.strip().endswith("ValueError: bad date"), err)
+
     # Javis's own terminal, the shell of the API engines
     import coding_terminal  # noqa: E402
     with bound(turn(assistant="lan")):

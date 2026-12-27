@@ -193,6 +193,9 @@ check("wave: the card lists the calls of BOTH members (no member's request is dr
       and any(in_call(CMD, f["call"]) for f in pend["fingerprints"]), pend)
 check("wave: the card names the second member in its summary", pend and ("Minh:" in pend["action"]
                                                                        or "Hoa:" in pend["action"]), pend)
+names = {f.get("who") for f in pend["fingerprints"]} if pend else set()
+check("issue 2764: each call on the card says whose it is, and the title names both", names == {"Minh", "Hoa"}
+      and all(n in pend["title"] for n in names), (names, pend and pend["title"]))
 c = cards(ss, T, pend["approval_id"]) if pend else []
 check("wave: the chat card was refreshed with both calls", c and len(c[-1]["meta"]["approval"]["actions"]) == 2, c)
 r.decide_approval(T["team_id"], pend["approval_id"], "approve", decision_key="w1")

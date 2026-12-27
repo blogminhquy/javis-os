@@ -107,7 +107,7 @@ check("member bell: the ... menu holds mark read only; read one, read all, the c
   assert.ok(!h.includes("data-noti-go"), "no owner-style main button on a member's notice");
   click({ closest: (sel) => (sel === "[data-row]" ? row : sel === "[data-pa]" ? { dataset: { pa: "read" } } : null) });
   await tick();
-  assert.ok(b.sent.some(([u, body]) => u === "/me/inbox/read" && body === '{"id":"a1"}'));
+  assert.ok(b.sent.some(([u, body]) => u === "/me/inbox/read" && body === '{"ids":["a1"]}'));
   b.win.JavisInbox.docPhien("s-own");
   await tick();
   b.el("notificationReadAll")._h.click.forEach((f) => f());
@@ -313,8 +313,8 @@ check("console.js: saved page, task and Inbox links, and the member's language",
   const c = read("console.js");
   assert.ok(c.includes('if ((resolved === "chat" || resolved === "workspace") && pageOpen(resolved)) id = resolved;'),
     "a saved page a member cannot open lands on Chat");
-  assert.ok(/Alpine\.store\("nav"\)\.go\("tasks"\);\s+if \(!pageOpen\("tasks"\)\) return false;/.test(c), "task link");
-  assert.ok(/Alpine\.store\("nav"\)\.go\("conversations"\);[\s\S]{0,160}if \(!pageOpen\("conversations"\)\) return false;/.test(c), "Inbox link");
+  assert.ok(/Alpine\.store\("nav"\)\.go\("tasks"\);\s+if \(isMember\(\)\) return false;/.test(c), "task link");
+  assert.ok(/Alpine\.store\("nav"\)\.go\("conversations"\);\s+if \(isMember\(\)\) return false;/.test(c), "Inbox link");
   const ml = c.slice(c.indexOf("  function memberLang(me) {"), c.indexOf("  // The box that orders the menu"));
   assert.ok(ml.includes("I.init(mine)") && ml.includes("await I.init(pick)") && ml.includes('fetch("/me/prefs", { method: "POST"')
     && ml.includes("JSON.stringify({ ui_lang: pick })"));

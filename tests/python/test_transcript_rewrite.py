@@ -72,11 +72,11 @@ transcript_fix._ask_quick_api = None
 res = run({}, HEARD, ["Anh vừa thêm khoá Groq ở trang Models", "Dạ em thấy rồi"])
 check("the main brain's rewrite is the answer", res == {"text": MEANT, "source": "main", "ai": True})
 p = seen[-1]
-check("prompt carries the heard sentence inside its tags", "<cau_may_chep>\n" + HEARD + "\n</cau_may_chep>" in p)
+check("prompt carries the heard sentence inside its tags", "<transcript>\n" + HEARD + "\n</transcript>" in p)
 check("prompt carries the chat context", "Anh vừa thêm khoá Groq ở trang Models" in p and "Dạ em thấy rồi" in p)
 check("prompt carries the vocabulary (Javis, AI terms)", "Javis" in p and "Groq" in p and "Claude" in p)
-check("prompt asks for a rewrite of every mishearing, not a word list", "kể cả những từ không có trong danh sách" in p)
-check("prompt forbids answering the sentence", "KHÔNG trả lời" in transcript_fix.REWRITE_SYSTEM)
+check("prompt asks for a rewrite of every mishearing, not a word list", "including words that are not in any list" in p)
+check("prompt forbids answering the sentence", "do NOT answer the sentence" in transcript_fix.REWRITE_SYSTEM)
 
 # cache: same sentence and context, one call
 seen.clear()
@@ -219,14 +219,14 @@ seen.clear()
 run({}, EN_HEARD)
 check("prompt: a sentence that is not Vietnamese is marked right above it",
       transcript_fix.KEEP_LANGUAGE_NOTE in seen[-1]
-      and seen[-1].index(transcript_fix.KEEP_LANGUAGE_NOTE) < seen[-1].index("<cau_may_chep>")
-      and "<cau_may_chep>" not in seen[-1][:seen[-1].index(transcript_fix.KEEP_LANGUAGE_NOTE)])
+      and seen[-1].index(transcript_fix.KEEP_LANGUAGE_NOTE) < seen[-1].index("<transcript>")
+      and "<transcript>" not in seen[-1][:seen[-1].index(transcript_fix.KEEP_LANGUAGE_NOTE)])
 seen.clear()
 run({}, HEARD)
 check("prompt: a Vietnamese sentence gets no such mark", transcript_fix.KEEP_LANGUAGE_NOTE not in seen[-1])
 check("prompt: the rules name the language, whatever language they are written in",
-      "bằng đúng ngôn ngữ đó" in transcript_fix.REWRITE_RULES and "KHÔNG dịch" in transcript_fix.REWRITE_SYSTEM
-      and "thường là tiếng Việt" not in transcript_fix.REWRITE_SYSTEM)
+      "in the language it was written down in" in transcript_fix.REWRITE_RULES
+      and "do NOT translate" in transcript_fix.REWRITE_SYSTEM)
 kl = transcript_fix.keeps_language
 check("keeps_language: English fixed in English", kl(EN_HEARD, EN_MEANT))
 check("keeps_language: English turned into Vietnamese is a translation", not kl(EN_HEARD, VI_TRANSLATED))
@@ -240,6 +240,13 @@ check("keeps_language: Vietnamese with few marked words is still Vietnamese",
       and not transcript_fix.not_vietnamese("cho tôi xem doanh thu hôm nay"))
 check("keeps_language: Vietnamese sounds turned back into English stay allowed",
       kl("mở lót code giúp anh", "Open Claude Code for me."))
+for vi, en in (("anh muốn em kiểm tra doanh thu hôm nay rồi báo cáo lại cho anh", "Check today's revenue and report back to me."),
+               ("mở trang cài đặt rồi tắt thông báo giúp anh nhé", "Open the settings and turn off notifications for me."),
+               ("check inventory rồi update cái dashboard giúp anh nhé", "Check inventory and update the dashboard for me.")):
+    check("keeps_language: a Vietnamese sentence turned into English is a translation: " + vi, not kl(vi, en))
+for heard, en in (("plít chéc đờ bớt dít ọp mai cam pên", "Please check the budget of my campaign."),
+                  ("quát ít đờ quơ phờ lâu ót đít cam bên", "What is the workflow of this campaign?")):
+    check("keeps_language: English written in Vietnamese sounds may come back in English: " + heard, kl(heard, en))
 check("keeps_language: an English sentence may gain a Vietnamese name",
       kl("send this report to quy and mister nguyen please", "Send this report to Quý and Mr. Nguyễn, please."))
 check("keeps_language: letters written as base plus combining marks count the same",
