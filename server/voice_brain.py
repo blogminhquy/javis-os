@@ -31,6 +31,7 @@ import localefmt
 import nghe_sua
 import openai_responses
 import phien_am
+import plain_prompt
 
 MARKER = "JAVIS_ASK_MAIN:"
 # Đường TẮT cho việc chỉ đụng tới giao diện: bộ não giọng tự phát, server gọi thẳng dashboard,
@@ -828,7 +829,8 @@ class ClaudeVoiceBrain(VoiceBrain):
             # Javis's own secrets reach `claude` empty: the SDK copies the server's environment itself (child_env).
             import child_env
             kw["env"] = {**(kw.get("env") or {}), **child_env.blanked()}
-        return ClaudeAgentOptions(**kw)
+        # Spoken words never name a file to open or a command to run.
+        return plain_prompt.set_verbatim(ClaudeAgentOptions(**kw))
 
     async def _ensure(self):
         if self.client is not None:
@@ -863,7 +865,7 @@ class ClaudeVoiceBrain(VoiceBrain):
             got_delta = False
             deadline = time.time() + TURN_TIMEOUT_S
             try:
-                await self.client.query(content)
+                await self.client.query(await plain_prompt.readable(content))
                 agen = self.client.receive_response().__aiter__()
                 while True:
                     left = deadline - time.time()

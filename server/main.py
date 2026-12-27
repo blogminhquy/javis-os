@@ -132,6 +132,7 @@ import agent_model_pick   # 27/11/2026: a new assistant gets a model that fits, 
 import plan_limits     # the plan's 5-hour and weekly meters (side work pauses near the limit)
 import plan_accounts   # 0.353.0: several accounts on one subscription plan card (Codex, Grok, Claude Code)
 import ai_accounts     # 2026-12-22: who holds each AI account, and who may run a turn on it
+import plain_prompt   # what Claude Code may only read, never act on (2026-12-27)
 import plan_ban   # 2026-12-09: a plan account its provider locked pauses the card instead of rotating on
 import adv_keys   # gateway lists: Advanced API key (OpenAI route) and Claude Compatible (Anthropic route)
 import muse       # Muse (Meta, muse.ai) through Muse Gateway, tools through text (owner 26/11/2026)
@@ -28164,6 +28165,8 @@ async def _chat_socket(ws):
             # Code nằm theo thư mục đó, đúng ý: mỗi repo một mạch riêng.
             cli = claude_engine(system_prompt=SYSTEM_PROMPT, cwd=_cwd_luot_chat(_row0, brain), tag=turn_tag)
             cli.session_id = _row0.get("cli_session_id") or None    # --resume đúng mạch phiên này
+            from turn_origin import REPORT_TURN as _report_turn
+            cli.outside_text = _report_turn.get()    # a finished job's report is text only (plain_prompt.py)
             final_text = ""
             ws.can_hold = _hops_left > 0      # 0.354.0: hold a quota error back while another route may take over
             used_fast_path = False
@@ -29368,6 +29371,7 @@ async def _chat_socket(ws):
                     _cli_raw = [{"role": _m["role"], "content": _m["content"]}
                                 for _m in (await asyncio.to_thread(store.get_messages, conv_sid))[:-1]
                                 if _m["role"] in ("user", "assistant") and _m.get("content")]
+                    plain_prompt.mark_history(cli, _cli_raw, _row0.get("compact_summary"))
                     _cli_prompt = compaction.bootstrap_prompt(
                         _cli_raw, _cli_prompt,
                         summary=_row0.get("compact_summary") or "")
@@ -29482,6 +29486,7 @@ async def _chat_socket(ws):
                     _cli_raw2 = [{"role": _m["role"], "content": _m["content"]}
                                  for _m in (await asyncio.to_thread(store.get_messages, conv_sid))[:-1]
                                  if _m["role"] in ("user", "assistant") and _m.get("content")]
+                    plain_prompt.mark_history(cli, _cli_raw2, _row0.get("compact_summary"))
                     await _consume_claude(compaction.bootstrap_prompt(
                         _cli_raw2, _cli_prompt, summary=_row0.get("compact_summary") or ""))
                 if not (final_text or _streamed) and _cli_sid and not _cli_err and not _limit_state.get("notice"):
@@ -30366,14 +30371,15 @@ async def _chat_socket(ws):
             turn_tag = f"chat:{conv_sid[:12]}:{uuid.uuid4().hex[:8]}"
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
             # The owner typed these, even when they arrived during a turn Javis started itself: learning counts them.
-            from turn_origin import SELF_STARTED_TURN as _self_started
-            _owner_turn = _self_started.set(False)
+            from turn_origin import REPORT_TURN as _report, SELF_STARTED_TURN as _self_started
+            _owner_turn, _no_report = _self_started.set(False), _report.set(False)
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
                     user_text="\n\n".join(texts)))
             finally:
                 _self_started.reset(_owner_turn)
+                _report.reset(_no_report)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -30405,13 +30411,14 @@ async def _chat_socket(ws):
             _DO_SAU_NOI_TIEP[conv_sid] = int(do_sau or 0)
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
             # Javis opened this turn, not the owner: self-learning queues it but starts no batch from it.
-            from turn_origin import SELF_STARTED_TURN as _self_started
-            _self_turn = _self_started.set(True)
+            from turn_origin import REPORT_TURN as _report, SELF_STARTED_TURN as _self_started
+            _self_turn, _report_turn = _self_started.set(True), _report.set(True)
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, text, brain, turn_tag, runtime_trace, False))
             finally:
                 _self_started.reset(_self_turn)
+                _report.reset(_report_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -30439,14 +30446,18 @@ async def _chat_socket(ws):
                             "attempt": int(attempt or 0)})
             # Cùng id tin gốc: chạy lại không tạo mục tiêu thứ hai (khoá chống trùng theo tin).
             # A rerun at the plan's reset or after a restart is not the owner writing: no learning batch from it.
-            from turn_origin import SELF_STARTED_TURN as _self_started
+            from github_work import FIX_MARKER
+            from turn_done_notice import is_followup
+            from turn_origin import REPORT_TURN as _report, SELF_STARTED_TURN as _self_started
             _self_turn = _self_started.set(True)
+            _report_turn = _report.set(is_followup(user_message) or str(user_message or "").lstrip().startswith(FIX_MARKER))
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, user_message, brain, turn_tag, runtime_trace, False,
                     resume_attempt=int(attempt or 0), user_mid=user_mid, user_text=user_text))
             finally:
                 _self_started.reset(_self_turn)
+                _report.reset(_report_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -36559,6 +36570,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             sess["cli"] = claude_engine(system_prompt=sysprompt, cwd=_goc, tag=f"telegram:{chat_id}")
         cli = sess["cli"]
         cli.system_prompt = sysprompt
+        cli.outside_text = bool(bot)   # a customer's words: no file mention, no slash command (plain_prompt.py)
         # Cùng luật với nhánh CLI của web: tên model nhà khác không đưa cho `claude`.
         cli.model = ((api_model if prov == "anthropic-cli" else "")
                      or mcfg.get("claude_model") or None)
@@ -36583,6 +36595,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
             _raw_cu, _tom_cu = _past()
+            plain_prompt.mark_history(cli, _raw_cu, _tom_cu)
             _cli_prompt = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_cli_prompt), summary=_tom_cu)
         _CONTEXT_RUNTIME.observe_payload(
             runtime_trace,
@@ -36647,6 +36660,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 "↻ The old Claude session cannot go on (lost or full) - restoring the context from saved history…"))
             cli.session_id = None
             _raw_cu2, _tom_cu2 = _past()
+            plain_prompt.mark_history(cli, _raw_cu2, _tom_cu2)
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _on_new_thread(_cli_prompt), summary=_tom_cu2))
         # Claude Code's `final` holds its last message only; the streamed fallback holds every text of the turn.
         out = _turn.answer(out or None) if _bot_full else (out or _streamed)
