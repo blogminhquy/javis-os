@@ -5178,6 +5178,12 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .msg-viec.viec-gon .bubble { background: none; border: 0; box-shadow: none; padding: 0; }
 .msg-viec.viec-gon .viec-strip { margin: 0; }
 .msg-viec.viec-gon .viec-than, .msg-viec.viec-gon .bubble > :not(.viec-head), .msg-viec.viec-gon .viec-strip .viec-mo { display: none; }
+/* The error output of a failed scheduled script, behind its label (#2784). */
+.viec-details > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--text2); cursor: pointer; }
+.viec-details > summary:hover { color: var(--text); }
+.viec-details > summary::after { content: "\203A"; margin-left: 8px; transition: transform .15s; }
+.viec-details[open] > summary::after { transform: rotate(90deg); }
+.viec-details .code-block { max-height: 50vh; overflow: auto; }
 /* Dòng "Đang làm nền: ..." dưới câu xác nhận của giọng nói. */
 .msg-javis .viec-giao {
   display: flex; align-items: center; gap: 8px; margin: 6px 0 0 4px; max-width: 100ch;

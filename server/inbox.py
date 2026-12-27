@@ -379,6 +379,25 @@ def read_by_dedup(key: str) -> int:
         return n
 
 
+def restate(key: str, *, title: str = "", summary: str = "", closed: bool = False) -> bool:
+    """Bring the card filed under `key` up to date instead of adding another one for the same thing (issue #2784: a
+    scheduled job that keeps failing). `closed`: it is over, so the card is read and no longer urgent. False when the
+    card is gone; it is not made again, whoever removed it was done with it."""
+    with _LOCK:
+        d = _load()
+        it = next((x for x in d.get("items") or [] if key and x.get("dedup") == str(key)[:200]), None)
+        if it is None:
+            return False
+        it["ts"] = time.time()
+        if title:
+            it["title"] = plain_links(title).strip()[:MAX_TITLE]
+        if summary:
+            it["summary"] = " ".join(summary.split())[:MAX_SUMMARY]
+        if closed:
+            it.update(read=True, level="info")
+        return _save(d)
+
+
 def lay(item_id: str, user=None) -> dict:
     """One item by id, {} when it is gone (or is another account's, when `user` is given)."""
     with _LOCK:

@@ -81,6 +81,8 @@ import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import job_recipes   # a recurring job replays its own read chain before the model starts
 import job_scorecard
 import notice_text      # a short headline for the bell (owner, 2026-11-19)
+import run_failures     # one failure of a script told once, its reason first (#2784)
+import inbox
 
 # Múi giờ để tính giờ nhắc hẹn. Đọc từ cấu hình, KHÔNG còn ghim Việt Nam.
 #
@@ -865,7 +867,7 @@ class RemindersFeature:
             return {"ok": False, "error": localefmt.chu("không thấy nhắc hẹn đang chờ", "no live reminder with that id")}
         if rid in self._dang_chay:
             return {"ok": False, "error": localefmt.chu("nhắc này đang chạy", "this reminder is already running")}
-        rem = dict(cur, due_at=_now())
+        rem = dict(cur, due_at=_now(), by_hand=True)
         rem.pop("retry_of", None)
         rem.pop("retry_count", None)
         if rem.get("mode") in ("task", "script"):
@@ -1037,7 +1039,8 @@ class RemindersFeature:
         meta = {}
         # What the bell shows for this firing (owner, 2026-11-19): set per outcome below, see `_bell_notice`.
         notice = {}
-        name = notice_text.short_name(rem.get("label") or text)
+        cause = tail = details = version = ""      # why a script failed, what it printed, which script (run_failures.py)
+        name = notice_text.short_name(rem.get("label") or (rem.get("script") if mode == "script" else text))
         if mode == "task":
             previous = ""
             if rem.get("remember_last") and rem.get("result") and float(rem.get("fired_at") or 0) > 0:
@@ -1171,9 +1174,16 @@ class RemindersFeature:
             run_failed = code != 0
             if code != 0:
                 tail = (serr or (out or "").strip()[-SCRIPT_ERR_CAP:]).strip()
-                notice = _bell_notice("failed", notice_text.short_name(rem.get("label") or rem.get("script")), tail, {})
-                msg = localefmt.chu(f"⚠ Job script '{rem.get('script')}' lỗi (exit {code})",
-                                    f"⚠ Script job '{rem.get('script')}' failed (exit {code})") + (":\n" + tail if tail else "")
+                import brain_wall
+                msg, cause, details = run_failures.script_message(
+                    str(rem.get("script") or ""), tail, code,
+                    brain_wall.script_hint("Permission denied", self.deps.brain_root(brain)))   # `_run_script` may open with it
+                err = cause
+                try:
+                    version = str(self._resolve_script(brain, rem.get("script", "")).stat().st_mtime_ns)
+                except (OSError, ValueError):
+                    pass
+                notice = _bell_notice("failed", name, cause, {})
             else:
                 clean = (out or "").strip()
                 if clean == "" or "[SILENT]" in out:
@@ -1181,7 +1191,7 @@ class RemindersFeature:
                 else:
                     msg = clean[:SCRIPT_OUT_CAP]
                     msg, meta = notice_text.split_block(msg)
-                    notice = _bell_notice("done", notice_text.short_name(rem.get("label") or rem.get("script")), msg, meta)
+                    notice = _bell_notice("done", name, msg, meta)
         else:   # notify
             msg = localefmt.chu("⏰ Nhắc bạn: ", "⏰ Reminder: ") + text
             notice = {"title": notice_text.clean_line(msg)[:notice_text.TITLE_MAX], "group": "reminder"}
@@ -1190,6 +1200,17 @@ class RemindersFeature:
         voice_rel = ""
         if stopped:
             deliver = False
+        # The key of this firing, so a send repeated after a crash is filed once. A network retry is a new message about
+        # the same firing: its own key, or the inbox would drop the answer as a duplicate of the error posted before it.
+        dedup = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
+        failing = rem.get("failing")
+        if cause and deliver:
+            failing, deliver, again = await asyncio.to_thread(
+                run_failures.failed, failing, cause, tail, dedup, VN_TZ(), version, bool(rem.get("by_hand")))
+            msg = "\n\n".join(part for part in (msg, again, details) if part)
+        elif failing and not run_failed and not stopped:
+            await asyncio.to_thread(run_failures.worked, failing, name, VN_TZ())
+            failing = None
         if deliver and rem.get("speak") and msg and not msg.startswith("⚠") and self.deps.make_voice and not account:
             # 0.202.0: "read it to me": the same text as a voice note, linked under the message (a player on the web)
             # and sent as an audio file where the channel needs the file itself (Telegram).
@@ -1224,9 +1245,7 @@ class RemindersFeature:
                     # 0.186.0: the reminder's own brain (an empty chat_id lands in its Javis Core) and one key per
                     # firing, so a send repeated after a crash is filed once.
                     kw["brain"] = brain
-                    # A network retry is a new message about the same firing: its own key, or the
-                    # inbox would drop the answer as a duplicate of the error posted before it.
-                    kw["dedup"] = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
+                    kw["dedup"] = dedup
                 if notice and _nhan_kw(self.deps.send_telegram, "notice"):
                     kw["notice"] = notice
                 if account and _nhan_kw(self.deps.send_telegram, "user_id"):
@@ -1246,6 +1265,8 @@ class RemindersFeature:
                     rem.get("chat_id", ""), channel_context.strip_control_blocks(msg), **kw)
             except Exception as e:
                 ok, send_err = False, f"{type(e).__name__}: {e}"
+            if cause and not ok and not await asyncio.to_thread(inbox.restate, dedup):
+                failing = {**failing, "told": 0}        # not even the bell has it: the next run says it again
             if voice_rel and self.deps.send_file:
                 try:
                     await self.deps.send_file(rem.get("chat_id", ""),
@@ -1262,6 +1283,10 @@ class RemindersFeature:
         async with self._io:
             data = self._load(brain)
             cur = next((r for r in data.get("reminders", []) if r.get("id") == rem.get("id")), None)
+            if cur is not None:         # a paused one too, "run now" fires it
+                cur.pop("failing", None)
+                if failing:
+                    cur["failing"] = failing
             if cur is not None and cur.get("status") != "pending":
                 # Người dùng đã HUỶ/tạm dừng nhắc này trong lúc nó đang chạy (mode task chạy
                 # tới cả giờ): chỉ ghi kết quả, KHÔNG dựng lại lịch cron/repeat - bản trước ghi
