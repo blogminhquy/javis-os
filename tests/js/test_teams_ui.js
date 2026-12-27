@@ -510,13 +510,21 @@ check("T5 tin trợ lý: bảng cảm xúc kèm Ghim; tin đã ghim thì không 
         { members: members, picker: 22 })), h);
 // 0.194.1 (owner, 17/10/2026): the action row sits UNDER the bubble, in the same column, like the main chat's .msg-acts.
 check("0.194.1 nút thao tác nằm ngay dưới bong bóng, cùng một cột, có giờ gửi", (function (x) {
-  return /<div class="tm-col"><div class="tm-bubble">[\s\S]*<\/div><div class="tm-hacts"><span class="tm-time"[^>]*>\d\d:\d\d<\/span>/.test(x)
+  return /<div class="tm-col"><div class="tm-bubble">[\s\S]*<\/div><div class="tm-hacts"><span class="tm-time"[^>]*>\d\d:\d\d · \d\d\/10\/2026<\/span>/.test(x)
     && !/tm-foot[^>]*>[^<]*<button type="button" class="tm-hact"/.test(x) && x.includes('data-reply="7"') && x.includes('data-copy="7"');
 })(TM.messageHtml(Object.assign({}, am, { ts: 1792200000 }), { members: members })));
 check("0.194.1 tin của chủ cũng có hàng thao tác dưới bong bóng, dồn về bên phải", (function (x) {
   return x.includes('<div class="tm-col"><div class="tm-bubble">') && x.indexOf("tm-bubble") < x.indexOf("tm-hacts");
 })(TM.messageHtml({ id: 8, author_kind: "owner", content: "x", meta: {}, ts: 1792200000 }, { members: members }))
   && /\.tm-msg-owner \.tm-col \{ align-items: flex-end;/.test(css) && /\.tm-msg-agent \.tm-col \{ align-items: flex-start;/.test(css));
+check("a Team message from today shows only the hour, for the owner, an assistant and a signed-in person", ["owner", "agent", "member"].every(function (k) {
+  return /<span class="tm-time"[^>]*>\d\d:\d\d<\/span>/.test(TM.messageHtml(
+    Object.assign({}, am, { author_kind: k, ts: Date.now() / 1000 }), { members: members }));
+}));
+// A touch screen hides the row under the bubble, so the long-press card (msg-press.js) says when the message was sent.
+check("phone: the long-press card gets the time and date of the held message", /^\d\d:\d\d · \d\d\/10\/2026$/.test(TM.whenText({ ts: 1792200000 }))
+  && /^\d\d:\d\d$/.test(TM.whenText({ ts: Date.now() / 1000 })) && TM.whenText({ ts: 0 }) === "" && TM.whenText(null) === ""
+  && /when: function \(m\) \{ return whenText\(msgById\(Number\(m\.getAttribute\("data-mid"\)\)\)\); \},/.test(teamsJs));
 check("0.194.1 tin không có mốc giờ thì không bịa giờ", !TM.messageHtml(Object.assign({}, am, { ts: 0 }), { members: members }).includes("tm-time"));
 check("T5 nhấn giữ mở bảng cho mọi tin (cả tin của chủ)", /S\.unpress = MP\.bind\(el, \{\s*selector: "\.tm-msg",/.test(teamsJs)
       && /S\.unswipe = SW\.bind\(el, \{\s*selector: "\.tm-msg",/.test(teamsJs));

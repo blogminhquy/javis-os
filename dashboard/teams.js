@@ -139,12 +139,21 @@
     try { return require("./chat-acts.js"); } catch (e) { return null; }
   }
 
+  // Team messages carry epoch seconds; the main chat's formatters take what `new Date` takes. 0 when there is no time.
+  function sentMs(m) {
+    var ts = Number(m && m.ts);
+    return ts > 0 ? (ts < 1e12 ? ts * 1000 : ts) : 0;
+  }
+
   function timeHtml(m) {
     var A = actsApi();
-    // Team messages carry epoch seconds; the main chat's formatter takes what `new Date` takes.
-    var ms = Number(m.ts) > 0 ? (Number(m.ts) < 1e12 ? Number(m.ts) * 1000 : Number(m.ts)) : 0;
-    var t = A && ms ? A.fmtTime(ms) : "";
-    return t ? '<span class="tm-time" title="' + esc(A.fmtTimeFull(ms)) + '">' + esc(t) + "</span>" : "";
+    return A ? A.timeHtml(sentMs(m), "tm-time") : "";
+  }
+
+  // The same words for the long-press card: on a touch screen the row under the bubble is hidden.
+  function whenText(m) {
+    var A = actsApi();
+    return A ? A.fmtWhen(sentMs(m)) : "";
   }
 
   function hoverActsHtml(m) {
@@ -6643,6 +6652,7 @@
           var x = msgById(mid);
           sendReaction(mid, nextReaction(x && x.reaction && x.reaction.value, value));
         },
+        when: function (m) { return whenText(msgById(Number(m.getAttribute("data-mid")))); },
         actions: function (m) {
           var mid = m.getAttribute("data-mid");
           var x = msgById(Number(mid));
@@ -6689,7 +6699,7 @@
     qualityPolicyHtml: qualityPolicyHtml, qualityPolicyPayload: qualityPolicyPayload, qualityTemplatePayload: qualityTemplatePayload,
     qualityUsageHtml: qualityUsageHtml,
     taskQualityHtml: taskQualityHtml,
-    jobsChip: jobsChip, jobsChipHtml: jobsChipHtml, timeShort: timeShort,
+    jobsChip: jobsChip, jobsChipHtml: jobsChipHtml, timeShort: timeShort, whenText: whenText,
     mentionMatches: mentionMatches, mentionsFromText: mentionsFromText, mentionScan: mentionScan, removeMention: removeMention,
     callsHtml: callsHtml, foldName: foldName, emailBefore: emailBefore, composerHint: composerHint, newClientId: newClientId,
     membersHtml: membersHtml, memberModelText: memberModelText, atPending: atPending, atJumpHtml: atJumpHtml, settingsFormHtml: settingsFormHtml, dangerZoneHtml: dangerZoneHtml, capsFormHtml: capsFormHtml, capsPayload: capsPayload, saveCapsFlow: saveCapsFlow, teamTabHtml: teamTabHtml, limitsHtml: limitsHtml,
