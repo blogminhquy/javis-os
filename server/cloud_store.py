@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS cloud_setup (
 );
 CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS cloud_links (id TEXT PRIMARY KEY, trigger TEXT, token TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS cloud_tasks (id TEXT PRIMARY KEY, trigger TEXT NOT NULL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
  sid TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,

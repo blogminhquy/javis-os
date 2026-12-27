@@ -1,6 +1,6 @@
-"""Chats connected by the first Cloud setup (0.782.0 to 0.786.x). New chats no longer create these rows: Codex runs
-without a check beforehand and Claude Code opens on claude.ai/code (cloud_policy.mode). A chat that already claimed its
-row keeps the provider session stored in it, so it can go on."""
+"""Chats connected by the first Cloud setup (0.782.0 to 0.786.x). New chats no longer create these rows: Codex and
+Claude Code run without a check beforehand (cloud_policy.mode). A chat that already claimed its row keeps the provider
+session stored in it, so it can go on."""
 import json
 import re
 
