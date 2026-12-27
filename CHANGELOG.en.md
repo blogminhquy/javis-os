@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.802.0] - 2026-12-27
+### Added
+- **Staff get a Models page of their own**, with the same cards as the owner's. Each person orders the vendors and picks the model, the thinking level and the account, within what the owner allows.
+- It shows only while a pack that manages staff is on (Javis Business, for example). An install with one person sees no change.
+### Improved
+- The "AI accounts" card of a staff member's Account page moved to the Models page, so everything about AI is in one place.
+
 ## [0.801.0] - 2026-12-27
 ### Added
 - **A shorter Models page: all your AI providers fit on one screen.** A card shows only its name, one state line and its badges. Tap it to open its settings: background work, model, accounts, sign-in, version, disconnect.
