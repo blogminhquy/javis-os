@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.797.3] - 2026-12-27
+### Fixed
+- **An edited assistant is followed at once:** a customer already chatting with a **Full access** bot (on Claude Code or Antigravity) kept getting answers by the old rules until Javis restarted. Now the next message follows the new rules, and the bot still remembers the conversation. Your own chats with an assistant do the same.
+- **Notify several assistants at once:** "Tell Mai and Lan: we meet at 9" now reaches both. Before, the second one was always refused.
+- Just "Mai" is enough for an assistant named "Mai - Accountant". The message can be a question: "Tell Mai: is this order done?"
+
 ## [0.797.2] - 2026-12-27
 ### Fixed
 - Project chats accept the first message when you select a GitHub repository outside the project's default list.
