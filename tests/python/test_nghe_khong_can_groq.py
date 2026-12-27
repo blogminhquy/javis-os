@@ -214,6 +214,18 @@ r = run(local_stt.transcribe(b"audio-bytes", "voice.m4a", "vi"))
 check("CANARY: the real worker process transcribes through the library", r.get("ok")
       and r.get("text") == "alo shop cho em hỏi giá vi" and "offline" in r.get("model", ""), r)
 check("the temporary audio file is deleted", not list(local_stt.TMP_DIR.glob("*")))
+# PyAV 15 and later refuse the `metadata_errors` argument faster-whisper passes: the worker leaves it out (PR #2583).
+av = local_stt.LIB_DIR / "av"
+av.mkdir()
+(fw / "__init__.py").write_text(
+    "import av\nclass _S:\n    text = 'alo'\nclass _I:\n    language = 'vi'\n"
+    "class WhisperModel:\n    def __init__(self, *a, **k): pass\n"
+    "    def transcribe(self, path, **kw):\n"
+    "        av.open(path, mode='r', metadata_errors='ignore')\n        return iter([_S()]), _I()\n", encoding="utf-8")
+for version, args in (("19.1.0", "file, mode=None"), ("13.1.0", "file, mode=None, metadata_errors='strict'")):
+    (av / "__init__.py").write_text(f"__version__ = '{version}'\ndef open({args}):\n    return file\n", encoding="utf-8")
+    r = run(local_stt.transcribe(b"audio-bytes", "voice.ogg", "vi"))
+    check(f"PyAV {version}: the worker still hears", r.get("ok") and r.get("text") == "alo", r)
 (fw / "__init__.py").write_text("class WhisperModel:\n    def __init__(self, *a, **k): raise RuntimeError('bad model')\n",
                                 encoding="utf-8")
 r = run(local_stt.transcribe(b"audio-bytes", "voice.m4a", "vi"))

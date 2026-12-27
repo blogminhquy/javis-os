@@ -703,6 +703,8 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
                 self._dropped = e
                 raise
             self._dropped = None
+            if r.status_code != 200 and r.status_code not in _RETRY_5XX:
+                self._used -= 1        # refused for what it said: the corrected body that follows has all its tries
             if r.status_code not in _RETRY_5XX or attempt >= tries or self._used >= _TRANSPORT_TRIES:
                 return r
             txt = (await r.aread()).decode("utf-8", "replace")

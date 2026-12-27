@@ -414,6 +414,11 @@ reset()
 PLAN += [lambda h, p, b: sse(h, stream_of(resp_call()))] + [busy, busy, drop] * 4
 ev = turn(LOOP)
 check("503, 503, dropped, over and over: 3 requests for that round, not 9", len(SEEN) == 4 and by_type(ev, "error"), len(SEEN))
+reset()
+PLAN += [lambda h, p, b: sse(h, stream_of(resp_call())), lambda h, p, b: js(h, 400, NO_OFF), busy, busy,
+         lambda h, p, b: sse(h, stream_of(resp_text("Xong."), ["Xong."]))]
+ev = turn(LOOP)
+check("a body refused and corrected does not use up a try of the round", len(SEEN) == 5 and not by_type(ev, "error"), [len(SEEN), ev])
 for code in ("invalid_image", "image_too_large", "unsupported_image_media_type"):
     reset()
     PLAN += [failing(code, "The image could not be read.")] * 4

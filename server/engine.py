@@ -33,6 +33,7 @@ import vision_input
 import steer_inbox   # 0.206.0: messages the owner sends while a turn runs
 import tool_result_reuse   # 2026-11-17: repeated results become references, JSON compact
 import section_select   # 2026-11-18: the turn's request, for choosing the parts of a long skill
+import tool_schema      # Gemini refuses an array that does not name its items
 
 
 TEAM_REQUEST_OBSERVER = contextvars.ContextVar("team_request_observer", default=None)
@@ -2174,10 +2175,11 @@ def _result_text_for_model(result, fn, args, reuse) -> str:
     return reuse.text_for(fn, args, text) if reuse is not None else text
 
 
-def _mcp_to_openai_tools(mcp_tools):
+def _mcp_to_openai_tools(mcp_tools, gemini=False):
+    fit = tool_schema.for_gemini if gemini else (lambda s: s)
     return [{"type": "function", "function": {
         "name": t["fn"], "description": (t.get("description") or t["fn"])[:1024],
-        "parameters": t.get("schema") or {"type": "object", "properties": {}},
+        "parameters": fit(t.get("schema") or {"type": "object", "properties": {}}),
     }} for t in mcp_tools]
 
 
@@ -2632,7 +2634,7 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
     reasoning_effort are not supported ... in /v1/chat/completions", or the Responses endpoint missing) it says
     which endpoint and fields to retry the round with."""
     import mcp_client
-    tools = _mcp_to_openai_tools(mcp_tools)
+    tools = _mcp_to_openai_tools(mcp_tools, gemini=tool_schema.is_gemini(label, model))
     msgs = _or_mark_system(messages) if cache_system else list(messages)
     usage_in = usage_out = 0
     thinking_on = thinking_fallback is not None
