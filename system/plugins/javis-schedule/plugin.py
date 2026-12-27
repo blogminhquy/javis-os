@@ -914,7 +914,7 @@ async def _agent_notice(vault_root, op, args, recipient):
         display = dict(agents).get(slug, "")
         if _resolve_agent(vault_root, display, agents)[0] != slug:
             display = ""
-        address = await agent_notices.address(vault_root, slug, display, update=op == "update")
+        address = await agent_notices.address(vault_root, slug, display, update=op == "update", names=agents)
         if op == "notify":
             await agent_notices.send(vault_root, address, message)
             return f"Đã gửi thông báo vào chat riêng của '{slug}'."

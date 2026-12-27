@@ -66,6 +66,7 @@ import limit_learner
 import localefmt
 import send_receipt
 import signin_loss
+import thread_rules
 import vision_input
 
 # Kênh -> lớp vận chuyển: tra SỔ ĐĂNG KÝ KÊNH (server/channels). Trước 0.61.0 là một bảng chép
@@ -635,6 +636,25 @@ def _is_full(bot: dict) -> bool:
     return str((bot or {}).get("muc_quyen") or "").strip().lower() == "full"
 
 
+def _agent_file(bot: dict) -> tuple:
+    """`(frontmatter, body)` of the bot's Agent file, empty when it is gone or cannot be read."""
+    a = (bot or {}).get("agent") or {}
+    try:
+        reader = _deps.get("read_agent")
+        if reader:
+            return reader(a.get("brain") or "brain", a.get("slug") or "")
+    except Exception as e:
+        print(f"[chatbot prompt] đọc agent lỗi: {e}", file=sys.stderr)
+    return {}, ""
+
+
+def owner_rules(bot: dict) -> str:
+    """The part of `build_bot_prompt` the owner writes: the Agent file and the taught rules. "" when the file cannot be
+    read. An open engine thread follows it (thread_rules.py), whatever else differs between two turns of the bot."""
+    role = thread_rules.role_of(*_agent_file(bot))
+    return role and role + customer_rules_block(bot)
+
+
 def build_bot_prompt(bot: dict) -> str:
     """System prompt của bot = ĐÚNG file Agent, cộng các đoạn cố định của kênh và mức quyền.
 
@@ -649,14 +669,7 @@ def build_bot_prompt(bot: dict) -> str:
     theo ngay. Agent biến mất thì bot vẫn phải trả lời được chứ không sập - và trang Chatbot
     có việc báo cho chủ biết.
     """
-    a = (bot or {}).get("agent") or {}
-    meta, than = {}, ""
-    try:
-        reader = _deps.get("read_agent")
-        if reader:
-            meta, than = reader(a.get("brain") or "brain", a.get("slug") or "")
-    except Exception as e:
-        print(f"[chatbot prompt] đọc agent lỗi: {e}", file=sys.stderr)
+    meta, than = _agent_file(bot)
 
     ten = str(meta.get("name") or bot.get("name") or "Trợ lý")
     vai = str(meta.get("role") or "")
@@ -1418,7 +1431,7 @@ def _as_history(entries: list) -> list:
     return out
 
 
-def private_history(cfg: dict, meta: dict, limit: int, question: str = "") -> list:
+def private_history(cfg: dict, meta: dict, limit: int, question: str = "", noted_after=None) -> list:
     """Up to `limit` earlier messages of this PRIVATE chat as engine history (`role`/`content`), oldest first, or [].
 
     The inbox keeps the whole private chat: the customer, the bot, the owner answering by hand in the inbox, a staff
@@ -1427,7 +1440,8 @@ def private_history(cfg: dict, meta: dict, limit: int, question: str = "") -> li
 
     Groups return []: `ngu_canh_nhom` already hands them the messages before the question on every turn. The message
     being answered is left out (see `_without_current`), and the list starts with a `user` message (see
-    `_as_history`). Never raises."""
+    `_as_history`). `noted_after`: the mark after which `full_turn_catch_up` already shows the others' messages in front
+    of the question, so they are left out here. Never raises."""
     m = meta or {}
     try:
         n = int(limit or 0)
@@ -1435,7 +1449,10 @@ def private_history(cfg: dict, meta: dict, limit: int, question: str = "") -> li
             return []
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         msgs = conversations.tin_gan_day(kenh, aid, str(m["chat_id"]), n + 1)
-        return _as_history(_history_entries(_without_current(msgs, m, question)[-n:]))
+        msgs = _without_current(msgs, m, question)[-n:]
+        if noted_after is not None:
+            msgs = [x for x in msgs if int(x.get("id") or 0) <= int(noted_after) or _own_turn(x)]
+        return _as_history(_history_entries(msgs))
     except Exception as e:      # noqa: BLE001 - no history is better than no answer
         print(f"[chatbot private history] {type(e).__name__}: {e}", file=sys.stderr)
         return []
@@ -1535,6 +1552,12 @@ def forget_private_history(sess: dict) -> None:
         sess.pop(HISTORY_MARK, None)
 
 
+def _own_turn(row: dict) -> bool:
+    """The bot's own reply. The separate agent discussion never reaches its engine thread, so an approved reply of that
+    one is not."""
+    return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
+
+
 def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: int, label: str = "") -> str:
     """The question for a bot at full access in a PRIVATE chat, with a note of what was said there since the bot last
     looked (issue #1839).
@@ -1557,21 +1580,17 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         rows, newest = conversations.history_window(kenh, aid, str(m["chat_id"]), n + 1)
         mark = sess.get(FULL_MARK)
 
-        # The separate agent discussion never reaches this engine thread. Include its approved replies in the note.
-        def own_turn(row):
-            return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
-
-        if mark is not None and not any(own_turn(x) and int(x.get("id") or 0) > int(mark) for x in rows):
+        if mark is not None and not any(_own_turn(x) and int(x.get("id") or 0) > int(mark) for x in rows):
             # Issue #2073: the previous turn sent nothing (it failed, or the bot chose silence), so its note may never
             # have reached the engine thread: show what it was shown again rather than lose a staff message.
             mark = sess.get(FULL_MARK_PREV, mark)
         sess[FULL_MARK_PREV], sess[FULL_MARK] = mark, int(newest or 0)
         if mark is None:
-            last_reply = max((i for i, x in enumerate(rows) if own_turn(x)), default=-1)
+            last_reply = max((i for i, x in enumerate(rows) if _own_turn(x)), default=-1)
             rows = rows[last_reply + 1:]
         else:
             rows = [x for x in rows if int(x.get("id") or 0) > int(mark)]
-        rows = [x for x in _without_current(rows, m, q) if not own_turn(x)]
+        rows = [x for x in _without_current(rows, m, q) if not _own_turn(x)]
         lines = []
         for e in _history_entries(rows):
             text = e["content"]

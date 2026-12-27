@@ -4,9 +4,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-import unicodedata
 
 import localefmt
+import notice_names
 import turn_context
 
 PREFIX = "web:agent-dm:"
@@ -18,18 +18,16 @@ def configure(register, deliver, same_brain):
     _register, _deliver, _same_brain = register, deliver, same_brain
 
 
-def _plain(text):
-    value = unicodedata.normalize("NFD", str(text or "").lower().replace("đ", "d"))
-    return " ".join("".join(c for c in value if not unicodedata.combining(c)).split())
-
-
 def request_text(text, update=False):
-    """Recognize a direct request in the owner's own words, before adding memory and tool context."""
-    q = _plain(text)
-    if not q or len(q) > 1200 or "?" in q:
+    """The owner's own words, before memory and tool context are added, when they read as a request to tell someone; ""
+    otherwise. Who is asked for is `notice_names.recipients`."""
+    text = str(text or "").strip()
+    q = notice_names.plain(text)
+    # A question asks about a message, unless it is the message: "Nhắn cho Mai: đơn này xong chưa?" (issue #2777).
+    if not q or len(q) > 1200 or "?" in re.split(r"[:\n\"“«]", text, maxsplit=1)[0]:
         return ""
     # Qualify the command, not the content ("tell Mai the order is not paid yet").
-    verb = re.search(r"\b(?:bao|nhan|gui|chuyen|notify|tell|send|forward|report)\b", q)
+    verb = re.search(notice_names.VERB, q)
     if not verb or re.search(r"\b(?:dung|khong|chua|neu|vi du|co the|tai sao|sao lai|why|should|never|do not|don't|if|example)\b",
                              q[:verb.start()]):
         return ""
@@ -38,28 +36,21 @@ def request_text(text, update=False):
         job = re.search(r"\b(?:lich|cron|nhac hen|viec lap|viec dinh ky|schedule|reminder|job)\b", q)
         if not job or not re.search(r"\b(?:cho|toi|den|sang|ve|to|notify|tell)\s+\S", q[job.end():]):
             return ""
-    return q
+    return text
 
 
-def _names_recipient(request, name):
-    name = _plain(name)
-    if not name:
-        return False
-    prefix = (r"\b(?:bao|gui|nhan|chuyen|notify|tell|send|forward|report)\b"
-              r"(?:.{0,120}?\b(?:cho|toi|den|sang|ve|to|with)\b)?"
-              r"\s+(?:(?:tro ly|cong su|agent|assistant|chat|the)\s+)*@?")
-    return bool(re.search(prefix + re.escape(name) + r"(?![\w-]|\.\w)", request))
-
-
-async def address(brain: str, slug: str, display_name="", update=False) -> str:
-    """Pin the recipient at creation. A new assistant with a recycled slug cannot receive old reports."""
+async def address(brain: str, slug: str, display_name="", update=False, names=()) -> str:
+    """Pin the recipient at creation. A new assistant with a recycled slug cannot receive old reports. `names`: (slug,
+    display name) of every assistant in the brain."""
     turn = turn_context.current() or {}
     if (not _register or turn.get("kenh") != "dashboard" or not turn.get("la_chu") or turn.get("bot_id")
             or not turn.get("session_id") or not turn.get("brain") or not _same_brain(brain, turn["brain"])):
         raise ValueError("Only the owner's dashboard chat in this brain can request an assistant notice.")
     request = request_text(turn.get("notice_request"), update)
-    if not any(_names_recipient(request, name) for name in (slug, display_name)):
-        raise ValueError("Ask the owner to name the recipient in a direct notification request.")
+    if slug not in notice_names.recipients(request, dict([(slug, display_name), *names]).items()):
+        raise ValueError("The owner's latest message does not directly ask to notify this assistant. Ask the owner to send one "
+                         f"line in this form: \"Nhắn cho {display_name or slug}: <the message>\" (in English \"Tell "
+                         f"{display_name or slug}: <the message>\"). Several names may be listed in it.")
     key = await asyncio.to_thread(_register, brain, slug)
     if not key:
         raise ValueError("Assistant unavailable.")

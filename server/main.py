@@ -172,6 +172,7 @@ import next_prompt  # suggests the owner's next message after a reply (ghost tex
 import auto_background  # picks the light and mid model an Automatic background model runs on
 import job_scorecard    # each background job finds the lightest model that gets it done
 import core_loop        # Javis Core's improvement loop: one loop, many knobs
+import thread_rules     # an open engine thread follows the assistant's role as it stands now (issue #2780)
 import tool_pins        # the tools a brain calls most are shown directly (one knob of that loop)
 import job_tune         # the owner's side of that loop, from chat (tool javis_tune)
 import self_upgrade     # improvement on the owner's request: backup, undo, own code, update (tool javis_improve)
@@ -18377,6 +18378,15 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
 
 
+def _agent_role(brain, slug) -> str:
+    """The part of an assistant's prompt an open thread has to follow when the owner changes it (thread_rules.py)."""
+    try:
+        return thread_rules.role_of(*_read_md(_agent_read_path(brain, slug)))
+    except Exception as e:  # noqa: BLE001 - an unreadable file only leaves the thread as it is
+        print(f"[agent role] {slug}: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+
+
 def _agent_identity_block(name) -> str:
     """Who the assistant is in a chat with the owner: a partner inside Javis, not a bare model.
 
@@ -27751,6 +27761,19 @@ async def _chat_socket(ws):
                         f"Trợ lý '{_persona[1]}' không còn trong brain này. Mở trang Cộng sự để chọn trợ lý khác.",
                         f"Assistant '{_persona[1]}' is no longer in this brain. Open the Partners page to pick another one.")}))
                 return ""
+            if _persona and _persona[0] == "agent":
+                # Issue #2780: the owner edited this assistant since the thread began. Every engine below reads its
+                # thread from `_row0`, finds none and opens a new one with the stored chat.
+                _role = await asyncio.to_thread(_agent_role, brain, _persona[1])
+                if (_role and await asyncio.to_thread(thread_rules.moved, thread_rules.CHATS, conv_sid, _role)
+                        and await asyncio.to_thread(store.clear_native_threads, conv_sid, "grok-cli")):
+                    await asyncio.to_thread(store.mark_thread_rotated, conv_sid)
+                    _row0 = await asyncio.to_thread(store.get_session, conv_sid) or _row0
+                    _first_out["rotated"] = True
+                    await ws.send_text(json.dumps({
+                        "type": "tool_call", "tool": "javis_nen_mach",
+                        "content": localefmt.chu("⚙ Trợ lý vừa được sửa, Javis mở mạch mới theo luật mới.",
+                                                 "⚙ The assistant was edited, Javis started a new thread with the new rules.")}))
             # 2026-11-15: the GitHub repos of the chat's project or assistant join the chat before any engine reads
             # its folder (`_cwd_luot_chat`, `_khoi_coding` below). A rerun on another route finds them already there.
             if not _route:
@@ -33973,6 +33996,7 @@ def _tg_nho_sid(sess, sid: str) -> None:
 
 def _tg_quen_sid(sess) -> None:
     """Bỏ liên kết bền (đổi brain, /reset). Không xoá bản ghi hội thoại, chỉ thôi nối vào nó."""
+    sess.pop("sids_before", None)
     key = str(sess.get("key") or "")
     if key and _TG_SID_MAP.pop(key, None) is not None:
         _tg_save_sid_map()
@@ -34237,6 +34261,8 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
             if nghi >= _TG_CONV_IDLE_S or so_tin >= _TG_CONV_MAX_MSGS:
                 ly_do = f"phiên cũ nghỉ {nghi / 3600:.1f} tiếng, dài {so_tin} tin"
                 carry_project = str(row.get("project_id") or "")
+                # The engine thread goes on across this cut. When it ends later, the next one is told these chunks too.
+                sess["sids_before"] = (sess.get("sids_before") or [])[-2:] + [sid]
                 sid = None      # nghỉ lâu / đã dài → sang khúc mới
     if sid:
         # 2026-11-08: an agent chat opened before it carried its agent (`telegram`, not `telegram@<slug>`) moves to
@@ -34298,7 +34324,7 @@ def _is_turn_question(stored, text) -> bool:
     return stored == text or bool(stored.strip()) and stored in text
 
 
-def _tg_lich_su_kho(store, conv_sid, text):
+def _tg_lich_su_kho(store, conv_sid, text, before=()):
     """Transcript đã lưu của phiên này, để MỒI LẠI ngữ cảnh sau restart.
 
     Vì sao cần: mọi mạch hội thoại của Telegram sống trong RAM - `sess['or']` của engine API,
@@ -34312,6 +34338,8 @@ def _tg_lich_su_kho(store, conv_sid, text):
     vào kho trước khi gọi engine, gửi lại là hỏi hai lần. So khớp nội dung chứ không cắt cứng
     phần tử cuối: lệnh ghi kia nằm trong try/except, hụt một cái mà vẫn cắt là ăn mất một tin
     thật.
+
+    `before`: the records `_tg_conv_sid` retired while the engine thread went on, oldest first. They come before this one.
     """
     if store is None or not conv_sid:
         return [], ""
@@ -34330,6 +34358,9 @@ def _tg_lich_su_kho(store, conv_sid, text):
         tom_tat = (store.get_session(conv_sid) or {}).get("compact_summary") or ""
     except Exception:
         pass
+    if before and not tom_tat:      # a summary stands for the start of this record, so nothing goes between them
+        earlier = [_tg_lich_su_kho(store, sid, "")[0] for sid in before]
+        msgs = [m for part in earlier for m in part] + msgs
     return msgs, tom_tat
 
 
@@ -35550,7 +35581,6 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     _turn_block = _turn_block_whole = ""
     _bot_full = False   # bot mức Toàn quyền: chạy ĐÚNG đường engine của kênh admin (0.85.3)
     if bot:
-        import chatbot_runtime
         # Prompt của bot KHÔNG kèm block kênh: block đó dạy cách tự gửi file qua Telegram và
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
@@ -35732,6 +35762,25 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     if _bot_full:
         _text_engine = _turn_block + text
 
+    def _past():
+        """`(messages, summary)` a new engine thread is told. A Full-access bot whose earlier thread ended while Javis ran
+        reads its private chat from the inbox: what the staff wrote is there and not in the session store, and that thread
+        had seen it (issue #2780)."""
+        mark = sess.get(chatbot_runtime.FULL_MARK_PREV)
+        if _bot_full and mark is not None:
+            rows = chatbot_runtime.private_history(bot, meta, BOT_HISTORY_MAX_MESSAGES, text, noted_after=mark)
+            if rows:
+                return rows, ""
+        return _tg_lich_su_kho(store, conv_sid, text, sess.get("sids_before") or ())
+
+    # Issue #2780: a thread that began with other rules than today's is not resumed (thread_rules.py). A Full-access bot
+    # on Codex has its own way (`refresh_instructions` below) and Grok sends its instructions with every message.
+    _role = chatbot_runtime.owner_rules(bot) if _bot_full else _agent_role(brain, agent["slug"]) if agent else ""
+    _role_slot = _bot_thread_slot(prov, kind)
+    if (_role and _role_slot not in ("", "grok") and not (_bot_full and _role_slot == "codex")
+            and thread_rules.moved(sess.setdefault("thread_role", {}), _role_slot, _role)):
+        _tg_ngat_mach(sess)
+
     def _on_new_thread(prompt):
         """`prompt` for an engine thread that starts now, also in the middle of a turn (the old thread lost or full,
         another account): with the whole group context, not only the lines the old thread had not seen."""
@@ -35813,7 +35862,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
-            _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
+            _raw_cu, _tom_cu = _past()
             _hoi = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_hoi), summary=_tom_cu)
         out, loi = "", []
         _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
@@ -35871,7 +35920,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                     f"`{antigravity_cli.lenh_cai()}`\n"
                     "Rồi gõ `agy` một lần để đăng nhập Google.")
         def bootstrap():
-            raw, summary = _tg_lich_su_kho(store, conv_sid, text)
+            raw, summary = _past()
             return compaction.bootstrap_prompt(raw, _on_new_thread(_text_engine), summary=summary)
 
         out, loi = "", []
@@ -36021,20 +36070,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                     _CONTEXT_RUNTIME.note_error(runtime_trace, "codex_error_event")
             return resume_hong
 
-        # Lịch sử để dựng lại thread khi cần. Bỏ lượt cuối NẾU nó đúng là câu đang hỏi, chứ
-        # không cắt cứng phần tử cuối: vỏ chung có chế độ không ghi câu hỏi vào kho
-        # (`ghi_kho=False`, việc nền của giọng), và khi đó cắt bừa là ăn mất một tin thật.
-        # Cùng cách so khớp với `_tg_lich_su_kho`.
-        _raw = []
-        if store is not None and conv_sid:
-            try:
-                _raw = [{"role": m["role"], "content": m["content"]}
-                        for m in store.get_messages(conv_sid)
-                        if m.get("role") in ("user", "assistant") and m.get("content")]
-                if _raw and _raw[-1]["role"] == "user" and _is_turn_question(_raw[-1]["content"], text):
-                    _raw.pop()
-            except Exception:
-                _raw = []
+        # Lịch sử để dựng lại thread khi cần, không kèm câu đang hỏi.
+        _raw = _past()[0]
         _hien_tai = _codex_do_sau(ccli, reasoning, _text_engine)
         _codex_fast(ccli)
         thread_cu = (getattr(ccli, "session_id", None) or "")
@@ -36092,7 +36129,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Chỉ chạy khi `sess["or"]` rỗng, tức phiên vừa dựng: đang chat liên tục thì khối
             # này không đụng tới. /reset và đổi brain xoá cả sid lẫn liên kết bền nên
             # `conv_sid` khi đó là phiên mới tinh, mồi lại ra rỗng - đúng ý người dùng.
-            _cu, _tom = _tg_lich_su_kho(store, conv_sid, text)
+            _cu, _tom = _past()
             if _tom:
                 sess["or"].append({"role": "system", "content": compaction.SUMMARY_HEADER + _tom})
             sess["or"] += _cu[-_TG_MOI_LAI_MAX:]
@@ -36205,7 +36242,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
-            _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
+            _raw_cu, _tom_cu = _past()
             _cli_prompt = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_cli_prompt), summary=_tom_cu)
         _CONTEXT_RUNTIME.observe_payload(
             runtime_trace,
@@ -36269,7 +36306,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 "↻ Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - đang khôi phục ngữ cảnh từ lịch sử đã lưu…",
                 "↻ The old Claude session cannot go on (lost or full) - restoring the context from saved history…"))
             cli.session_id = None
-            _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
+            _raw_cu2, _tom_cu2 = _past()
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _on_new_thread(_cli_prompt), summary=_tom_cu2))
         # Claude Code's `final` holds its last message only; the streamed fallback holds every text of the turn.
         out = _turn.answer(out or None) if _bot_full else (out or _streamed)
