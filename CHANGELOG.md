@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.803.0] - 2026-12-27
+### Thêm mới
+- **Gửi ảnh cho Claude trên cloud.** Dán hoặc đính kèm ảnh ở tin đầu và các tin sau, Claude xem được ngay trong phiên. Mỗi tin khoảng 3 MB ảnh, Javis tự thu nhỏ khi ảnh nặng.
+- **Nút Merge PR ngay trong chat cloud.** CI đạt thì bấm một lần là gộp. CI chưa đạt hoặc PR xung đột thì Javis nói rõ lý do.
+### Cải thiện
+- **Ảnh trong khung chat nhẹ hơn hẳn.** Javis đổi ảnh sang WebP, cạnh dài tối đa 1920, trước khi tải lên và lưu. Ảnh GIF và SVG giữ nguyên.
+- **Đăng ảnh WebP lên Trang Facebook.** Javis tự chuyển sang JPEG hoặc PNG trước khi đăng.
+
 ## [0.802.0] - 2026-12-27
 ### Thêm mới
 - **Nhân viên có trang Models của riêng mình**, cùng kiểu thẻ với trang của chủ. Mỗi người tự xếp nhà nào chạy trước, chọn model, mức suy nghĩ và tài khoản trong phần chủ cho phép.
