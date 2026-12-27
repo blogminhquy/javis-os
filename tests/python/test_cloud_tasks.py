@@ -260,6 +260,10 @@ class Turns(Chat):
         self.assertEqual(context["sources"][0]["git_repository"],
                          dict(url="https://github.com/org/app", revision="refs/heads/dev"))
         self.assertIn("the branch dev", context["append_system_prompt"])
+        self.assertIn("subscribe_pr_activity", " ".join(context["disallowed_tools"]),
+                      "a pull request it watches wakes it up after the answer, and the chat does not hear that")
+        self.assertIn("Do not watch a pull request", context["append_system_prompt"])
+        self.assertIn("call unsubscribe_pr_activity", context["append_system_prompt"])
         self.assertEqual((len(self.calls("run")), len(self.calls("serve"))), (1, 1))
         self.assertEqual(list((self.home / "projects").iterdir()), [], "no copy of a conversation stays here")
         self.assertEqual(cloud_tasks._bridges, {})

@@ -44,8 +44,11 @@ RULES = """This session was started by Javis, the owner's own assistant, from a 
 - This is a chat, not a scheduled run: write no routine summary.
 - Finish the work before you answer. Wait for every command and helper you started, because nobody reads a message that comes later on its own.
 - To change files, work on a branch whose name starts with claude/. Commit and push after each finished step, so that no work is lost when this machine is reclaimed. Never push to the default branch.
-- Open a pull request only when the owner asks for one.
+- Open a pull request only when the owner asks for one. Do not watch a pull request or its checks after the answer and do not offer to. This session can be subscribed to a new pull request by itself: call unsubscribe_pr_activity right after you open one, before you answer. When the owner wants to know about the checks, wait for them before you answer.
 - If you pushed, the last line of the answer is JAVIS_BRANCH: <branch name>"""
+
+# A question box there would wait for ever. A pull request it watches starts turns that no chat shows.
+DENIED = ("AskUserQuestion", "ExitPlanMode", "mcp__claude-code-remote__subscribe_pr_activity")
 
 STOP = ("The owner pressed Stop in Javis. Stop the current work now: end every command and helper that still runs, "
         "start nothing new and change nothing more. Reply with one short sentence and wait for the next message.")
@@ -296,7 +299,7 @@ def body(pick, prompt, where):
     repo = pick["full_name"]
     context = {"sources": [{"git_repository": {"url": "https://github.com/" + repo,
                                                "revision": "refs/heads/" + pick["base_ref"]}}],
-               "disallowed_tools": ["AskUserQuestion", "ExitPlanMode"],  # A question box there would wait for ever.
+               "disallowed_tools": list(DENIED),
                "append_system_prompt": RULES.format(repo=repo, ref=pick["base_ref"])}
     if pick["model_id"]:
         context["model"] = pick["model_id"]
