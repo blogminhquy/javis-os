@@ -27,6 +27,8 @@ def inspect(gh, b, branch, sha, create=False):
     if compare.get("status") != "ahead":
         raise Conflict("ref_changed")
     pr = gh.find_pull(name, branch)
+    if pr and pr.get("state") == "closed" and (pr.get("head") or {}).get("sha") != sha:
+        pr = None  # That pull request is over. The work pushed after it needs one of its own.
     if not pr and create:
         if gh.branch_sha(name, branch) != sha:
             raise Conflict("ref_changed")
@@ -42,7 +44,16 @@ def track(db, rid, branch):
     """The branch Codex says it pushed. Believed only once GitHub shows it ahead of the starting commit."""
     b = db.get()
     branch = github_repos.norm_branch(branch)
+    if branch == b["base_ref"]:
+        raise Conflict("ref_changed")
     return update(db, rid, branch, github_repos.client().branch_sha(b["full_name"], branch), moved=True)
+
+
+def remember(db, rid, branch):
+    """GitHub could not be asked about this branch now. Kept without a commit, `poll` looks again."""
+    branch = github_repos.norm_branch(branch)
+    db.record(rid, "github", {"branch": branch, "head_sha": None, "pr": None, "ci": None}, source="github",
+              branch=branch, head_sha=None, pr=None, ci=None)
 
 
 def update(db, rid, branch, sha, create=False, *, moved=False):
@@ -59,7 +70,7 @@ def update(db, rid, branch, sha, create=False, *, moved=False):
         if create and (not row["head_sha"] or row["pr"]):
             raise Conflict("stale")
         data = inspect(github_repos.client(), b, branch, sha, create)
-        if row["pr"] and row["branch"] == branch and row["pr"] != data["pr"]:
+        if row["pr"] and row["branch"] == branch and row["pr"] != data["pr"] and not moved:
             raise Conflict("ref_changed")
         if any(row[k] != v for k, v in data.items()):
             db.record(rid, "github", data, source="github", **data)
@@ -69,13 +80,20 @@ def update(db, rid, branch, sha, create=False, *, moved=False):
 def poll(store):
     from github_api import GitHubError
     rows = store._read("SELECT r.*,b.brain FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) "
-                       "WHERE ci IN ('running','none') AND created_at>? AND updated_at<? "
+                       "WHERE (ci IN ('running','none') OR branch IS NOT NULL AND head_sha IS NULL) "
+                       "AND created_at>? AND updated_at<? "
                        "ORDER BY updated_at LIMIT 4", (time.time()-86400, time.time()-90))
     for row in rows:
         db = Execution(store, row["sid"], row["brain"])
         try:
+            if not row["head_sha"]:
+                track(db, row["run_id"], row["branch"])
+                continue
             update(db, row["run_id"], row["branch"], row["head_sha"])
         except Conflict:
+            if not row["head_sha"]:  # GitHub has no such work.
+                db.record(row["run_id"], "github", {"branch": None}, source="github", branch=None)
+                continue
             db.record(row["run_id"], "github", {"ci": "stale"}, source="github", ci="stale")
         except (GitHubError, github_repos.RepoError):
             pass  # No retries of writes. The watcher may repeat a read later.

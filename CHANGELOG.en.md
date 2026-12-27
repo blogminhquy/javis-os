@@ -8,6 +8,31 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.800.5] - 2026-12-27
+### Fixed
+- Staff who may set reminders and background jobs now have a **Tasks** item in the left menu, instead of a card at the bottom of the Account page.
+- The page lists that person's own work: switch it on or off, cancel it, and one button to ask Javis for something new in chat.
+
+## [0.800.4] - 2026-12-27
+### Improved
+- **Fixes reach you sooner.** New code finishes its checks faster before a release, with every test still run. Nothing in the app itself changes in this version.
+
+## [0.800.3] - 2026-12-27
+### Fixed
+- **Send more while Javis works on this machine.** A chat with a project that runs here takes another message mid-turn like any other chat, and no longer claims to be running in the cloud.
+- **Cloud answers keep their code.** A line with the word token, password or cookie is no longer replaced. Javis hides only a value that really is a key, and now also knows the keys of Stripe, GitLab, AWS, Slack and npm. A message that only mentions "token:" is no longer refused.
+- **No lost answers.** Commands with a lot of output, a restart of Javis, GitHub out of reach or a disk that fails for a moment no longer cost the result. An answer that is too long loses only its middle, and says so.
+- **A pushed branch is not reported as missing** when GitHub fails once: Javis looks again later. Work done after a pull request was merged shows as new work.
+- **The line under the chat box says the right thing at the right time.** "Press send again" no longer gets stuck, the reason of a failure stays, a waiting message is shown and can be edited, and an empty quota says when it opens again.
+- **Projects linked to Claude with a report file.** Stop and answers also survive a restart of Javis. Older chats stay connected when you unlink and link again within a day. In a project that was linked before, press Update the report file in the link box.
+
+## [0.800.2] - 2026-12-27
+### Fixed
+- **Invite links no longer break half way.** Reloading the page, "Open in browser" from a chat app, and a new link opened in the same tab all work.
+- **Links sent out carry the right address** while remote access through Cloudflare is on, even with no domain set in Settings.
+### Improved
+- **Once the password is set, the page shows the sign-in name** for the next device. Whoever opens a used link again gets a Sign in button, and a link that lost its end says what to do.
+
 ## [0.800.1] - 2026-12-27
 ### Improved
 - **Older messages show their full date.** Under each message in the chats with Javis, assistants, Coding and Team, a message from today still shows only the time, and one from another day shows its date next to it, for example 22:58 · 22/12/2026. On a phone, tap the message to see it.

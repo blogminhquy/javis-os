@@ -334,6 +334,22 @@ class Turns(Chat):
                                            "one", "It is \u2026 [+3 chars]")
         self.assertEqual(short, "It is\u2026\n\n" + PAGE)
 
+    async def test_an_answer_keeps_its_code_and_its_end(self):
+        code = "```js\nconst token = await getToken(user);\n```\n"
+        key = "ghp_" + "a1B2" * 9
+        text = code + "Found " + key + "\n" + "word " * 14000 + "\nThe end.\nJAVIS_BRANCH: claude/fix"
+        task = self.send("one")
+        await self.sent()
+        self.copy(("user", "one"), ("assistant", text))
+        self.log(self.done(code[:20] + "\u2026 [+70000 chars]"))
+        with patch("cloud_results.track") as track:
+            await task
+        track.assert_called_once()
+        said = self.said()[-1]
+        self.assertTrue(said.startswith(code) and said.endswith("The end."))
+        self.assertNotIn(key, said)
+        self.assertLess(len(said), 61000)
+
     async def test_the_branch_of_the_answer_is_taken(self):
         task = self.send("one")
         await self.sent()
@@ -395,6 +411,31 @@ class Restart(Chat):
         self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "Done."]))
         self.assertEqual([f["detail"] for f in self.frames if f["type"] == "tool_call"], ["ls", "/a/b.py"])
         self.assertEqual(len(self.calls("run")), 1)
+
+    async def test_stop_while_the_checks_fail_after_a_restart(self):
+        """The network is not back yet. Claude hears of Stop as soon as it can be reached."""
+        task = self.send("one")
+        await self.sent()
+        await self.down(task)
+        ready, tries = cloud_policy.verified.return_value, []
+
+        def verified(*_, **__):
+            tries.append(1)
+            if len(tries) < 3:
+                raise cs.Conflict("login")
+            return ready
+        with patch("cloud_policy.verified", side_effect=verified), patch("cloud_process.RESUME_CHECKS", (0.1, 0.1, 0.1)):
+            await cloud_runner.resume(self.store, self.publish)
+            await self.until(lambda: tries)
+            cloud_runner.stop(self.db.sid)
+            await self.until(lambda: self.calls("message"))
+            self.assertEqual(self.calls("message")[0]["text"], cloud_tasks.STOP)
+            self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+            await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual(self.last(), ("canceled", None))
+        states = [json.loads(e["payload"]) if isinstance(e["payload"], str) else e["payload"]
+                  for e in self.db.events(self.db.recent()["run_id"]) if e["type"] == "status"]
+        self.assertTrue(any(s.get("recovering") for s in states))
 
     async def test_a_project_that_was_linked_meanwhile(self):
         """The chat keeps the way it began with. The hooks of the project speak for other chats."""
@@ -519,6 +560,8 @@ class Reading(unittest.IsolatedAsyncioTestCase):
         for text, code in (("You've hit your weekly limit", "quota"), ("Please run /login", "login"),
                            ("The model does not exist", "chooseModel")):
             self.assertEqual(failed(text), ("failed", code, ""))
+        self.assertEqual(failed("You've hit your session limit \u00b7 resets 3pm")[2], "")
+        self.assertIn(":00", failed("You've hit your session limit \u00b7 resets 3pm (UTC)")[2])
         self.assertEqual(failed("Broken pipe"), ("failed", "failed", "Broken pipe"))
         self.assertEqual(failed("Request interrupted by user")[0], "canceled")
         self.assertEqual(cloud_tasks.ending("success is_error=false \u2014 ", "")[:2], ("unknown", "silent"))

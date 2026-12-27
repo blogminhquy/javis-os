@@ -6,6 +6,31 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.800.5] - 2026-12-27
+### Sửa lỗi
+- Nhân viên được phép đặt nhắc hẹn, việc chạy nền nay thấy mục **Nhiệm vụ** ngay trong menu bên trái, không phải tìm ở cuối trang Tài khoản nữa.
+- Trang này liệt kê việc của chính nhân viên đó: bật, tắt, huỷ, và một nút sang chat để nhờ Javis việc mới.
+
+## [0.800.4] - 2026-12-27
+### Cải thiện
+- **Bản sửa lỗi tới tay bạn nhanh hơn.** Mã mới được kiểm tra xong nhanh hơn trước khi phát hành, vẫn đủ mọi bài kiểm tra. Bản này không đổi gì trong ứng dụng.
+
+## [0.800.3] - 2026-12-27
+### Sửa lỗi
+- **Nhắn tiếp khi Javis đang làm trên máy.** Chat có dự án chạy trên máy nhận thêm tin giữa chừng như chat thường, không còn báo nhầm là đang làm trên cloud.
+- **Câu trả lời trên cloud giữ nguyên mã.** Dòng mã có chữ token, password hay cookie không còn bị thay mất. Javis chỉ che giá trị thật sự là khoá, và nhận ra thêm khoá của Stripe, GitLab, AWS, Slack, npm. Câu nhắn chỉ nhắc tới "token:" không còn bị từ chối.
+- **Không mất câu trả lời.** Lệnh in ra rất nhiều chữ, Javis khởi động lại, GitHub chưa kết nối được hay ổ đĩa lỗi một nhịp đều không làm mất kết quả. Câu quá dài chỉ lược phần giữa và nói rõ.
+- **Nhánh đã đẩy không bị báo là chưa đẩy** khi GitHub lỗi một lần, Javis tự kiểm tra lại sau. Việc làm thêm sau khi PR đã gộp hiện đúng là việc mới.
+- **Dòng thông báo dưới khung chat đúng lúc và đúng việc.** Hết dòng "Bấm gửi lại" bị kẹt, lý do lỗi không tự biến mất, tin đang chờ hiện rõ và sửa được, hết hạn mức thì cho biết giờ có lại.
+- **Dự án đã nối tệp báo tin với Claude.** Nút Dừng và câu trả lời giữ được cả khi Javis khởi động lại. Chat cũ vẫn nhận trả lời khi bỏ nối rồi nối lại trong một ngày. Dự án nối từ trước thì bấm Cập nhật tệp báo tin trong hộp nối.
+
+## [0.800.2] - 2026-12-27
+### Sửa lỗi
+- **Link mời không còn hỏng giữa chừng.** Tải lại trang, bấm "Mở bằng trình duyệt" từ Zalo, hay mở link mới ngay trong tab đang mở đều dùng được.
+- **Link gửi ra ngoài dùng đúng địa chỉ** khi bạn đang bật truy cập từ xa bằng Cloudflare, kể cả khi chưa đặt tên miền trong Cài đặt.
+### Cải thiện
+- **Đặt xong mật khẩu thì trang hiện tên đăng nhập** để lần sau vào bằng máy khác. Ai mở lại link đã dùng thì có nút Đăng nhập, link bị cắt mất phần cuối thì trang nói rõ cách làm.
+
 ## [0.800.1] - 2026-12-27
 ### Cải thiện
 - **Tin nhắn cũ hiện cả ngày tháng năm.** Dưới mỗi tin trong khung chat với Javis, cộng sự, Coding và Team, tin hôm nay vẫn chỉ ghi giờ, tin ngày khác ghi thêm ngày ngay cạnh, ví dụ 22:58 · 22/12/2026. Trên điện thoại, chạm vào tin để xem.

@@ -450,8 +450,10 @@ python tests/run.py zalo -v    # files whose name contains "zalo", print failing
   written pytest-style and says so; CI installs pytest for them.
 - `tests/python/_paths.py` puts `server/` on `sys.path`, so tests run from any directory.
 - CI is [.github/workflows/ci.yml](.github/workflows/ci.yml): byte-compile `server/` and
-  `system/plugins/`, really `import main` (catches import cycles), run every JS and Python test
-  file, and build the Docker image to report its size.
+  `system/plugins/`, really `import main` (catches import cycles), and run every JS and Python test
+  file. It checks each pull request commit once and every code commit on `main`.
+  [.github/workflows/image-size.yml](.github/workflows/image-size.yml) builds the Docker image to report
+  its size when a pull request changes what goes into it.
   [.github/workflows/release.yml](.github/workflows/release.yml) runs on every push to `main`:
   it turns `changelog.d/` fragments into version numbers (tools/release.py), then calls
   [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml) to publish the

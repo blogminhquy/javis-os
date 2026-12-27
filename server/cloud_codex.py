@@ -8,13 +8,28 @@ import uuid
 import turn_plan
 import winproc
 from cloud_store import Conflict
-from secret_redact import redact_secrets
+from secret_redact import redact_answer, redact_secrets, redact_values
+
+ANSWER_LIMIT, ANSWER_END = 60000, 4000
+LINE_LIMIT = 2 * 1024 * 1024
+PROGRESS_LIMIT = 30000
 
 
 def clean(value):
-    text = redact_secrets(str(value))
-    return re.sub(r"(?im)\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|COOKIE|AUTHORIZATION))\s*[:=].*",
-                  r"\1=[redacted]", text)[:32000]
+    """One short line: a command, a file name, what the CLI said."""
+    return redact_values(redact_secrets(str(value)))[:32000]
+
+
+def answer(value):
+    """What the owner reads and copies. Its lines stay as they are, and a text that is too long loses its middle, never
+    its end: the conclusion and the branch line stand there."""
+    text = redact_answer(str(value))
+    if len(text) <= ANSWER_LIMIT:
+        return text
+    import localefmt
+    cut = localefmt.chu("[Câu trả lời quá dài nên Javis lược phần giữa. Mở phiên trên cloud để xem đủ.]",
+                        "[The answer is too long, so Javis left out the middle. Open the cloud session to read it all.]")
+    return text[:ANSWER_LIMIT - ANSWER_END] + "\n\n" + cut + "\n\n" + text[-ANSWER_END:]
 
 
 def thread(value):
@@ -56,6 +71,15 @@ PROBLEMS = (
 
 def explain(text):
     return next((code for code, pattern in PROBLEMS if re.search(pattern, text or "", re.IGNORECASE)), "failed")
+
+
+def reopens(text):
+    """When the plan opens again, on the owner's clock. The provider says it in English and in the time of its server."""
+    import limit_learner
+    import localefmt
+    limit = limit_learner.parse_subscription_limit(text or "", "codex")
+    return localefmt.chu("Có lại lúc {time}.", "Back at {time}.",
+                         time=localefmt.format_ts(limit.reset_epoch, "%H:%M %d/%m")) if limit and limit.reset_epoch else ""
 
 
 def opening(pick, prompt):
@@ -121,6 +145,7 @@ class Codex:
     def __init__(self, remote):
         self.remote = remote
         self.buffer = b""
+        self.skipping = False  # inside a line that is too long to keep
         self.final = ""
         self.url = ""
         self.completed = self.failed = self.approval = False
@@ -154,10 +179,14 @@ class Codex:
         return self.begun and self.code == 1 and not (self.lost or self.failed or self.completed)
 
     def feed(self, chunk):
+        # The output of a command stands on one line, however long it is. Such a line is passed over, the turn goes on.
         lines = (self.buffer + chunk).split(b"\n")
         self.buffer = lines.pop()
-        if len(self.buffer) > 1024 * 1024:
-            raise Conflict("size")
+        if self.skipping and lines:
+            del lines[0]
+            self.skipping = False
+        if self.skipping or len(self.buffer) > LINE_LIMIT:
+            self.buffer, self.skipping = b"", True
         events = []
         for line in lines:
             try:
@@ -205,12 +234,12 @@ class Codex:
                     continue
                 tool = item.get("type")
                 if tool == "agent_message" and kind == "item.completed":
-                    text = clean(item.get("text") or "")
+                    text = answer(item.get("text") or "")
                     if item.get("phase") == "commentary":
-                        events.append(("progress", {"content": text}))
+                        events.append(("progress", {"content": text[:PROGRESS_LIMIT]}))
                     elif text:
                         if self.final and self.final != text:
-                            events.append(("progress", {"content": self.final}))
+                            events.append(("progress", {"content": self.final[:PROGRESS_LIMIT]}))
                         self.final = text
                 elif tool == "todo_list":
                     safe = [{"text": clean(i.get("text", ""))[:300], "completed": i.get("completed") is True}
