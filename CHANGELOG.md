@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.796.0] - 2026-12-27
+### Cải thiện
+- **Thẻ OpenAI (API) để mặc định nay chạy `gpt-6-luna`**, vì ngày 14/1/2027 OpenAI tắt `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` và `gpt-4.1-mini`. Thẻ đang lưu một trong bốn model này thì Javis tự chuyển từ đúng ngày đó, bạn không phải làm gì.
+### Sửa lỗi
+- **Model OpenAI đời mới dùng được tool khi bật mức suy nghĩ.** Trước đây GPT-6 trên thẻ OpenAI (API) báo lỗi 400 ở mọi tin cần tool.
+- **Sửa câu đọc và gợi ý tin tiếp theo chạy được với model OpenAI biết suy nghĩ**, trước đây bị từ chối hoặc trả về câu cụt.
+
 ## [0.795.15] - 2026-12-27
 ### Sửa lỗi
 - **Thêm kênh dễ nhìn hơn trên điện thoại và máy tính.** Chọn kênh nào thì danh sách gọn lại còn kênh đó, phần điền hiện ngay bên dưới thay vì nằm tận cuối danh sách. Bấm Chọn kênh khác để quay lại.
