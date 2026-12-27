@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.797.1] - 2026-12-27
+### Cải thiện
+- Trang Mức dùng có thêm bảng "Đoạn chat ngốn nhất", bấm vào tên là mở đúng đoạn đó. Không có nút bật tắt nào phải chỉnh (#2659).
+- Script chạy theo lịch mà mở dữ liệu của bộ não khác giờ báo rõ là do các bộ não đóng với nhau và phải làm gì, thay vì chỉ hiện lỗi SQLite khó hiểu (#2743).
+### Sửa lỗi
+- Xoá một kết nối (ví dụ Zalo tên "shop") không còn xoá nhầm phiên đăng nhập của kết nối có tên gần giống ("shop 2").
+
 ## [0.797.0] - 2026-12-27
 ### Thêm mới
 - **Trợ lý ghi cả thư mục tài liệu, bot đọc được hết file bên trong.** Khách hỏi ngắn kiểu "loại đó giá sao" thì bot dò tiếp theo món vừa nói. File có tên nội bộ như "giá vốn", "nội bộ" thì bot bỏ qua.
