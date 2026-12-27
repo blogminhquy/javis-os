@@ -48,7 +48,7 @@ ZALO_COLORS = {"red": "#d91b1b", "pink": "#f31bc8", "orange": "#ff6905", "yellow
 
 _stale: Dict[str, int] = {}      # connection id -> reads in a row that were older than our last write
 _shrunk: Dict[str, bool] = {}    # connection id -> the last read had lost most of the labelled chats
-_refused: Dict[str, Set[str]] = {}       # connection id -> edits Zalo refused in the last sync, sent after the others
+_refused: Dict[str, Dict[str, None]] = {}        # connection id -> edits Zalo refused, the latest refusal last
 
 
 class LabelSyncError(RuntimeError):
@@ -278,7 +278,7 @@ class _Merge:
                 name = want.pop(lid)
             else:                            # only circles are left (two names swapped): one steps aside first
                 lid = next(iter(want))
-                name = next(n for n in (f"{want[lid]} ({k})" for k in range(2, len(names) + 3))
+                name = next(n for n in (f"{want[lid][:34]} ({k})" for k in range(2, len(names) + 3))   # 40 at most
                             if self.key_of(n) not in names.values())
             names[lid] = self.key_of(name)
             self.edits.append({"op": {"op": "rename", "id": lid, "name": name}})
@@ -330,8 +330,6 @@ class _Merge:
         label_of = {ln["tag_id"]: lid for lid, ln in self.links.items()}
         new_labels: Dict[int, bool] = {}
         for cid, (chat, kind) in chats.items():
-            if chat in unknown:
-                continue
             before = had.get(cid, {})
             tags = {now_is(t): at for t, at in sorted(before.items(), key=lambda x: x[1])}
             tags.pop(0, None)
@@ -341,11 +339,18 @@ class _Merge:
             known = {now_is(t) for t in base[1]} if base else set()
             newest = max(tags, key=lambda t: (tags[t], t), default=0)
             added = [t for t in tags if t not in known]
-            if base is None and cid > self.seen:        # nobody could see its label here yet: keep both
+            first = base is None and cid > self.seen    # nobody could see its label here yet
+            if chat in unknown and (first or not added):
+                if first:                               # the tags it has now are not a change later on
+                    _save_chat(db, self.account, cid, 0, set(before))
+                continue
+            # Its tag was deleted in Javis: that says nothing against a label picked in the app meanwhile.
+            deleted = was not in self.tags and on_zalo
+            if first:                                   # keep both
                 want = on_zalo or newest
                 if on_zalo:
                     tags.setdefault(on_zalo, store._now())
-            elif added or (was and was not in tags):                    # changed in Javis
+            elif added or (was and was not in tags and not deleted):    # changed in Javis
                 want = max(added, key=lambda t: (tags[t], t)) if added else newest
             else:
                 want = on_zalo
@@ -513,14 +518,14 @@ def settle(conn_id: str, edits: List[dict], done: dict) -> List[str]:
     return failed
 
 
-def _tell(conn_id: str, on_rename: Optional[Callable[[Dict[str, str]], None]]) -> None:
-    """Pass the renames on, then forget them. They are stored with the change itself, so a restart or an error in
+def _tell(conn_id: str, on_rename: Optional[Callable[[Dict[str, str], List[dict]], None]], shown: List[dict]) -> None:
+    """Pass the renames on, with the labels Zalo has now, then forget them. They are stored with the change itself, so a restart or an error in
     between only makes them wait for the next sync."""
     waiting = state_of(conn_id).get("renamed") or {}
     if not waiting:
         return
     if on_rename:
-        on_rename({old: new for old, new in waiting.values()})
+        on_rename({old: new for old, new in waiting.values()}, shown)
 
     def run(db):
         _save_state(db, conn_id, {k: v for k, v in state_of(conn_id).items() if k != "renamed"})
@@ -559,9 +564,10 @@ async def _readable(call: Callable[[str, dict], Awaitable[Any]]) -> bool:
 
 
 async def sync(conn_id: str, call: Callable[[str, dict], Awaitable[Any]], uid: str = "",
-               on_rename: Optional[Callable[[Dict[str, str]], None]] = None) -> Optional[List[dict]]:
-    """One sync of one connection. `call(tool, args)` runs a tool of its javis-zalo, `on_rename({old: new})` hears of the
-    labels that got another name, all of them at once (names can be swapped). Returns Zalo's labels as they are
+               on_rename: Optional[Callable[[Dict[str, str], List[dict]], None]] = None) -> Optional[List[dict]]:
+    """One sync of one connection. `call(tool, args)` runs a tool of its javis-zalo, `on_rename({old: new}, labels)` hears
+    of the labels that got another name, all of them at once (names can be swapped), and of the labels as they are then.
+    Returns Zalo's labels as they are
     afterwards (for the bot's label cache), or None when the answer was not used. Raises when Zalo cannot be read or did
     not take every edit; the next call picks up from there. One at a time per connection (the caller's job)."""
     conn_id = str(conn_id)
@@ -584,20 +590,31 @@ async def sync(conn_id: str, call: Callable[[str, dict], Awaitable[Any]], uid: s
     _shrunk.pop(conn_id, None)
 
     edits = await asyncio.to_thread(pull, conn_id, labels, version, uid)
-    await asyncio.to_thread(_tell, conn_id, on_rename)
     shown, failed = data["labels"], []
-    known = _refused.pop(conn_id, set())
-    # The labels first, then the chats that use them. What Zalo refused last time comes last, a refused new label with
-    # its chats, so it holds up nothing else.
-    names = {e["op"]["name"] for e in edits if e["op"]["op"] == "create" and _edit_key(e) in known}
-    fine: Dict[bool, List[dict]] = {False: [], True: []}
-    late = []
+    await asyncio.to_thread(_tell, conn_id, on_rename, shown)
+    # The labels, the chats that go to one of them, then new labels and their chats. What Zalo refused before comes after
+    # the others of its kind, the one refused longest ago first, so it holds up nothing else.
+    keys = {_edit_key(e) for e in edits}
+    known = _refused[conn_id] = {k: None for k in _refused.get(conn_id, {}) if k in keys}
+    rank = {k: i for i, k in enumerate(known)}
+    names = {e["op"]["name"]: rank[_edit_key(e)] for e in edits if e["op"]["op"] == "create" and _edit_key(e) in rank}
+
+    def refused_at(e: dict) -> int:
+        """Its place among the refused edits (a chat of a refused new label: that of the label), -1 when it is none."""
+        return names.get(e["op"].get("name"), rank.get(_edit_key(e), -1))
+    groups: List[List[dict]] = [[], [], [], [], [], []]
     for e in edits:
-        (late if _edit_key(e) in known or e["op"].get("name") in names else fine["chat" in e]).append(e)
-    parts = [group[i:i + MAX_OPS] for group in (fine[False], fine[True], late) for i in range(0, len(group), MAX_OPS)]
-    refusals = 0
+        chat = "chat" in e
+        on_new = e["op"]["op"] == "create" or (chat and "name" in e["op"])
+        groups[(3 if on_new else 0) + (2 if refused_at(e) >= 0 else int(chat))].append(e)
+    for group in (groups[2], groups[5]):
+        group.sort(key=refused_at)
+    parts = [group[i:i + MAX_OPS] for group in groups for i in range(0, len(group), MAX_OPS)]
+    refusals, missing = 0, set()     # `missing`: new labels refused just now, their chats have nowhere to go
     while parts:
-        part = parts.pop(0)
+        part = [e for e in parts.pop(0) if "chat" not in e or e["op"].get("name") not in missing]
+        if not part:
+            continue
         try:
             done = await asyncio.wait_for(call("zalo_edit_labels", {"ops": [e["op"] for e in part]}), WRITE_TIMEOUT_S)
             if not isinstance(done, dict) or not isinstance(done.get("results"), list):
@@ -608,7 +625,10 @@ async def sync(conn_id: str, call: Callable[[str, dict], Awaitable[Any]], uid: s
         except Exception as ex:      # noqa: BLE001 - told to the caller below, after the rest had its turn
             refusals += 1
             if len(part) == 1:
-                _refused.setdefault(conn_id, set()).add(_edit_key(part[0]))
+                known.pop(_edit_key(part[0]), None)
+                known[_edit_key(part[0])] = None
+                if part[0]["op"]["op"] == "create":
+                    missing.add(part[0]["op"]["name"])
             stop = refusals >= MAX_REFUSED or (refusals == 1 and not await _readable(call))
             if len(part) > 1 and not stop:       # halve until the refused edit stands alone
                 parts[:0] = [part[:len(part) // 2], part[len(part) // 2:]]
@@ -619,7 +639,7 @@ async def sync(conn_id: str, call: Callable[[str, dict], Awaitable[Any]], uid: s
             continue
         shown = done["labels"] if isinstance(done.get("labels"), list) else shown
         failed += await asyncio.to_thread(settle, conn_id, part, done)
-        await asyncio.to_thread(_tell, conn_id, on_rename)
+        await asyncio.to_thread(_tell, conn_id, on_rename, shown)
     if failed:
         raise LabelSyncError("; ".join(failed)[:900])
     return shown

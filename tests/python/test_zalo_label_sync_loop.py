@@ -15,6 +15,7 @@ from _paths import ROOT, SERVER  # noqa: F401
 
 os.environ["JAVIS_STATE_DIR"] = tempfile.mkdtemp(prefix="javis-label-loop-")
 
+import channel_accounts  # noqa: E402
 import chatbot_store  # noqa: E402
 import conversations as C  # noqa: E402
 import mcp_store  # noqa: E402
@@ -101,6 +102,26 @@ async def main():
     await Z._label_turn(CONN, tt)
     check("also when the owner renames it in the Zalo app", bot["skip_labels"] == ["gia đình", "Home"] and tag()["name"] == "Home", bot)
 
+    # ---- while a sync still has edits to send, or cannot send one ----
+    C.update_tag(tag()["id"], name="Relatives")
+    C.create_tag("Bad")
+    C.ghi_su_kien({"channel": "zalo_personal", "account_id": "acc", "chat_type": "private", "external_chat_id": "u2",
+                   "external_user_id": "u2", "sender_name": "Mai", "external_message_id": "2", "sender_type": "customer", "text": "hi"})
+    C.set_conversation_tag(C.conversation_id_of("zalo_personal", "acc", "u2"), next(t["id"] for t in C.list_tags() if t["name"] == "Bad"), True)
+
+    async def refusing(conn, tool, args):
+        if any(o["op"] == "create" for o in args.get("ops") or []):
+            raise RuntimeError("Zalo refused the name")
+        return await fake_goi(conn, tool, args)
+    Z._goi = refusing
+    await Z._label_turn(CONN, tt)
+    check("a rename that got through beside a refused edit: the bot stays out at once", tt["labels_failed"] == 1 and
+          chatbot_store.skips_by_label(bot, await Z.labels_of_chat("acc", "u1")) == "Relatives", (bot, Z._LABELS))
+    Z._goi = fake_goi
+    C.delete_tag(next(t["id"] for t in C.list_tags() if t["name"] == "Bad"))
+    C.update_tag(tag()["id"], name="Home")
+    await Z._label_turn(CONN, tt)
+
     # ---- names swapped, and a bot on two accounts ----
     bot["skip_labels"] = ["A"]
     Z._keep_skip_labels("acc", {"A": "B", "B": "A"})
@@ -111,6 +132,11 @@ async def main():
     bot.update(skip_labels=["Friends"], accounts=[{"id": "acc"}, {"id": "acc2"}])
     Z._keep_skip_labels("acc", {"Friends": "Pals"})
     check("a second account whose labels nobody knows: the old name stays too", bot["skip_labels"] == ["Friends", "Pals"], bot)
+    channel_accounts.get_account = lambda aid: {"id": aid, "channel": "messenger" if aid == "page" else "zalo_personal"}
+    bot.update(skip_labels=["Friends"], accounts=[{"id": "acc"}, {"id": "page"}])
+    Z._keep_skip_labels("acc", {"Friends": "Pals"})
+    check("a Messenger page has no Zalo labels: no old name is kept for it", bot["skip_labels"] == ["Pals"], bot)
+    bot["accounts"] = [{"id": "acc"}, {"id": "acc2"}]
     second = {"labels": [{"id": 1, "name": "Friends", "color": "#d91b1b", "threads": []}], "version": 1}
 
     async def acc2(tool, args):
@@ -120,7 +146,7 @@ async def main():
     Z._keep_skip_labels("acc", {"Friends": "Pals"})
     check("a second account that has the old name: it stays too", bot["skip_labels"] == ["Friends", "Pals"], bot)
     second["labels"][0]["name"], second["version"] = "Pals", 2
-    await S.sync("acc2", acc2, on_rename=lambda names: Z._keep_skip_labels("acc2", names))
+    await S.sync("acc2", acc2, on_rename=lambda names, _now: Z._keep_skip_labels("acc2", names))
     check("one name is left when both accounts have the new one", bot["skip_labels"] == ["Pals"], bot)
     bot.update(skip_labels=["Home"], accounts=[{"id": "acc"}])
 

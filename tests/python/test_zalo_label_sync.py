@@ -126,7 +126,7 @@ renamed = []
 
 
 def sync(conn, zalo, uid=""):
-    return asyncio.run(S.sync(conn, zalo.call, uid=uid, on_rename=lambda names: renamed.extend(names.items())))
+    return asyncio.run(S.sync(conn, zalo.call, uid=uid, on_rename=lambda names, _now: renamed.extend(names.items())))
 
 
 def fresh():
@@ -441,6 +441,20 @@ C.update_tag(ta, name="B")
 sync("acc", z)
 check("two names swapped in Javis", pairs(z, ids) == [("B", "B"), ("A", "A"), ("D", "D")] and settled(z), pairs(z, ids))
 check("and the bots hear of the swap as a whole", dict(renamed) == {"A": "B", "B": "A"}, renamed)
+for long_first in (True, False):
+    fresh()
+    long, z = "L" * 39 + "x", Zalo()     # a name as long as a tag can be leaves no room for a number behind it
+    for name, thread in ((long, "u1"), ("B", "u2")) if long_first else (("B", "u2"), (long, "u1")):
+        z.add(name, "#d91b1b", thread)
+        chat("acc", thread)
+    sync("acc", z)
+    tl, tb = tag(long)["id"], tag("B")["id"]
+    C.update_tag(tl, name="x")
+    C.update_tag(tb, name=long)
+    C.update_tag(tl, name="B")
+    asyncio.run(asyncio.wait_for(S.sync("acc", z.call), 10))
+    check(f"the same with a name of 40 characters (long name first: {long_first})",
+          (z.label_of("u1"), z.label_of("u2")) == ("B", long) and settled(z), z.names())
 
 z, ids = three()
 z.add("New", "#0068ff", "u9")
@@ -475,7 +489,7 @@ sync("acc", z)
 check("a rename that went through without an answer is still told", renamed == [("A", "Anna")], renamed)
 
 
-def broken(_names):
+def broken(_names, _now):
     raise OSError("disk full")
 
 
@@ -490,6 +504,25 @@ renamed.clear()
 sync("acc", z)
 sync("acc", z)
 check("and hears it on the next sync, once", renamed == [("Anna", "Ann")], renamed)
+
+# ---- a tag deleted in Javis after its chats were moved in the app ----
+fresh()
+z = Zalo()
+for name, threads in (("Old", ("u1", "u2", "u4")), ("New", ("u3",))):
+    z.add(name, "#d91b1b", *threads)
+two = {t: chat("acc", t) for t in ("u1", "u2", "u3", "u4")}
+C.create_tag("Other")
+with C._lock:                            # u4 has a second tag from before labels were synced
+    C._conn().execute("INSERT INTO conversation_tags(conversation_id, tag_id, created_at) VALUES(?,?,1)", (two["u4"], tag("Other")["id"]))
+    C._conn().commit()
+sync("acc", z)
+z.put("New", "u1")
+z.put("New", "u2")
+C.delete_tag(tag("Old")["id"])
+sync("acc", z)
+check("chats moved in the app, then the old tag deleted in Javis: they keep the new label",
+      [z.label_of(t) for t in two] == ["New", "New", "New", "Other"] and [tags(i) for i in two.values()] ==
+      [["New"], ["New"], ["New"], ["Other"]] and not z.get("Old") and settled(z), (z.labels, [tags(i) for i in two.values()]))
 
 # ---- a chat that is new in the inbox ----
 z, ids = three()
@@ -544,6 +577,26 @@ try:
 except S.LabelSyncError:
     pass
 check("an account that takes no write at all is not hammered", 5 < len(z.batches) <= S.MAX_REFUSED, len(z.batches))
+z.call = real_call
+for i in range(40):                      # more refused names than one sync tries
+    z.refuse.add(f"Bad{i}")
+    C.create_tag(f"Bad{i}")
+    on(chat("acc", f"b{i}"), f"Bad{i}")
+for i in range(6):
+    if i == 5:
+        C.create_tag("Fine")
+        on(chat("acc", "fine"), "Fine")
+    try:
+        sync("acc", z)
+    except S.LabelSyncError:
+        pass
+    if not i:
+        check("40 refused names do not hold up chats that go to a label Zalo has", all(z.label_of(f"n{k}") == "B" for k in range(60)))
+check("nor, once they are known, a new name", z.label_of("fine") == "Fine", z.names())
+many = [chat("acc", f"n{i}") for i in range(60, 70)]
+for cid in many:
+    on(cid, "B")
+z.call = no_write
 
 
 async def gone(tool, args):
@@ -560,7 +613,7 @@ except S.LabelSyncError:
 check("a session that died is not tried again and again", len(z.batches) == 1, len(z.batches))
 z.call, z.down, z.refuse = real_call, False, set()
 sync("acc", z)
-check("and everything goes out afterwards", all(z.label_of(f"n{i}") == "B" for i in range(60)) and z.label_of("m0") == "No1"
+check("and everything goes out afterwards", all(z.label_of(f"n{i}") == "B" for i in range(70)) and z.label_of("m0") == "No1"
       and settled(z))
 
 # ---- the tag list is full ----
@@ -573,6 +626,25 @@ check("a label that finds no room in the tag list keeps its chats", z.label_of("
 C.MAX_INBOX_TAGS = room
 sync("acc", z)
 check("and becomes a tag once there is room", pairs(z, ids)[0] == ("Too many", "Too many"), pairs(z, ids))
+fresh()
+z = Zalo()
+C.MAX_INBOX_TAGS = 3
+for name in ("t1", "t2", "t3"):
+    C.create_tag(name)
+z.add("Real label", "#d91b1b", "u1", "u2")
+full = [chat("acc", t) for t in ("u1", "u2")]
+for cid in full:
+    on(cid, "t1")
+sync("acc", z)
+check("no room at the first sync: the label is left alone", z.label_of("u1") == "Real label" and tags(full[0]) == ["t1"])
+on(full[1], "t2")
+sync("acc", z)
+check("a tag picked while there is no room still goes to Zalo", z.label_of("u2") == "t2" and z.label_of("u1") == "Real label", z.labels)
+C.delete_tag(tag("t3")["id"])
+sync("acc", z)
+C.MAX_INBOX_TAGS = room
+check("room again: the chat keeps its label and its tag", z.label_of("u1") == "Real label" and sorted(tags(full[0])) == ["Real label", "t1"]
+      and settled(z), (z.labels, tags(full[0])))
 
 print()
 if fails:

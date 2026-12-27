@@ -289,6 +289,7 @@ def inbox_open() -> None:
 def _keep_skip_labels(conn_id: str, renamed: Dict[str, str]) -> None:
     """Labels got other names (`{old: new}`): the bots of this account told to stay out of chats with them must keep
     staying out. The old name stays in a bot's list too while another label it covers still has it."""
+    import channel_accounts
     import chatbot_store
     import zalo_label_sync
     key = chatbot_store._label_key
@@ -297,6 +298,8 @@ def _keep_skip_labels(conn_id: str, renamed: Dict[str, str]) -> None:
         others = []                      # label names not renamed now; None = an account whose labels nobody knows
         for account in chatbot_store.account_ids_of(b):
             known = zalo_label_sync.known_labels(account)
+            if known is None and (channel_accounts.get_account(account) or {}).get("channel", KENH) != KENH:
+                continue                 # a Messenger page, a Telegram bot: no Zalo labels there
             others += [None] if known is None else [key(n) for n in known if account != conn_id or n not in renamed.values()]
         names, out = list(b.get("skip_labels") or []), []
         for n in names:
@@ -321,12 +324,19 @@ async def _label_turn(conn: dict, tt: dict) -> None:
         if cid in ids:
             zalo_label_sync.forget_accounts(ids)
         return _registry_self(cid)[0]
+
+    def remember(now_have: list) -> None:
+        _LABELS[cid] = dict(_label_map({"labels": now_have}), at=time.time(), ok=True)
+
+    def on_rename(renamed: Dict[str, str], now_have: list) -> None:
+        _keep_skip_labels(cid, renamed)
+        remember(now_have)               # with the old names still cached, the bot would answer until they run out
     try:
         uid = await asyncio.to_thread(prepare)
         labels = await zalo_label_sync.sync(cid, lambda tool, args: _goi(conn, tool, args), uid=uid,
-                                            on_rename=lambda renamed: _keep_skip_labels(cid, renamed))
+                                            on_rename=on_rename)
         if labels is not None:
-            _LABELS[cid] = dict(_label_map({"labels": labels}), at=time.time(), ok=True)
+            remember(labels)
         tt["labels_failed"] = 0
         wait = LABEL_SYNC_OPEN if time.time() - _inbox_seen < _INBOX_OPEN_S else LABEL_SYNC_QUIET
     except asyncio.CancelledError:
