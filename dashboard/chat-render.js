@@ -2139,28 +2139,8 @@
     }, true);
   }
 
-  // Zalo text styles a bot writes as {orange:...} or {big:...} (server/zalo_markup.py turns them into colours for
-  // Zalo). The inbox keeps the reply as written, so it draws them the same way. `html` takes finished markdown HTML:
-  // code and tag attributes are passed over, and what sits inside the braces is already escaped.
-  var ZALO_STYLE = "\\{(red|orange|yellow|green|big|small):([^{}\\n]+?)\\}";
-  function zaloStyleHtml(html) {
-    var out = String(html || ""), before, n = 0;
-    do {
-      before = out;
-      out = out.replace(new RegExp("<pre[\\s\\S]*?<\\/pre>|<code[\\s\\S]*?<\\/code>|<[^>]*>|" + ZALO_STYLE, "g"),
-        function (m, name, body) { return name ? '<span class="zs-' + name + '">' + body + "</span>" : m; });
-    } while (out !== before && ++n < 3);      // styles nest: {big:{red:...}}
-    return out;
-  }
-  function zaloStylePlain(text) {
-    var out = String(text || ""), before, n = 0;
-    do { before = out; out = out.replace(new RegExp(ZALO_STYLE, "g"), "$2"); } while (out !== before && ++n < 3);
-    return out;
-  }
-
   if (typeof window !== "undefined") {
     window.mdToHtml = mdToHtml;
-    window.JavisZaloStyle = { html: zaloStyleHtml, plain: zaloStylePlain };
     window.JavisMath = { upgrade: upgradeMath, load: loadKatex };
     window.JavisVisibleMarkdown = visibleMarkdown;
     window.JavisStreamCut = streamCut;
@@ -2176,7 +2156,7 @@
     window.JavisFileRef = appFileRef;
   }
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { mdToHtml: mdToHtml, zaloStyleHtml: zaloStyleHtml, zaloStylePlain: zaloStylePlain, visibleMarkdown: visibleMarkdown, streamCut: streamCut,
+    module.exports = { mdToHtml: mdToHtml, visibleMarkdown: visibleMarkdown, streamCut: streamCut,
       highlight: highlight, wkResolve: wkResolve,
       appFilePath: appFilePath, appFileRef: appFileRef, fileUriPath: fileUriPath,
       localTarget: localTarget, codeLocalTarget: codeLocalTarget, splitLineSuffix: splitLineSuffix,

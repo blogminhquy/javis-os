@@ -209,7 +209,7 @@ check("the note editor keeps the picture tag, so saving gives the same markdown 
 check("a video on an unknown web host is not loaded on its own",
   !has(mdToHtml("![x](https://example.com/a.mp4)", "", { chat: true }), "<video"));
 // #2688: Zalo text styles a bot wrote, drawn in the inbox.
-const { zaloStyleHtml, zaloStylePlain } = require("../../dashboard/chat-render.js");
+const { html: zaloStyleHtml, plain: zaloStylePlain } = require("../../dashboard/zalo-style.js");
 h = zaloStyleHtml(mdToHtml("Giá {red:**99k**} nhé, {big:{green:rẻ}}"));
 check("zalo style: a coloured span around formatted words", /<span class="zs-red"><strong>99k<\/strong><\/span>/.test(h));
 check("zalo style: nested", has(h, '<span class="zs-big"><span class="zs-green">rẻ</span></span>'));
