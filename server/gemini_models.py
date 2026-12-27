@@ -27,6 +27,8 @@ _RETIRED = {
     "gemini-2.5-pro": ("2026-12-01", "gemini-3.8-flash"),
     "gemini-4-argon": ("2026-12-15", "gemini-4-carbon"),
 }
+# Gone from Google's own API only: OpenRouter still runs it through Google Vertex, so "google/gemini-4-argon" stays.
+_OWN_API_ONLY = {"gemini-4-argon"}
 _REVISION = re.compile(r"-\d{3}$")      # gemini-2.0-flash-001 leaves with gemini-2.0-flash
 # "gemini-2.5-flash" -> ("2", "5"), "gemini-4-carbon" -> ("4", None).
 _VERSION = re.compile(r"(?:^|/)gemini-(\d+)(?:\.(\d+))?(?![\d.])")
@@ -34,18 +36,28 @@ _VERSION = re.compile(r"(?:^|/)gemini-(\d+)(?:\.(\d+))?(?![\d.])")
 
 def current_model(model, default: str = DEFAULT_MODEL, today: str = "") -> str:
     """The model to send for a saved name: `default` when it is empty, the successor once Google retired it (UTC day),
-    the name itself otherwise. An OpenRouter id ("google/gemini-2.5-flash") keeps its prefix; every other vendor's id
-    passes through untouched, so OpenRouter callers may hand over any model."""
+    the name itself otherwise. An OpenRouter id ("google/gemini-2.5-flash:nitro") keeps its prefix and its routing suffix;
+    ":free" is a catalog entry of its own and stays. Every other vendor's id passes through untouched, so OpenRouter
+    callers may hand over any model."""
     m = str(model or "").strip()
     if not m:
         return default
     vendor, _, name = m.rpartition("/")
     if vendor.lower() not in ("", "google", "models"):
         return m
-    gone = _RETIRED.get(_REVISION.sub("", name.lower()))
-    if not gone or (today or time.strftime("%Y-%m-%d", time.gmtime())) < gone[0]:
+    base, _, route = name.partition(":")
+    base = _REVISION.sub("", base.lower())
+    gone = _RETIRED.get(base)
+    if not gone or route.lower() == "free" or (vendor.lower() == "google" and base in _OWN_API_ONLY):
         return m
-    return (vendor + "/" if vendor else "") + gone[1]
+    if (today or time.strftime("%Y-%m-%d", time.gmtime())) < gone[0]:
+        return m
+    return (vendor + "/" if vendor else "") + gone[1] + (":" + route if route else "")
+
+
+def current_list(models) -> list:
+    """A saved list of models with every retired name replaced by its successor, each name once."""
+    return list(dict.fromkeys(current_model(m) for m in models or [] if m))
 
 
 def generation(model) -> tuple:

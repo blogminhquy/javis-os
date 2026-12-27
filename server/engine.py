@@ -1580,6 +1580,7 @@ async def ollama_local_chat_with_mcp(api_key, model, messages, reasoning, mcp_to
 async def gemini_stream(api_key, model, messages, reasoning="off"):
     """Google Gemini qua endpoint OpenAI-compatible (provider 'gemini') - chat thuần, cùng định dạng."""
     model = running_model("gemini", model)
+    yield {"type": "meta", "model": model}   # the caller logs and shows this one, not the saved name
     async for ev in _fast_retry("gemini", fast_mode.current(), lambda fast: _openai_compat_stream(
             GEMINI_URL, "Gemini", api_key, model, messages, reasoning,
             _gemini_is_reasoning(model), fast_extra=fast_mode.compat_params("gemini", fast))):

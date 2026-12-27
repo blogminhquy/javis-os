@@ -3255,6 +3255,8 @@ def _providers_view(cfg):
     out = []
     for p in PROVIDER_DEFS:
         models = cat.get(p["catalog_key"]) or p.get("default_models", [])
+        if p["id"] in ("gemini", "openrouter"):
+            models = gemini_models.current_list(models)   # a list saved before Google retired a model
         if p["kind"] == "oauth":
             configured = oauth_on
         elif p["id"] == "grok-cli":
@@ -7568,6 +7570,15 @@ def _api_label(prov):
             "openai-compat": "OpenAI Compatible", "anthropic-compat": "Claude Compatible",
             "muse": "Muse"}.get(prov, prov)
 
+
+def _model_identity_note(label: str, model: str) -> str:
+    """What the web chat's system prompt says about the engine. `model` is the name that is really sent
+    (`engine.running_model`), the same one the badge under the answer shows."""
+    return (f"\n\n[Sự thật hệ thống - TUÂN THỦ tuyệt đối: Bạn đang chạy qua {label}, "
+            f"model thực tế là '{model}'. Khi được hỏi bạn là AI/model nào, "
+            f"trả lời ĐÚNG tên model này. KHÔNG được tự nhận là model khác.]")
+
+
 def _reasoning_level(mcfg):
     return model_routing.level_or_default((mcfg or {}).get("reasoning"))
 
@@ -10699,7 +10710,7 @@ def _default_model_name(mcfg, prov: str) -> str:
     "" when only the CLI itself knows (it picks by plan and we cannot read it): the page then says "default" alone."""
     try:
         if prov == "openrouter" and (mcfg.get("openrouter_model") or "").strip():
-            return mcfg["openrouter_model"].strip()
+            return engine.running_model(prov, mcfg["openrouter_model"])
         if prov in engine.DEFAULT_MODELS:
             return engine.DEFAULT_MODELS[prov]
         if prov == "openai-oauth":
@@ -11906,6 +11917,8 @@ async def provider_models_index(provider: str, refresh: bool = False) -> dict:
     # không bao giờ hiện ra thì không có đường nào chữa ngoài sửa tay settings.json.
     fallback = _gop_giu_thu_tu(d.get("default_models", []),
                                cat.get(d.get("catalog_key", "")) or [])
+    if provider in ("gemini", "openrouter"):
+        fallback = gemini_models.current_list(fallback)
     now = time.time()
     # ChatGPT's list belongs to one plan account (2026-11-23), Antigravity's too (#2193): a list kept while another
     # account ran is not reused once the owner switches accounts or one rests out of quota. Others keep "" here.
@@ -28791,13 +28804,8 @@ async def _chat_socket(ws):
                                      if _phase8_plan.action == "use" and not _persona
                                      else _legacy_system_prompt(skill_served=True))
                         label = _api_label(prov)
-                        actual_model = api_model or "?"
-                        _ident = (
-                            f"\n\n[Sự thật hệ thống - TUÂN THỦ tuyệt đối: Bạn đang chạy qua {label}, "
-                            f"model thực tế là '{actual_model}'. Khi được hỏi bạn là AI/model nào, "
-                            f"trả lời ĐÚNG tên model này. KHÔNG được tự nhận là model khác.]"
-                        )
-                        _head = [{"role": "system", "content": sysprompt + _ident}]
+                        actual_model = engine.running_model(prov, api_model) or "?"
+                        _head = [{"role": "system", "content": sysprompt + _model_identity_note(label, actual_model)}]
                         if _phase8_plan.action == "use" and _phase8_plan.state_applied:
                             # State + recent transcript were already budgeted by Context Compiler.
                             or_messages = list(_head)
