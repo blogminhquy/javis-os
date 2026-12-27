@@ -8,6 +8,7 @@ rào ép bằng Python; đây là mang đúng khuôn đó sang skill, cộng HAI
   5. Skill HỆ THỐNG do app ship: cấm. Sửa một cái là app ngừng cập nhật đè lên nó, tức mất
      im lặng một năng lực mặc định.
   6. Skill user đã TẮT: cấm, ở cả nhánh tạo lẫn nhánh sửa.
+  7. Thân skill là của chủ: bản sửa làm rơi dòng chủ viết thì chặn, không ghi.
 
 Rào nào mất thì hỏng theo một kiểu riêng, nên mỗi rào một test.
 """
@@ -176,6 +177,22 @@ def test_rao6_skill_user_da_tat_thi_khong_hoi_sinh(tmp_path):
     rep = _chay(feature, tmp_path, [_sk()])
     assert not (tmp_path / "skills" / "chot-don").exists()
     assert any("đã tắt" in b for b in rep["blocked"]), rep["blocked"]
+
+
+def test_rao7_bo_dong_chu_viet_thi_chan(tmp_path):
+    """Fork viết lại cả thân thành bản tóm tắt và bỏ mất lệnh cụ thể của chủ. Rào 7 phải
+    chặn: file giữ nguyên từng byte, không ghi bản tóm tắt, và lý do được báo trong blocked."""
+    feature = _feature(tmp_path)
+    than_chu = ("## Khi nào dùng\nKhi cần chốt đơn.\n\n## Quy trình\n"
+                "1. Chạy `python3 scripts/chot_don.py --id {ma}`.\n2. Bước cũ.")
+    fp = _co_skill(tmp_path, than=than_chu)
+    truoc = fp.read_text(encoding="utf-8")
+    tom_tat = "## Khi nào dùng\nKhi cần chốt đơn.\n\n## Quy trình\n1. Chốt đơn theo quy trình."
+    rep = _chay(feature, tmp_path, [_sk(body=tom_tat)])
+    assert fp.read_text(encoding="utf-8") == truoc
+    assert "chot_don.py" in fp.read_text(encoding="utf-8")
+    assert rep["skills_updated"] == [], rep
+    assert any("làm rơi" in b for b in rep["blocked"]), rep["blocked"]
 
 
 def test_op_create_van_khong_bao_gio_de_skill_da_co(tmp_path):

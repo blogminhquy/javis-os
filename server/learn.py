@@ -149,6 +149,9 @@ def _skill_frontmatter(name: str, desc: str, group: str, today: str) -> str:
 #      năng lực mặc định. `system_sync.is_system_skill` là nguồn chuẩn duy nhất.
 #   6. Skill user đã TẮT (nằm trong `.disabled/`) cũng cấm - sửa nó là hồi sinh thứ người
 #      dùng cố ý tắt. Đây là rào đã có sẵn ở nhánh tạo mới, giữ nguyên cho nhánh sửa.
+#   7. Thân skill là của CHỦ: bản sửa phải giữ nguyên mọi dòng chủ viết (cùng chốt chặn
+#      agent_rules.missing_owner_lines như agent). Fork viết lại cả thân nên có thể làm rơi
+#      lệnh cụ thể (đường dẫn script, tham số tool); nếu làm rơi thì chặn, không ghi.
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", re.DOTALL)
 LEARN_LOCK_KEY = "learn_lock"
 _HISTORY_HEADER = "## Lịch sử (tự học)"
@@ -242,6 +245,9 @@ def append_history(body: str, reason: str, today: str, old_body: str = "") -> st
 _AGENT_MANAGED = (_HISTORY_HEADER, agent_rules.LEARNED_ADDITIONS_HEADER)
 # Mục bài học trong bộ nhớ agent (main._BAI_HOC_HEADER), quay vòng 15 dòng nên được phép mất dòng.
 _AGENT_MEMORY_MANAGED = ("## Bài học (tự học)",)
+# Mục do Javis quản trong THÂN skill: chỉ mục lịch sử. Phần còn lại là của chủ, chốt chặn
+# agent_rules.missing_owner_lines chặn mọi bản sửa làm rơi dòng nào ngoài mục này (rào 7).
+_SKILL_MANAGED = (_HISTORY_HEADER,)
 
 
 def _rule_list(raw) -> List[str]:
@@ -1723,6 +1729,13 @@ class LearnFeature:
                         fp = old_fp
                         new_body = append_history(body, str(s.get("reason") or "").strip(),
                                                   today, old_body=old_body)
+                        # ---- rào 7: thân là của chủ, bản sửa không được làm rơi dòng nào ----
+                        mat = agent_rules.missing_owner_lines(old_body, new_body, _SKILL_MANAGED)
+                        if mat:
+                            rep["blocked"].append(
+                                f"skill '{slug}': bản sửa làm rơi {len(mat)} dòng chủ viết "
+                                f"(vd \"{mat[0][:60]}\") → không ghi")
+                            continue
                         self.deps.atomic_write_text(fp, f"---\n{dump_fm(fm_data)}\n---\n{new_body}\n")
                     else:
                         d = sk_root / slug   # vị trí BẬT (canonical) → mirror sang .claude ở lượt sysprompt kế
