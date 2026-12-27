@@ -2816,8 +2816,8 @@ async def me_password(request: Request):
 @app.get("/invite")
 async def invite_page():
     """The page of an invite link, `/invite#<token>`. The token is in the fragment, which the browser never sends: it
-    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (then drops it from the
-    address bar). The page is the same for everyone, so opening it tells nothing."""
+    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (it leaves the address
+    bar once the link is used). The page is the same for everyone, so opening it tells nothing."""
     return set_password_page()
 
 
@@ -2843,8 +2843,10 @@ async def invite_redeem(request: Request):
         _sec(request, "invite_refused", user=e.user, detail=e.reason)
         await asyncio.sleep(0.5)
         return JSONResponse({"ok": False, "error": localefmt.chu(
-            "Link này không còn dùng được. Hãy xin người gửi một link mới.",
-            "This link no longer works. Ask whoever sent it for a new one.")}, status_code=400)
+            "Link này không còn dùng được. Đã đặt mật khẩu rồi thì bấm Đăng nhập bên dưới, chưa thì xin người gửi "
+            "link mới.",
+            "This link no longer works. If you already set a password, tap Sign in below. If not, ask whoever sent it "
+            "for a new one.")}, status_code=400)
     _sec(request, "invite_redeemed", user=user, detail="the account set its password through an invite link")
     if not access.account_open(user):
         # D12: the password is set, but nothing can say what this account may do while user management is off. The
@@ -2854,8 +2856,9 @@ async def invite_redeem(request: Request):
             "đăng nhập.",
             "Your password is saved. The account is paused: ask the owner of this Javis to turn user management back "
             "on, then sign in.")}, status_code=403)
-    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, user, "invite link", account=user),
-                           request)
+    # `user`: the name this person signs in with next time; the page shows it once (set-password.js).
+    return _session_cookie(JSONResponse({"ok": True, "user": user}),
+                           _new_login_session(request, user, "invite link", account=user), request)
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -30653,7 +30656,7 @@ async def _gate_bao(sid: str, brain: str, body: str, label: str, dedup: str) -> 
 def _gate_base_url() -> str:
     """Javis Gate: this Javis's public https address for the Javis Sync install command, or "" when unknown (the tool
     then asks the outside AI, which knows the URL it connected to). Order: the domain set in Settings, DOMAIN_NAME,
-    the link the login page found by itself (routes/domain.py)."""
+    the link the login page found by itself, the running Cloudflare tunnel (routes/domain.py)."""
     import routes.domain as _domain
     return _domain.public_base_url()
 
