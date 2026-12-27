@@ -36,6 +36,14 @@ def make_zip(manifest=None, files=None, prefix=""):
     return out.getvalue()
 
 
+def make_deflated(files):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in {"manifest.json": json.dumps(MANIFEST), **files}.items():
+            z.writestr(name, text)
+    return out.getvalue()
+
+
 def _field(number, data):
     def varint(n):
         out = b""
@@ -218,6 +226,26 @@ def test_there_is_a_most(store, monkeypatch):
     refused("too_many", store.commit, store.prepare_file(make_zip({**MANIFEST, "name": "Two"}))["token"])
 
 
+def test_a_broken_package_is_refused_and_leaves_nothing(store):
+    good = make_zip(files={"js/bg.js": "x" * 5000})
+    broken = bytearray(make_deflated({"js/bg.js": "abc" * 5000}))
+    at = broken.index(b"js/bg.js") + len("js/bg.js") + 4
+    broken[at:at + 12] = b"\xff" * 12
+    for data in (bytes(broken), make_zip({**MANIFEST, "action": "x", "options_ui": "y"}),
+                 make_zip(json.dumps(MANIFEST).replace("Price check", "\\ud800")),
+                 make_zip({**MANIFEST, "content_scripts": 5})):
+        refused("bad_package", store.prepare_file, data)
+        assert not [p for p in store.root.iterdir() if p.name.startswith("pending-")]
+    assert store.prepare_file(good)["token"]
+
+
+def test_every_way_to_say_all_sites_gets_the_heavy_line():
+    for host in ("<all_urls>", "*://*/*", "*://*:*/*", "https://*:443/*", "http://*.com/*"):
+        first = be.powers({"hosts": [host], "permissions": []})[0]
+        assert first["heavy"], host
+    assert not be.powers({"hosts": ["https://*.shopee.vn:*/*"], "permissions": []})[0]["heavy"]
+
+
 def test_the_owner_reads_what_it_can_do_heaviest_first():
     def told(**m):
         row = {"permissions": m.get("permissions", []), "hosts": m.get("hosts", [])}
@@ -381,10 +409,41 @@ def test_the_profile_starts_clean_after_a_kill(tmp_path):
     assert host.remembered(profile) == set()
 
 
-def test_extension_pages_cannot_reach_the_machine_javis_runs_on():
-    pats = [p["urlPattern"] for p in bp.extension_patterns(8765)]
-    for blocked in ("*://localhost/*", "*://127.*", "*://169.254.169.254/*"):
-        assert any(p.startswith(blocked.rstrip("/*")) for p in pats), blocked
+def test_nothing_in_a_browser_with_extensions_reaches_this_machine():
+    """The smoke test tries it for real; here the exceptions: Javis's port on any name, a proxy on this machine."""
+    rules = bp.machine_rules(8765, {}).split(", ")
+    assert rules[0] == "MAP *:8765 ~NOTFOUND"
+    for host in ("localhost", "127.*", "::1", "169.254.169.254"):
+        assert f"MAP {host} ~NOTFOUND" in rules
+    assert "MAP *:443 ~NOTFOUND" not in bp.machine_rules(443, {}), "or no website opens"
+    # A desktop whose way out is a proxy on the same machine still opens pages, and that is all it lets through.
+    rules = bp.machine_rules(8765, {"http": "127.0.0.1:7890", "https": "socks5://[::1]:1080", "no": "localhost",
+                                    "all": "http://10.0.0.2:3128", "ftp": "http://127.0.0.1:8765"}).split(", ")
+    assert [r for r in rules if "~" not in r] == ["MAP 127.0.0.1:7890 127.0.0.1:7890", "MAP [::1]:1080 [::1]:1080",
+                                                  "MAP 127.0.0.1:8765 127.0.0.1:8765"]
+    assert rules.index("MAP *:8765 ~NOTFOUND") == 0, "the first match counts, so Javis stays out of reach"
+    for url in ("http://localhost:3000", "http://a.localhost/", "http://127.0.0.9", "http://[::1]:8/", "http://0.0.0.0/"):
+        assert bp.on_this_machine(url), url
+    for url in ("http://192.168.1.5", "https://localhost.vn", "about:blank", "http://[bad"):
+        assert not bp.on_this_machine(url), url
+
+
+def test_removing_one_takes_its_data_along_while_no_browser_runs(client):
+    ids = []
+    for name in ("One", "Two"):
+        r = client.post("/browser/extensions/prepare-file", files={"file": ("x.zip", make_zip({**MANIFEST, "name": name}))})
+        ids.append(client.post("/browser/extensions/install",
+                               json={"token": r.json()["pending"]["token"]}).json()["installed"])
+    profile = Path(client.panel.deps.state_dir()) / "browser-panel" / bp.EXT_PROFILE
+    kept = [profile / "Default" / "Local Extension Settings" / i for i in ids]
+    kept += [profile / "Default" / "IndexedDB" / f"chrome-extension_{i}_0.indexeddb.leveldb" for i in ids]
+    for folder in kept:
+        folder.mkdir(parents=True)
+        (folder / "data").write_text("vault", "utf-8")
+    assert client.post("/browser/extensions/remove", json={"id": ids[0]}).json()["ok"]
+    assert [f.exists() for f in kept] == [False, True, False, True]
+    assert client.post("/browser/extensions/remove", json={"id": ids[1]}).json()["ok"]
+    assert not profile.exists()
 
 
 # ---------------------------------------------------------------- endpoints

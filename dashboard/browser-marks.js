@@ -13,7 +13,7 @@
 
   /** What the bar shows, in order: a bookmark on its own, or a folder where its first bookmark stands. */
   function chipsOf(list) {
-    var out = [], at = {};
+    var out = [], at = Object.create(null);    // a folder may be called "constructor"
     (list || []).forEach(function (b) {
       if (!b.folder) { out.push({ item: b }); return; }
       if (at[b.folder] === undefined) { at[b.folder] = out.length; out.push({ folder: b.folder, items: [] }); }
@@ -47,7 +47,7 @@
   function letterOf(title) { return (/[\p{L}\p{N}]/u.exec(String(title || "")) || ["?"])[0].toUpperCase(); }
 
   function folderNames(list) {
-    var seen = {};
+    var seen = Object.create(null);
     (list || []).forEach(function (b) { if (b.folder) seen[b.folder] = 1; });
     return Object.keys(seen);
   }

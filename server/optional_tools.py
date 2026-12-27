@@ -160,6 +160,8 @@ _BINARY_TRONG_BUILD = (
     "chrome-linux/chrome",
     "chrome-win/chrome.exe",
     "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
     "chrome-linux/headless_shell",
     "chrome-win/headless_shell.exe",
     "chrome-mac/headless_shell",
@@ -180,7 +182,7 @@ _BINARY_TRONG_BUILD = (
 # Playwright 1.64, headless shell 1248). Thêm tên mới khi Playwright đổi, đừng thay tên cũ: máy
 # còn bản cài cũ vẫn phải nhận ra.
 _TEN_FILE_CHAY = ("chrome", "chrome.exe", "headless_shell", "headless_shell.exe", "Chromium",
-                  "chrome-headless-shell", "chrome-headless-shell.exe")
+                  "chrome-headless-shell", "chrome-headless-shell.exe", "Google Chrome for Testing")
 
 # Trần độ sâu khi quét. Bố cục sâu nhất đang biết là bản macOS:
 # chrome-mac/Chromium.app/Contents/MacOS/Chromium = 5 cấp. Có trần để một thư mục rác khổng lồ
@@ -224,7 +226,7 @@ def _binary_trong(thu_muc: Path) -> str:
             # `chrome` được ưu tiên hơn `headless_shell`: bản đầy đủ chạy được cả có cửa sổ lẫn
             # ẩn, bản rút gọn chỉ chạy ẩn. Thấy bản đầy đủ thì lấy luôn, còn bản rút gọn thì
             # giữ lại rồi tìm tiếp.
-            if p.name in ("chrome", "chrome.exe", "Chromium"):
+            if p.name in ("chrome", "chrome.exe", "Chromium", "Google Chrome for Testing"):
                 return str(p)
             tim_thay = tim_thay or str(p)
     except OSError:

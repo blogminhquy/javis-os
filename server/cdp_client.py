@@ -148,7 +148,7 @@ class CdpConnection:
     def __init__(self, transport, on_event: Optional[EventHandler] = None):
         self._t = transport
         self._ids = itertools.count(1)
-        self._wait: dict = {}
+        self._wait: dict = {}       # message id -> (future, session)
         self._on_event = on_event
         self.closed = asyncio.Event()
         self._tasks: set = set()
@@ -165,11 +165,13 @@ class CdpConnection:
             return
         mid = msg.get("id")
         if mid is not None:
-            fut = self._wait.pop(mid, None)
+            fut, _ = self._wait.pop(mid, (None, ""))
             if fut is not None and not fut.done():
                 fut.set_result(msg)
             return
         method = msg.get("method")
+        if method == "Target.detachedFromTarget":
+            self._fail("the page closed", (msg.get("params") or {}).get("sessionId") or "")
         if not method or self._on_event is None:
             return
         try:
@@ -193,10 +195,13 @@ class CdpConnection:
         if self.closed.is_set():
             return
         self.closed.set()
-        for fut in self._wait.values():
-            if not fut.done():
-                fut.set_exception(CdpError("connection closed"))
-        self._wait.clear()
+        self._fail("connection closed")
+
+    def _fail(self, why: str, session: Optional[str] = None) -> None:
+        """Nobody will answer what still waits (on one session, or at all): Chromium drops a command whose page closes."""
+        for fut, at in list(self._wait.values()):
+            if (session is None or at == session) and not fut.done():
+                fut.set_exception(CdpError(why))
 
     async def call(self, method: str, params: Optional[dict] = None, session: str = "",
                    timeout: float = DEFAULT_TIMEOUT) -> dict:
@@ -207,7 +212,7 @@ class CdpConnection:
         if session:
             msg["sessionId"] = session
         fut = asyncio.get_running_loop().create_future()
-        self._wait[mid] = fut
+        self._wait[mid] = (fut, session)
         try:
             await self._t.send(json.dumps(msg, ensure_ascii=False))
             reply = await asyncio.wait_for(fut, timeout)

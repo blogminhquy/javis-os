@@ -40,6 +40,13 @@ def test_downloaded_then_removed_without_touching_the_light_version(folder):
     assert [p.name for p in folder.iterdir()] == ["chromium_headless_shell-1260"]
 
 
+def test_found_on_a_mac_too(folder):
+    app = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    for i, place in enumerate(("chrome-mac-arm64", "chrome-mac-x64", "a-new-name")):
+        _build(folder, f"chromium-{1300 + i}", [f"{place}/{app}"])
+        assert ot._binary_trong(folder / f"chromium-{1300 + i}").endswith(app), place
+
+
 def test_a_chrome_of_the_machine_is_enough(folder, monkeypatch):
     monkeypatch.setattr(ot, "_chrome_he_thong", lambda: "/usr/bin/google-chrome")
     card = ot.trang_thai("browser_full")

@@ -20,6 +20,9 @@ const LIST = [mk("1", "Gmail", "https://mail.google.com/"), mk("2", "Đơn hàng
 // ---- helpers
 check("the bar shows a folder once, where its first bookmark stands",
   eq(M.chipsOf(LIST).map((c) => c.folder || c.item.id), ["1", "Bán hàng", "3"]) && M.chipsOf(LIST)[1].items.length === 2);
+check("a folder may have any name, also one that JavaScript objects already have",
+  eq(M.chipsOf(["constructor", "__proto__", "toString"].map((folder) => ({ folder }))).map((c) => c.items.length), [1, 1, 1])
+  && eq(M.folderNames([{ folder: "__proto__" }, { folder: "constructor" }]), ["__proto__", "constructor"]));
 check("search ignores accents and case, and looks at name, address and folder",
   eq(M.findMarks(LIST, "don HANG").map((b) => b.id), ["2"]) && eq(M.findMarks(LIST, "ban hang").map((b) => b.id), ["2", "4"])
   && eq(M.findMarks(LIST, "canva.com").map((b) => b.id), ["3"]) && M.findMarks(LIST, "  ").length === 4);

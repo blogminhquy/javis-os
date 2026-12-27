@@ -55,9 +55,11 @@ Cần **Chromium bản đầy đủ** (tải khoảng 210 MB) hoặc Chrome, Edg
 Điều nên biết:
 
 - **Chỉ cài tiện ích bạn tin.** Nhiều tiện ích đọc và sửa được mọi trang bạn mở, kể cả trang đang đăng nhập. Javis hiện quyền cho bạn xem nhưng không kiểm tra được bên trong nó làm gì.
-- Tiện ích không đọc được file trên máy, không gọi được vào Javis hay dịch vụ nào khác đang chạy trên chính máy đó.
+- Tiện ích không đọc được file trên máy, không gọi được vào Javis, và không vào được địa chỉ của chính máy chạy Javis (`localhost`, `127.0.0.1`).
+- Vì vậy khi có tiện ích đang bật, bạn cũng không mở được các địa chỉ đó trong tab. Cần mở thì tắt hết tiện ích, tắt trình duyệt rồi bật lại. Địa chỉ khác trong mạng nội bộ vẫn mở bình thường.
+- Còn một ngách không chặn được: tên miền công cộng trỏ về `127.0.0.1`. Dịch vụ khác chạy trên máy đó vẫn nên có mật khẩu.
 - Cài đặt và dữ liệu của tiện ích nằm trên đĩa của máy chạy Javis và còn nguyên sau khi tắt trình duyệt. Gỡ tiện ích là xoá luôn dữ liệu đó. Cookie của các tab vẫn chỉ nằm trong RAM.
-- Không chạy được: tiện ích theo chuẩn cũ (Manifest V2) và phần nào cần chương trình cài kèm trên máy.
+- Không chạy được: tiện ích theo chuẩn cũ (Manifest V2), phần nào cần chương trình cài kèm trên máy, và file do tiện ích tự tải về (file bạn bấm tải trên trang web vẫn vào brain như thường).
 
 ## Đăng nhập rồi lưu vào Cookies
 
@@ -109,7 +111,7 @@ Thư mục này không bị bộ dọn ảnh tự động của Javis đụng t�
 
 - Trang Trình duyệt đòi **đăng nhập dashboard thật**, giống trang Cookies và Terminal. Token API, kể cả token toàn quyền, không mở được, không xem được hình và không lưu được đăng nhập.
 - **AI không điều khiển trình duyệt này.** Đây là trình duyệt của riêng bạn. AI vẫn dùng trình duyệt Playwright riêng của nó (trang Ứng dụng) và chỉ lấy phiên đăng nhập qua trang Cookies.
-- Trang web mở trong đó không gọi được vào chính Javis (cổng của Javis trên máy) hay dịch vụ thông tin của máy chủ đám mây (`169.254.169.254` và tương tự). Các cổng khác trong mạng nội bộ vẫn mở bình thường.
+- Trang web mở trong đó không gọi được vào chính Javis (cổng của Javis trên máy) hay dịch vụ thông tin của máy chủ đám mây (`169.254.169.254` và tương tự). Các cổng khác trong mạng nội bộ vẫn mở bình thường (có tiện ích đang bật thì chặt hơn, xem mục Tiện ích).
 - Không lưu mật khẩu, không đồng bộ tài khoản Google. Tiện ích chỉ có khi bạn tự cài (mục Tiện ích).
 
 ## Cài trình duyệt

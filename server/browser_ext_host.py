@@ -20,6 +20,7 @@ import asyncio
 import json
 import os
 import secrets
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,8 +116,20 @@ def remembered(profile: Path) -> set:
         return set()
 
 
+def forget(profile: Path, ext_id: str, everything: bool) -> None:
+    """Delete what a removed extension kept in the profile, while no browser runs on it (blocking). Every folder of
+    its data carries its ID. `everything`: it was the last one, so the whole profile goes."""
+    if everything:
+        shutil.rmtree(profile, ignore_errors=True)
+        return
+    for root, folders, _ in os.walk(profile):
+        for name in [n for n in folders if ext_id in n]:
+            folders.remove(name)
+            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+
+
 class ExtensionHost:
-    """`patterns()`: the Fetch.enable patterns for an extension's own pages and workers."""
+    """`patterns()`: the Fetch.enable patterns every target gets."""
 
     def __init__(self, conn, store, patterns: Callable[[], list]):
         self.conn = conn
@@ -159,7 +172,9 @@ class ExtensionHost:
         if kind != "other":
             return False
         if ctx != self.context:
+            # The chrome://extensions page, or the hidden page of an extension's other copy.
             self._controls[tid] = session
+            await self.conn.call_quiet("Fetch.enable", {"patterns": self.patterns()}, session=session)
             await self.conn.call_quiet("Runtime.runIfWaitingForDebugger", session=session)
             return True
         await self._other(tid, session)

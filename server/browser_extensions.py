@@ -27,6 +27,7 @@ import struct
 import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 from urllib.parse import urlparse
@@ -226,7 +227,7 @@ def unpack(archive: bytes, dest: Path) -> None:
                     if total > MAX_UNPACKED:
                         raise too_big
                     out.write(chunk)
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError) as e:
+        except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError) as e:
             raise bad from e
 
 
@@ -378,7 +379,7 @@ def powers(ext: dict) -> list:
     """What this extension can do to the owner, in plain words, heaviest first: [{"text", "heavy"}]."""
     say = localefmt.chu
     out = []
-    wide = [h for h in ext["hosts"] if h == "<all_urls>" or re.match(r"^[a-z*]+://(\*|\*\.[a-z]{2,6})/", h)]
+    wide = [h for h in ext["hosts"] if h == "<all_urls>" or re.match(r"^[a-z*]+://(\*|\*\.[a-z]{2,6})(:[\d*]+)?/", h)]
     if wide:
         out.append((say("Đọc và sửa mọi trang mở trong trình duyệt này, kể cả trang đang đăng nhập",
                         "Read and change every page opened in this browser, signed-in pages included"), True))
@@ -541,6 +542,12 @@ class ExtensionStore:
             shutil.rmtree(pending, ignore_errors=True)
             raise ExtensionError("disk", localefmt.chu(f"Không ghi được tiện ích xuống đĩa: {e.strerror or e}",
                                                        f"The extension could not be written to disk: {e.strerror or e}")) from e
+        except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as e:
+            # Fields of the wrong kind, a name that is no real text: nothing a proper package has.
+            shutil.rmtree(pending, ignore_errors=True)
+            raise ExtensionError("bad_package", localefmt.chu(
+                f"manifest.json của tiện ích này bị hỏng ({type(e).__name__}).",
+                f"This extension's manifest.json is broken ({type(e).__name__}).")) from e
         old = next((r for r in self.rows() if r["id"] == ext_id), None)
         return {"token": token, **self._public(row, files), "installed_version": old["version"] if old else "",
                 "asks_more": gained(old, row) if old else True}

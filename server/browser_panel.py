@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import ipaddress
 import json
 import os
 import platform
@@ -35,6 +36,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
@@ -195,12 +197,45 @@ def block_patterns(javis_port: int, extra_ports=()) -> list:
     return [{"urlPattern": p, "requestStage": "Request"} for p in pats]
 
 
-def extension_patterns(javis_port: int, extra_ports=()) -> list:
-    """The same for an extension's own pages and workers, which read any address without the site's leave: nothing
-    that listens on the machine Javis runs on, whatever the port. The LAN stays open, as it is for pages."""
-    own = [{"urlPattern": f"{scheme}://{host}{end}", "requestStage": "Request"} for scheme in ("http", "https")
-           for host in ("127.*", "localhost", "*.localhost", "[::1]", "0.0.0.0", "[::]", "[::ffff:*") for end in ("/*", ":*")]
-    return own + block_patterns(javis_port, extra_ports)
+def on_this_machine(url: str) -> bool:
+    """Does the address name the machine Javis runs on (localhost, 127.x, ::1)?"""
+    try:
+        host = (urlparse(url).hostname or "").rstrip(".")
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_loopback or ip.is_unspecified
+
+
+def machine_rules(javis_port: int, proxies: dict) -> str:
+    """--host-resolver-rules for a browser that runs extensions: nothing in it reaches what listens on the machine
+    Javis runs on, or the cloud metadata services.
+
+    block_patterns() cannot do this for an extension, which reads any address without the site's leave: the profile
+    starts its background script before DevTools is connected, a second copy of it runs outside the tabs, and
+    Fetch.enable never sees a WebSocket. So the block sits under all of them, and the tabs lose localhost too. The LAN
+    stays open. One way is left: a public name that points to 127.0.0.1, on a port other than Javis's.
+
+    `proxies`: the system's (urllib.request.getproxies()). One on this machine stays reachable, or no page opens."""
+    rules = [f"MAP *:{int(javis_port)} ~NOTFOUND"] if javis_port and int(javis_port) not in (80, 443) else []
+    for value in proxies.values():
+        url = str(value) if "://" in str(value) else f"http://{value}"
+        if not on_this_machine(url):
+            continue
+        try:
+            port = urlparse(url).port
+        except ValueError:
+            continue
+        if port:
+            host = urlparse(url).hostname
+            at = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            rules.append(f"MAP {at} {at}")
+    hosts = ("localhost", "*.localhost", "127.*", "0.*", "::1", "::", "::ffff:*", "169.254.169.254",
+             "metadata.google.internal", "100.100.100.200", "fd00:ec2::254")
+    return ", ".join(dict.fromkeys(rules + [f"MAP {h} ~NOTFOUND" for h in hosts]))      # the first match counts
 
 
 def frame_packet(header: dict, jpeg: bytes) -> bytes:
@@ -389,8 +424,8 @@ class Tab:
     mode: str = ""            # the UA mode applied to this tab ("desktop" or "mobile")
     metrics: tuple = ()
     casting: bool = False
+    cast_turn: int = 0        # counts starts and stops of its picture: a start that had to wait gives way to a newer one
     own: bool = False         # Javis opened it (New tab, the first tab, a woken tab), not a page's window.open
-    strict: bool = False      # shows an extension's own page: the stricter block list is on
 
     def public(self) -> dict:
         # `own` decides the dashboard's start page: only a blank tab Javis opened gets it. A page can open a blank
@@ -478,7 +513,7 @@ class _Run:
 @dataclass
 class _Carry:
     """What a restart takes from one browser to the next, in RAM."""
-    cookies: list
+    cookies: Optional[list]     # None: they went with the old browser
     site_login: dict
     site_state: dict
     relogin: dict
@@ -628,11 +663,14 @@ class BrowserPanel:
               file=sys.stderr)
         asyncio.create_task(self._watch(self._run))
         try:
-            if carry is None:
+            if carry is not None:
+                self._relogin = carry.relogin
+            if carry is None or carry.cookies is None:
+                # With the cookies gone the sites are signed out. Calling them signed in, as they were, would let the
+                # next save put that empty session over the good one in the vault.
                 await self._preload_logins()
             else:
                 self._site_login, self._site_state = carry.site_login, carry.site_state
-                self._relogin = carry.relogin
                 await self._set_cookies(login_vault.to_browser(carry.cookies))
         except Exception as e:  # noqa: BLE001 - browsing still works without the preloaded sign-ins
             print(f"{_LOG} preload failed: {type(e).__name__}: {e}", file=sys.stderr)
@@ -666,7 +704,7 @@ class BrowserPanel:
                 try:
                     cookies = login_vault.from_browser(await self._context_cookies())
                 except CdpError:
-                    cookies = []
+                    cookies = None
                 carry = _Carry(cookies, dict(self._site_login), dict(self._site_state), dict(self._relogin))
                 self._remember_tabs()
                 await self._end(run)
@@ -705,7 +743,7 @@ class BrowserPanel:
         run = _Run(proc=proc, conn=conn, context=ctx, profile=profile, download_dir=downloads, kind=kind,
                    agents=agents, extra_ports=extra, job=job)
         if ext:
-            run.ext = browser_ext_host.ExtensionHost(conn, self.extensions, self._extension_patterns)
+            run.ext = browser_ext_host.ExtensionHost(conn, self.extensions, self._patterns)
             run.ext.on_popup = self._popup_opened
         self._run = run
         await conn.call_quiet("Target.setDiscoverTargets", {"discover": True})
@@ -765,7 +803,8 @@ class BrowserPanel:
             # there takes this for some other browser: Bitwarden took it for Safari and looped at full CPU.
             agent = desktop_agent(self.chromium_version(), platform.system().lower())
             flags += ["--incognito", "--enable-unsafe-extension-debugging", "--disk-cache-size=1",
-                      f"--user-agent={agent}"]
+                      f"--user-agent={agent}",
+                      f"--host-resolver-rules={machine_rules(self.deps.javis_port(), urllib.request.getproxies())}"]
             # DevTools cannot cancel a download of the incognito profile, so one past the limit runs into this.
             cap = max(max_download_bytes(), MIN_FILE_CAP)
         if sys.platform.startswith("linux"):
@@ -1007,7 +1046,6 @@ class BrowserPanel:
         tab = self._tabs.get(tid)
         if tab is not None and tab.session and url != "about:blank":
             tab.url = url
-            await self._set_strict(tab)
             self._background(self._navigate_call(tab.session, url))
         return tid
 
@@ -1065,6 +1103,10 @@ class BrowserPanel:
         old = self._tabs.get(self._active)
         if old is not None and old is not tab and old.casting:
             await self._stop_cast(old)
+            if tab_id not in self._tabs:
+                # It closed meanwhile, as the tab of a download does: stay where the owner was.
+                await self._activate(self._active)
+                return
         self._active = tab_id
         if tab.session:
             if self._run is not None and self._run.ext is not None:
@@ -1073,8 +1115,9 @@ class BrowserPanel:
                 await self._run.conn.call_quiet("Page.bringToFront", session=tab.session)
             await self._apply_view(tab)
             await self._start_cast(tab)
-        self._send(self._nav_msg(tab))
-        self._send(self._login_msg(tab))
+        if self._active == tab_id:
+            self._send(self._nav_msg(tab))
+            self._send(self._login_msg(tab))
 
     def _send_tabs(self) -> None:
         self._send({"type": "tabs", "list": [t.public() for t in self._tabs.values()], "active": self._active})
@@ -1130,6 +1173,8 @@ class BrowserPanel:
         if method == "Target.detachedFromTarget":
             sid = params.get("sessionId", "")
             self._child_sessions.discard(sid)
+            for guid in [g for g, d in self._downloads.items() if sid and d["session"] == sid]:
+                self._background(self._follow_download(guid))
             tid = self._sessions.pop(sid, None)
             if tid and tid in self._tabs:
                 self._tabs[tid].session = ""
@@ -1162,7 +1207,7 @@ class BrowserPanel:
         if method == "Target.targetCrashed":
             return self._crashed(params.get("targetId", ""))
         if method.startswith("Browser.download") or (ext is not None and method.startswith("Page.download")):
-            return self._on_download(method.partition(".")[2], params)
+            return self._on_download(method.partition(".")[2], params, session)
         if ext is not None and ext.popup is not None and session == ext.popup.session:
             return self._on_popup_event(ext.popup, method, params)
         tid = self._sessions.get(session)
@@ -1197,8 +1242,6 @@ class BrowserPanel:
             if not frame.get("parentId"):
                 tab.url = frame.get("url") or tab.url
                 tab.crashed = False
-                if ext is not None:
-                    return self._set_strict(tab)
             return None
         if method == "Page.javascriptDialogOpening":
             return self._on_dialog(tab, params)
@@ -1258,9 +1301,8 @@ class BrowserPanel:
                           own=bool(self._opening or self._waking) and opener == (run.ext.anchor if run.ext else ""))
                 self._tabs[tid] = tab
             tab.session = sid
-            tab.strict = url.startswith("chrome-extension://")
             self._sessions[sid] = tid
-            await go("Fetch.enable", {"patterns": self._patterns(tab.strict)}, session=sid)
+            await go("Fetch.enable", {"patterns": self._patterns()}, session=sid)
             await asyncio.gather(
                 go("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True},
                    session=sid),
@@ -1278,7 +1320,7 @@ class BrowserPanel:
             return
         # Frames in another process, workers, service workers: the same block list, then let them run.
         self._child_sessions.add(sid)
-        await go("Fetch.enable", {"patterns": self._patterns(url.startswith("chrome-extension://"))}, session=sid)
+        await go("Fetch.enable", {"patterns": self._patterns()}, session=sid)
         calls = [go("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True},
                     session=sid)]
         if kind not in ("iframe", "page"):
@@ -1287,19 +1329,8 @@ class BrowserPanel:
                 "userAgent": ua, "acceptLanguage": accept_language(self.deps.ui_lang())}, session=sid))
         await asyncio.gather(*calls, go("Runtime.runIfWaitingForDebugger", session=sid))
 
-    def _patterns(self, extension: bool = False) -> list:
-        make = extension_patterns if extension else block_patterns
-        return make(self.deps.javis_port(), self._run.extra_ports if self._run else ())
-
-    def _extension_patterns(self) -> list:
-        return self._patterns(True)
-
-    async def _set_strict(self, tab: Tab) -> None:
-        """The stricter block list for as long as a tab shows an extension's own page."""
-        strict = tab.url.startswith("chrome-extension://")
-        if strict != tab.strict and tab.session and self._run is not None:
-            tab.strict = strict
-            await self._run.conn.call_quiet("Fetch.enable", {"patterns": self._patterns(strict)}, session=tab.session)
+    def _patterns(self) -> list:
+        return block_patterns(self.deps.javis_port(), self._run.extra_ports if self._run else ())
 
     async def _block(self, params: dict, session: str) -> None:
         if self._run is None:
@@ -1353,20 +1384,24 @@ class BrowserPanel:
     # ---------------- screencast ----------------
     async def _start_cast(self, tab: Tab) -> None:
         """Start the picture of a tab, or start it over at another level or size: Chromium then always sends a frame."""
-        if self._run is None or not tab.session or self._viewer is None or self._viewer.paused:
+        def wanted():
+            return bool(self._run is not None and tab.session and tab.id == self._active and self._viewer is not None
+                        and not self._viewer.paused)
+        if not wanted():
             return
+        tab.cast_turn = turn = tab.cast_turn + 1
         v = viewport_for(self._view["w"], self._view["h"], self._view["dpr"], self._mode, self._view["phone"])
         c = self._cast
         quality, share, _ = c.level
         side = v["deviceScaleFactor"] * share
         if tab.casting:
             await self._run.conn.call_quiet("Page.stopScreencast", session=tab.session)
+            if tab.cast_turn != turn or not wanted():       # the owner went to another tab meanwhile
+                return
         c.cancel()
         c.held = c.owed = None
         c.quick, c.fed_at = 0, 0.0
         tab.casting = True
-        if self._run is None:
-            return
         # maxFramesInFlight and sendLastFrame: newer Chromium sends one frame at a time, and after the ack the newest
         # picture even if nothing changed since. An older one ignores both and keeps two frames out.
         await self._run.conn.call_quiet("Page.startScreencast", {
@@ -1376,10 +1411,12 @@ class BrowserPanel:
 
     async def _stop_cast(self, tab: Tab) -> None:
         tab.casting = False
-        c = self._cast
-        c.cancel()
-        c.held = c.owed = None
-        c.quick, c.moving, c.level = 0, False, browser_stream.LEVELS[0]
+        tab.cast_turn += 1
+        if tab.id == self._active:      # else what is waiting belongs to the tab shown now, whose picture would stop
+            c = self._cast
+            c.cancel()
+            c.held = c.owed = None
+            c.quick, c.moving, c.level = 0, False, browser_stream.LEVELS[0]
         if self._run is not None and tab.session:
             await self._run.conn.call_quiet("Page.stopScreencast", session=tab.session)
 
@@ -1531,6 +1568,15 @@ class BrowserPanel:
             await run.ext.sync(reload)
         elif await asyncio.to_thread(self.extensions.enabled_ids) and find_executable(full=True)[0]:
             await self._restart()
+
+    async def remove_extension(self, ext_id: str) -> None:
+        await asyncio.to_thread(self.extensions.remove, ext_id)
+        await self.apply_extensions()
+        async with self._lock:
+            if self._run is None or self._run.ext is None:      # no browser is using that profile: nobody else cleans it
+                profile = Path(self.deps.state_dir()) / "browser-panel" / EXT_PROFILE
+                left = await asyncio.to_thread(self.extensions.rows)
+                await asyncio.to_thread(browser_ext_host.forget, profile, ext_id, not left)
 
     async def press_extension(self, ext_id: str) -> None:
         tab, run = self._active_tab(), self._run
@@ -1818,10 +1864,10 @@ class BrowserPanel:
                 await self._navigate(tab, target)
 
     # ---------------- downloads (spec 5.9) ----------------
-    def _on_download(self, method: str, params: dict):
+    def _on_download(self, method: str, params: dict, session: str = ""):
         guid = params.get("guid", "")
         if method == "downloadWillBegin":
-            self._downloads[guid] = {"name": params.get("suggestedFilename") or "download",
+            self._downloads[guid] = {"name": params.get("suggestedFilename") or "download", "session": session,
                                      "brain_root": (self._viewer.brain_root if self._viewer else "") or self._last_brain}
             return None
         if method != "downloadProgress" or guid not in self._downloads:
@@ -1850,6 +1896,28 @@ class BrowserPanel:
                 return None
             return self._store_download(guid, d)
         return None
+
+    async def _follow_download(self, guid: str) -> None:
+        """With extensions only the tab a download started in reports on it, and a link that opens a new tab closes
+        that tab as the download starts. From then on the file itself says how far it is."""
+        run, missing = self._run, 0
+        while run is not None and self._run is run and guid in self._downloads and missing < 10:
+            def look():
+                for name, state in ((guid, "completed"), (f"{guid}.crdownload", "inProgress")):
+                    try:
+                        return state, (run.download_dir / name).stat().st_size
+                    except OSError:
+                        pass
+                return "", 0
+            state, size = await asyncio.to_thread(look)
+            missing = 0 if state else missing + 1
+            for step in ("inProgress", "completed") if state == "completed" else (state,):      # first the size check
+                work = self._on_download("downloadProgress", {"guid": guid, "state": step, "receivedBytes": size})
+                if work is not None:
+                    await work
+            await asyncio.sleep(0.5)
+        if missing and self._run is run:
+            self._on_download("downloadProgress", {"guid": guid, "state": "canceled"})
 
     async def _store_download(self, guid: str, d: dict) -> None:
         run = self._run
@@ -2044,6 +2112,13 @@ class BrowserPanel:
             if not url:
                 raise PanelError("bad_url", localefmt.chu(
                     "Chỉ mở được địa chỉ web (http, https).", "Only web addresses (http, https) can be opened."))
+            if self._run.ext is not None and on_this_machine(url):
+                raise PanelError("this_machine", localefmt.chu(
+                    "Khi có tiện ích đang bật, trình duyệt không mở địa chỉ trên chính máy chạy Javis, để tiện ích "
+                    "không với tới được. Cần mở thì tắt hết tiện ích, tắt trình duyệt rồi bật lại.",
+                    "While an extension is on, the browser does not open addresses on the machine that runs Javis, so "
+                    "that no extension can reach them. To open one, turn every extension off, then stop the browser "
+                    "and start it again."))
             if tab is None:
                 await self._create_tab(url)
             else:

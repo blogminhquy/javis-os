@@ -55,9 +55,11 @@ This needs the **full Chromium** (a download of about 210 MB) or a Chrome or Edg
 Good to know:
 
 - **Install only what you trust.** Many extensions can read and change every page you open, signed-in pages included. Javis shows you what an extension may do but cannot check what it does inside.
-- Extensions cannot read files on the machine and cannot call Javis or any other service running on that machine.
+- Extensions cannot read files on the machine, cannot call Javis, and cannot open addresses of the machine that runs Javis (`localhost`, `127.0.0.1`).
+- So while an extension is on, you cannot open those addresses in a tab either. To open one, turn every extension off, then stop the browser and start it again. Other addresses on your network open as usual.
+- One way cannot be blocked: a public domain name that points to `127.0.0.1`. Other services on that machine should still have a password.
 - An extension's settings and data are on the disk of the machine that runs Javis and outlive the browser. Removing the extension deletes them. The tabs' cookies still live in RAM only.
-- What does not run: extensions built on the old standard (Manifest V2), and any part that needs a companion program installed on the machine.
+- What does not work: extensions made for the old standard (Manifest V2), any part that needs a program installed on the machine, and files an extension downloads by itself (files you download from a web page still go to the brain).
 
 ## Sign in, then save to Cookies
 
@@ -109,7 +111,7 @@ Javis's automatic media sweeper never touches this folder: downloads go away onl
 
 - The Browser page needs a **real dashboard sign-in**, like the Cookies and Terminal pages. An API token, even a full one, cannot open it, see its picture or save a sign-in from it.
 - **The AI does not drive this browser.** It is yours. The AI keeps its own Playwright browser (Apps page) and gets sign-ins only through the Cookies page.
-- Pages opened in it cannot call Javis itself (Javis's port on the machine) or the cloud metadata service (`169.254.169.254` and the like). Other ports on your local network stay reachable.
+- Pages opened in it cannot call Javis itself (Javis's port on the machine) or the cloud metadata service (`169.254.169.254` and the like). Other ports on your local network stay reachable (stricter while an extension is on, see Extensions).
 - No saved passwords, no Google account sync. Extensions are there only when you install them (see Extensions).
 
 ## Getting a browser

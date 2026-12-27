@@ -353,8 +353,7 @@ def _make_router() -> APIRouter:
         ext_id = str((payload or {}).get("id") or "")
 
         async def work():
-            await asyncio.to_thread(_panel().extensions.remove, ext_id)
-            await _panel().apply_extensions()
+            await _panel().remove_extension(ext_id)
         return await extensions_do(request, work)
 
     @router.post("/browser/extensions/options")
