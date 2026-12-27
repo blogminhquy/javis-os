@@ -44,6 +44,7 @@ from typing import Iterable, List, Optional, Tuple
 from urllib.parse import unquote, urljoin, urlsplit
 
 import bot_paths
+import bot_split
 import channel_context
 import channels
 
@@ -442,3 +443,35 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
     cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip(), files
+
+
+# Markdown left around a photo once its own mark is gone: a list bullet or number, a table pipe, bold marks, a comma.
+_LEFTOVER_RE = re.compile(r"[\s\-*+•|_~`.,;:>]*(?:\d{1,3}[.)])?[\s\-*+•|_~`.,;:>]*")
+
+
+def path_and_caption(f) -> Tuple[str, str]:
+    """(path, caption) of one file of a reply: a dict from `pick`, or a bare path."""
+    return (f.get("path"), f.get("caption") or "") if isinstance(f, dict) else (f, "")
+
+
+def delivery_steps(segments, files) -> List[Tuple[str, list]]:
+    """A reply that mixes words and photos (`pick`'s `segments`), as [(words, files right after them)] in sending order.
+
+    Photos with nothing but Markdown or a split mark between them land in one step, so a channel can send them together;
+    words between two photos keep their place. The words keep their split marks for the channel."""
+    steps: List[Tuple[str, list]] = []
+    for i, segment in enumerate(segments):
+        lines = str(segment or "").split("\n")
+        if i and _LEFTOVER_RE.fullmatch(lines[0]):
+            lines[0] = ""
+        if i < len(files) and _LEFTOVER_RE.fullmatch(lines[-1]):
+            lines[-1] = ""
+        words = "\n".join(lines).strip()
+        words = words if bot_split.joined(words).strip() else ""
+        if words or not steps:
+            steps.append((words, []))
+        if i < len(files):
+            steps[-1][1].append(files[i])
+    if steps:
+        steps[-1][1].extend(files[len(segments):])
+    return steps

@@ -413,6 +413,8 @@ Javis only sends an image when all of these hold:
 - It really is an image (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`), exists, and is at most 10 MB. Documents such as PDFs or `.md` notes are not sent.
 - At most 4 images per reply.
 
+In a private Messenger chat, images placed one after another (no words between them) reach the customer as **one album**, with their captions in one message right under it, in the order of the images. Words between images keep their place. When Facebook refuses an album, Javis sends the images one by one. Page comments and Instagram still get one image per message.
+
 An image that fails these checks stays in the text as written, so you can see in the inbox what the bot tried to send. Javis does **not** attach files the bot just created on its own: a stranger is steering the bot, so only images the Agent names on purpose go out.
 
 ## The bot speaks like a person, exposing no machine state

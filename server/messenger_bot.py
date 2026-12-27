@@ -58,6 +58,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import mimetypes
 import os
 import re
 import sys
@@ -68,6 +69,7 @@ from pathlib import Path
 
 import httpx
 
+import bot_images
 import bot_split
 import chat_files
 import localefmt
@@ -88,6 +90,12 @@ SUBSCRIBED_FIELDS = "messages,messaging_postbacks"
 REFERRAL_FIELD = "messaging_referrals"
 RETRY_CODES = (613, 1200)     # rate limit, temporary send failure: Meta did not send, a retry cannot double it
 RETRIES = 2
+# Several photos in one message (`send_images`). Meta takes images only, at most 30 at once, in a Page's private chat.
+MIN_ALBUM, MAX_ALBUM = 2, 30
+ALBUM_UPLOADS = 4             # photos of one album uploaded at the same time: the customer sees nothing until all are up
+# A refused album is sent again photo by photo, except when Meta's answer is about the chat, the app or the token (each
+# photo would be refused too) or leaves open whether the message went out (1 and 2: a passing error on Meta's side).
+ALBUM_NO_FALLBACK = (1, 2, 4, 10, 17, 32, 190, 200, 230, 368, 551, 613, 1200, 80006)
 MAX_REFERRALS = 2000
 # The thumbs-up "like" button sends one of these sticker ids (small, medium, large).
 LIKE_STICKERS = {"369239263222822", "369239343222814", "369239383222810"}
@@ -434,6 +442,42 @@ def is_comment_chat(chat) -> bool:
 def is_instagram_chat(chat) -> bool:
     c = str(chat or "")
     return c.startswith(IG_PREFIX) or c.startswith(IG_COMMENT_PREFIX)
+
+
+def photo_type(path) -> str:
+    """The image MIME type of a file by its name, "" when it is not a photo."""
+    mime = mimetypes.guess_type(Path(str(path)).name)[0] or ""
+    return mime if mime.startswith("image/") else ""
+
+
+def is_photo(path) -> bool:
+    return bool(photo_type(path))
+
+
+def album_groups(files, chat) -> list:
+    """The files of one answer grouped the way Messenger can send them: photos that follow each other together, at most
+    MAX_ALBUM a group, everything else alone. Only a Page's private chat takes an album."""
+    album = not (is_comment_chat(chat) or is_instagram_chat(chat))
+    groups, open_group = [], False
+    for f in files or []:
+        photo = album and is_photo(bot_images.path_and_caption(f)[0])
+        if photo and open_group and len(groups[-1]) < MAX_ALBUM:
+            groups[-1].append(f)
+        else:
+            groups.append([f])
+        open_group = photo
+    return groups
+
+
+def album_refused(result: dict) -> bool:
+    """True when Meta turned the album itself down, so nothing went out and single photos may still pass."""
+    if result.get("net_error"):
+        return False
+    try:
+        code = int(result.get("code"))
+    except (TypeError, ValueError):
+        return False
+    return code == 100 or (code not in ALBUM_NO_FALLBACK and 400 <= int(result.get("status") or 0) < 500)
 
 
 def raw_chat_id(chat) -> str:
@@ -911,7 +955,8 @@ class MessengerBot(HangLuot):
             if (r.status_code == 429 or code_i in RETRY_CODES) and attempt < RETRIES:
                 await asyncio.sleep(2 * (attempt + 1))
                 continue
-            return {"ok": False, "code": e.get("code") or r.status_code,
+            return {"ok": False, "code": e.get("code") or r.status_code, "status": r.status_code,
+                    "subcode": e.get("error_subcode"),
                     "error": _explain_error(e.get("code"), e.get("message") or f"HTTP {r.status_code}",
                                             e.get("error_subcode"))}
         return {"ok": False, "error": _explain_error(613)}
@@ -1019,41 +1064,79 @@ class MessengerBot(HangLuot):
         return True, ""
 
     async def send_images(self, paths, chat):
-        """Stage private photos with Meta. Never retry singly after an uncertain delivery."""
-        import mimetypes
-        if not chat or is_comment_chat(chat) or str(chat).startswith(IG_PREFIX) or not 2 <= len(paths) <= 30:
+        """Several photos in one private message: each is uploaded to Meta first, then one message carries them all.
+
+        `fallback`: Meta refused the album and nothing reached the person, so the photos may be sent one by one. Any
+        other failure may have been delivered, or would refuse a single photo as well: never sent again."""
+        if not chat or is_comment_chat(chat) or is_instagram_chat(chat) or not MIN_ALBUM <= len(paths) <= MAX_ALBUM:
             return {"ok": False, "error": "invalid Messenger album"}
-        images = []
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as client:
-            for path in paths:
-                p = Path(path)
-                mime = mimetypes.guess_type(p.name)[0] or ""
-                if not mime.startswith("image/"):
-                    return {"ok": False, "error": "expected an image"}
+        if not all(is_photo(path) for path in paths):
+            return {"ok": False, "error": "expected an image"}
+        gate, refused = asyncio.Semaphore(ALBUM_UPLOADS), []
+
+        async def upload(client, path) -> str:
+            """The attachment id of one photo, or "" (the reason goes to `refused`). Reaches nobody yet."""
+            p = Path(path)
+            async with gate:
+                if refused:
+                    return ""
                 try:
                     with p.open("rb") as photo:
+                        # `is_reusable` must be true when the upload and the send are two calls (Meta, "Saving assets").
                         resp = await client.post(f"{GRAPH}/{self.page_id}/message_attachments", params=self._params(),
-                            data={"message": json.dumps({"attachment": {"type": "image", "payload": {"is_reusable": False}}})},
-                            files={"filedata": (p.name, photo, mime)})
-                    upload = resp.json() or {}
-                    if resp.is_error or not upload.get("attachment_id"):
-                        return {"ok": False, "fallback": True}
-                    images.append({"type": "image", "payload": {"attachment_id": str(upload["attachment_id"])}})
-                except (httpx.HTTPError, ValueError, OSError):
-                    # Staging sends nothing to the recipient.
-                    return {"ok": False, "fallback": True}
+                            data={"message": json.dumps({"attachment": {"type": "image", "payload": {"is_reusable": True}}})},
+                            files={"filedata": (p.name, photo, photo_type(p))})
+                    d = resp.json() or {}
+                    if not resp.is_error and d.get("attachment_id"):
+                        return str(d["attachment_id"])
+                    e = d.get("error") or {}
+                    refused.append(f"{p.name}: {e.get('message') or 'upload failed'} ({e.get('code') or resp.status_code})")
+                except (httpx.HTTPError, ValueError, OSError) as e:
+                    refused.append(f"{p.name}: {type(e).__name__}")
+                return ""
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as client:
+            ids = await asyncio.gather(*(upload(client, path) for path in paths))
+            if refused:
+                print(f"[messenger album] not uploaded, sending one by one: {refused[0]}", file=sys.stderr)
+                return {"ok": False, "fallback": True}
             result = await self._post_json(client, f"{self.page_id}/messages", {
                 "recipient": {"id": raw_chat_id(chat)}, "messaging_type": "RESPONSE",
-                "message": {"attachments": images, "metadata": ECHO_TAG}})
+                "message": {"attachments": [{"type": "image", "payload": {"attachment_id": i}} for i in ids],
+                            "metadata": ECHO_TAG}})
         if result.get("ok") and result.get("message_id"):
             chat_files.remember_id(CHANNEL, result["message_id"])
             self._note_sent(raw_chat_id(chat))
             return {"ok": True}
-        if str(result.get("code")) == "100" and not result.get("net_error"):
+        if album_refused(result):
+            print(f"[messenger album] refused, sending one by one: {result.get('error')} "
+                  f"(subcode {result.get('subcode')})", file=sys.stderr)
             return {"ok": False, "fallback": True}
         return {"ok": False, "error": result.get("error") or localefmt.chu(
             "Chưa xác nhận được đã gửi ảnh. Kiểm tra Messenger trước khi gửi lại.",
             "Delivery unconfirmed. Check Messenger before resending.")}
+
+    async def send_files(self, files, chat):
+        """The files of one answer, in order (see `HangLuot.send_files`). In a Page's private chat, photos that follow
+        each other go out as one album, and their captions as one message under it, a line per photo: Messenger puts no
+        text on a photo. Anything else goes one by one: a single photo, another file type, comments, Instagram, and an
+        album Meta refused."""
+        for group in album_groups(files, chat):
+            if len(group) > 1:
+                pairs = [bot_images.path_and_caption(f) for f in group]
+                r = await self.send_images([path for path, _caption in pairs], chat)
+                if not r.get("fallback"):
+                    if not r.get("ok"):
+                        print(f"[messenger album] {r.get('error')}", file=sys.stderr)
+                    else:
+                        lines = list(dict.fromkeys(c for c in (str(cap or "").strip() for _path, cap in pairs) if c))
+                        ok, err = await self.send_text(chat, "\n".join(lines)) if lines else (True, "")
+                        if not ok:      # the photos are out: only their words are missing
+                            print(f"[messenger album] captions: {err}", file=sys.stderr)
+                    yield group, bool(r.get("ok")), str(r.get("error") or "")
+                    continue
+            async for one in super().send_files(group, chat):
+                yield one
 
     async def send_file(self, path, caption="", chat=None):
         """Upload the file with the message (multipart `filedata`). Returns (ok, error)."""
@@ -1069,7 +1152,6 @@ class MessengerBot(HangLuot):
             return False, f"{type(e).__name__}: {e}"
         if len(data) > 25 * 1024 * 1024:
             return False, localefmt.chu("file lớn hơn 25MB, Messenger không nhận", "file larger than 25MB, Messenger refuses it")
-        import mimetypes
         mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         kind = ("image" if mime.startswith("image/") else "video" if mime.startswith("video/")
                 else "audio" if mime.startswith("audio/") else "file")
@@ -1812,20 +1894,18 @@ class MessengerBot(HangLuot):
                 reply = with_trace(reply, tools, time.monotonic() - t0)
             if (files and self.giau_trang_thai and not is_comment_chat(chat) and
                     isinstance(segments, list) and len(segments) == len(files) + 1):
-                for index, segment in enumerate(segments):
-                    if bot_split.joined(segment).strip():
-                        await self._send(client, chat, segment.strip())
-                    if index < len(files):
-                        photo = files[index]
-                        await self.send_file(photo["path"], photo.get("caption", ""), chat=chat)
+                for words, photos in bot_images.delivery_steps(segments, files):
+                    if words:
+                        await self._send(client, chat, words)
+                    async for _group, _ok, _err in self.send_files(photos, chat):
+                        pass        # a failure is logged; the rest of the answer still goes out
                 return
             if str(reply or "").strip() or not files:
                 await self._send(client, chat, reply, mention=self._commenter(chat, meta))
-            for f in files:
-                fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
-                ok, err = await self.send_file(fpath, fcap, chat=chat)
+            async for group, ok, err in self.send_files(files, chat):
                 if not ok and not self.giau_trang_thai:
-                    await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
+                    names = ", ".join(Path(str(bot_images.path_and_caption(f)[0])).name for f in group)
+                    await self._send(client, chat, f"⚠ {names}: {err}")
         finally:
             keep.cancel()
             try:

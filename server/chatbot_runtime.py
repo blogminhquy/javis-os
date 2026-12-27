@@ -2599,23 +2599,25 @@ async def _answer_offhours(key: tuple, pending: dict) -> None:
         try:
             photos = reply.get("files") or []
             segments = reply.get("_photo_segments") or [reply.get("text") or ""]
-            for index in range(max(len(photos), len(segments))):
+            for words, group in bot_images.delivery_steps(segments, photos):
                 if not ready():
-                    break
-                words = bot_split.joined(segments[index]) if index < len(segments) else ""
-                if words.strip():
-                    ok, error = await bot.send_text(chat, words.strip())
+                    return
+                words = bot_split.joined(words).strip()
+                if words:
+                    ok, error = await bot.send_text(chat, words)
                     if not ok:
                         raise RuntimeError(error)
-                    sent.append(words.strip())
-                if index >= len(photos) or not ready():
-                    break
-                f = photos[index]
-                path, caption = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
-                ok, error = await bot.send_file(path, caption, chat=chat)
-                if not ok:
-                    raise RuntimeError(error)
-                files.append(f)
+                    sent.append(words)
+                if not group:
+                    continue
+                if not ready():
+                    return
+                async for done, ok, error in bot.send_files(group, chat):
+                    if not ok:
+                        raise RuntimeError(error)
+                    files.extend(done)
+                    if not ready():
+                        return
         finally:
             if sent or files:
                 record_bot_message(pending["cfg"], meta, "\n\n".join(sent), files=files)
