@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.797.1] - 2026-12-27
+### Improved
+- The Usage page has a new table, "Hungriest chats"; tap a name to open that chat. There is no switch to set (#2659).
+- A scheduled script that opens the data of another brain now says that brains are closed to each other and what to do, instead of only an unclear SQLite error (#2743).
+### Fixed
+- Deleting a connection (a Zalo account named "shop", say) no longer deletes the sign-in of one with a similar name ("shop 2").
+
 ## [0.797.0] - 2026-12-27
 ### Added
 - **List a whole folder in an assistant and its bot reads every document inside.** When a customer asks something short like "how much is that one", the bot also searches for the item it just talked about. Files with an internal name, such as "cost prices" or "internal", are left out.
