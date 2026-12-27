@@ -169,6 +169,7 @@ import cloud_store
 import cloud_runner
 import turn_plan     # the engine's task plan (TodoWrite, update_plan) for the plan card in the chat
 import nghe_sua       # sửa chữ nghe nhầm theo ngữ cảnh (David -> Javis) + hotwords cho Whisper
+import dictation_claude  # the Claude plan's part of it: one answer, no tools
 import transcript_fix  # rewrites what the mic heard at the end of a dictation: the main brain, with the chat as context
 import next_prompt  # suggests the owner's next message after a reply (ghost text, Tab fills it in)
 import auto_background  # picks the light and mid model an Automatic background model runs on
@@ -3834,6 +3835,10 @@ async def _transcript_rewrite_ask(prompt: str) -> str:
             pass
     cli = aux_engine.swap(base, mode="suggest", tag="transcript-rewrite", spec=aux_engine.main_spec(),
                           codex_profile=_write_codex_profile)
+    # Not the rest of the usage order: another plan is not spent on it, and another key has its own turn (rewrite_tries).
+    cli = aux_engine.keep_vendor(cli, aux_engine.main_spec()["provider"])
+    if cli is None:
+        raise RuntimeError("main brain not ready")
     cli = aux_engine.strip_tools(cli, base)
     _rewrite_low_effort_codex(cli)
     if not cli.is_available():
@@ -25023,6 +25028,30 @@ async def tts(
 # ============================================
 # Voice V2 - nghe bằng Groq, tuỳ chọn giọng nói, nghe nói thẳng (Live)
 # ============================================
+async def _dictation_vendor(cfg, session) -> str:
+    """The provider of the chat `session` is dictated into; an empty or unknown one is the main model's. A partner's chat
+    and a chat pinned to a model count as that model's vendor (`_ear_brain_provider`, 2026-11-08).
+
+    The page names the vendor itself, `on:<provider>`, where the chat's row cannot tell: a chat with no message yet, and
+    the discussion with an agent beside a customer's chat, whose model is kept with that customer chat. Only a vendor's
+    name comes out of it."""
+    row = None
+    sid = str(session or "").strip()[:200]
+    kind, _, rest = sid.partition(":")
+    if kind == "on":
+        try:
+            # An unknown vendor, or one with no key, falls back to the main model there.
+            return _chat_provider_for_session(cfg.get("model") or {}, {"pinned_provider": rest})[0]
+        except Exception:  # noqa: BLE001 - as below
+            return _ear_brain_provider(cfg)
+    if sid:
+        try:
+            row = await asyncio.to_thread(lambda: get_store().get_session(sid))
+        except Exception:  # noqa: BLE001 - an unknown session is the main model's
+            row = None
+    return _ear_brain_provider(cfg, row=row)
+
+
 @app.post("/stt")
 async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: str = Form(""),
                     session: str = Form(""), seconds: str = Form("")):
@@ -25035,21 +25064,18 @@ async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: s
     """
     cfg = cfgmod.read_settings()
     data = await file.read()
-    # 2026-11-08: `session` is the chat being dictated into. A partner's chat (or a chat pinned to a model) hears with
-    # the ear of that model's vendor, not the main model's (`_ear_brain_provider`).
-    row = None
-    if session.strip():
-        try:
-            row = await asyncio.to_thread(lambda: get_store().get_session(session.strip()[:120]))
-        except Exception:  # noqa: BLE001 - an unknown session is the main model's ear
-            row = None
+    brain = await _dictation_vendor(cfg, session)
     # Tai đang được chọn (voice_ear.select_ear). Trình duyệt chỉ tải lên khi /voice/ear báo có
     # tai dạng tải lên; chặn thêm ở đây phòng trang cũ còn mở. Không có tai thì trả ok=false,
     # trình duyệt giữ chữ Web Speech như trước.
-    ear = voice_ear.select_ear(cfg, _ear_brain_provider(cfg, row=row))
+    ear = voice_ear.select_ear(cfg, brain)
     if ear["kind"] != "upload":
         return {"ok": False, "text": "", "model": "",
                 "ly_do": "tai_tat" if ear["reason"] == voice_ear.REASON_OFF else "thieu_key"}
+    if brain == aux_engine.CLAUDE and seconds:
+        # The Claude plan rewrites this dictation in a moment (/stt/fix): its program starts while the ear listens. Only
+        # a dictation sends `seconds`; what is said in a voice call is not rewritten.
+        dictation_claude.warm(cfg, transcript_fix.REWRITE_SYSTEM)
     # Mồi từ vựng, sửa tên trợ lý, đối chiếu bản nháp: xem voice_ear.transcribe_upload.
     # WebSocket còn quét nghe_sua.sua thêm lần nữa (cho cả chữ Web Speech); hàm idempotent.
     return await voice_ear.transcribe_upload(cfg, data, file.filename or "voice.webm", lang, draft,
@@ -25061,9 +25087,10 @@ async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: s
 async def stt_fix_route(request: Request):
     """Fix what the mic heard (2026-11-06), see transcript_fix.py.
 
-    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool, "other": "..."}: the main
-    brain rewrites the whole sentence in context; with `quick` (the ear heard it) never through a subscription CLI.
-    `other`: what the second recognizer wrote for the same recording, read beside `text` (2026-12-27). Without `final`
+    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool, "other": "...",
+    "session": "..."}: the vendor of the chat `session` rewrites the whole sentence in context (the main brain's without
+    one); with `quick` (the ear heard it) never through the main brain's subscription CLI. `other`: what the second
+    recognizer wrote for the same recording, read beside `text` (2026-12-27). Without `final`
     (a page from before): the older word-level fix. Never an error: any trouble gives back the result of the word rules.
     """
     try:
@@ -25082,7 +25109,9 @@ async def stt_fix_route(request: Request):
         # `quick` (2026-11-22): a speech model heard the text, so only a model that answers in a second may polish it.
         quick = bool((body or {}).get("quick"))
         other = str((body or {}).get("other") or "")
-        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick, other=other)}
+        brain = await _dictation_vendor(cfg, (body or {}).get("session"))
+        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick, other=other,
+                                                                      brain=brain)}
     return {"ok": True, **await transcript_fix.fix_transcript(cfg, text)}
 
 

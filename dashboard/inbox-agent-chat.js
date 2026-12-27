@@ -1402,6 +1402,11 @@
       send: function (id) { var cv = D.conv(id), b = box(id); if (!cv || !b) return false; send(cv, b.value); },
       note: function (key) { D.toast(t(key)); },
       busy: function () { return CALL ? "ib.ag_call_busy_mic" : ""; },
+      // The vendor this discussion runs on now (its own pick, else its agent's) hears and rewrites, as in the main chat.
+      session: function () {
+        var m = st(dictFor).mode;
+        return m && m.provider ? "on:" + m.provider : "";
+      },
       context: function () {
         var W = window.JavisDictate, p = pane(dictFor), m = p && p.querySelector(".ag-msgs");
         return W && W.recentMessages && m ? W.recentMessages(m, ".ag-bub, .ag-text", 4) : [];

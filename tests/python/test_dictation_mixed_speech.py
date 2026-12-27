@@ -22,6 +22,7 @@ os.environ.setdefault("JAVIS_STATE_DIR", tempfile.mkdtemp(prefix="javis-dictatio
 sys.path.insert(0, str(ROOT / "tools" / "stt_bench"))
 
 import corpus  # noqa: E402
+import dictation_claude  # noqa: E402
 import main  # noqa: E402
 import nghe_sua  # noqa: E402
 import plan_ban  # noqa: E402
@@ -31,6 +32,9 @@ import voice_ear  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 _fails = []
+# The Claude plan's own way (dictation_claude.py) has its own test, test_dictation_claude.py. Here it is not reachable,
+# as on a machine without Claude Code, so these tests never start a real program.
+dictation_claude.account = lambda cfg: None
 
 
 def check(name, cond, got=""):
@@ -163,7 +167,8 @@ try:
           fix.rewrite_tries(PLAN, quick=True) == [fix.PLAN] and rewrite(PLAN, EAR, EAR)["source"] == fix.PLAN)
     check("... and comes before the CLI in a full one", fix.rewrite_tries(PLAN) == [fix.PLAN, "main"], fix.rewrite_tries(PLAN))
     both = {"model": {**PLAN["model"], "openrouter_key": "or"}}
-    check("an API key goes first", fix.rewrite_tries(both, quick=True) == ["openrouter", fix.PLAN], fix.rewrite_tries(both, quick=True))
+    check("the plan the chat runs on goes before an API key", fix.rewrite_tries(both, quick=True) == [fix.PLAN, "openrouter"],
+          fix.rewrite_tries(both, quick=True))
     check("no plan signed in: not asked", fix.plan_model(KEY) is None and fix.rewrite_tries(KEY, quick=True) == ["openrouter"])
     check("the plan is an ear", voice_ear.availability(PLAN).get("chatgpt") is True)
     import ai_accounts
