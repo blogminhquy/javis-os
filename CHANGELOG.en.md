@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.11] - 2026-12-27
+### Improved
+- **Customer bots use less of your plan.** A bot's instructions are now identical for every message, so the brain reuses its cached copy. Documents, customer profiles and Zalo tags still reach the bot with each message, and a customer cannot fake them.
+### Fixed
+- **A cancelled or finished goal no longer waits for you.** Its open requests and questions are closed with it, leftovers from older versions included.
+- **Queueing a stuck job again takes the old card off the board**, and jobs waiting for the old card wait for the new one.
+- **Every connection that signs in by QR code can sign in again from its card**, with its name and permissions kept. Scanning another account or cancelling loses nothing.
+
 ## [0.795.10] - 2026-12-26
 ### Fixed
 - **A cleaner chat box.** Open the + menu and select Choose project. The project, branch and run location appear above the message box once selected.

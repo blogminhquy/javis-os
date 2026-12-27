@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.11] - 2026-12-27
+### Cải thiện
+- **Bot trả lời khách tốn ít hạn mức hơn.** Phần hướng dẫn của bot nay giống hệt nhau ở mọi tin nên bộ não dùng lại bản đã lưu tạm. Tài liệu, hồ sơ khách và tag Zalo vẫn tới bot theo từng tin, và khách không giả mạo được.
+### Sửa lỗi
+- **Mục tiêu đã huỷ hoặc đã xong không còn chờ bạn.** Yêu cầu và câu hỏi còn treo của nó được đóng theo, kể cả phần còn sót từ bản cũ.
+- **Giao lại một việc đang kẹt thì thẻ cũ tự rời bảng**, và việc nào đang chờ thẻ cũ thì chờ thẻ mới.
+- **Mọi kết nối đăng nhập bằng mã QR đều đăng nhập lại được ngay trên thẻ**, giữ nguyên tên và quyền. Quét nhầm tài khoản hoặc huỷ giữa chừng không làm mất phiên cũ.
+
 ## [0.795.10] - 2026-12-26
 ### Sửa lỗi
 - **Khung chat gọn hơn.** Bấm dấu + rồi chọn Chọn dự án. Khi đã chọn, tên dự án, nhánh và nơi chạy hiện phía trên ô nhập.
