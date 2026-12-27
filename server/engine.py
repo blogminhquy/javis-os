@@ -564,7 +564,7 @@ def _ma_loi_stream(err: dict, mac_dinh: int = 502) -> int:
     except (TypeError, ValueError):
         pass
     kind = str((err or {}).get("type") or "") if isinstance(err, dict) else ""
-    return {"overloaded_error": 529, "rate_limit_error": 429, "invalid_request_error": 400,
+    return {"overloaded_error": 529, "rate_limit_error": 429, "insufficient_quota": 429, "invalid_request_error": 400,
             "authentication_error": 401, "permission_error": 403, "not_found_error": 404,
             "request_too_large": 413}.get(kind, mac_dinh)
 
@@ -743,8 +743,8 @@ async def thu_lai_khi_tam_thoi(tao_stream, *, so_lan=3, nhan=""):
                     if da_meta:
                         continue        # lần chạy lại không phát lại meta cũ
                     da_meta = True
-                elif t == "tool_call" or (t == "text" and ev.get("content")):
-                    chan = True
+                elif t == "tool_call" or (t in ("text", "delta") and ev.get("content")):
+                    chan = True      # a `delta` is on the reader's screen too: running again would write it twice
                 elif t == "error" and ev.get("tam_thoi") and not chan:
                     loi_hoan = ev
                     break
@@ -1326,15 +1326,8 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
                     # Nhà cung cấp vừa nói thẳng hạn mức thật của tài khoản này. Đó là con
                     # số đáng tin nhất đang có - đáng tin hơn mọi thứ tra từ tài liệu - nên
                     # phải học lấy thay vì vứt đi rồi bắt người dùng tự khai.
-                    _fact = limit_learner.parse_limit_error(r.status_code, body_text)
-                    if _fact:
-                        limit_learner.remember(label, model, _fact)
-                        yield {"type": "limit_exceeded", "provider": label, "model": model,
-                               "kind": _fact.kind, "limit": _fact.limit,
-                               "requested": _fact.requested,
-                               "shrink_to": limit_learner.shrink_target(_fact),
-                           "remedy": _fact.remedy, "raw": _fact.raw}
-                    yield ev_loi_http(label, r.status_code, body_text, r.headers, _fact)
+                    for ev in _refusal_events(label, model, r.status_code, body_text, r.headers):
+                        yield ev
                     return
                 got = thought = False
                 usage = None
@@ -1355,11 +1348,9 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
                         # An error sent inside the stream (status already 200): a cut or failed answer must be
                         # reported, never shown as finished. The Responses transport sends exactly this shape.
                         err = obj["error"] if isinstance(obj["error"], dict) else {"message": str(obj["error"])}
-                        code = _ma_loi_stream(err)
-                        ev = {"type": "error", "content": f"{label} {code}: {err.get('message') or _c('lỗi', 'error')}"}
-                        if code in _RETRY_STATUS:
-                            ev["tam_thoi"], ev["ma"] = True, code
-                        yield ev
+                        for ev in _refusal_events(label, model, _ma_loi_stream(err),
+                                                  json.dumps({"error": err}, ensure_ascii=False), None):
+                            yield ev
                         return
                     if obj.get("usage"):
                         usage = obj["usage"]
@@ -1380,6 +1371,19 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
                                                           f"{label} returned nothing. Try another model.")}
     except Exception as e:
         yield ev_loi_exc(_c(f"{label} lỗi", f"{label} error"), e)
+
+
+def _refusal_events(label, model, status, body_text, headers) -> list:
+    """What a plain turn says when the provider refuses it, by HTTP status or by an error inside the stream: the limit it
+    named, if any (remembered, so the next turn fits), then the error."""
+    fact = limit_learner.parse_limit_error(status, body_text)
+    out = []
+    if fact:
+        limit_learner.remember(label, model, fact)
+        out.append({"type": "limit_exceeded", "provider": label, "model": model, "kind": fact.kind, "limit": fact.limit,
+                    "requested": fact.requested, "shrink_to": limit_learner.shrink_target(fact),
+                    "remedy": fact.remedy, "raw": fact.raw})
+    return out + [ev_loi_http(label, status, body_text, headers, fact)]
 
 
 def _endpoint_refusal(status, body_text, on_responses) -> bool:

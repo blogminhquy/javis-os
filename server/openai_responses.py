@@ -54,9 +54,11 @@ ENDPOINT_RESPONSES = "responses"
 
 # The model of the OpenAI card when none was picked: small and cheap, takes tools, pictures and "no thinking".
 DEFAULT_MODEL = "gpt-6-luna"
-# Former defaults of this card: the day OpenAI shuts them down (developers.openai.com/api/docs/deprecations). A card
-# that still has one saved runs the default from that day on instead of failing every turn.
-_FORMER_DEFAULTS = {"gpt-4o-mini": "2027-01-14", "gpt-4o-mini-2024-07-18": "2027-01-14"}
+# Models that leave the API, and the day (developers.openai.com/api/docs/deprecations). A card that still has one saved
+# runs the default from that day on instead of failing every turn. Many cards hold `gpt-4o` without anybody having
+# picked it: it was first in this card's list when the model settings were moved to `model.defaults` (0.350.0).
+_SHUT_DOWN = {"gpt-4o": "2027-01-14", "gpt-4o-mini": "2027-01-14", "gpt-4.1": "2027-01-14", "gpt-4.1-mini": "2027-01-14"}
+_SNAPSHOT = re.compile(r"-\d{4}-\d{2}-\d{2}$")     # gpt-4o-2024-08-06 leaves with gpt-4o
 
 # Model families OpenAI serves only on the Responses API (they answer "only supported in v1/responses" on Chat).
 _RESPONSES_ONLY_HINTS = ("-pro", "codex", "deep-research", "computer-use")
@@ -64,8 +66,10 @@ _RESPONSES_ONLY_HINTS = ("-pro", "codex", "deep-research", "computer-use")
 _NOT_CHAT_HINTS = ("embedding", "whisper", "tts", "dall-e", "gpt-image", "moderation", "transcribe",
                    "realtime", "sora", "davinci", "babbage")
 
-# Upstream statuses worth one more try inside the transport (a round in the middle of a tool loop has no turn-level
-# retry left once a tool ran). 429 is NOT here: limit_learner reads it and waits for the window itself.
+# Upstream statuses worth one more try inside the transport, and only once a tool ran in this turn (`_tool_ran`):
+# before that `engine.thu_lai_khi_tam_thoi` runs the whole turn again, and two layers would make nine calls out of
+# three. A dropped connection is never retried here, for the same reason: `engine._vong_stream` and `_gui_vong` do it.
+# 429 is NOT here: limit_learner reads it and waits for the window itself.
 _RETRY_5XX = (500, 502, 503, 504)
 _TRANSPORT_TRIES = 3
 _TIMEOUT = httpx.Timeout(180.0, connect=15.0)
@@ -176,9 +180,9 @@ _GPT_GEN = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
 
 
 def current_model(model, today: str = "") -> str:
-    """The model to send: the default for an empty name, and for a former default OpenAI has shut down by `today`."""
+    """The model to send: the default for an empty name, and for a model OpenAI has shut down by `today`."""
     m = str(model or "").strip()
-    gone = _FORMER_DEFAULTS.get(m.lower())
+    gone = _SHUT_DOWN.get(_SNAPSHOT.sub("", m.lower()))
     if not m or (gone and (today or time.strftime("%Y-%m-%d", time.gmtime())) >= gone):
         return DEFAULT_MODEL
     return m
@@ -531,6 +535,40 @@ def to_chat_response(resp: dict, memory: RoundMemory | None = None) -> dict:
             "usage": usage_to_chat(resp.get("usage"))}
 
 
+# `error.code` of a failed response -> the `type` a refused HTTP request carries for the same thing, so the engine tells
+# "too long" and "out of credit" from a hiccup worth another try.
+_ERROR_TYPES = {"context_length_exceeded": "invalid_request_error", "invalid_prompt": "invalid_request_error",
+                "insufficient_quota": "insufficient_quota", "rate_limit_exceeded": "rate_limit_error"}
+_ERROR_STATUS = {"invalid_request_error": 400, "insufficient_quota": 429, "rate_limit_error": 429}
+
+
+def _error_of(obj: dict) -> dict:
+    """The error of a failed response or an error event, in Chat Completions shape: message, type, code."""
+    err = obj.get("error") or obj
+    if not isinstance(err, dict):
+        err = {"message": str(err)}
+    code = err.get("code")
+    kind = str(err.get("type") or "")
+    if kind in ("", "error") or code in _ERROR_TYPES:      # an `error` event's own type is just "error"
+        kind = _ERROR_TYPES.get(code, "server_error")
+    return {"message": err.get("message") or "Responses API error", "type": kind, "code": code}
+
+
+def _status_of(err: dict) -> int:
+    return _ERROR_STATUS.get(err.get("type"), 502)
+
+
+def _tool_ran(payload: dict) -> bool:
+    """True when this request carries the result of a tool that ran in this very turn (after the last user message)."""
+    for m in reversed(payload.get("messages") or []):
+        role = m.get("role") if isinstance(m, dict) else ""
+        if role == "tool":
+            return True
+        if role == "user":
+            return False
+    return False
+
+
 def _sse(obj) -> bytes:
     return b"data: " + json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n\n"
 
@@ -594,12 +632,8 @@ async def stream_to_chat_sse(lines, memory: RoundMemory | None = None):
             done = True
             break
         elif et in ("response.failed", "error", "response.error"):
-            err = (obj.get("response") or {}).get("error") or obj.get("error") or obj
-            if not isinstance(err, dict):
-                err = {"message": str(err)}
-            err = {"message": err.get("message") or "Responses API error", "type": err.get("type") or "server_error",
-                   "code": err.get("code")}
-            log("stream-error", model or "", type=err.get("type"), code=err.get("code"), message=err.get("message"))
+            err = _error_of(obj.get("response") or obj)
+            log("stream-error", model or "", type=err["type"], code=err["code"], message=err["message"])
             yield _sse({"error": err})
             done = True
             break
@@ -651,28 +685,18 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
         h["Accept"] = "text/event-stream" if stream else "application/json"
         return h
 
-    async def _send(self, client, body, headers, stream):
-        """Send with a few tries on 5xx and dropped connections, before anything was read."""
-        last = None
-        for attempt in range(1, _TRANSPORT_TRIES + 1):
-            try:
-                req = client.build_request("POST", self.url, headers=headers, json=body)
-                r = await client.send(req, stream=stream)
-            except (httpx.NetworkError, httpx.RemoteProtocolError) as e:
-                last = e
-                if attempt >= _TRANSPORT_TRIES:
-                    raise
-                log("retry", self.model, attempt=attempt, error=type(e).__name__)
-                await asyncio.sleep(_backoff(attempt))
-                continue
-            if r.status_code in _RETRY_5XX and attempt < _TRANSPORT_TRIES:
-                txt = (await r.aread()).decode("utf-8", "replace")
-                await r.aclose()
-                log("retry", self.model, attempt=attempt, status=r.status_code, error=txt[:160])
-                await asyncio.sleep(_retry_after(r.headers) or _backoff(attempt))
-                continue
-            return r
-        raise last or RuntimeError("unreachable")
+    async def _send(self, client, body, headers, stream, tries):
+        """Send, up to `tries` times when the provider answers 5xx."""
+        attempt = 0
+        while True:
+            attempt += 1
+            r = await client.send(client.build_request("POST", self.url, headers=headers, json=body), stream=stream)
+            if r.status_code not in _RETRY_5XX or attempt >= tries:
+                return r
+            txt = (await r.aread()).decode("utf-8", "replace")
+            await r.aclose()
+            log("retry", self.model, attempt=attempt, status=r.status_code, error=txt[:160])
+            await asyncio.sleep(_retry_after(r.headers) or _backoff(attempt))
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         raw = await request.aread()
@@ -686,7 +710,7 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
         client = httpx.AsyncClient(timeout=_caller_timeout(request), transport=self.upstream)
         started = time.monotonic()
         try:
-            r = await self._send(client, body, headers, stream)
+            r = await self._send(client, body, headers, stream, _TRANSPORT_TRIES if _tool_ran(payload) else 1)
         except BaseException:
             await client.aclose()
             raise
@@ -717,6 +741,10 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
             return httpx.Response(502, headers={"content-type": "application/json"}, request=request,
                                   content=json.dumps({"error": {"message": "OpenAI Responses returned no JSON.",
                                                                 "type": "server_error"}}).encode())
+        if isinstance(data, dict) and data.get("status") == "failed":
+            err = _error_of(data)
+            return httpx.Response(_status_of(err), headers={"content-type": "application/json"}, request=request,
+                                  content=json.dumps({"error": err}, ensure_ascii=False).encode())
         chat = to_chat_response(data, self.memory)
         u = chat.get("usage") or {}
         log("round", self.model, endpoint="responses", ms=int((time.monotonic() - started) * 1000),

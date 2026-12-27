@@ -13,7 +13,8 @@ This test keeps:
 - thinking off is said out loud (`reasoning_effort: "none"`) where the model has that switch; one that refuses it is
   remembered (#2718);
 - fallbacks: Chat refusing -> Responses (and remembered), Responses missing -> Chat, without thinking as the last try;
-- the card's default model, and a former default replaced on the day OpenAI shuts it down (#2718);
+- the card's default model, and a saved model replaced on the day OpenAI shuts it down (#2718);
+- a failure costs as many calls as on Chat Completions (3, never 9), and what the stream says about it is kept;
 - usage summed over rounds, 5xx retried, stream errors reported, no key in any log line;
 - Gemini, Groq and plain OpenAI turns without tools unchanged.
 """
@@ -224,9 +225,13 @@ check("luna with thinking off: tools stay on chat, off said out loud", oar.off_e
       and oar.plan("gpt-6-luna", tools=True, reasoning_on=False)[0] == "chat")
 check("no off switch before GPT 5.1", not oar.off_extra("gpt-5") and not oar.off_extra("gpt-5-mini-2025-08-07")
       and not oar.off_extra("o4-mini") and not oar.off_extra("gpt-4o") and oar.off_extra("gpt-5.1"))
-check("the card's default, and a former default from its last day on", oar.current_model("") == "gpt-6-luna"
-      and oar.current_model("gpt-4o-mini", "2027-01-13") == "gpt-4o-mini"
-      and oar.current_model("gpt-4o-mini", "2027-01-14") == "gpt-6-luna" and oar.current_model("gpt-4o", "2030-01-01") == "gpt-4o")
+check("the card's default for an empty name", oar.current_model("") == "gpt-6-luna")
+LEAVING = ("gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4o-2024-08-06", "gpt-4o-mini-2024-07-18")
+check("a model runs until OpenAI shuts it down, then the default does",
+      [oar.current_model(m, "2027-01-13") for m in LEAVING] == list(LEAVING)
+      and {oar.current_model(m, "2027-01-14") for m in LEAVING} == {"gpt-6-luna"})
+check("models that stay are never replaced", all(oar.current_model(m, "2030-01-01") == m for m in
+                                                 ("gpt-6.2-astra", "gpt-5-mini", "gpt-4o-audio", "my-own-model")))
 check("small one-off requests", oar.short_answer_fields("gpt-6-luna", 80) == {"reasoning_effort": "none", "max_completion_tokens": 80}
       and oar.short_answer_fields("gpt-6.3-astra", 80) == {"reasoning_effort": "low", "max_completion_tokens": 1080}
       and oar.short_answer_fields("gpt-4o", 80) == {"max_tokens": 80})
@@ -346,11 +351,67 @@ PLAN += [lambda h, p, b: sse(h, [{"type": "response.created", "response": {"id":
 ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
 errs = by_type(ev, "error")
 check("response.failed -> error event", errs and "boom" in errs[0]["content"], errs)
+
+
+def busy(h, p, b):
+    js(h, 503, {"error": {"message": "overloaded"}})
+
+
+def drop(h, p, b):
+    h.connection.close()
+
+
+def turn(make):
+    """A turn as the chat runs it: with the retry of a whole turn around it."""
+    return run(engine.thu_lai_khi_tam_thoi(make))
+
+
+LOOP = lambda: engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE)
+CODEX = lambda: engine.openai_stream(KEY, "gpt-5.1-codex", ASK, "high")
+real_sleep = asyncio.sleep
+asyncio.sleep = lambda s, *a: real_sleep(0)      # the waits between tries are not what is measured here
 reset()
-PLAN += [lambda h, p, b: js(h, 503, {"error": {"message": "overloaded"}}),
+PLAN += [lambda h, p, b: sse(h, stream_of(resp_call())), busy, busy,
          lambda h, p, b: sse(h, stream_of(resp_text("Đã ổn."), ["Đã ổn."]))]
-ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
-check("503 retried inside the transport", len(SEEN) == 2 and by_type(ev, "text")[-1]["content"] == "Đã ổn.")
+ev = turn(LOOP)
+check("503 once a tool ran: the round is sent again, the tool is not", len(SEEN) == 4 and len(CALLS) == 1
+      and by_type(ev, "text")[-1]["content"] == "Đã ổn.", [len(SEEN), CALLS])
+for name, make in (("tool turn", LOOP), ("plain turn", CODEX)):
+    for what, fail in (("503", busy), ("dropped connection", drop)):
+        reset()
+        PLAN += [fail] * 12
+        ev = turn(make)
+        check(f"{name}, {what} every time: 3 requests, not 9", len(SEEN) == 3 and by_type(ev, "error"), len(SEEN))
+
+
+def failing(code, message, text=""):
+    evs = [{"type": "response.created", "response": {"id": "r", "model": "m"}}]
+    if text:
+        evs.append({"type": "response.output_text.delta", "delta": text})
+    return lambda h, p, b: sse(h, evs + [{"type": "response.failed", "response": {"error": {"code": code, "message": message}}}])
+
+
+for name, make in (("tool turn", LOOP), ("plain turn", CODEX)):
+    reset()
+    PLAN += [failing("server_error", "boom", "Nửa câu")] * 4
+    ev = turn(make)
+    shown = "".join(e["content"] for e in ev if e["type"] == ("delta" if make is LOOP else "text"))
+    check(f"{name}: a failure after text went out shows that text once", shown == "Nửa câu" and len(SEEN) == 1
+          and "boom" in by_type(ev, "error")[0]["content"], [shown, len(SEEN)])
+    reset()
+    PLAN += [failing("context_length_exceeded", "Your input exceeds the context window of this model.")] * 4
+    ev = turn(make)
+    check(f"{name}: 'too long' inside the stream is a size limit, not a hiccup", by_type(ev, "limit_exceeded")
+          and len(SEEN) == 1, [len(SEEN), ev])
+reset()
+os.environ["JAVIS_API_STREAM_TOOLS"] = "0"
+PLAN += [lambda h, p, b: js(h, 200, {"id": "r", "status": "failed", "output": [],
+                                     "error": {"code": "invalid_prompt", "message": "prompt was flagged"}})]
+ev = turn(LOOP)
+os.environ.pop("JAVIS_API_STREAM_TOOLS")
+check("a failed reply without streaming keeps the provider's words", "prompt was flagged" in by_type(ev, "error")[0]["content"]
+      and len(SEEN) == 1, ev)
+asyncio.sleep = real_sleep
 
 # ── 8. no tools: plain OpenAI turns ─────────────────────────────────────────────────────────────────────────────────
 reset()
