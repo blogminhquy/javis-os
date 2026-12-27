@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.800.2] - 2026-12-27
+### Fixed
+- **Invite links no longer break half way.** Reloading the page, "Open in browser" from a chat app, and a new link opened in the same tab all work.
+- **Links sent out carry the right address** while remote access through Cloudflare is on, even with no domain set in Settings.
+### Improved
+- **Once the password is set, the page shows the sign-in name** for the next device. Whoever opens a used link again gets a Sign in button, and a link that lost its end says what to do.
+
 ## [0.800.1] - 2026-12-27
 ### Improved
 - **Older messages show their full date.** Under each message in the chats with Javis, assistants, Coding and Team, a message from today still shows only the time, and one from another day shows its date next to it, for example 22:58 · 22/12/2026. On a phone, tap the message to see it.
