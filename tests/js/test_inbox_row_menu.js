@@ -158,6 +158,25 @@ check("tags view: back row, one checkbox per tag (checked = on the chat), new ta
   /aria-checked="true" data-act="tag" data-tag="2"/.test(tm) && /data-act="tag_new"/.test(tm) && tm.indexOf('data-c="red"') > 0);
 check("tags view with no tags says so and still offers 'new tag'",
   F.tagMenuHtml([], [], icon).indexOf("ht.rm_tags_none") > 0 && /data-act="tag_new"/.test(F.tagMenuHtml([], [], icon)));
+// 2026-12-27: the tags of a synced Zalo account are its Zalo labels, one per chat.
+const noted = F.tagMenuHtml([{ id: 1, name: "VIP", color: "red" }], [], icon, "one <label>");
+check("a chat that carries one tag says so under the tags, and only then",
+  noted.indexOf('<div class="ht-rm-none">one &lt;label&gt;</div>') > noted.indexOf('data-tag="1"') && !/ht-rm-none/.test(tm) &&
+  F.tagMenuHtml([], [], icon, "one").indexOf(">one<") < 0);
+{
+  const fn = (CV.match(/function oneTagNote\(c\) \{[^\n]*\}/) || [""])[0];
+  const note = new Function("window", "_oneTag", fn + "; return oneTagNote;")({ t: (k) => k }, ["zalo_personal:a"]);
+  check("the note is for chats of the accounts the server names",
+    note({ channel_account_id: "zalo_personal:a" }) === "ht.tag_one_zalo" && note({ channel_account_id: "zalo_personal:b" }) === "" &&
+    note({ channel_account_id: "messenger:a" }) === "" && note(null) === "");
+}
+check("the note reaches the row menu and the Tag picker", /F\.tagMenuHtml\(_tags, c\.tags \|\| \[\], ic, oneTagNote\(c\)\)/.test(CV) &&
+  /oneTagNote\(_conv\) \? '<div class="ht-tagpop-none">'/.test(CV) && /if \(d\.one_tag_accounts\) _oneTag = d\.one_tag_accounts;/.test(CV));
+check("deleting a tag that is a Zalo label says the label goes too", /\(g\.zalo \? " " \+ window\.t\("ht\.tag_del_zalo"\) : ""\)/.test(CV));
+for (const f of ["vi", "en"]) {
+  const d = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/" + f + ".json"), "utf8"));
+  check(f + ": the open note stays short, the rest is behind (i)", d["ht.tag_one_zalo"].length <= 100 && !!d["ht.tag_del_zalo"] && /Zalo/.test(d["ht.tag_info"]));
+}
 
 // ---- 4. wiring in conversations.js ----
 check("each row has a keyboard-reachable '...' (span role=button, tabindex, aria-haspopup)",
@@ -227,7 +246,7 @@ check("Leave says before it happens that the chat is deleted from Javis; both en
 ["ellipsis", "mail-open", "eye-off", "pin-off", "eye", "copy", "chevron-left", "chevron-right", "ban", "log-out", "circle-check"].forEach((n) => {
   check("icon '" + n + "' is in the bundle", ICONS.indexOf('"' + n + '"') > 0);
 });
-check("cache-busters bumped", /conversations\.js\?v=(1[5-9]|[2-9]\d)/.test(HTML) && /conversations-filters\.js\?v=[4-9]/.test(HTML) &&
+check("cache-busters bumped", /conversations\.js\?v=(1[5-9]|[2-9]\d)/.test(HTML) && /conversations-filters\.js\?v=([4-9]|\d{2,})\b/.test(HTML) &&
   /lucide-icons\.js\?v=(1[2-9]|[2-9]\d|\d{3,})\b/.test(HTML));
 const keys = new Set();
 [MOD, CV].forEach((t) => [...t.matchAll(/"(ht\.(?:rm_[a-z_]+|f_st_hidden))"/g)].forEach((m) => keys.add(m[1])));

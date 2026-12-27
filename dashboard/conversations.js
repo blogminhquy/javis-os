@@ -186,6 +186,8 @@
   var _ctEdit = null;       // {id, f: "phone" | "email", text, busy}: the phone or email being edited in the Info panel
   var _toastT = null;
   var _tags = [];           // the owner's inbox tags [{id, name, color, count}], from the list endpoint
+  var _oneTag = [];         // channel accounts whose chats carry one tag: Zalo accounts whose labels follow the tags
+  function oneTagNote(c) { return c && _oneTag.indexOf(c.channel_account_id) >= 0 ? window.t("ht.tag_one_zalo") : ""; }
   var _tagPop = false, _tagEdit = 0, _tagNewColor = "green", _tagErr = "";   // thread tag picker: open, tag being edited, new tag colour, last error
   var _facets = null, _botList = [];    // số đếm cho dropdown và các bot có hội thoại (server cấp, toàn hòm thư)
   var _chon = null;         // id hội thoại đang mở
@@ -977,6 +979,7 @@
       if (d.who_counts) _whoCounts = d.who_counts;
       if (d.quick_counts) _quick = d.quick_counts;
       if (d.tags) _tags = d.tags;
+      if (d.one_tag_accounts) _oneTag = d.one_tag_accounts;
       if (d.channels) _kenhDS = d.channels;
       if (window.Icons && Icons.learnChannels) Icons.learnChannels(_kenhDS);
       var vet = JSON.stringify([_items, _stats, _facets, _botList, _conDS, _tags, _whoCounts, _quick]);
@@ -1269,7 +1272,7 @@
     }
     var ten = c.title || c.customer_name || c.external_chat_id || "";
     var body;
-    if (_rm.view === "tags") body = F.tagMenuHtml(_tags, c.tags || [], ic);
+    if (_rm.view === "tags") body = F.tagMenuHtml(_tags, c.tags || [], ic, oneTagNote(c));
     else if (_rm.view === "copy") {
       // No clipboard access (plain http on a VPS address): show the value selected, ready to copy by hand.
       body = '<div class="ht-rm-copy"><div>' + esc(window.t("ht.rm_copy_manual")) + '</div>' +
@@ -2677,6 +2680,7 @@
       '<div class="ht-tagpop-h"><b>' + esc(window.t("ht.tag_title")) + '</b>' + infoBtn() +
         '<button type="button" class="ht-tag-close" aria-label="' + esc(window.t("common.close")) + '">' + ic("x") + '</button></div>' +
       infoBody(esc(window.t("ht.tag_info"))) +
+      (oneTagNote(_conv) ? '<div class="ht-tagpop-none">' + esc(oneTagNote(_conv)) + '</div>' : "") +
       (rows ? '<div class="ht-tagpop-list">' + rows + '</div>' : '<div class="ht-tagpop-none">' + esc(window.t("ht.tag_none")) + '</div>') +
       '<div class="ht-tagpop-new">' +
         '<input class="ht-tagpop-nname" maxlength="40" placeholder="' + esc(window.t("ht.tag_new_ph")) + '" aria-label="' + esc(window.t("ht.tag_new_ph")) + '">' +
@@ -2835,7 +2839,7 @@
 
   async function deleteTag(id) {
     var g = _tags.filter(function (x) { return x.id === id; })[0];
-    if (!g || !confirm(window.t("ht.tag_del_confirm", { name: g.name, n: g.count }))) return;
+    if (!g || !confirm(window.t("ht.tag_del_confirm", { name: g.name, n: g.count }) + (g.zalo ? " " + window.t("ht.tag_del_zalo") : ""))) return;
     _tagErr = "";
     try {
       var d = await api("/conversations/tags/" + id, { method: "DELETE" });
