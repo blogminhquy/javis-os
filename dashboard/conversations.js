@@ -3077,6 +3077,8 @@
       input: box,
       sendBtn: ".ht-send", mic: ".ib-mic",
       send: function () { gui(_conv); },
+      // The box still holds the message being sent: words added now would go out with it a second time.
+      busy: function () { return _dangGui ? "dict.sending" : ""; },
       note: function (key) { setNote(window.t(key), true); },
       // The last messages of the open chat, for the rewrite at the end of a dictation (dictate.js polish).
       context: function () {

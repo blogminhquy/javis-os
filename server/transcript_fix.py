@@ -74,6 +74,7 @@ import aux_engine
 import model_routing
 import nghe_sua
 import openai_responses
+from sentence_facts import keeps_facts
 
 TIMEOUT_S = 3.0
 _CACHE_MAX = 200
@@ -92,7 +93,7 @@ _DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
     "openai": openai_responses.DEFAULT_MODEL,
     # 2026-12-27: gpt-4o-mini was weak at exactly this, a Vietnamese sentence with English in it, and leaves OpenAI's API
-    # on 2027-01-14. Google's page puts the end of gemini-2.5-flash at 2026-10-16.
+    # on 2027-01-14. Google ended gemini-2.5-flash on 2026-12-01.
     "openrouter": "openai/" + openai_responses.DEFAULT_MODEL,
     "gemini": "gemini-3.5-flash-lite",
     "deepseek": "deepseek-flash",
@@ -401,42 +402,6 @@ def is_safe_rewrite(original: str, rewritten: str, other: str = "") -> bool:
     if n_new < max(1, n_orig // 2) or n_new > int(n_long * 1.6) + 4:
         return False
     return len(rewritten) <= int(chars * 1.8) + 40
-
-
-_DIGITS = re.compile(r"\d+(?:[.,]\d{3})*")
-
-
-def _numbers(text: str) -> list:
-    return [re.sub(r"\D", "", m) for m in _DIGITS.findall(text)]
-
-
-def _negates(text: str) -> bool:
-    """A "không", "đừng", "chưa", "not"... in the sentence. The three Vietnamese ones that turn into another word
-    without their tone marks ("dừng", "đúng", "chừa") only count when written right, or without any mark."""
-    words = [w.lower() for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)?", unicodedata.normalize("NFC", text))]
-    vietnamese = {"không", "khong", "hông", "hong", "hổng", "khum", "đừng", "chưa", "chẳng", "chả", "chớ"}
-    return any(w in vietnamese or w in ("not", "never", "cannot", "without") or w.endswith(("n't", "n’t"))
-               for w in words)
-
-
-def keeps_facts(original: str, rewritten: str, other: str = "") -> bool:
-    """False when a rewrite lost a number, or lost or made up a "không". Those two change what is ordered while the
-    sentence still reads well, so nobody looks twice."""
-    have = _numbers(rewritten)
-    joined = "".join(have)
-    spoken = {digit for word, digit in _spoken_numbers().items() if re.search(rf"\b{word}\b", rewritten.lower())}
-    for number in _numbers(original):
-        if number not in have and number not in joined and number not in spoken:
-            return False
-    said = _negates(original)
-    if said and not _negates(rewritten):
-        return False
-    return said or not _negates(rewritten) or _negates(other)
-
-
-def _spoken_numbers() -> dict:
-    import stt
-    return stt._NUMBER_WORDS
 
 
 def _terms(cfg: dict) -> list:

@@ -300,7 +300,9 @@ _KNOWN_MISHEARINGS_RE = [(re.compile(r"(?<!\w)" + re.escape(a) + r"(?!\w)", re.I
                  for a, b in KNOWN_MISHEARINGS] + [(re.compile(r"(?<![\w/@.])(?:" + a + r")(?![\w/@])", re.IGNORECASE), b)
                  for a, b in (
     (r"(?:chắc|chát|chạt|chách|chat)[ -](?:gpt|gbt|gpd|jpt|g[ .]p[ .]t)", "ChatGPT"),
-    (r"(?:cloud|claud|clau|clot|claw|lót|(?:cờ|cơ|cl)[ ](?:lốt|lót|lao|lâu|lau|lát|lô|lo))[ ]code", "Claude Code"),
+    # "đẩy lên cloud code mới": code that goes up to the cloud.
+    (r"(?:(?<!lên )cloud|claud|clau|clot|claw|lót|(?:cờ|cơ|cl)[ ](?:lốt|lót|lao|lâu|lau|lát|lô|lo))[ ]code",
+     "Claude Code"),
 )]
 
 

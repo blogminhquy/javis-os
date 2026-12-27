@@ -53,6 +53,7 @@ for said, meant in (
     ("mở cờ lốt code lên", "mở Claude Code lên"),
     ("mở lót code lên", "mở Claude Code lên"),
     ("dùng Claude Code viết", "dùng Claude Code viết"),
+    ("đẩy lên cloud code mới nhất", "đẩy lên cloud code mới nhất"),
     ("bật open router lên", "bật OpenRouter lên"),
     ("travis ơi mở trang models", "Javis ơi mở trang models"),
 ):
@@ -69,6 +70,12 @@ check("bench: no text of the ChatGPT ear is refused", not refused, refused)
 check("an invented sentence still is",
       not stt.khop_ban_nhap("anh muốn xem doanh thu tuần này của cửa hàng",
                             "Trời hôm nay nhiều mây và có mưa rào vài nơi")[0])
+
+for said, made_up in (("ừ được rồi", "Được rồi, các bạn hãy nhớ like và share video này để ủng hộ mình nhé."),
+                      ("hôm nay thế nào", "Xin chào các bạn, hôm nay mình sẽ hướng dẫn các bạn cách làm món này."),
+                      ("gửi cho các bạn trong nhóm nhé", "Cảm ơn các bạn đã lắng nghe."),
+                      ("cảm ơn em nhiều", "Cảm ơn các bạn đã lắng nghe.")):
+    check(f"a closing line is not what was said: {said}", not stt.khop_ban_nhap(said, made_up)[0], stt.khop_ban_nhap(said, made_up))
 
 # ---- 3. An outro line inside a real sentence is part of it ----
 for said in ("Viết cho anh kịch bản video, cuối video nói cảm ơn các bạn đã theo dõi video",
@@ -138,6 +145,17 @@ try:
     for a, b in (("chi 1500000 cho quảng cáo", "Chi 1.500.000 cho quảng cáo."), ("lúc 5 giờ", "Lúc năm giờ."),
                  ("em không biết", "Em không biết."), ("i don't know", "I do not know.")):
         check(f"facts kept: {a} / {b}", fix.keeps_facts(a, b))
+    # The same fact written another way is not a lost one.
+    for a, b in (("gọi khách số không chín tám bảy sáu năm bốn ba hai một giúp em", "Gọi khách số 0987654321 giúp em."),
+                 ("mã đơn là một không không hai", "Mã đơn là 1002."), ("ship không đồng", "Ship 0 đồng."),
+                 ("họp lúc 7 giờ 30 tối", "Họp lúc 19:30."), ("họp lúc 19:30", "Họp lúc 7 giờ 30 tối."),
+                 ("chờ 15 phút", "Chờ mười lăm phút."), ("chi 2 triệu 5", "Chi 2,5 triệu."), ("tăng 3 phẩy 5 phần trăm", "Tăng 3,5%."),
+                 ("chi 250 nghìn", "Chi 250.000."), ("số 098 765 4321", "Số 0987654321."), ("chi 1.500.000", "Chi một triệu rưỡi.")):
+        check(f"the same facts: {a} / {b}", fix.keeps_facts(a, b))
+    for a, b in (("lúc 5 giờ", "Lúc 15 giờ."), ("lúc 5 giờ chiều", "Lúc 16 giờ."), ("anh không đồng ý", "Anh đồng ý."),
+                 ("không gửi hai trăm nghìn cho khách", "Gửi 200 nghìn cho khách."), ("chi 2 triệu", "Chi 3 triệu."),
+                 ("không năm nào lãi", "Năm nào cũng lãi."), ("chờ 15 phút", "Chờ năm mươi phút.")):
+        check(f"another fact: {a} / {b}", not fix.keeps_facts(a, b))
     check("a mark that only turns 'dừng' into 'đừng' counts as a change", not fix.keeps_facts("dừng quảng cáo", "Đừng quảng cáo."))
 
     # ---- 5. A machine on the ChatGPT plan, no API key ----

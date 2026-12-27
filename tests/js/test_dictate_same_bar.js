@@ -162,6 +162,15 @@ const say = (e, live, final) => { e.opts.onState("listening"); if (live) e.opts.
   e.opts.onText("Một nửa", true); e.opts.onState("idle");
   check("a text with a piece missing is never sent by itself", s.sent.length === 1 && s.input.value === "Một nửa" && last(s.notes) === "dict.ear_part");
 
+  // Typed first, then a piece of speech nobody wrote down: half a message must not go to a customer alone.
+  for (const code of ["ear", "failed", "nothing"]) {
+    s.input.value = "Dạ giá là";
+    s.rec.start(); e = last(engines); say(e); s.rec.sendNow();
+    e.opts.onError(code); e.opts.onState("transcribing"); e.opts.onState("idle");
+    check("error " + code + ": what was typed stays in the box, unsent", s.sent.length === 1 && s.input.value === "Dạ giá là", s.sent);
+  }
+  s.input.value = "Một nửa";
+
   s.rec.start(); say(last(engines), "thôi");
   check("Esc drops the recording and goes no further", press("Escape") && s.input.value === "Một nửa" && last(engines).cancelled === 1);
   s.input.value = "";
@@ -180,6 +189,16 @@ const say = (e, live, final) => { e.opts.onState("listening"); if (live) e.opts.
   check("its composer left the screen: the mic does not stay open", e.stopped === 1);
   e.opts.onText("Nói dở.", true); e.opts.onState("idle");
   check("... and the words are kept for the chat they were said in", JSON.stringify(last(s.kept)) === '["a","Nói dở."]', s.kept);
+
+  // Another page of the app: the panel is still there for the code, but no longer in the document.
+  const d = screen("d");
+  d.rec.start(); e = last(engines); say(e, "nói dở");
+  d.row.isConnected = true; ticks[0]();
+  check("its row is on the page: the recording goes on", e.stopped === 0);
+  d.row.isConnected = false; ticks[0]();
+  check("its row was taken out of the page: the mic does not stay open", e.stopped === 1);
+  e.opts.onText("Nói dở.", true); e.opts.onState("idle");
+  check("... and the words still land in its box", d.input.value === "Nói dở.");
 
   const t = screen("t");
   t.rec.start(); say(last(engines), "đang nói");
@@ -229,7 +248,9 @@ Object.keys(SCREENS).forEach(f => {
   check(f + ": keeps no recorder and no red mic of its own", !/\bD[a-z]?\.create\(/.test(src) && !/is-rec/.test(src));
   check(f + ": the mic wears the main chat's label", src.includes('t("dict.btn")') || src.includes('tw("dict.btn")'));
 });
-check("a redraw hands the new composer to the bar", /if \(dict\) dict\.redraw\(\);/.test(read("teams.js")) && /if \(_dict\) _dict\.redraw\(\);/.test(read("conversations.js")));
+check("a redraw hands the new composer to the bar", /if \(dict\) dict\.redraw\(\);/.test(read("teams.js")) && /if \(_dict\) _dict\.redraw\(\);/.test(read("conversations.js"))
+  && /if \(dict\) dict\.redraw\(\);/.test(read("inbox-agent-chat.js")));
+check("customer box: no recording on top of a message still on its way out", /busy: function \(\) \{ return _dangGui \? "dict\.sending" : ""; \}/.test(read("conversations.js")));
 check("Send while recording stops first, on every screen", /if \(dict && dict\.on\(\)\) \{ dict\.sendNow\(\); return; \}/.test(read("teams.js"))
   && /if \(dictOn\(c\)\) \{ _dict\.sendNow\(\); return; \}/.test(read("conversations.js"))
   && /if \(dictOn\(c\.id\)\) dict\.sendNow\(\);/.test(read("inbox-agent-chat.js")));
@@ -240,7 +261,7 @@ check("CSS: one rule shows the bar, the text takes the first line and every othe
 check("CSS: no red breathing mic left on the chat boxes", !/(tm|ib)-mic\.is-rec/.test(read("console.css") + read("inbox-compact.css") + read("inbox-v5.css")));
 ["vi", "en"].forEach(l => {
   const d = JSON.parse(read("i18n/" + l + ".json"));
-  check(l + ".json: one set of labels", ["dict.btn", "dict.stop", "dict.cancel", "dict.busy"].every(k => d[k])
+  check(l + ".json: one set of labels", ["dict.btn", "dict.stop", "dict.cancel", "dict.busy", "dict.sending"].every(k => d[k])
     && !Object.keys(d).some(k => /^(teams|ib)\.mic(_|$)/.test(k)));
 });
 

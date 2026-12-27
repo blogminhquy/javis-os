@@ -725,6 +725,7 @@
   "dict.cancel": "Cancel recording",
   "dict.busy": "Polishing what you said...",
   "dict.in_call": "A voice chat is on. Hang up first, then dictate.",
+  "dict.sending": "A message is being sent. Dictate once it is out.",
   "dict.unsupported": "This browser cannot turn speech into text yet. Try a recent Safari, Chrome or Edge.",
   "dict.denied": "Javis may not use the microphone yet. Click the lock in the address bar, allow Microphone and try again.",
   "dict.failed": "Dictation failed, please try again.",

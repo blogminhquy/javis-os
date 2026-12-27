@@ -193,7 +193,8 @@
       var el = part("time");
       if (el) el.textContent = fmtTime(sec);
       // Too long, or its composer left the screen: nobody can press stop there, and the mic must not stay open.
-      if (S.dict && S.state === "listening" && (sec >= MAX_SECONDS || !o.host(S.key))) S.dict.stop();
+      var host = o.host(S.key);
+      if (S.dict && S.state === "listening" && (sec >= MAX_SECONDS || !host || host.isConnected === false)) S.dict.stop();
     }
 
     function stopClock() {
@@ -310,8 +311,8 @@
           if (st === "idle" && was !== "idle") finished();
         },
         onError: function (code) {
-          // A sentence with a piece missing is read before it goes out.
-          if (code === "ear_part") S.sendAfter = false;
+          // Speech was lost: what is in the box is read before it goes out, also what was typed before.
+          S.sendAfter = false;
           o.note(D.errorKey(code));
         },
         onStream: onStream
@@ -391,7 +392,9 @@
   function initMain() {
     var card = $("hudVoice"), btn = $("dictBtn");
     if (!card || !btn) return;
+    var sid = function () { return (window.JavisChatApi && window.JavisChatApi.sid && window.JavisChatApi.sid()) || ""; };
     var main = attach({
+      key: sid,
       host: function () { return card; },
       input: function () { return $("chatInput"); },
       bar: function () { return $("dictBar"); },
@@ -403,14 +406,15 @@
         return D && D.recentMessages ? D.recentMessages($("chatArea"), ".msg-user:not(.msg-nhap-giong) .utext, .msg-javis > .bubble", 4) : [];
       },
       // The open chat: a partner's chat (or one pinned to a model) is heard by that model's vendor (2026-11-08).
-      session: function () { return window.JavisChatApi && window.JavisChatApi.sid ? window.JavisChatApi.sid() : ""; },
+      session: sid,
       busy: function () {
         var v = $("voiceBtn");
         return v && (v.classList.contains("handsfree") || v.classList.contains("in-call")) ? "dict.in_call" : "";
       },
-      send: function () {
+      // One box for every chat, so what is in it moves along to the chat opened meanwhile, but never goes out there.
+      send: function (key) {
         var b = $("sendBtn");
-        if (!b || b.disabled) return false;
+        if (!b || b.disabled || key !== sid()) return false;
         b.click();
       }
     });

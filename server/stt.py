@@ -147,8 +147,11 @@ NGUONG_KHOP_TU = 0.4
 # listens for ONE language, so it writes the English half as unrelated Vietnamese words, or drops it: "Mở Castle
 # Facebook" for "Mở dashboard Facebook ads rồi báo cáo ROAS tuần này". What survives is the Vietnamese half, in order.
 # So shared words settle it: at least two, and either 40% of the draft or a sound half alike. Measured on the bench
-# clips (tools/stt_bench): the right text failed on 3 of 26 before and on none now. Made-up lines share one word at most.
+# clips (tools/stt_bench): the right text failed on 3 of 26 before and on none now. The words a made-up closing line is
+# made of do not count: "ừ được rồi" and "Được rồi, các bạn hãy nhớ like và share video này..." share two words too.
 SHARED_WORDS_MIN = 2
+OUTRO_WORDS = frozenset("cảm ơn các bạn được rồi hôm nay hẹn gặp lại xin chào mình chúng ta tôi và đã hãy nhớ like share video "
+                        "kênh này để ủng hộ đăng ký theo dõi xem lắng nghe tiếp theo nhé nha ạ".split())
 SHARED_DRAFT_PART = 0.4
 SHARED_SOUND = 0.5
 _NUMBER_WORDS = {"một": "1", "hai": "2", "ba": "3", "bốn": "4", "tư": "4", "năm": "5", "sáu": "6", "bảy": "7",
@@ -158,6 +161,11 @@ _NUMBER_WORDS = {"một": "1", "hai": "2", "ba": "3", "bốn": "4", "tư": "4", 
 def compare_words(text) -> list:
     """The words of a sentence as two hearings of it are compared: no case, no punctuation, "ba" the same as "3"."""
     return [_NUMBER_WORDS.get(w, w) for w in (x.casefold() for x in _CHU_THUONG.findall(str(text or "")))]
+
+
+def telling_words(words) -> int:
+    """How many of `words` say something of their own: a closing line the ear made up has few of them."""
+    return sum(1 for w in words if w not in OUTRO_WORDS)
 
 
 def khop_ban_nhap(nhap, nghe) -> tuple:
@@ -172,7 +180,7 @@ def khop_ban_nhap(nhap, nghe) -> tuple:
     wa, wb = compare_words(a), compare_words(b)
     match = difflib.SequenceMatcher(None, wa, wb, autojunk=False)
     tu = match.ratio() if wa and wb else 0.0
-    shared = sum(m.size for m in match.get_matching_blocks()) if wa and wb else 0
+    shared = [w for m in match.get_matching_blocks() for w in wa[m.a:m.a + m.size]]
     am = 0.0
     try:
         import nghe_sua
@@ -182,7 +190,7 @@ def khop_ban_nhap(nhap, nghe) -> tuple:
         am = difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
     except Exception:
         pass
-    mixed = shared >= SHARED_WORDS_MIN and (shared >= SHARED_DRAFT_PART * len(wa) or am >= SHARED_SOUND)
+    mixed = telling_words(shared) >= SHARED_WORDS_MIN and (len(shared) >= SHARED_DRAFT_PART * len(wa) or am >= SHARED_SOUND)
     return (tu >= NGUONG_KHOP_TU or am >= NGUONG_KHOP_AM or mixed), round(tu, 2), round(am, 2)
 
 

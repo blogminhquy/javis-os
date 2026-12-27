@@ -118,6 +118,24 @@ check("send: still not sent while the sentence is rewritten", sent === 0);
 engine.opts.onState("idle");
 check("send: the REWRITTEN sentence is what is sent", sent === 1 && sentValue === "Gửi luôn nhé Javis.");
 
+// Another chat was opened after Send was pressed: one box for every chat, so the words wait there and do not go out.
+let open = "chat-1";
+global.window.JavisChatApi = { sid: () => open };
+const sendTap = () => els.hudVoice.dispatchEvent({ type: "click", target: { closest: () => els.sendBtn }, preventDefault() {}, stopPropagation() {} });
+[["chat-2", 0], ["chat-1", 1]].forEach(([then, times]) => {
+  inp.value = ""; sent = 0; open = "chat-1";
+  els.dictBtn.click();
+  engine.opts.onState("listening");
+  sendTap();
+  open = then;
+  engine.opts.onState("transcribing");
+  engine.opts.onText("Nói cho cuộc một.", true);
+  engine.opts.onState("idle");
+  check("send, then " + (times ? "still in the same chat: it goes out" : "another chat opened: it waits in the box"),
+    sent === times && inp.value === "Nói cho cuộc một.");
+});
+delete global.window.JavisChatApi;
+
 // Phones keep the words for the end (owner, 2026-11-05).
 [["iPhone", IPHONE], ["Android phone", ANDROID]].forEach(([name, ua]) => {
   setUA(ua);

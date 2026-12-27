@@ -725,6 +725,7 @@
   "dict.cancel": "Huỷ ghi âm",
   "dict.busy": "Đang viết lại câu cho đúng...",
   "dict.in_call": "Đang đàm thoại. Cúp máy rồi hãy ghi âm.",
+  "dict.sending": "Tin đang gửi đi. Đợi gửi xong rồi hãy ghi âm.",
   "dict.unsupported": "Trình duyệt này chưa ghi âm thành chữ được. Thử Safari, Chrome hoặc Edge bản mới.",
   "dict.denied": "Javis chưa được dùng micro. Bấm ổ khoá trên thanh địa chỉ, cho phép Micro rồi thử lại.",
   "dict.failed": "Ghi âm thành chữ bị lỗi, thử lại nhé.",

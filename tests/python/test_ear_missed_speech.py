@@ -159,6 +159,8 @@ try:
     check("no draft, 20 seconds with no words: heard again", res["ok"] and res["text"] == FULL, (CALLS, res))
     res = hear(draft="", seconds=20, chatgpt=[SILENT])
     check("... and real silence stays silence, two calls at most", not res["ok"] and len(CALLS) == 2, (CALLS, res))
+    res = hear(draft="", seconds=20, chatgpt=[SILENT, ok("Được rồi, các bạn hãy nhớ like và share video này để ủng hộ mình nhé.")])
+    check("... also when the louder copy makes the ear write a closing line", not res["ok"] and len(CALLS) == 2, (CALLS, res))
     res = hear(draft="", seconds=3, chatgpt=[ok(CUT)])
     check("no draft, 2 words in 3 seconds: one call", res["ok"] and len(CALLS) == 1, CALLS)
     res = hear(draft="", seconds=10, chatgpt=[ok(FULL)])
@@ -182,6 +184,9 @@ try:
     res = hear(draft=garbled, fallbacks=["groq"], chatgpt=[ok(right)], groq=[ok("Check inventory rồi sync sang Google Sheet.")])
     check("two ears that agree outvote the browser", res["ok"] and res["text"].startswith("Check inventory"), (CALLS, res))
     res = hear(draft=garbled, chatgpt=[ok(right)])
+    outro = "Được rồi, các bạn hãy nhớ like và share video này để ủng hộ mình nhé."
+    two = hear(draft="ừ được rồi", fallbacks=["groq"], chatgpt=[ok(outro)], groq=[ok(outro)])
+    check("two ears that made up the same closing line do not", not two["ok"], two)
     check("one ear alone does not, but its text is kept as `other`", not res["ok"] and res.get("other") == right, res)
 finally:
     stt.chatgpt_nghe, stt.groq_nghe, voice_ear.chatgpt_creds, local_stt.installed, local_stt.transcribe = _saved

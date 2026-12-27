@@ -211,6 +211,26 @@ async function press(nav, more, keep) {
     steps.join() === "dict.hint_opening,dict.hint_listening,,dict.hint_transcribing,", steps);
   check("... and gives the placeholder back", !box.classList.contains("dict-blank"));
 
+  // Two boxes: the first one's words are still being written when a second one starts to record.
+  const row2 = node("div"), box2 = node("textarea");
+  row2.kids.push(box2); box2.parentNode = row2;
+  const said2 = () => row2.kids.filter(k => k.className === "dict-hint").map(k => k.textContent).join("|");
+  let heard;
+  box.value = "";
+  const slow = new Promise(r => { heard = r; }), quick = globalThis.fetch;
+  globalThis.fetch = (...a) => slow.then(() => quick(...a));
+  answers = [{ ok: true, text: "Xong." }];
+  d = D.create({ box: () => box, onStream: () => {}, onState: () => {}, onText: () => {} });
+  d.start(); await settle(); d.stop(); await settle();
+  const d2 = D.create({ box: () => box2, onStream: () => {}, onState: () => {}, onText: () => {} });
+  d2.start(); await settle();
+  const before = said2();
+  heard(); await settle();
+  check("a box that ends leaves the line of the box recording now", !d.busy() && before === "dict.hint_listening" && said2() === before, [before, said2()]);
+  d2.cancel(); await settle();
+  check("... which goes away with its own recording", said2() === "");
+  globalThis.fetch = quick;
+
   // 11. Every screen: the words of the notes, the hint, and no half sentence sent by itself.
   const read = f => fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
   setNav(PC);
@@ -223,7 +243,8 @@ async function press(nav, more, keep) {
   // The one recorder of every chat box (test_dictate_same_bar.js runs it).
   const bar = read("composer-dictate.js");
   check("composer-dictate.js: the shared notes and the hint in the box", /\.errorKey\(code\)/.test(bar) && /box: function \(\)/.test(bar));
-  check("composer-dictate.js: a text with a piece missing is not sent by itself", /ear_part"\) S\.sendAfter = false/.test(bar));
+  check("composer-dictate.js: a text with a piece missing is not sent by itself", /onError: function \(code\) \{[^}]*\bS\.sendAfter = false;/.test(bar)
+    && !/if \([^)]*\) S\.sendAfter = false/.test(bar));
   for (const f of ["teams.js", "conversations.js", "inbox-agent-chat.js"]) check(f + ": records through it", /\bC\.attach\(\{/.test(read(f)));
   check("composer: opening is its own state, the clock starts at listening",
     /drawState\("opening"\)/.test(read("composer-dictate.js")) && /if \(st === "listening" && !S\.clock\)/.test(read("composer-dictate.js")));

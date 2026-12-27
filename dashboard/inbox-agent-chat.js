@@ -1183,6 +1183,7 @@
       } else if (b.classList.contains("ag-adrop")) dropAction(c, mi, pi, false);
       else if (b.classList.contains("ag-aundo")) dropAction(c, mi, pi, true);
     };
+    if (dict) dict.redraw();     // opened again while its words are still being written
   }
 
   // ---------------------------------------------------------------- a call with the agent

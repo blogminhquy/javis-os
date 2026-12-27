@@ -177,12 +177,14 @@
   }
 
   // The empty text box says what is going on, on a layer over it: its own placeholder belongs to chat-suggest.js.
-  var hintEl = null, hintBox = null, hintHost = null;
-  function hint(box, st) {
+  // `who` is the recording it is about: one that ends leaves the line of another box alone.
+  var hintEl = null, hintBox = null, hintHost = null, hintWho = null;
+  function hint(box, st, who) {
+    if (st === "idle" && hintWho !== who) return;
     if (hintEl) hintEl.remove();
     if (hintBox) hintBox.classList.remove("dict-blank");
     if (hintHost) hintHost.style.position = "";
-    hintEl = hintBox = hintHost = null;
+    hintEl = hintBox = hintHost = hintWho = null;
     if (!box || !box.parentNode || st === "idle" || box.value) return;
     var host = box.parentNode, cs = getComputedStyle(box), key = "dict.hint_" + st;
     // Placed against the box's own row, so a line that shows up above the row does not leave the hint behind.
@@ -196,6 +198,7 @@
     hintEl.style.left = (box.offsetLeft + box.clientLeft) + "px";
     hintEl.style.width = box.clientWidth + "px";
     hintBox = box;
+    hintWho = who;
     box.classList.add("dict-blank");
     host.insertBefore(hintEl, box.nextSibling);
   }
@@ -220,7 +223,7 @@
     var segments = [], parked = false, SRnow = null, planNow = null, mime = "audio/webm";
     var opened = false, recAt = 0, dataAt = 0;   // the mic is really open; when the recorder started and gave its audio
     var said = "idle";
-    var show = function (s) { said = s; try { if (opts.box) hint(opts.box(), s); } catch (e) { /* only a hint */ } };
+    var show = function (s) { said = s; try { if (opts.box) hint(opts.box(), s, opts); } catch (e) { /* only a hint */ } };
     var state = function (s) { opened = s === "listening"; if (opts.onState) opts.onState(s); show(s); };
     var reported = false;   // an error was already shown for this press: "nothing" would only hide it
     var deaf = false;   // recognizer died, recorder on: a partial draft is not sent (#2195)
