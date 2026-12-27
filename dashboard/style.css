@@ -1243,7 +1243,7 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
   opacity: 0; transition: opacity 0.15s; }
 .msg-user .msg-acts { justify-content: flex-end; }
 .msg:hover .msg-acts, .msg.acts-on .msg-acts, .msg-acts:focus-within { opacity: 1; }
-.msg-time { color: var(--text3); font-size: 12px; margin-right: 4px; }
+.msg-time { color: var(--text3); font-size: 12px; margin-right: 4px; white-space: nowrap; }
 /* 0.216.0: vuốt tin sang trái để trích dẫn (msg-swipe.js). Chỉ máy chạm: cuộn dọc vẫn của trình duyệt, chiều ngang để
    cho cú vuốt. Dấu trích dẫn hiện dần bên phải, đậm màu khi đã đủ xa để nhấc tay là trích. */
 @media (hover: none) { .msg-javis, .msg-user { touch-action: pan-y; } }
@@ -5788,6 +5788,9 @@ div.info-body > * { margin: 0; font-size: inherit; }
 .mp-sheet { position: absolute; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 10px 8px; border-radius: 18px; background: var(--bg);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .25); animation: mp-up .2s ease; max-width: 520px; margin: 0 auto; }
+/* When the held message was sent: the Team chat has no time row under its bubbles on a touch screen. */
+.mp-when { grid-column: 1 / -1; padding: 2px 8px 4px; text-align: center; font-size: 14px; line-height: 1.4; color: var(--text3);
+  white-space: nowrap; }
 .mp-act { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 72px; padding: 8px 4px; border: none;
   border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .mp-act:active { background: var(--surface-2); }

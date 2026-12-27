@@ -33,6 +33,11 @@ check("layer: dim area, six emoji with names, the current one marked, actions es
   h.includes('class="mp-scrim" data-mp-close="1"') && (h.match(/class="mp-pick/g) || []).length === 6
   && /mp-pick is-on" data-mp-react="love"/.test(h) && h.includes('<span class="mp-tip">' + vi["teams.react.like"] + "</span>")
   && h.includes("Trả lời &lt;b&gt;") && (h.match(/class="mp-act"/g) || []).length === 2, h);
+const hw = MP.layerHtml(null, "", [{ icon: "copy", label: "x" }], "22:58 · 22/12/2026 <b>");
+check("when the message was sent sits on top of the actions, escaped; no time, no line",
+  hw.includes('<div class="mp-sheet" role="menu"><div class="mp-when" role="presentation">22:58 · 22/12/2026 &lt;b&gt;</div><button')
+  && !h.includes("mp-when") && !MP.layerHtml(JR.EMOJI, "", [], "22:58").includes("mp-when")
+  && /\.mp-when \{ grid-column: 1 \/ -1;[^}]*white-space: nowrap;/.test(css), hw);
 check("own message: no emoji row, only actions", !MP.layerHtml(null, "", [{ icon: "copy", label: "x" }]).includes("mp-bar"));
 
 check("hold time is short (Zalo feel) and finger jitter cancels it", MP.HOLD_MS <= 400 && /var MOVE_TOL = 10;/.test(src));
