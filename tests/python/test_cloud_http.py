@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory() as root:
     import main
     import github_repos
     import cloud_runner
+    import cloud_store
     import config
 
     fake.add_repo("org/app")
@@ -32,12 +33,14 @@ with tempfile.TemporaryDirectory() as root:
     assert info["picker"] and "openai-oauth" in info["providers"] and not info["cloud_defaults"], info
     with patch.dict(os.environ, JAVIS_CLOUD_CODEX="1"):
         assert api.get("/github/execution").json()["cloud_defaults"] == ["openai-oauth"]
-    # Claude Code opens on its own page, so no login or CLI check stands in the way. Only a switched off flag does.
-    assert info["modes"] == {"openai-oauth": "chat", "anthropic-cli": "handoff"}, info
+    # Both send from the chat. Claude needs nothing per project, only the login on this machine.
+    assert info["modes"] == {"openai-oauth": "chat", "anthropic-cli": "chat"}, info
     claude = dict(provider="anthropic-cli", model="opus", repo="org/app", branch="develop")
-    with patch("cloud_policy.profile", side_effect=AssertionError):
+    with patch("cloud_policy.dashboard_check", return_value=("claude", "", "--environment", "me")):
         ready = api.get("/github/execution", params=claude).json()
-        assert not ready["reason"] and ready["default_branch"] == "main", ready
+        assert (ready["mode"], ready["env_ref"], ready["reason"], ready["linked"]) == ("chat", "direct", "", False), ready
+    with patch("cloud_policy.dashboard_check", side_effect=cloud_store.Conflict("login")):
+        assert api.get("/github/execution", params=claude).json()["reason"] == "login"
     with patch.dict(os.environ, JAVIS_CLOUD_CLAUDE="0"):
         off = api.get("/github/execution", params=claude).json()
         assert off["modes"]["anthropic-cli"] == "" and off["reason"] == "managed", off
@@ -57,7 +60,7 @@ with tempfile.TemporaryDirectory() as root:
         assert state["linked"] and state["domain"] == "javis.example" and task["token"] not in str(state), state
         with patch("cloud_policy.dashboard_check", return_value=("claude", "", "--environment", "me")):
             ready = api.get("/github/execution", params=claude).json()
-        assert (ready["mode"], ready["env_ref"], ready["reason"]) == ("chat", "direct", ""), ready
+        assert (ready["mode"], ready["env_ref"], ready["reason"], ready["linked"]) == ("chat", "direct", "", True), ready
     # What a hosted session reports. The key in the header is the only check, and it opens nothing else.
     key = state["variables"].rpartition("JAVIS_CLOUD_KEY=")[2]
     report, auth = "/hooks/claude/event", {"Authorization": "Bearer " + key}
