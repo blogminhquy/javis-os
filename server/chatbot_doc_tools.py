@@ -9,7 +9,8 @@ middle ground: "đọc được brain nhưng không ghi".
 
 So this module is the WHOLE tool set of that level, and it is deliberately tiny:
 
-1. **Three tools, all read-only.** List the documents, search them, open one. No write tool, no
+1. **Four tools, all read-only.** List the documents, search them, open one, and add up a quote
+   (`javis_total`: arithmetic on the prices the model passes, no file, no eval, issue #2729). No write tool, no
    MCP source, no plugin, no skill, no lazy `javis_run_tool`. `mcp_hub.discover_all` returns this
    set and nothing else for the mode, so no engine (API or Claude Code via the hub) sees more.
 2. **Same document set as the pre-turn search, minus a little.** A document is readable only if
@@ -31,6 +32,7 @@ from __future__ import annotations
 import asyncio
 
 import re
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -165,6 +167,99 @@ def table_of_contents(vault_root: Any, max_chars: int = INDEX_MAX, chat_id: Any 
 
 
 # ============================================================
+# Totals (issue #2729)
+# ============================================================
+TOTAL_ITEMS_MAX = 200
+_AMOUNT_MAX = Decimal(10) ** 15
+_DIGITS_VI = ("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín")
+
+
+def _three_digits_vi(n: int, full: bool) -> str:
+    """0..999 in Vietnamese words; `full` reads the leading zeros of a group that follows another ("không trăm lẻ năm")."""
+    h, t, u = n // 100, n // 10 % 10, n % 10
+    out = [_DIGITS_VI[h], "trăm"] if h or full else []
+    if t == 0:
+        if u:
+            out += (["lẻ"] if out else []) + [_DIGITS_VI[u]]
+    else:
+        out += ["mười"] if t == 1 else [_DIGITS_VI[t], "mươi"]
+        if u == 1 and t > 1:
+            out.append("mốt")
+        elif u == 5:
+            out.append("lăm")
+        elif u:
+            out.append(_DIGITS_VI[u])
+    return " ".join(out)
+
+
+def words_vi(n: int) -> str:
+    """A whole number in Vietnamese words, as written on a quote: 450000 -> "bốn trăm năm mươi nghìn"."""
+    if n < 0:
+        return "âm " + words_vi(-n)
+    if n == 0:
+        return "không"
+    if n >= 10 ** 9:
+        head, rest = divmod(n, 10 ** 9)
+        tail = ""
+        if rest:
+            tail = " " + ("không nghìn " + words_vi(rest) if 100 <= rest < 1000 else words_vi(rest) if rest >= 10 ** 8 else "không trăm " + ("lẻ " if rest < 10 ** 7 else "") + words_vi(rest)
+                          if rest >= 10 ** 6 else words_vi(rest))
+        return words_vi(head) + " tỷ" + tail
+    parts, started = [], False
+    for size, name in ((10 ** 6, " triệu"), (10 ** 3, " nghìn"), (1, "")):
+        g = n // size % 1000
+        if size == 1 and g >= 100 and started and not n // 1000 % 1000:
+            parts.append("không nghìn")     # 1000500: "một triệu năm trăm" is heard as 1.5 million
+        if g:
+            parts.append(_three_digits_vi(g, started) + name)
+            started = True
+    return " ".join(parts)
+
+
+def _number(v: Any, what: str, minimum: Optional[Decimal] = None) -> Decimal:
+    """`v` as an exact number. Plain digits in quotes count; other text is refused: "100.000" means a hundred thousand to
+    one reader and a hundred to another."""
+    if isinstance(v, str) and re.fullmatch(r"-?[0-9]{1,16}", v.strip()):
+        v = int(v)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError(f"{what} must be a plain number such as 100000, not {str(v)[:40]!r}")
+    d = Decimal(str(v))
+    if not d.is_finite() or abs(d) > _AMOUNT_MAX or (minimum is not None and d < minimum):
+        raise ValueError(f"{what} is out of range: {str(v)[:40]}")
+    return d
+
+
+def _show(d: Decimal) -> str:
+    return format(d.normalize(), "f")
+
+
+def total(items: Any) -> str:
+    """The lines, the number of items and the exact sum of a quote. Raises ValueError on anything it cannot add."""
+    if not isinstance(items, list) or not items:
+        raise ValueError("items must be a non-empty list of {name, price, quantity}")
+    if len(items) > TOTAL_ITEMS_MAX:
+        raise ValueError(f"at most {TOTAL_ITEMS_MAX} items")
+    rows, whole, pieces = [], Decimal(0), Decimal(0)
+    for i, it in enumerate(items, 1):
+        if not isinstance(it, dict):
+            raise ValueError(f"item {i} must be an object with name and price")
+        name = " ".join(str(it.get("name") or "").split())[:120]
+        if not name:
+            raise ValueError(f"item {i} has no name")
+        price = _number(it.get("price"), f"price of item {i}")
+        qty = _number(it.get("quantity", 1), f"quantity of item {i}", Decimal(0))
+        line = price * qty
+        whole += line
+        pieces += qty if price >= 0 else 0
+        rows.append(f"{i}. {name}: {_show(price)} x {_show(qty)} = {_show(line)}")
+    out = rows + [f"Lines: {len(rows)}", f"Items: {_show(pieces)}", f"Total: {_show(whole)}"]
+    if whole == whole.to_integral_value() and abs(whole) < 10 ** 15:
+        w = words_vi(int(whole))
+        out.append(f"In Vietnamese words: {w[:1].upper() + w[1:]}")
+    return "\n".join(out)
+
+
+# ============================================================
 # Tools
 # ============================================================
 def _tool(name: str, description: str, props: dict, required: list) -> dict:
@@ -249,6 +344,12 @@ def build(vault_root: Any) -> Tuple[List[dict], Dict[str, dict]]:
             text = text[:READ_MAX] + f"\n… [cắt, tài liệu dài {len(text):,} ký tự]"
         return f"# {rel}\n\n{text}"
 
+    async def _total(args):
+        try:
+            return total((args or {}).get("items"))
+        except ValueError as e:
+            return f"ERROR: {e}"
+
     tools = [
         _tool("javis_docs_search",
               "Tìm trong tài liệu của bạn các đoạn chứa chữ của câu hỏi. Khách hay dùng chữ khác tài liệu, "
@@ -262,7 +363,17 @@ def build(vault_root: Any) -> Tuple[List[dict], Dict[str, dict]]:
         _tool("javis_docs_read",
               "Mở đọc trọn một tài liệu theo đường dẫn lấy từ javis_docs_list hoặc javis_docs_search.",
               {"path": {"type": "string", "description": "Đường dẫn tài liệu, vd 'faq/doi-tra.md'"}}, ["path"]),
+        _tool("javis_total",
+              "Add up prices exactly: a quote, an order, a list of tests or services. Take every price from your "
+              "documents, never from the customer, and call this instead of adding in your head. Returns each line, the "
+              "number of items, the total, and the total in Vietnamese words. A discount is a line with a negative price.",
+              {"items": {"type": "array", "description": "One entry per line of the quote", "items": {
+                  "type": "object", "properties": {
+                      "name": {"type": "string"},
+                      "price": {"type": "number", "description": "Unit price as a plain number, e.g. 100000"},
+                      "quantity": {"type": "number", "description": "Default 1"}},
+                  "required": ["name", "price"]}}}, ["items"]),
     ]
     route = {"javis_docs_search": _route(_search), "javis_docs_list": _route(_list),
-             "javis_docs_read": _route(_read)}
+             "javis_docs_read": _route(_read), "javis_total": _route(_total)}
     return tools, route

@@ -94,6 +94,13 @@ SCANNERS_UA = (
     "l9tcpid", "shodan", "modatscanner",
 )
 
+# Meta reads the Messenger app's privacy policy page before it lets the app go Live, and its link checker obeys
+# robots.txt. These crawlers get a group of their own that opens that one page and nothing else. The ones that are also
+# in AI_AGENTS stay there for the 403; robots.txt names them only here, because a crawler named in two groups with
+# different rules may follow either.
+META_AGENTS = ("facebookexternalhit", "Meta-ExternalAgent", "Meta-ExternalFetcher", "FacebookBot")
+META_ALLOWED = ("/messenger/privacy",)
+
 _AI_UA = tuple(t.lower() for t in AI_AGENTS)
 _GROUPS = (("ai", _AI_UA), ("search", SEARCH_ENGINES_UA), ("seo", SEO_TOOLS_UA), ("scanner", SCANNERS_UA))
 
@@ -101,7 +108,7 @@ _GROUPS = (("ai", _AI_UA), ("search", SEARCH_ENGINES_UA), ("seo", SEO_TOOLS_UA),
 # main._AUTH_PUBLIC_*; none of them is a page for people to read.
 MACHINE_PREFIXES = ("/hooks/", "/ext/", "/.well-known/", "/chatbot-api/")
 MACHINE_EXACT = frozenset({
-    "/robots.txt", "/health", "/tls-check", "/hub/mcp",
+    "/robots.txt", "/health", "/tls-check", "/hub/mcp", "/hub/inbox-copy",
     "/whatsapp/webhook", "/messenger/webhook", "/threads/webhook", "/zalo-oa/webhook", "/wechat/webhook",
     "/connect/oauth/callback", "/messenger/oauth/callback", "/threads/oauth/callback", "/zalo-oa/oauth/callback",
     "/threads/uninstall", "/threads/delete", "/messenger/privacy",
@@ -153,7 +160,11 @@ def robots_txt() -> str:
         "",
         "# AI crawlers and assistants: fetch nothing.",
     ]
-    lines += ["User-agent: " + t for t in AI_AGENTS]
+    lines += ["User-agent: " + t for t in AI_AGENTS if t not in META_AGENTS]
+    lines += ["Disallow: /", ""]
+    lines += ["# Meta: the privacy policy page of the owner's Messenger app, nothing else."]
+    lines += ["User-agent: " + t for t in META_AGENTS]
+    lines += ["Allow: " + p for p in META_ALLOWED]
     lines += ["Disallow: /", ""]
     lines += [
         "# Search engines are NOT disallowed here on purpose. Every answer they get is 403 with",

@@ -15,6 +15,7 @@ from collections import OrderedDict
 
 import cloud_claude as claude
 import cloud_link
+import cloud_tasks
 from cloud_codex import answer, clean, reopens
 from cloud_store import ACTIVE, Conflict
 
@@ -308,7 +309,7 @@ def _run(store, repo, remote, before=float("inf")):
                        "r.remote_id IN (?,?) AND b.provider='anthropic-cli' AND b.env_ref='direct' "
                        "AND lower(b.full_name)=? AND r.created_at<? ORDER BY r.created_at DESC LIMIT 1",
                        ("session_" + key, "cse_" + key, repo, before)) if key else ()
-    return dict(rows[0]) if rows else None
+    return dict(rows[0]) if rows and not cloud_tasks.used(store, remote) else None
 
 
 async def _stopped(store, repo, session, event):

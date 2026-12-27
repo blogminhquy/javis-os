@@ -73,6 +73,7 @@ GIU_TIN_NHOM = 1000      # 0.65.12: mỗi NHÓM chỉ giữ chừng này tin g�
 NGAY_GIU_SAO_LUU = 14    # bản sao lưu trước khi cắt nhóm cũ tự xoá sau chừng này ngày: giữ mãi thì lời của người lạ vẫn nằm đó, trái mục đích cắt
 MAX_TEN = 120
 MAX_DANH_SACH = 200      # trần một trang danh sách hội thoại
+MAX_PICKER = 1000        # rows of the bot form's chat picker (every group of an account, issue #2714)
 MAX_TIN_MOT_LAN = 500    # trần một trang tin nhắn
 # Display order of a conversation's messages. A live message has no `seq`, so it sorts by its id (written order), as it
 # always did. A message imported from the Zalo history into a chat that already had messages gets a `seq` below the
@@ -165,6 +166,25 @@ CREATE TABLE IF NOT EXISTS conversation_tags(
     PRIMARY KEY(conversation_id, tag_id)
 );
 CREATE INDEX IF NOT EXISTS ix_conv_tag ON conversation_tags(tag_id, conversation_id);
+-- Zalo label sync (zalo_label_sync.py): what both sides had after the last sync. `name`/`color` as Zalo had them,
+-- `tag_name`/`tag_color` as Javis had them; per chat the tag of its Zalo label (0 = none) and all its tags ("3,7").
+CREATE TABLE IF NOT EXISTS zalo_label_links(
+    account_id TEXT NOT NULL,
+    label_id INTEGER NOT NULL,
+    tag_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    tag_name TEXT NOT NULL,
+    tag_color TEXT NOT NULL,
+    made INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(account_id, label_id)
+);
+CREATE TABLE IF NOT EXISTS zalo_label_chats(
+    conversation_id INTEGER PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    tag_id INTEGER NOT NULL DEFAULT 0,
+    tags TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS deleted_chats(
     channel_account_id TEXT NOT NULL,
     external_chat_id TEXT NOT NULL,
@@ -744,6 +764,146 @@ def _tai_khoan_id(kenh: str, account_id: str) -> str:
     return f"{kenh}:{account_id}"
 
 
+# ---- Recalled Zalo messages (#2686) ----
+# A recall event names the message it takes back. That row keeps its place, its sender and its id, but its words, media
+# and quote go: they must not come back through the inbox, a preview, a search or a bot's context.
+_RECALL_KEEP = ("cliMsgId", "lich_su", "recovered", "tu_javis", "via", "by_user", "bot_icon")
+
+
+def _recalled_text() -> str:
+    import localefmt
+    return localefmt.chu("Tin nhắn đã được thu hồi", "Message recalled")
+
+
+def _recalled_meta(meta: Any) -> dict:
+    meta = meta if isinstance(meta, dict) else {}
+    return dict({k: meta[k] for k in _RECALL_KEEP if k in meta}, recalled=True)
+
+
+def _recall_messages(db: sqlite3.Connection, conv_id: int, ids: Any) -> int:
+    """Blank the message of THIS conversation that `ids` (zalo_deletions.recall_ids) names. Its row id, or 0 when it is
+    not here (yet). Runs inside the caller's transaction; a repeated event finds it blanked already."""
+    ids = [str(i) for i in ids if i] if isinstance(ids, list) else []
+    row = None
+    for i in ids:
+        if i.startswith("cli:"):
+            rows = db.execute("SELECT * FROM messages WHERE conversation_id=? AND sender_type!='system'"
+                              " AND metadata_json LIKE ? ORDER BY id DESC LIMIT 20", (conv_id, f"%{i[4:]}%")).fetchall()
+            row = next((r for r in rows if str((_loads(r["metadata_json"], {}) or {}).get("cliMsgId") or "") == i[4:]), None)
+        else:
+            row = db.execute("SELECT * FROM messages WHERE conversation_id=? AND external_message_id=?"
+                             " AND sender_type!='system'", (conv_id, i)).fetchone()
+        if row is not None:
+            break
+    if row is None:
+        return 0
+    meta = _loads(row["metadata_json"], {})
+    if isinstance(meta, dict) and meta.get("recalled"):
+        return int(row["id"])
+    text = _recalled_text()
+    db.execute("UPDATE messages SET text=?, message_type='text', metadata_json=? WHERE id=?",
+               (text, _json(_recalled_meta(meta)), row["id"]))
+    _replace_preview(db, conv_id, row, text)
+    _drop_recalled_quotes(db, conv_id, row, meta if isinstance(meta, dict) else {})
+    conv = db.execute("SELECT metadata_json FROM conversations WHERE id=?", (conv_id,)).fetchone()
+    cmeta = _loads(conv["metadata_json"], {}) if conv else {}
+    pins = [p for p in _pin_list(cmeta) if int(p["id"]) == int(row["id"]) and p.pop("snap", None) is not None]
+    if pins:       # a pin keeps a copy of the words
+        db.execute("UPDATE conversations SET metadata_json=? WHERE id=?", (_json(cmeta), conv_id))
+    return int(row["id"])
+
+
+def _replace_preview(db: sqlite3.Connection, conv_id: int, row, text: str) -> None:
+    """The chat list's last line, when it still shows the words of `row` and no newer message says the same."""
+    def shown(r) -> str:
+        return r["text"].strip().replace("\n", " ")[:200] or f"[{r['message_type']}]"
+    preview = shown(row)
+    after = db.execute(f"SELECT text, message_type FROM messages WHERE conversation_id=? AND {ORDER_KEY} > ?"
+                       f" ORDER BY {ORDER_KEY} DESC LIMIT 1",
+                       (conv_id, row["seq"] if row["seq"] is not None else row["id"])).fetchone()
+    if after is not None and shown(after) == preview:
+        return
+    db.execute("UPDATE conversations SET last_message=? WHERE id=? AND last_message=?",
+               (text.replace("\n", " ")[:200], conv_id, preview))
+
+
+def _without_quote(meta: dict, ids: set, text: str) -> Optional[dict]:
+    """`meta` of a reaction or a reply without the words of the message `ids` names; None when it points elsewhere."""
+    r, q = meta.get("reaction"), meta.get("replyTo")
+    if isinstance(r, dict) and r.get("target_text") and ids & {str(r.get("target_msg_id") or ""),
+                                                                "cli:" + str(r.get("target_cli_msg_id") or "")}:
+        return dict(meta, reaction=dict(r, target_text=""))
+    if isinstance(q, dict) and q.get("text") != text and ids & {str(q.get("msgId") or ""), "cli:" + str(q.get("cliMsgId") or "")}:
+        return dict(meta, replyTo=dict({k: q[k] for k in ("msgId", "cliMsgId", "senderId", "senderName") if k in q}, text=text))
+    return None
+
+
+def _drop_recalled_quotes(db: sqlite3.Connection, conv_id: int, row, meta: dict) -> None:
+    """A recalled message is also quoted by the reactions to it and the replies to it: those copies go too."""
+    import bot_reaction
+    ids = {str(row["external_message_id"] or ""), "cli:" + str(meta.get("cliMsgId") or "")} - {"", "cli:"}
+    for i in ids:
+        for x in db.execute("SELECT * FROM messages WHERE conversation_id=? AND id!=? AND metadata_json LIKE ?",
+                            (conv_id, row["id"], f"%{i.removeprefix('cli:')}%")).fetchall():
+            old = _loads(x["metadata_json"], {})
+            new = _without_quote(old, ids, _recalled_text()) if isinstance(old, dict) else None
+            if new is None:
+                continue
+            words = x["text"]
+            if x["message_type"] == "reaction":
+                words = bot_reaction.describe(x["sender_name"], new.get("reaction"))
+                _replace_preview(db, conv_id, x, words)
+            db.execute("UPDATE messages SET text=?, metadata_json=? WHERE id=?", (words, _json(new), x["id"]))
+
+
+def _quotes_recalled(db: sqlite3.Connection, conv_id: int, meta: dict) -> Optional[dict]:
+    """`meta` of a new reply without its quote when the quoted message was recalled already, else None. A recalled
+    message stored here carries the mark; one that never reached us left only the recall notice."""
+    q = meta.get("replyTo") if isinstance(meta, dict) else None
+    if not isinstance(q, dict) or not q.get("text"):
+        return None
+    msg, cli = str(q.get("msgId") or ""), str(q.get("cliMsgId") or "")
+    ids = [i for i in (msg, "cli:" + cli if cli else "") if i]
+    for i in ids:
+        if i == msg:
+            rows = db.execute("SELECT metadata_json FROM messages WHERE conversation_id=? AND external_message_id=?",
+                              (conv_id, i)).fetchall()
+        else:
+            rows = db.execute("SELECT metadata_json FROM messages WHERE conversation_id=? AND metadata_json LIKE ?"
+                              " AND metadata_json LIKE '%\"recalled\"%'", (conv_id, f"%{cli}%")).fetchall()
+        metas = [_loads(r["metadata_json"], {}) for r in rows]
+        if any(isinstance(m, dict) and m.get("recalled") and (i == msg or str(m.get("cliMsgId") or "") == cli)
+               for m in metas) or _recall_notice(db, conv_id, i):
+            return _without_quote(meta, set(ids), _recalled_text())
+    return None
+
+
+def _recall_notice(db: sqlite3.Connection, conv_id: int, i: str, since: float = 0) -> bool:
+    """Is there a stored recall notice for the id `i` (written when the message itself was not here)?"""
+    return bool(db.execute("SELECT 1 FROM messages WHERE conversation_id=? AND sender_type='system' AND created_at>=?"
+                           " AND metadata_json LIKE ? LIMIT 1",
+                           (conv_id, since, f'%"recalled_ids"%"{i}"%')).fetchone())
+
+
+def recalled_ids(conversation_id: int, limit: int = 500) -> List[int]:
+    """Row ids of the recalled messages among the newest `limit` of a chat, for a page that already drew them (asked
+    every few seconds, so it never reads the whole chat)."""
+    with _lock:
+        rows = _conn().execute("SELECT id FROM (SELECT id, sender_type, metadata_json FROM messages WHERE"
+                               " conversation_id=? ORDER BY id DESC LIMIT ?)"
+                               " WHERE sender_type!='system' AND metadata_json LIKE '%\"recalled\"%'",
+                               (int(conversation_id), int(limit))).fetchall()
+    return [int(r["id"]) for r in rows]
+
+
+def _recalled_before(db: sqlite3.Connection, conv_id: int, e: dict) -> bool:
+    """Was this message recalled before it got here (events out of order, a catch-up from the history)?"""
+    ids = [str(e["external_message_id"] or "")]
+    cli = str((e["metadata"] or {}).get("cliMsgId") or "")
+    ids.append("cli:" + cli if cli else "")
+    return any(_recall_notice(db, conv_id, i, float(e["created_at"] or 0) - 60) for i in ids if i)
+
+
 def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Optional[float] = None) -> dict:
     """Đổ MỘT sự kiện chuẩn vào kho: tìm/tạo tài khoản kênh, khách, hội thoại rồi thêm tin.
 
@@ -862,6 +1022,19 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                         db.execute("COMMIT")
                         return {"ok": True, "trung": True, "conversation_id": conv_id,
                                 "message_id": int(cu["id"]), "customer_id": customer_id}
+                recalled = False
+                if e["channel"] == "zalo_personal":
+                    if e["sender_type"] == "system":
+                        done = _recall_messages(db, conv_id, e["metadata"].get("recalled_ids"))
+                        if done:       # the message itself now says it was recalled; a separate notice would repeat it
+                            db.execute("COMMIT")
+                            return {"ok": True, "trung": True, "conversation_id": conv_id, "message_id": done,
+                                    "customer_id": customer_id}
+                    elif _recalled_before(db, conv_id, e):
+                        recalled = True
+                        e.update(text=_recalled_text(), message_type="text", metadata=_recalled_meta(e["metadata"]))
+                    else:
+                        e["metadata"] = _quotes_recalled(db, conv_id, e["metadata"]) or e["metadata"]
                 cur = db.execute(
                     "INSERT INTO messages(conversation_id, external_message_id, sender_type,"
                     " sender_id, sender_name, message_type, text, metadata_json, created_at, seq)"
@@ -910,7 +1083,7 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                 db.execute("ROLLBACK")
                 raise
         return {"ok": True, "trung": False, "conversation_id": conv_id, "message_id": msg_id,
-                "customer_id": customer_id}
+                "customer_id": customer_id, **({"recalled": True} if recalled else {})}
     except Exception as ex:
         print(f"[conversations] ghi lỗi: {type(ex).__name__}: {ex}", file=sys.stderr)
         return {"ok": False, "loi": f"{type(ex).__name__}: {ex}"}
@@ -1141,6 +1314,22 @@ def history_window(channel: str, account_id: str, external_chat_id: str, limit: 
     except Exception as ex:      # noqa: BLE001
         print(f"[conversations] history window read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
         return [], 0
+
+
+def recalled_in(channel: str, account_id: str, external_chat_id: str, limit: int = 30) -> int:
+    """How many of the `limit` newest messages of one chat were recalled (#2686): a bot that keeps a copy of the chat
+    reads it again when this changes. 0 on a read error. Never raises."""
+    try:
+        with _lock:
+            r = _conn().execute(
+                "SELECT COUNT(*) FROM (SELECT m.sender_type, m.metadata_json FROM messages m JOIN conversations c"
+                " ON c.id=m.conversation_id WHERE c.channel_account_id=? AND c.external_chat_id=? ORDER BY m.id DESC LIMIT ?)"
+                " WHERE sender_type!='system' AND metadata_json LIKE '%\"recalled\"%'",
+                (_tai_khoan_id(channel, account_id), str(external_chat_id), int(limit))).fetchone()
+        return int(r[0] or 0)
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] recalled count failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return 0
 
 
 def messages_after(channel: str, account_id: str, external_chat_id: str, after_id: int, limit: int = 100) -> List[dict]:
@@ -1662,7 +1851,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
               hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None,
               since: float = 0, until: float = 0, last_by: str = "", pinned: bool = False,
               _light: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
-              network: str = "", _maybe_you=None, q_text_only: bool = False) -> List[dict]:
+              network: str = "", _maybe_you=None, q_text_only: bool = False, _max: int = MAX_DANH_SACH) -> List[dict]:
     """Danh sách hội thoại, ĐÃ GHIM rồi tới MỚI NHẤT TRƯỚC, kèm tên khách và kênh.
 
     `q` tìm theo tên khách, tiêu đề, id chat, tin cuối (LIKE, không phân biệt hoa thường).
@@ -1689,7 +1878,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     `q_text_only` (C6, 2026-12-20): `q` matches the customer's name, the chat title and the last message only, never a
     phone number or a chat id. The customer inbox of an account that is not the owner searches this way.
     """
-    n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else MAX_DANH_SACH))
+    n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else _max))
     o = max(0, int(offset or 0))
     where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,
                               hidden, account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
@@ -2031,7 +2220,8 @@ def inbox_bot_ids() -> List[str]:
 def cuoc_chat_cua_tai_khoan(channel: str, account_id: str, q: str = "", limit: int = 80, *,
                            chat_type: str = "") -> List[dict]:
     """List known chats for a channel account, filtering by chat type before applying the limit."""
-    return danh_sach(account_id=_tai_khoan_id(channel, account_id), q=q, limit=limit, chat_type=chat_type)
+    return danh_sach(account_id=_tai_khoan_id(channel, account_id), q=q, limit=limit, chat_type=chat_type,
+                     _max=MAX_PICKER)
 
 
 def ten_theo_chat_id(account_keys: List[str], chat_ids: List[str]) -> Dict[str, dict]:
@@ -2501,8 +2691,28 @@ def set_message_pin(conversation_id: int, message_id: int, action: str) -> tuple
 # free-text tags the CRM store pack (javis.crm) writes on a CUSTOMER: neither touches the other.
 # ============================================================
 TAG_COLORS = ("gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink")
-MAX_INBOX_TAGS = 60
+MAX_INBOX_TAGS = 200     # 60 until 2026-12-27: the labels of several Zalo accounts live in this list too
 MAX_TAG_NAME = 40
+
+
+# Called after the owner changed a tag or put one on or took one off a chat (never by the Zalo label sync itself).
+TAG_LISTENERS: List[Any] = []
+
+
+def _tags_edited() -> None:
+    for fn in list(TAG_LISTENERS):
+        try:
+            fn()
+        except Exception as e:      # noqa: BLE001 - the edit is saved; a listener must not turn it into an error
+            print(f"[conversations] tag listener: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def one_tag_accounts() -> List[str]:
+    """Channel account ids whose chats carry one tag at most: personal Zalo accounts whose labels are synced with the
+    tags (zalo_label_sync.py), because Zalo gives a chat one label."""
+    with _lock:
+        rows = _conn().execute("SELECT key FROM sync_state WHERE key LIKE 'zalo_labels:%'").fetchall()
+    return ["zalo_personal:" + str(r[0]).split(":", 1)[1] for r in rows]
 
 
 def _tag_name(name: Any) -> str:
@@ -2515,13 +2725,15 @@ def _tag_color(color: Any) -> str:
 
 
 def list_tags() -> List[dict]:
-    """Every inbox tag in the owner's order, with how many conversations carry it: `[{id, name, color, count}]`."""
+    """Every inbox tag in the owner's order, with how many conversations carry it: `[{id, name, color, count}]`, plus
+    `zalo: True` on a tag that is a label in a Zalo app too (deleting it deletes that label)."""
     with _lock:
         rows = _conn().execute(
-            "SELECT t.id, t.name, t.color, (SELECT COUNT(*) FROM conversation_tags ct WHERE ct.tag_id=t.id) AS count"
+            "SELECT t.id, t.name, t.color, (SELECT COUNT(*) FROM conversation_tags ct WHERE ct.tag_id=t.id) AS count,"
+            " EXISTS(SELECT 1 FROM zalo_label_links l WHERE l.tag_id=t.id) AS zalo"
             " FROM inbox_tags t ORDER BY t.position, t.id").fetchall()
-    return [{"id": int(r["id"]), "name": r["name"], "color": _tag_color(r["color"]), "count": int(r["count"] or 0)}
-            for r in rows]
+    return [dict({"id": int(r["id"]), "name": r["name"], "color": _tag_color(r["color"]), "count": int(r["count"] or 0)},
+                 **({"zalo": True} if r["zalo"] else {})) for r in rows]
 
 
 def _tag_clash(db, name: str, skip_id: int = 0) -> bool:
@@ -2566,6 +2778,7 @@ def update_tag(tag_id: int, name: Any = None, color: Any = None) -> tuple:
         if color is not None:
             db.execute("UPDATE inbox_tags SET color=? WHERE id=?", (_tag_color(color), int(tag_id)))
         db.commit()
+    _tags_edited()
     return True, ""
 
 
@@ -2576,24 +2789,28 @@ def delete_tag(tag_id: int) -> bool:
         cur = db.execute("DELETE FROM inbox_tags WHERE id=?", (int(tag_id),))
         db.execute("DELETE FROM conversation_tags WHERE tag_id=?", (int(tag_id),))
         db.commit()
+    _tags_edited()
     return cur.rowcount > 0
 
 
 def set_conversation_tag(conversation_id: int, tag_id: int, on: bool = True) -> Optional[List[dict]]:
     """Put a tag on a conversation (`on`) or take it off. Returns the conversation's tags after the change, or None when
-    the conversation or the tag does not exist."""
+    the conversation or the tag does not exist. On an account of `one_tag_accounts` a new tag replaces the old one."""
     cid, tid = int(conversation_id), int(tag_id)
     with _lock:
         db = _conn()
-        if not db.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone() or \
-                not db.execute("SELECT 1 FROM inbox_tags WHERE id=?", (tid,)).fetchone():
+        row = db.execute("SELECT channel_account_id FROM conversations WHERE id=?", (cid,)).fetchone()
+        if not row or not db.execute("SELECT 1 FROM inbox_tags WHERE id=?", (tid,)).fetchone():
             return None
+        if on and row[0] in one_tag_accounts():
+            db.execute("DELETE FROM conversation_tags WHERE conversation_id=? AND tag_id!=?", (cid, tid))
         if on:
             db.execute("INSERT OR IGNORE INTO conversation_tags(conversation_id, tag_id, created_at) VALUES(?,?,?)",
                        (cid, tid, _now()))
         else:
             db.execute("DELETE FROM conversation_tags WHERE conversation_id=? AND tag_id=?", (cid, tid))
         db.commit()
+    _tags_edited()
     return conversation_tags([cid]).get(cid, [])
 
 

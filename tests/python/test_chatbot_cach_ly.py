@@ -93,19 +93,20 @@ _SRC_RT = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
 check("module không còn hằng số khối luật", "_LUAT" not in _SRC_RT)
 
 # Tài liệu tra sẵn vẫn vào prompt, nhưng vào như DỮ LIỆU chứ không kèm mệnh lệnh nào.
-p_tl = chatbot_runtime.build_bot_prompt(
+p_tl = chatbot_runtime.build_turn_block(
     {**bot, "_tai_lieu": {"co": True, "khoi": "### Giá\n\nGói 3 tháng 6 triệu.", "nguon": ["gia.md"]}})
 check("tài liệu tra được vẫn đưa vào prompt", "Gói 3 tháng 6 triệu" in p_tl)
 check("khối tài liệu không kèm mệnh lệnh nào",
       "TUYỆT ĐỐI" not in p_tl and "đừng suy ra" not in p_tl)
 
 # Không tìm thấy tài liệu: mặc định IM LẶNG, không dặn dò gì thêm.
-p_trong = chatbot_runtime.build_bot_prompt({**bot, "_tai_lieu": {"co": False, "khoi": "", "nguon": []}})
-check("không có tài liệu -> mặc định không thêm chữ nào vào prompt", p_trong == p)
+trong = {**bot, "_tai_lieu": {"co": False, "khoi": "", "nguon": []}}
+p_trong = chatbot_runtime.build_bot_prompt(trong) + chatbot_runtime.build_turn_block(trong)
+check("không có tài liệu -> mặc định không thêm chữ nào vào prompt", p_trong == p + chatbot_runtime.build_turn_block(bot))
 
 # Chế độ "chỉ tài liệu" là lựa chọn CỦA NGƯỜI DÙNG, nên ở đó mới có một câu chỉ dẫn.
-p_chat = chatbot_runtime.build_bot_prompt(
-    {**bot, "nguon_tra_loi": "tai_lieu", "_tai_lieu": {"co": False, "khoi": "", "nguon": []}})
+chi_tai_lieu = {**trong, "nguon_tra_loi": "tai_lieu"}
+p_chat = chatbot_runtime.build_bot_prompt(chi_tai_lieu) + chatbot_runtime.build_turn_block(chi_tai_lieu)
 check("chế độ chỉ-tài-liệu (người dùng tự bật) mới có một câu chỉ dẫn",
       "chế độ CHỈ TRẢ LỜI THEO" in p_chat)
 check("và nó vẫn KHÔNG đụng tới quy định của Agent", QUY_DINH in p_chat)
@@ -314,10 +315,11 @@ check("KHÔNG con nào bị từ chối vì engine",
 _mau = _goi[0]["messages"]
 check("CANARY: tám bộ não nhận CÙNG một payload", all(g["messages"] == _mau for g in _goi))
 check("payload có system prompt của Agent", _mau[0]["role"] == "system")
-check("payload có tài liệu đã tra sẵn", "185.000" in _mau[0]["content"])
+check("payload có tài liệu đã tra sẵn", "185.000" in _mau[-1]["content"] and "185.000" not in _mau[0]["content"])
 # Issue #2071: sau dòng giờ là nhãn "tin nhắn của khách", rồi mới tới câu hỏi.
 check("payload có câu hỏi của người dùng (sau dòng giờ và nhãn khách)",
-      _mau[-1] == {"role": "user", "content": "[CLOCK]\n" + main.chatbot_runtime.customer_label() + "\ngiá bao nhiêu"})
+      _mau[-1]["role"] == "user" and _mau[-1]["content"].endswith(
+          "]\n[CLOCK]\n" + main.chatbot_runtime.customer_label() + "\ngiá bao nhiêu"))
 check("payload KHÔNG kèm tool nào", all("tool" not in str(k).lower() for m in _mau for k in m))
 
 # Nhớ mạch hội thoại, và cắt lịch sử để không phình vô hạn.

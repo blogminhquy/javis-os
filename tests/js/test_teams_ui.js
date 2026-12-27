@@ -321,7 +321,7 @@ check("0.176 composer: + menu holds Assign job; mic and send sit on the right", 
 const D = require(path.join(ROOT, "dashboard", "dictate.js"));
 check("0.176 dictation appends after typed text with one space", D.joinText("chào", "em") === "chào em"
       && D.joinText("chào ", "em") === "chào em" && D.joinText("", " em ") === "em" && D.joinText("x", "") === "x");
-["teams.msg_reply", "teams.copy", "teams.replying", "teams.plus", "teams.mic", "teams.rename", "teams.delete_team",
+["teams.msg_reply", "teams.copy", "teams.replying", "teams.plus", "dict.btn", "teams.rename", "teams.delete_team",
   "teams.delete_confirm", "teams.agent_settings"].forEach(function (k) {
   check("0.176 key " + k + " in vi and en", !!(vi[k] && en[k]));
 });

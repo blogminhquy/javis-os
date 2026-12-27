@@ -90,7 +90,7 @@ seen = []
 
 async def echo(prompt):
     seen.append(prompt)
-    return prompt.split("<cau_may_chep>\n", 1)[1].split("\n</cau_may_chep>", 1)[0]
+    return prompt.split("<transcript>\n", 1)[1].split("\n</transcript>", 1)[0]
 
 
 real_ask, real_quick = transcript_fix._ASK, transcript_fix._ask_quick_api
@@ -98,7 +98,7 @@ transcript_fix._ASK = echo
 transcript_fix._ask_quick_api = None
 transcript_fix._rewrite_cache.clear()
 res = asyncio.run(transcript_fix.rewrite_transcript({}, "anh cần và em làm trang này", []))
-check("rules: an MCP name does not rewrite everyday words", "<cau_may_chep>\nanh cần và em làm trang này\n" in seen[-1])
+check("rules: an MCP name does not rewrite everyday words", "<transcript>\nanh cần và em làm trang này\n" in seen[-1])
 check("prompt: the MCP names are there for the model", "Canva" in seen[-1] and "Webcake MCP" in seen[-1])
 voice_ear._mcp_labels = real_labels
 
@@ -118,6 +118,9 @@ body = transcript_fix.quick_api_body("openai", "gpt-5-mini", "sys", "p", "một 
 check("OpenAI gpt-5: low, max_completion_tokens, no temperature",
       body.get("reasoning_effort") == "low" and "max_completion_tokens" in body and "temperature" not in body
       and "max_tokens" not in body)
+body = transcript_fix.quick_api_body("openai", "gpt-6-luna", "sys", "p", "một hai")
+check("OpenAI gpt-6-luna: thinking off, max_completion_tokens, no temperature",
+      body.get("reasoning_effort") == "none" and "max_completion_tokens" in body and "temperature" not in body)
 body = transcript_fix.quick_api_body("openai", "gpt-4o-mini", "sys", "p", "một hai")
 check("OpenAI gpt-4o-mini: as before (temperature 0, max_tokens, no thinking field)",
       body.get("temperature") == 0 and "max_tokens" in body and "reasoning_effort" not in body)

@@ -26,6 +26,7 @@ class DeletionTests(unittest.TestCase):
         self.addCleanup(store.close)
         store.DB_PATH = store.STATE_DIR / (self._testMethodName + ".db")
         localefmt.dat_ngon_ngu_yeu_cau("vi")
+        channel._TAY.clear()
 
     def test_no_raw_payload_or_inferred_scope(self):
         for msg in (EVENT, dict(EVENT, type="other"), dict(EVENT, type="other", msgType="chat.delete", text=BODY),
@@ -130,6 +131,132 @@ class DeletionTests(unittest.TestCase):
         self.assertEqual((word["sender_type"], word["text"]), ("customer", RAW))
         reaction = channel.chuan_hoa_tin(ACCOUNT, dict(EVENT, type="reaction", text="", reaction={"emoji": "❤️"}), {})
         self.assertEqual(reaction["metadata"]["reaction"]["emoji"], "❤️")
+
+    # ---- a recall takes the words back (#2686) ----
+    def say(self, id_="5001", text="so tai khoan bi mat", chat="g", account=ACCOUNT, cli="91", **kw):
+        msg = dict(threadId=chat, threadType="group", senderId="1", senderName="Lan", type="text", text=text, id=id_,
+                   cliMsgId=cli, timestamp=1797600000000, **kw)
+        with patch.object(channel, "_giao_cho_bot"):
+            return channel._ghi_lo(account, [msg], {})
+
+    def undo(self, chat="g", account=ACCOUNT, target="5001", cli="91", **kw):
+        msg = dict(threadId=chat, threadType="group", senderId="1", senderName="Lan", type="undo", text="", id="7001",
+                   recall={"msgId": target, "cliMsgId": cli}, timestamp=1797600005000, **kw)
+        with patch.object(channel, "_giao_cho_bot") as dispatch:
+            res = channel._ghi_lo(account, [msg], {})
+        dispatch.assert_not_called()
+        return res
+
+    def rows(self):
+        return [dict(r) for r in store._conn().execute("SELECT * FROM messages ORDER BY id").fetchall()]
+
+    def test_recall_blanks_the_message_everywhere(self):
+        self.say()
+        cid = self.rows()[0]["conversation_id"]
+        store.set_message_pin(cid, self.rows()[0]["id"], "pin")
+        for _ in range(2):          # the event can come twice
+            self.undo()
+        rows = self.rows()
+        self.assertEqual([(r["sender_type"], r["text"]) for r in rows], [("customer", "Tin nhắn đã được thu hồi")])
+        self.assertEqual(store.recalled_ids(cid), [rows[0]["id"]])
+        conv = dict(store._conn().execute("SELECT * FROM conversations").fetchone())
+        self.assertNotIn("bi mat", json.dumps(conv, ensure_ascii=False, default=str) + json.dumps(rows, default=str))
+        self.assertEqual(conv["last_message"], "Tin nhắn đã được thu hồi")
+
+    def test_recall_takes_the_quoted_copies_too(self):
+        quote = {"msgId": "5001", "cliMsgId": "91", "senderName": "Lan", "text": "so tai khoan bi mat"}
+        self.say()
+        self.say(id_="5002", cli="92", text="Dạ em nhận rồi", replyTo=dict(quote))
+        react = dict(threadId="g", threadType="group", senderId="2", senderName="Minh", type="reaction", text="", id="5003",
+                     reaction={"name": "heart", "emoji": "❤️", "targetMsgId": "5001"}, timestamp=1797600002000)
+        with patch.object(channel, "_giao_cho_bot"):
+            channel._ghi_lo(ACCOUNT, [react], {})
+        self.assertIn("bi mat", json.dumps(self.rows(), ensure_ascii=False))
+        self.undo()
+        self.say(id_="5004", cli="94", text="Vâng", replyTo=dict(quote))      # a reply that arrives after the recall
+        rows = self.rows()
+        conv = dict(store._conn().execute("SELECT * FROM conversations").fetchone())
+        self.assertNotIn("bi mat", json.dumps([conv, rows], ensure_ascii=False, default=str))
+        self.assertEqual([r["text"] for r in rows][1::2], ["Dạ em nhận rồi", "Vâng"])
+        self.assertIn("❤️", rows[2]["text"])
+        self.assertEqual(json.loads(rows[1]["metadata_json"])["replyTo"]["msgId"], "5001")
+
+    def test_recall_of_one_of_two_equal_messages_keeps_the_last_line(self):
+        self.say(text="ok")
+        self.say(id_="5002", cli="92", text="ok")
+        self.undo()
+        last = lambda: store._conn().execute("SELECT last_message FROM conversations").fetchone()[0]
+        self.assertEqual(last(), "ok")
+        self.undo(target="5002", cli="92")
+        self.assertEqual(last(), "Tin nhắn đã được thu hồi")
+
+    def test_quote_of_a_recalled_message_by_client_id_or_never_seen(self):
+        self.say()
+        self.undo()
+        self.undo(target="6001", cli="96")          # recalled before it ever reached this inbox
+        for n, quote in enumerate(({"cliMsgId": "91"}, {"msgId": "6001"}, {"cliMsgId": "96"})):
+            self.say(id_=f"700{n}", cli=f"8{n}", text="Vâng", replyTo=dict(quote, text="so tai khoan bi mat"))
+        self.say(id_="7009", cli="89", text="Vâng", replyTo={"msgId": "7000", "text": "câu khác"})
+        rows = json.dumps(self.rows(), ensure_ascii=False, default=str)
+        self.assertNotIn("bi mat", rows)
+        self.assertIn("câu khác", rows)
+
+    def test_a_message_recalled_while_it_waits_is_not_answered(self):
+        def held(i, chat="g"):
+            return {"external_chat_id": chat, "external_message_id": i, "metadata": {"cliMsgId": "c" + i}, "created_at": 1}
+        key, tt = (ACCOUNT["id"], "g"), channel._TT.setdefault(ACCOUNT["id"], {})
+        try:
+            channel._GOM[key] = {"evs": [held("5001"), held("5002")], "cuoi": 1}
+            channel._CHO_CHU[key] = {"evs": [held("5001")], "dau": 1}
+            tt["replay"] = [held("5001"), held("5001", "g2")]
+            self.undo()
+            self.assertEqual([e["external_message_id"] for e in channel._GOM[key]["evs"]], ["5002"])
+            self.assertNotIn(key, channel._CHO_CHU)
+            self.assertEqual([e["external_chat_id"] for e in tt["replay"]], ["g2"])
+        finally:
+            channel._GOM.pop(key, None)
+            channel._CHO_CHU.pop(key, None)
+            tt.pop("replay", None)
+
+    def test_the_bot_forgets_a_recalled_message(self):
+        import chatbot_runtime
+        cfg, meta = {}, {"chat_id": "g", "chat_type": "private", "message_id": "5003"}
+        self.say()
+        self.say(id_="5003", cli="93", text="câu mới")
+        sess = {}
+        with patch.object(chatbot_runtime, "_tai_khoan_cua", return_value=(ACCOUNT["id"], "zalo_personal")), \
+                patch.object(chatbot_runtime, "_rp_is_group", return_value=False):
+            first = chatbot_runtime.sync_private_history(sess, cfg, meta, "câu mới", 10)
+            self.assertIn("bi mat", first + json.dumps(sess.get("bot"), ensure_ascii=False))
+            sess["bot"] = [{"role": "user", "content": "so tai khoan bi mat"}, {"role": "assistant", "content": "Dạ"}]
+            self.undo()
+            again = chatbot_runtime.sync_private_history(sess, cfg, meta, "câu mới", 10)
+        self.assertNotIn("bi mat", again + json.dumps(sess.get("bot"), ensure_ascii=False))
+
+    def test_recall_of_own_message_and_by_client_id(self):
+        self.say(isSelf=True)
+        self.undo(target="", isSelf=True)
+        self.assertEqual([(r["sender_type"], r["text"]) for r in self.rows()], [("human", "Tin nhắn đã được thu hồi")])
+
+    def test_recall_never_reaches_another_chat_or_account(self):
+        self.say()
+        self.say(chat="g2")
+        self.say(account={"id": "z2"})
+        self.undo(chat="g2")
+        texts = [r["text"] for r in self.rows()]
+        self.assertEqual(texts.count("so tai khoan bi mat"), 2)
+        self.assertEqual(texts.count("Tin nhắn đã được thu hồi"), 1)
+
+    def test_recall_that_arrives_first(self):
+        self.undo()
+        msg = dict(threadId="g", threadType="group", senderId="1", senderName="Lan", type="text", text="bi mat", id="5001",
+                   cliMsgId="91", timestamp=1797600000000)
+        with patch.object(channel, "_giao_cho_bot") as dispatch:
+            channel._ghi_lo(ACCOUNT, [msg], {})
+        dispatch.assert_not_called()
+        self.assertNotIn("bi mat", json.dumps(self.rows(), default=str))
+        self.say(id_="5002", cli="92", text="con day")
+        self.assertIn("con day", [r["text"] for r in self.rows()])
 
 
 if __name__ == "__main__":

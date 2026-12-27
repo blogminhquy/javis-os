@@ -49,7 +49,12 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, _yield_cpu, tim_binary
+from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, _yield_cpu, find_binary
+
+# agy looks for a new version of itself behind any call and replaces its own binary. Its lock lives in HOME, and extra
+# accounts have a HOME each but share one binary, so two updaters could write it at once and leave a cut file (#2720).
+# Set for the whole server, because `agy` is started from several places. agy_update runs the one update a day.
+os.environ.setdefault("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
 
 # Model mặc định khi người dùng chưa chọn gì. KHÔNG phải bảng model: chỉ là hạt giống để lượt
 # đầu chạy được nếu `agy models` chưa kịp trả lời. Danh sách thật luôn lấy từ CLI.
@@ -81,7 +86,7 @@ def find_antigravity_cli() -> Optional[str]:
                 return envp
         except Exception:
             pass
-    cli = tim_binary("agy")
+    cli = find_binary("agy")
     if cli:
         return cli
     home = _home_dir()
@@ -114,12 +119,23 @@ _HELP_TTL_LOI = 120.0  # kết quả RỖNG cũng phải nhớ: binary hỏng m�
                        # 2026-08-30: mọi trang cùng đứng hình khi `agy` treo).
 
 
+def _binary_sig(cli: str):
+    try:
+        st = os.stat(cli)
+        return (cli, st.st_size, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
 def _help_text() -> str:
     """Nội dung `agy --help`, nhớ trong RAM. Rỗng nếu không chạy được."""
     cli = find_antigravity_cli()
     if not cli:
         return ""
     now = time.time()
+    sig = _binary_sig(cli)
+    if sig and _HELP_CACHE["text"] and _HELP_CACHE["ts"] and _HELP_CACHE.get("sig") == sig:
+        return _HELP_CACHE["text"]     # the same binary says the same: turn code asks on the event loop (PR #2332)
     # Cache CẢ kết quả rỗng (TTL ngắn hơn): điều kiện cũ đòi text khác rỗng nên một binary
     # hỏng là `--help` chạy lại đủ 20s ở MỌI lượt gọi - đúng lỗ đã góp phần treo cả dashboard.
     if _HELP_CACHE["path"] == cli and now - _HELP_CACHE["ts"] < (
@@ -134,7 +150,7 @@ def _help_text() -> str:
         txt = (r.stdout or "") + "\n" + (r.stderr or "")
     except Exception:
         txt = ""
-    _HELP_CACHE.update(path=cli, text=txt, ts=now)
+    _HELP_CACHE.update(path=cli, text=txt, ts=now, sig=sig)
     return txt
 
 
@@ -652,7 +668,8 @@ def cau_hoi_moi_nhat(prompt: str) -> str:
     thì lại bình thường" mà người dùng báo 2026-09-18/19.
     Không có dấu (phiên mới, chưa có lịch sử) thì cả prompt là câu hỏi.
     """
-    raw = str(prompt or "")
+    import bot_turn_block
+    raw = bot_turn_block.split(prompt)[1]       # a bot's block in front of the message is not the question
     try:
         import compaction
         dau = compaction.CURRENT_REQUEST_MARKER
@@ -700,7 +717,9 @@ def _first_message_guard_bytes() -> int:
 
 def first_message(instructions: Optional[str], prompt: str) -> str:
     """The text that opens a new thread: instructions, then the prompt, with the latest message copied on top
-    when the whole is long enough for agy to cut its end (see FIRST_MESSAGE_GUARD_BYTES)."""
+    when the whole is long enough for agy to cut its end (see FIRST_MESSAGE_GUARD_BYTES). What Javis prepared for the
+    message of a customer bot (bot_turn_block.py: documents, who is writing) moves to the top with it, for the same
+    reason: at the end it would be the first thing agy cuts."""
     instr = (instructions or "").strip()
     text = (instr + "\n\n" + prompt) if instr else prompt
     if len(text.encode("utf-8", errors="replace")) <= _first_message_guard_bytes():
@@ -708,11 +727,15 @@ def first_message(instructions: Optional[str], prompt: str) -> str:
     request = cau_hoi_moi_nhat(prompt)
     if not request:
         return text
+    import bot_turn_block
+    block, rest = bot_turn_block.split(prompt)
+    if block:
+        text = (instr + "\n\n" + rest) if instr else rest
     return ("[LATEST USER MESSAGE, copied to the top because this message is long and its end may be cut off. "
             "The same message is at the very end. Read the instructions below, then answer it once. If you see a "
             "'<truncated' marker further down, part of the context is missing: still answer this message as well "
             "as you can, never ask the user to send it again.]\n"
-            f"{_clip_request(request)}\n[END OF COPY]\n\n" + text)
+            f"{block}{_clip_request(request)}\n[END OF COPY]\n\n" + text)
 
 
 def _loi_nhac_file(duong_dan: str, cau_hoi: str) -> str:

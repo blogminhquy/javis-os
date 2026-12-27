@@ -11,6 +11,9 @@ Guarded here:
    folder removed; an error event and a cancel end the sign-in and remove the folder; cancel kills the helper's child
    too (npx starts node under it); a data URL that is not a plain base64 image is dropped; a pack nobody consented to,
    with or without Python, cannot start a sign-in.
+4. Reconnect (issue #2711): a scan for a saved connection renews THAT connection (id, label, permission, denied tools
+   kept, its session folder switched, the old one put in the trash, its process restarted, its health forgotten).
+   Another account, no account id, an error, a cancel and a vanished connection leave its session folder as it was.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -69,7 +72,8 @@ time.sleep(0.8)
 emit({"event": "scanned"})
 time.sleep(0.8)
 open(os.path.join(os.path.expanduser("~"), "session.json"), "w").write("{}")
-emit({"event": "login", "id": "84900000001", "name": "Thu Test"})
+who = {"other": "84900000002", "noid": ""}.get(mode, "84900000001")
+emit({"event": "login", "id": who, "name": "Thu Test"})
 ''', encoding="utf-8")
 
 
@@ -187,6 +191,78 @@ check("the same account again is refused, saying how to sign in again", st2["sta
       and len([c for c in mcp_store.resolved(enabled_only=False) if c["connector_id"] == "demo-qr"]) == 1, st2)
 dup_homes = [p for p in (Path(STATE) / "connector-home").iterdir() if "again" in p.name]
 check("the duplicate's fresh session folder is removed", not dup_homes, dup_homes)
+
+# ---- 4. Reconnect: the same connection, a new session ---------------------------------------------------------------
+import connect_health  # noqa: E402
+import mcp_client  # noqa: E402
+qr_login.RETIRE_WAIT_S = 0
+cid = conns[0]["id"]
+mcp_store.update_connection(cid, {"label": "My shop", "perm": "full", "deny_tools": ["demo_delete"]})
+connect_health._state[cid] = {"ok": False, "kind": "auth"}
+restarted = []
+mcp_client.pool.invalidate = lambda key, **kw: restarted.append((key, kw))
+
+
+def saved():
+    c = next((c for c in mcp_store.resolved(enabled_only=False) if c["id"] == cid), {})
+    return {k: v for k, v in c.items() if k != "connector"}   # `connector` is the pack's card, rewritten below per mode
+
+
+def rescan(mode, conn_id=cid):
+    write_pack("good-qr", connector(mode=mode))
+    r = qr_login.start("demo-qr", "", conn_id)
+    st = wait(r["sid"], ("done", "error")) if r.get("ok") else r
+    proc = (qr_login._sessions.get(r.get("sid")) or {}).get("proc")
+    if proc:
+        proc.wait(10)
+    time.sleep(0.5)
+    return st
+
+
+def homes():
+    return {p.name for p in (Path(STATE) / "connector-home").iterdir()}
+
+
+before, folders = saved(), homes()
+for mode, why in (("other", "another account"), ("noid", "an account it cannot confirm"), ("error", "a failed sign-in")):
+    st = rescan(mode)
+    check(f"Reconnect, {why}: refused with a reason", st["state"] == "error" and st["error"], st)
+    check(f"Reconnect, {why}: the connection and its session are untouched, the scan's folder is gone",
+          saved() == before and (Path(home) / "session.json").is_file() and homes() == folders and not restarted,
+          (homes(), restarted))
+check("another account: the message names the connection", "My shop" in rescan("other")["error"])
+
+write_pack("good-qr", connector(mode="hang"))
+r9 = qr_login.start("demo-qr", "", cid)
+wait(r9["sid"], ("qr",))
+qr_login.cancel(r9["sid"])
+time.sleep(1.0)
+check("Reconnect cancelled: the old session stays, the scan's folder is gone",
+      saved() == before and (Path(home) / "session.json").is_file() and homes() == folders, homes())
+late = {"state": "error", "error": "Cancelled", "target": cid, "connector_id": "demo-qr", "label": "", "home": "/nowhere"}
+qr_login._finish_ok(late, {"event": "login", "id": "84900000001"})
+check("a login that arrives after the cancel changes nothing", saved() == before and late["state"] == "error", late)
+
+st = rescan("ok")
+after = saved()
+new_home = after["config"]["home_dir"]
+check("Reconnect, same account: the SAME connection is renewed", st["state"] == "done" and st["conn_id"] == cid
+      and st["renewed"] is True and st["label"] == "My shop"
+      and len([c for c in mcp_store.resolved(enabled_only=False) if c["connector_id"] == "demo-qr"]) == 1, st)
+check("its label, permission, denied tools and slug are kept",
+      all(after.get(k) == before.get(k) for k in ("label", "perm", "deny_tools", "slug", "enabled", "is_default")), after)
+check("it runs on the new session", new_home != home and after["env"].get("HOME") == new_home
+      and (Path(new_home) / "session.json").is_file() and after["config"]["account_id"] == "84900000001", after)
+check("its process restarts, never in the middle of a tool call",
+      any(k == cid and kw.get("defer_if_busy") for k, kw in restarted), restarted)
+check("the old health result is forgotten", cid not in connect_health._state)
+trash = list((Path(STATE) / "purge-trash").glob(f"conn-{cid}__*/*/session.json"))
+check("the replaced session folder went to the trash", not Path(home).exists() and len(trash) == 1, trash)
+check("Reconnect on a connection that is gone: refused before any command runs",
+      qr_login.start("demo-qr", "", "gone").get("ok") is False)
+check("a connection of another connector is not a target", qr_login.start("demo-qr", "", "zalo-1").get("ok") is False)
+check("a QR connector that stops because it is logged out offers Reconnect",
+      connect_health.classify_error("process closed stdout (Not logged in)", after)[0] == "auth")
 
 write_pack("good-qr", connector(mode="error"))
 r3 = qr_login.start("demo-qr", "err")

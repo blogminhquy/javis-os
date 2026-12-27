@@ -244,6 +244,7 @@ def _them(args, ctx) -> str:
         raw = raw.splitlines()
     acceptance = [str(x).strip()[:500] for x in (raw if isinstance(raw, list) else []) if str(x).strip()]
     acceptance = acceptance[:getattr(tasks_mod, "MAX_FIXED_ACCEPTANCE", 20)]
+    replaced = [d.strip() for d in str((args or {}).get("supersedes") or "").split(",") if d.strip()]
     try:
         tid = f.enqueue(
             ctx.vault_root,
@@ -259,7 +260,13 @@ def _them(args, ctx) -> str:
             mode,
             "",
             **({"acceptance": acceptance} if acceptance else {}),
+            **({"supersedes": replaced} if replaced else {}),
         )
+    except tasks_mod.task_store.SupersedeError as e:
+        return chu("ERROR: chưa giao việc. supersedes chỉ nhận việc đang KẸT của chính người giao, trong brain này. Không "
+                   "hợp lệ: " + ", ".join(e.ids) + ". Gọi op=list để xem đúng mã việc.",
+                   "ERROR: Nothing was queued. supersedes only takes the requester's own BLOCKED jobs in this brain. Not "
+                   "valid: " + ", ".join(e.ids) + ". Use op=list to find the ID.")
     except Exception as e:
         return chu(f"ERROR: không giao được việc ({type(e).__name__}: {e}).", f"ERROR: Could not queue the job ({type(e).__name__}: {e}).")
 
@@ -293,6 +300,8 @@ def _them(args, ctx) -> str:
         ra.append(chu("Chờ xong: ", "Waiting for: ") + ", ".join(deps))
     if acceptance:
         ra.append(f"Fixed done-criteria: {len(acceptance)} (the intent is kept as written).")
+    if replaced:
+        ra.append(chu("Việc kẹt được thay, đã lưu trữ: ", "Replaced blocked jobs, now archived: ") + ", ".join(replaced))
     if tu_gan:
         ra.append(chu(f"Người nhận kết quả: tự gắn khung chat đang hỏi ({chat_id}).", f"Recipient: {chat_id}"))
     if not chat_id:
@@ -516,6 +525,8 @@ def register(ctx):
         "tự thao tác ra ngoài như lúc chat), auto (chỉ ghi file nháp trong brain) hoặc suggest "
         "(chỉ đọc và đề xuất); chỉ hạ mức khi người dùng muốn vậy. deps='id1,id2' để việc này "
         "chờ việc khác xong. "
+        "supersedes='id' (op=add): the BLOCKED job this new one replaces; it is archived when the new one is created. "
+        "Pass it whenever you queue a job again because the old one got stuck, so the old card stops asking the user. "
         "route: 'auto' (mặc định, một worker chung làm) hoặc 'wf:<slug>' để chạy ĐÚNG một quy trình "
         "có thật, từng bước do agent của quy trình làm; muốn chạy quy trình thì PHẢI đặt route, "
         "chép tên quy trình vào intent không làm nó chạy. "
@@ -536,7 +547,10 @@ def register(ctx):
             "the recipient. op=add takes title, intent and chat_id from the current channel. Use the response "
             "language for titles and reports. Respect the requested language of deliverables. "
             "mode=full (default, includes external actions), auto (drafts in the brain), suggest (read only). "
-            "Lower permissions when requested. Use deps='id1,id2' for dependencies. route=auto uses a general "
+            "Lower permissions when requested. Use deps='id1,id2' for dependencies. "
+            "supersedes='id' (op=add): the BLOCKED job this new one replaces; it is archived when the new one is created. "
+            "Pass it whenever you queue a job again because the old one got stuck, so the old card stops asking the "
+            "user. route=auto uses a general "
             "worker. To run a real workflow set route='wf:<slug>'. Mentioning its name in intent is insufficient. "
             "op=list shows jobs by status. op=answer takes id and the user's exact answer. For a failed check use "
             "op=accept or op=fix with id and optional note as directed by the user. Only cancel a specific job on "
@@ -558,6 +572,8 @@ def register(ctx):
                 "mode": {"type": "string", "enum": ["suggest", "auto", "full"]},
                 "chat_id": {"type": "string", "description": "Recipient, e.g. web:<session ID>"},
                 "deps": {"type": "string", "description": "Comma-separated prerequisite job IDs"},
+                "supersedes": {"type": "string",
+                               "description": "Comma-separated IDs of BLOCKED jobs this one replaces (op=add)"},
                 "route": {"type": "string",
                           "description": "auto or wf:<slug> for a workflow"},
                 "acceptance": {"type": "array", "items": {"type": "string"},

@@ -13,6 +13,9 @@ name: Publish image
 # No stored secret: the job proves who it is to git.javisos.com with a GitHub OIDC token, and the registry Worker accepts
 # one only from this file on main of this repository (javisos-registry, authorized()). A newer version cancels a run
 # still working on an older one, so a burst of merges builds once.
+#
+# Last, the registry drops the versions past the 10 newest, so its storage stops growing (tools/image/cleanup.py, rules in
+# tools/image/registry_cleanup.mjs). ghcr.io keeps every version.
 on:
   push:
     branches: [main]
@@ -80,3 +83,11 @@ jobs:
           docker push -q "ghcr.io/blogminhquy/javis-os:$V"
           docker push -q "ghcr.io/blogminhquy/javis-os:latest"
           echo "git.javisos.com/javis-os:$V (built here: ${{ steps.have.outputs.found != 'yes' }}) copied to ghcr.io :$V and :latest" >> "$GITHUB_STEP_SUMMARY"
+
+      # After the copies above, and never a reason for a red release: what it misses goes with the next one.
+      - name: Drop old images from git.javisos.com
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          JAVIS_PUSH_OIDC: "1"
+        run: python3 tools/image/cleanup.py --keep 10

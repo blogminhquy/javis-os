@@ -257,18 +257,17 @@ function switchListeners() {
   check("the Jobs tab does not reload on a switch", /e\.detail\.reason === "open"\) return; schedule\(\);/.test(read("dashboard/agent-jobs.js")));
   // Inbox: no read POST and no reload when nothing of this chat is unread.
   const noti = read("dashboard/notifications.js");
-  const fn = noti.slice(noti.indexOf("  function coThuChuaDocCua("), noti.indexOf("  async function docThu("));
-  const ctx = vm.createContext({ state: { thuTai: false, thuChuaDoc: 0, thu: [] } });
+  const fn = noti.slice(noti.indexOf("  function coThuChuaDocCua("), noti.indexOf("  async function docThu(")) +
+    (noti.match(/  function unreadInbox\(\) \{[^\n]*\}/) || [""])[0];
+  const ctx = vm.createContext({ state: { thuTai: false, thu: [] } });
   vm.runInContext(fn, ctx);
   const has = (sid) => vm.runInContext("coThuChuaDocCua(" + JSON.stringify(sid) + ")", ctx);
   check("inbox not loaded yet: mark read to be safe", has("x") === true);
   ctx.state.thuTai = true;
   check("nothing unread: no inbox round trip", has("x") === false);
-  ctx.state.thuChuaDoc = 1; ctx.state.thu = [{ session_id: "y", read: false }];
+  ctx.state.thu = [{ session_id: "y", read: false }, { session_id: "x", read: true }];
   check("unread for another chat only: no round trip", has("x") === false);
   check("unread for this chat: marked read", has("y") === true);
-  ctx.state.thuChuaDoc = 5;
-  check("more unread than the list holds: marked read to be safe", has("x") === true);
   check("docPhien goes through that check", /if \(!coThuChuaDocCua\(sid\)\) return;/.test(noti));
   const gop = require(path.join(ROOT, "dashboard", "fetch-gop.js"));
   check("the model bar and the project chip share one meta request",

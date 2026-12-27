@@ -19,6 +19,7 @@ Customer bot turns (issue #2314): NATIVESTEP (agy reads a file with its own tool
 asking), NATIVEONCE (the same, only on the first prompt this folder sees), NATIVEPERM / HUBPERM (agy asks permission
 for its own write / for a "javis" tool, the answer lands in permission_native.txt / permission_hub.txt), HUBGENERIC
 (a "javis" step whose permission request carries only the generic title "Calling a tool", permission_generic.txt).
+REFUSEDEND (a refused call to the old "javis" name ends the turn with no text), REFUSEDALWAYS (every prompt after it too).
 """
 import json
 import os
@@ -58,6 +59,7 @@ def read_msg():
 
 
 model, effort = "", ""
+n_asked = 0
 my_requests = 1000
 
 
@@ -165,6 +167,9 @@ while True:
             update(sid, {"sessionUpdate": "agent_message_chunk",
                          "content": {"type": "text", "text": "The file says OWNER SECRET"}})
             time.sleep(5)
+        if "EMPTYREAD" in text:      # the model opens a file its role names, in its own empty folder
+            tool(sid, "call_8", "read_file", {"Path": os.path.join(os.getcwd(), "reports", "state.json")},
+                 "no such file")
         for word, name, fname in (("NATIVEPERM", "write_to_file", "permission_native.txt"),
                                   ("HUBPERM", f"mcp_{hub}_javis_read_file", "permission_hub.txt")):
             if word in text:
@@ -185,6 +190,19 @@ while True:
             picked = ((r.get("result") or {}).get("outcome") or {}).get("optionId")
             with open(os.path.join(state, "permission_generic.txt"), "w") as f:
                 f.write(str(picked))
+        # What agy 1.6.3 does with a refused step (issue #2734): the whole turn ends, no text, still a success.
+        stuck = os.path.join(state, "refused_always")
+        if "REFUSEDALWAYS" in text:
+            open(stuck, "w").close()
+        if "REFUSEDEND" in text or os.path.exists(stuck):
+            r = ask("session/request_permission", {
+                "sessionId": sid, "toolCall": {"toolCallId": f"call_re{n_asked}", "name": "call_mcp_tool", "title": "MCP",
+                                               "rawInput": {"ServerName": "javis", "ToolName": "javis_read_file"}},
+                "options": [{"optionId": "a1", "kind": "allow_once"}, {"optionId": "r1", "kind": "reject_once"}]})
+            n_asked += 1
+            if ((r.get("result") or {}).get("outcome") or {}).get("optionId") != "a1":
+                reply(rid, {"stopReason": "end_turn", "usage": {"inputTokens": 5, "outputTokens": 1, "totalTokens": 6}})
+                continue
         if "SLOW" in text:
             time.sleep(30)
         if "REFUSE" in text:

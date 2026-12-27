@@ -107,6 +107,9 @@ fake.say("ag_lan", "leader_reply", "Em mở việc ngay." + directive(op="open_j
 reply(r, T, "Viết giúp anh bài giới thiệu nước mắm", "c1")
 lp = fake.calls[-1]["prompt"]
 check("the leader's chat turn is told it can open the job itself", TR.AUTO_JOB_HINT in lp and "propose_job" not in lp, lp[-800:])
+sysp = fake.calls[-1].get("system_prompt") or fake.calls[-1].get("system") or ""
+check("issue 2761: a turn that may open a job is told to open it, not to ask for it again", TR.MAY_OPEN_JOB_NOTE in sysp
+      and TR.TEXT_ONLY_NOTE in sysp, sorted(fake.calls[-1]))
 js = jobs(ts, T)
 check("the leader's reply opens the job, no Create job press", len(js) == 1 and js[0]["title"] == "Viết bài giới thiệu nước mắm", js)
 job = ts.get_task(js[0]["id"]) if js else {}
@@ -177,6 +180,9 @@ reply(r, T, "Làm giúp anh", "c1")
 check("0 turns it off: the leader is told to propose, not open", "propose_job" in fake.calls[-1]["prompt"]
       and TR.AUTO_JOB_HINT not in fake.calls[-1]["prompt"])
 check("and an open_job in the answer opens nothing", jobs(ts, T) == [])
+sysp = fake.calls[-1].get("system_prompt") or fake.calls[-1].get("system") or ""
+check("issue 2761: a turn that may not open one is not told it can", TR.TEXT_ONLY_NOTE in sysp
+      and TR.MAY_OPEN_JOB_NOTE not in sysp)
 try:
     tm.set_caps(T["team_id"], {"auto_jobs": 51})
     check("the allowance is at most 50 a day", False)

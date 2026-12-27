@@ -44,7 +44,7 @@ REPLY = {"v": "Dạ em chào anh chị ạ"}
 
 
 async def _engine(text, meta, progress, *, channel="", bot=None, **kw):
-    CALLS.append({"text": text, "prompt": chatbot_runtime.build_bot_prompt(bot or {})})
+    CALLS.append({"text": text, "prompt": chatbot_runtime.build_bot_prompt(bot or {}) + chatbot_runtime.build_turn_block(bot or {})})
     return {"text": REPLY["v"], "files": []}
 
 

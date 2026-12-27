@@ -373,8 +373,8 @@ def carries_current_instructions(thread_id: str, part: str) -> bool:
     """True when the thread was opened with exactly this part of the instructions (see `CodexCLI.refresh_instructions`).
 
     Issue #2468: thread/resume and a warm turn/start send no instructions, so a thread follows the prompt of its first
-    turn. A bot's prompt is rebuilt every turn (its Agent file, the rules the owner taught in the inbox, the documents
-    looked up for this question, the owner's order for this reply), and a Full-access bot on the ChatGPT plan kept
+    turn. A bot's prompt follows its Agent file and the rules the owner taught in the inbox (what belongs to one turn rides
+    with the message, issue #2570), and a Full-access bot on the ChatGPT plan kept
     answering by its first turn's rules: a rule added afterwards never reached it. An entry from before the digest was
     kept counts as different."""
     if not thread_id:

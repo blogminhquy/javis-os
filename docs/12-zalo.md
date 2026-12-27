@@ -71,6 +71,7 @@ Mới đăng nhập Zalo vào Javis thì Hộp thư chỉ có tin từ lúc bậ
 | `zalo_list_threads` | Liệt kê các cuộc chat đang có trong bộ đệm | Đọc |
 | `zalo_search_threads` | Tìm nhóm hoặc người theo tên. Mỗi kết quả ghi cách khớp (`exact` đúng cả tên, `words` đúng nguyên chữ, `partial` chỉ một mẩu chữ) và `best` là cuộc chat duy nhất an toàn để gửi; không có `best` thì Javis hỏi lại (từ javis-zalo 1.15.0) | Đọc |
 | `zalo_get_labels` | Tag (thẻ phân loại) chủ gắn cho cuộc chat trong app Zalo, của một cuộc chat hoặc tất cả (từ javis-zalo 1.6.0) | Đọc |
+| `zalo_edit_labels` | Tạo, đổi tên, đổi màu, xoá nhãn và gắn hoặc gỡ nhãn cho cuộc chat ngay trong Zalo (từ javis-zalo 1.18.0) | Nguy hiểm |
 | `zalo_view_media` | Tải/mở ảnh, âm thanh hoặc video trên máy chủ (bộ não không thấy ảnh, xem `zalo_read_images` bên dưới) | Đọc |
 | `zalo_mark_read` | Đánh dấu đã xử lý đến một cursor | Ghi |
 | `zalo_send_message` | Gửi tin cho cá nhân hoặc nhóm | Nguy hiểm |
@@ -230,6 +231,26 @@ Từ 0.139.0 file đi qua tool `zalo_send_file` của chính tiến trình MCP �
 Lệnh dòng lệnh `javis-zalo msg send-file` gửi file khi không có kết nối thời gian thực thì báo lỗi
 ngay. Thêm `--listen` để nó tự mở kết nối cho lượt gửi đó, nhưng chỉ dùng trên máy KHÔNG chạy MCP
 Zalo, vì kết nối mới sẽ đá MCP ra.
+
+## Tag trong Hộp thư và nhãn trong app Zalo là một
+
+Với mỗi tài khoản Zalo cá nhân mà Hộp thư đang theo dõi, tag của Javis và nhãn (thẻ phân loại) trong app Zalo đồng bộ
+hai chiều. Tạo, đổi tên, đổi màu, xoá, gắn hay gỡ ở bên nào thì bên kia đổi theo. Không cần bật gì.
+
+- **Từ Javis sang Zalo:** vài giây sau khi sửa.
+- **Từ Zalo sang Javis:** khoảng một phút khi trang Chatbot đang mở, năm phút khi không ai mở.
+- **Mỗi cuộc chat một nhãn.** Zalo chỉ cho một nhãn trên một cuộc chat, nên với chat Zalo, chọn tag mới là thay tag cũ.
+  Messenger, Telegram và các kênh khác vẫn gắn được nhiều tag.
+- **Lần đồng bộ đầu không mất gì:** chat có nhãn trên Zalo được gắn thêm tag đó, chat có tag trong Javis mà chưa có nhãn
+  thì Zalo có thêm nhãn. Hai bên trùng tên thì gộp làm một.
+  Chat mới xuất hiện trong Hộp thư sau này cũng vậy.
+- **Hai bên cùng sửa một chỗ** trước khi kịp đồng bộ: lấy bên Javis. Riêng nhãn đã xoá ở một bên thì mất ở cả hai bên.
+- **Nhiều tài khoản Zalo** dùng chung một danh sách tag. Sửa trong Javis thì mọi tài khoản có nhãn đó đổi theo. Sửa trong
+  app của một tài khoản thì chỉ chat của tài khoản đó đổi. Tag chưa gắn cho chat Zalo nào thì chưa hiện trong app.
+- **Xoá tag trong Javis là xoá nhãn trong Zalo**, kể cả khi nhãn đang nằm trên những chat chưa có trong Hộp thư.
+
+Kết nối Zalo hạ xuống Ghi nháp hoặc Chỉ đọc, hoặc chặn tool `zalo_edit_labels` ở trang Ứng dụng, thì phần này dừng, vì nó
+sửa nhãn trên tài khoản thật.
 
 ## Tag người, ghi chú, nhắc hẹn và poll
 

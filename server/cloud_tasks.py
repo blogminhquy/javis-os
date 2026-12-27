@@ -1,0 +1,650 @@
+"""Claude Code on the web, started and read with the Claude login of this machine. Nothing to set up per project.
+
+The CLI opens a hosted session only from a terminal. Its RemoteTrigger tool can: it creates, fills and runs the cloud
+scheduled tasks of claude.ai. `claude mcp serve` hands that tool to other programs, so no model runs here and nothing
+counts against the plan. Javis keeps one task per project and account, without a schedule. For a new chat it writes the
+message into the task and runs it once, which opens a session. Later messages go in with `claude -p --cloud`
+(cloud_watch.queue). The session's log tells what Claude does and when the turn ends.
+
+The log cuts long texts and drops the line breaks. So the answer itself is read from the conversation that
+`claude --teleport` copies to this machine, together with a command that needs no model.
+
+A project that is linked by hand (cloud_link) reports through its own hooks instead, see cloud_watch."""
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import re
+import shutil
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+import winproc
+from cloud_claude import SESSION
+from cloud_codex import clean, reopens
+from cloud_codex import answer as tidy
+from cloud_link import SendError
+
+VIA = "task"  # In the `turn` event of a chat that is read this way.
+CALL_LIMIT = 60  # seconds for one request
+LINE = 32 * 1024 * 1024  # one reply is one line
+PAGES = 10  # of the log, 200 events each
+TURN_LIMIT = 6 * 3600
+START_LIMIT, QUIET_LIMIT, STOP_LIMIT = 600, 1800, 300  # seconds without a new line in the log
+PACE = ((120, 3), (900, 6), (TURN_LIMIT, 15))  # (seconds since the start, seconds between two looks)
+RETRIES = 5  # looks at the log that fail for the same reason
+
+RULES = """This session was started by Javis, the owner's own assistant, from a chat about the repository {repo}. Every user message is typed by the owner in that chat.
+
+- Work from the branch {ref}. The checkout can be a detached HEAD at its newest commit.
+- Answer in the language of the request. The owner reads only the final message of each turn. Put the whole answer there, and any question you have, in plain words.
+- This is a chat, not a scheduled run: write no routine summary.
+- Finish the work before you answer. Wait for every command and helper you started, because nobody reads a message that comes later on its own.
+- To change files, work on a branch whose name starts with claude/. Commit and push after each finished step, so that no work is lost when this machine is reclaimed. Never push to the default branch.
+- Open a pull request only when the owner asks for one. Do not watch a pull request or its checks after the answer and do not offer to. This session can be subscribed to a new pull request by itself: call unsubscribe_pr_activity right after you open one, before you answer. When the owner wants to know about the checks, wait for them before you answer.
+- If you pushed, the last line of the answer is JAVIS_BRANCH: <branch name>"""
+
+# A question box there would wait for ever. A pull request it watches starts turns that no chat shows.
+DENIED = ("AskUserQuestion", "ExitPlanMode", "mcp__claude-code-remote__subscribe_pr_activity")
+
+STOP = ("The owner pressed Stop in Javis. Stop the current work now: end every command and helper that still runs, "
+        "start nothing new and change nothing more. Reply with one short sentence and wait for the next message.")
+
+
+# ---- the CLI as a tool server ----
+
+class Lost(Exception):
+    """No reply came, so nobody knows whether the request arrived."""
+
+
+class Bridge:
+    """One `claude mcp serve` for all chats of an account that are under way. It takes over 100 MB and most of a second
+    to start, so it is neither kept for good nor started for each look at a log."""
+    def __init__(self, binary, env):
+        self.binary, self.env = binary, env
+        self.users, self.count, self.proc, self.reader, self.folder, self.up = 0, 0, None, None, "", False
+        self.waiting = {}
+        self.starting = asyncio.Lock()
+
+    async def _start(self):
+        self.folder = self.folder or tempfile.mkdtemp(prefix="javis-exec-")
+        self.waiting, env = {}, self.env
+        if "CLAUDE_CONFIG_DIR" in env:  # Then HOME is the disposable directory of one chat (cloud_policy.native).
+            env = dict(env, HOME=self.folder, USERPROFILE=self.folder)
+        try:
+            self.proc = await asyncio.create_subprocess_exec(
+                self.binary, "mcp", "serve", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL, env=env, cwd=self.folder, limit=LINE,
+                start_new_session=os.name == "posix", **winproc.kwargs_no_window())
+            self.reader, self.up = asyncio.create_task(self._read(self.proc, self.waiting)), True
+            await self._ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                           "clientInfo": {"name": "javis", "version": "1"}})
+            await self._write({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except (OSError, Lost):
+            self._kill()
+            raise SendError("cli") from None
+
+    async def _read(self, proc, waiting):
+        try:
+            while line := await proc.stdout.readline():
+                try:
+                    data = json.loads(line)
+                except ValueError:
+                    continue
+                job = waiting.pop(data.get("id"), None) if isinstance(data, dict) else None
+                if job and not job.done():
+                    job.set_result(data)
+        except (OSError, ValueError):
+            pass
+        finally:
+            for job in waiting.values():
+                if not job.done():
+                    job.set_exception(Lost())
+            waiting.clear()
+
+    async def _write(self, data):
+        try:
+            self.proc.stdin.write(json.dumps(data).encode() + b"\n")
+            await self.proc.stdin.drain()
+        except (OSError, RuntimeError):
+            raise Lost from None
+
+    async def _ask(self, method, params):
+        self.count += 1
+        number, waiting = self.count, self.waiting
+        job = waiting[number] = asyncio.get_running_loop().create_future()
+        try:
+            if self.reader.done():
+                raise Lost
+            await self._write({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
+            return await asyncio.wait_for(job, CALL_LIMIT)
+        except asyncio.TimeoutError:
+            self._kill()  # The next request starts a fresh one.
+            raise Lost from None
+        finally:
+            waiting.pop(number, None)
+            if job.done() and not job.cancelled():
+                job.exception()  # Seen, also when the write failed first.
+
+    async def call(self, action, **given):
+        """(HTTP status, data, log text) of one RemoteTrigger request."""
+        async with self.starting:
+            if not self.up or self.proc.returncode is not None or self.reader.done():
+                await self._start()
+        reply = await self._ask("tools/call", {"name": "RemoteTrigger", "arguments": dict(given, action=action)})
+        if "error" in reply:
+            raise SendError("claudeTool")  # An old version, or a login that may not use the cloud.
+        try:
+            text = reply["result"]["content"][0]["text"]
+        except (KeyError, IndexError, TypeError):
+            raise Lost from None
+        try:
+            answer = json.loads(text)
+            data = json.loads(answer.get("json") or "{}")
+            return int(answer["status"]), data if isinstance(data, dict) else {}, str(answer.get("summary") or "")
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # The CLI itself refused: signed out, switched off by an organization, no network.
+            signed_out = re.search(r"/login|log ?in\b|authenticat", str(text), re.I)
+            raise SendError("login" if signed_out else "failed",
+                            "" if signed_out else clean(" ".join(str(text).split()))[:300]) from None
+
+    def _kill(self):
+        from cloud_process import kill
+        self.up = False
+        if self.proc is not None and self.proc.returncode is None:
+            kill(self.proc)
+
+    async def close(self):
+        self._kill()
+        if self.reader:
+            self.reader.cancel()
+            await asyncio.gather(self.reader, return_exceptions=True)
+        if self.proc is not None:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.proc.wait(), 3)
+        await asyncio.to_thread(shutil.rmtree, self.folder, ignore_errors=True)
+
+
+_bridges: dict[tuple, Bridge] = {}
+
+
+@contextlib.asynccontextmanager
+async def bridge(binary, env):
+    key = (binary, env.get("CLAUDE_CONFIG_DIR") or env.get("HOME", ""))
+    mine = _bridges.get(key) or _bridges.setdefault(key, Bridge(binary, env))
+    mine.users += 1
+    try:
+        yield mine
+    finally:
+        mine.users -= 1
+        if not mine.users:
+            _bridges.pop(key, None)
+            await mine.close()
+
+
+def check(status, data):
+    """Turn a refusal of the API into a code the dashboard has words for."""
+    if status in (200, 201):
+        return
+    problem = data.get("error")
+    problem = problem if isinstance(problem, dict) else {}
+    text = str(problem.get("message") or "")
+    if problem.get("sub_reason") == "repo_access_denied" or status == 403 and "access to a repository" in text:
+        # The refusal names the page where the owner lets Claude into this repository.
+        page = re.search(r"https://claude\.ai/customize/connectors/[\w./?=&%-]+", text)
+        raise SendError("claudeRepo", page[0] if page else "")
+    code = {401: "login", 429: "claudeLimit"}.get(status) or ("claudeOffline" if status >= 500 else "failed")
+    raise SendError(code, clean(text)[:300] if code == "failed" else "")
+
+
+# ---- what the CLI saves about a call ----
+
+async def _transcript(process, argv, env, cwd):
+    """The rows of the conversation this call leaves behind, which is removed again."""
+    _, out, _ = await process(argv, env, cwd)
+    try:
+        name = str(uuid.UUID(json.loads(out)["session_id"]))
+    except (KeyError, TypeError, ValueError):
+        return []
+
+    def read():
+        rows, base = [], Path(env.get("CLAUDE_CONFIG_DIR") or Path(env.get("HOME") or Path.home(), ".claude"))
+        for path in (base / "projects").glob(f"*/{name}.jsonl"):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                with contextlib.suppress(ValueError):
+                    row = json.loads(line)
+                    if isinstance(row, dict) and isinstance(row.get("message"), dict):
+                        rows.append(row)
+            path.unlink(missing_ok=True)
+            # The CLI names the folder after the directory of the call, which is a disposable one.
+            if path.parent.name.endswith(re.sub(r"[^a-zA-Z0-9]", "-", Path(cwd).name)):
+                shutil.rmtree(path.parent, ignore_errors=True)
+        return rows
+    return await asyncio.to_thread(read)
+
+
+def _text(message):
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    return "\n\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text"
+                       ) if isinstance(content, list) else ""
+
+
+_QUIET = ["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--max-turns", "1", "--output-format", "json"]
+
+
+# ---- the environment of a project ----
+
+async def environments(process, binary, env, cwd):
+    """[(id, name)] of the owner's cloud environments. The CLI looks them up for its /schedule command and says them to
+    the model. There is no such model here, so the call ends at that point and costs nothing."""
+    rows = await _transcript(process, [binary, "-p", "/schedule list", "--model", "none", *_QUIET], env, cwd)
+    said = "\n".join(_text(r["message"]) for r in rows if r.get("type") == "user")
+    return re.findall(r'(?m)^- id: (env_[\w-]+), kind: anthropic_cloud, name: "?(.*?)"?\s*$', said)
+
+
+def _repo_of(task):
+    try:
+        source = task["job_config"]["ccr"]["session_context"]["sources"][0]["git_repository"]["url"]
+        return source.removesuffix(".git").removeprefix("https://github.com/").lower()
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return ""
+
+
+def _environment_of(task):
+    try:
+        found = task["job_config"]["ccr"]["environment_id"]
+        return found if re.fullmatch(r"env_[\w-]+", found) else ""
+    except (KeyError, TypeError):
+        return ""
+
+
+async def environment(api, process, binary, env, cwd, repo):
+    """Where the first task of a project runs. Later the task itself tells, so the owner can change it on claude.ai."""
+    status, data, _ = await api.call("list")
+    check(status, data)
+    tasks = [t for t in data.get("data") or [] if isinstance(t, dict)]
+    same = [e for e in (_environment_of(t) for t in tasks if _repo_of(t) == repo.lower()) if e]
+    if same:
+        return same[0]
+
+    def read():
+        base = Path(env.get("CLAUDE_CONFIG_DIR") or Path(env.get("HOME") or Path.home(), ".claude"))
+        return json.loads((base / "settings.json").read_text(encoding="utf-8"))["remote"]["defaultEnvironmentId"]
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        chosen = await asyncio.to_thread(read)
+        if re.fullmatch(r"env_[\w-]+", chosen):
+            return chosen
+
+    def plain(name):
+        return re.sub(r"[\W_]+", "", name).lower()
+    known = await environments(process, binary, env, cwd)
+    for wanted in (plain(repo.partition("/")[2]), "default"):
+        for key, name in known:
+            if plain(name) == wanted:
+                return key
+    used = [e for e in map(_environment_of, tasks) if e]
+    if known or used:
+        return known[0][0] if known else used[0]
+    raise SendError("claudeSetup")
+
+
+# ---- a new session ----
+
+def body(pick, prompt, where):
+    repo = pick["full_name"]
+    context = {"sources": [{"git_repository": {"url": "https://github.com/" + repo,
+                                               "revision": "refs/heads/" + pick["base_ref"]}}],
+               "disallowed_tools": list(DENIED),
+               "append_system_prompt": RULES.format(repo=repo, ref=pick["base_ref"])}
+    if pick["model_id"]:
+        context["model"] = pick["model_id"]
+    message = {"uuid": str(uuid.uuid4()), "session_id": "", "type": "user", "parent_tool_use_id": None,
+               "message": {"role": "user", "content": prompt}}
+    title = " ".join(prompt.split())
+    return {"name": f"Javis · {repo.partition('/')[2]} · {title[:50].strip()}", "enabled": True,
+            "clear_mcp_connections": True,
+            "job_config": {"ccr": {"environment_id": where, "product_surface": "PRODUCT_SURFACE_CODE_REMOTE",
+                                   "session_context": context, "events": [{"data": message}]}}}
+
+
+_filling: dict[str, asyncio.Lock] = {}  # one chat at a time writes its message into a task and runs it
+
+
+def _task_key(pick):
+    return pick["principal"] + "/" + pick["full_name"].lower()
+
+
+async def start(store, api, pick, prompt, stop, find):
+    """Open a session with this message and return its id. `find()` picks the environment of a first task."""
+    key = _task_key(pick)
+
+    def known():
+        rows = store._read("SELECT trigger FROM cloud_tasks WHERE id=?", (key,))
+        return rows[0]["trigger"] if rows else ""
+
+    def keep(trigger):
+        store._write(lambda c: c.execute("INSERT OR REPLACE INTO cloud_tasks VALUES(?,?,?)",
+                                         (key, trigger, time.time())))
+    lock = _filling.setdefault(key, asyncio.Lock())
+    async with lock:
+        try:
+            trigger, where = await asyncio.to_thread(known), ""
+            if trigger:
+                status, data, _ = await api.call("get", trigger_id=trigger)
+                if status == 404:
+                    trigger = ""  # The owner deleted it on claude.ai.
+                else:
+                    check(status, data)
+                    where = _environment_of(data.get("trigger") or {})
+            where = where or await find()
+            stop.check()
+            # A run uses whatever the task holds, so nothing may run unless the new message is in.
+            status, data, _ = await (api.call("update", trigger_id=trigger, body=body(pick, prompt, where)) if trigger
+                                     else api.call("create", body=body(pick, prompt, where)))
+            check(status, data)
+            made = data.get("trigger") if isinstance(data.get("trigger"), dict) else data
+            trigger = trigger or str(made.get("id") or "")
+            if not trigger:
+                raise SendError("failed")
+            await asyncio.to_thread(keep, trigger)
+        except Lost:
+            raise SendError("claudeOffline") from None  # Nothing ran yet.
+        stop.check()
+        try:
+            status, data, _ = await api.call("run", trigger_id=trigger)
+        except (Lost, SendError):
+            raise SendError("claudeUnsure") from None  # Never run it again: the session may exist.
+        if status >= 500:
+            raise SendError("claudeUnsure")
+        check(status, data)
+        remote = str(data.get("session_id") or "")
+        if not re.fullmatch(SESSION, remote):
+            raise SendError("claudeUnsure")
+        return "session_" + remote.partition("_")[2]
+
+
+# ---- the log of a session ----
+
+_ENTRY = re.compile(r"\[(\d{4}-\d\d-\d\dT[\d:]+)(\.\d+)?Z?\] (tool_use \S+|[\w\[\]]+): ?(.*)")
+_CUT = re.compile(r"\s*\u2026 \[\+\d+ chars\]\s*$")
+
+
+def _plain(text):
+    return " ".join(text.split())
+
+
+def parse(text):
+    """[(time, kind, text)], oldest first. One event is one line."""
+    found = (_ENTRY.fullmatch(line) for line in text.split("\n"))
+    return [(m[1] + (m[2] or ".").ljust(10, "0"), m[3], m[4]) for m in found if m]
+
+
+async def log(api, remote, after="~"):
+    """The lines after this time. Without one: the newest page."""
+    lines, cursor = [], ""
+    for _ in range(PAGES):
+        status, data, text = await api.call("get_run_log", session_id="cse_" + remote.partition("_")[2],
+                                            **({"cursor": cursor} if cursor else {}))
+        check(status, data)
+        page = parse(text)
+        lines = page + lines
+        cursor = data.get("next_cursor")
+        if not isinstance(cursor, str) or not cursor or page and page[0][0] <= after:
+            break
+    return lines
+
+
+def _step(kind, text):
+    """A tool the way the chat shows it."""
+    import tool_label
+    try:
+        given = json.loads(text)
+    except ValueError:  # Cut in the middle.
+        given = {}
+        for name, value in re.findall(r'"(\w+)":"((?:[^"\\]|\\.)*)', text):
+            with contextlib.suppress(ValueError):
+                given.setdefault(name, json.loads(f'"{value}"'))
+    given = ({k: _CUT.sub("\u2026", v)[:300] for k, v in given.items() if isinstance(v, str)}
+             if isinstance(given, dict) else {})
+    return {"tool": clean(kind.partition(" ")[2])[:80], "detail": clean(tool_label.chi_tiet({"input": given}))[:240]}
+
+
+def ending(text, said):
+    """(status, error, detail, answer) of a `result:` line. `said`: the last thing Claude wrote, which is cut later."""
+    head, _, answer = text.partition(" \u2014 ")
+    if "is_error=true" not in head and head.startswith("success"):
+        if _CUT.search(answer) and _plain(said).startswith(_plain(_CUT.sub("", answer))[:200]):
+            answer = said
+        return ("completed", None, "", answer.strip()) if answer.strip() else ("unknown", "silent", "", "")
+    errors = re.search(r"errors=(\[.*\])", text)
+    with contextlib.suppress(ValueError, TypeError):
+        answer = " ".join(json.loads(errors[1])) if errors else answer
+    low = answer.lower()
+    code = ("noBranch" if "branch or commit was not found" in low else
+            "quota" if re.search(r"(usage|session|weekly|rate) limit|hit your .*limit|credit balance", low) else
+            "login" if re.search(r"/login|authenticat|oauth", low) else
+            "chooseModel" if "model" in low and re.search(r"not (exist|found|available|have access)|issue with", low) else
+            "failed")
+    if "interrupt" in low or "interrupt" in head:
+        return "canceled", None, "", ""  # Somebody stopped it on the page of Claude.
+    detail = clean(answer.strip())[:300] if code == "failed" else ""
+    if code == "quota" and "(" in answer:  # A time without its zone is on the clock of the hosted machine.
+        detail = reopens(answer)
+    return "failed", code, detail, ""
+
+
+class Watch:
+    """One message whose answer Javis waits for. Not every turn of a session comes from Javis: the owner can type on
+    claude.ai, and work left in the background starts a turn by itself. So the answer is the first result after the
+    line that carries the message."""
+    def __init__(self, api, remote, prompt, emit, *, since="", shown="", begun=False, confirm=None):
+        self.api, self.remote, self.emit, self.confirm = api, remote, emit, confirm
+        self.asked, self.since, self.shown, self.begun = _plain(prompt)[:200], since, shown, begun
+        self.mine = not since  # A new session starts with it.
+        self.halted, self.seen, self.last, self.said, self.thought = False, set(), since, "", ""
+
+    async def look(self):
+        """Take the new lines. Returns whether there were any, and the end of the turn once it is there."""
+        fresh, over = False, None
+        for entry in await log(self.api, self.remote, self.last):
+            if entry[0] <= self.since or entry in self.seen:
+                continue
+            fresh = True
+            self.seen.add(entry)
+            self.last = max(self.last, entry[0])
+            if over is None:
+                over = await self.take(*entry)
+        return fresh, over
+
+    async def take(self, at, kind, text):
+        if kind == "user":
+            line = _plain(text)
+            if line.startswith(_plain(STOP)[:80]):
+                self.halted = True
+            elif not self.mine and (line.startswith(self.asked) or self.asked.startswith("/")):
+                self.mine = True
+                if self.confirm:
+                    await self.confirm()
+        elif kind == "result":
+            if self.mine:
+                return ("canceled", None, "", "") if self.halted else ending(text, self.said)
+            self.said = self.thought = ""
+        if not self.mine:
+            return None
+        if not self.begun and kind in ("user", "init", "assistant") and (self.since or kind != "user"):
+            self.begun = True
+            await self.emit("status", {"status": "running"}, status="running")
+        if kind == "assistant" and text != "[thinking]":
+            self.said = self.thought = text
+        elif kind.startswith("tool_use ") and at > self.shown:
+            if self.thought:  # What Claude says between two steps. The last one is the answer and comes on its own.
+                await self.emit("progress", {"content": clean(_CUT.sub("\u2026", self.thought)), "at": at})
+                self.thought = ""
+            await self.emit("tool_call", dict(_step(kind, text), at=at))
+        elif kind == "tool_result" and at > self.shown:
+            await self.emit("tool_result", {"at": at})
+        return None
+
+    async def follow(self, stop, halt, working):
+        """(status, error, detail, answer) of the turn. `halt()` tells the session to stop, `working()` asks whether
+        it still does something."""
+        began = heard = fast = time.monotonic()
+        told, failed = None, 0
+        while True:
+            over, fresh = None, False
+            try:
+                fresh, over = await self.look()
+                failed = 0
+            except (Lost, SendError) as exc:
+                failed += 1
+                logging.getLogger(__name__).info("Claude log not read (%s)", exc or "no reply")
+                if failed >= RETRIES and str(exc) in ("login", "cli", "claudeTool"):
+                    return "unknown", str(exc), "", ""
+            if over:
+                return over
+            now = time.monotonic()
+            heard = now if fresh else heard
+            if stop.asked.is_set() and told is None:
+                told = fast = now
+                try:
+                    await halt()
+                except SendError as exc:
+                    if str(exc) != "claudeUnsure":
+                        return "unknown", "stopUnsure", "", ""
+            quiet = now - (heard if told is None else max(heard, told))
+            if told is not None:
+                if quiet >= STOP_LIMIT:
+                    return "unknown", "stopUnsure", "", ""
+            elif quiet >= (QUIET_LIMIT if self.begun else START_LIMIT) or now - began >= TURN_LIMIT:
+                if now - began >= TURN_LIMIT or not self.begun or not await working():
+                    return "unknown", "silent", "", ""
+                heard = now  # A long command writes nothing until it is done.
+            pace = next((p for limit, p in PACE if now - fast < limit), PACE[-1][1])
+            if told is None:
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(stop.asked.wait(), pace)
+            else:
+                await asyncio.sleep(pace)
+
+
+async def full(process, binary, env, cwd, remote, repo, prompt, short):
+    """The answer as Claude wrote it. `short`: what the log has, in case it cannot be read."""
+    import cloud_codex
+    asked, cut = _plain(prompt)[:200], _plain(_CUT.sub("", short))[:200]
+    argv = [binary, "-p", "--teleport", remote, "--model", "haiku", *_QUIET, "/cost"]
+    try:
+        # The CLI takes a session along only into a checkout of its project. An empty one is enough.
+        await asyncio.to_thread(cloud_codex.context, cwd, f"https://github.com/{repo}.git")
+        for wait in (0, 3):
+            await asyncio.sleep(wait)
+            found = None
+            for row in await _transcript(process, argv, env, cwd):
+                message, text = row["message"], _text(row["message"])
+                if row.get("isMeta") or row.get("isSidechain"):
+                    continue
+                if row.get("type") == "user" and _plain(text).startswith(asked):
+                    found = ""  # The latest message with these words is the one.
+                elif row.get("type") == "assistant" and message.get("stop_reason") == "end_turn" and found == "":
+                    found = text.strip()
+            if found and _plain(found).startswith(cut):
+                return found
+    except Exception as exc:  # noqa: BLE001 - the answer is here, only without its line breaks
+        logging.getLogger(__name__).info("Full Claude answer not read (%s)", type(exc).__name__)
+    if _CUT.search(short):
+        short = _CUT.sub("\u2026", short) + "\n\nhttps://claude.ai/code/" + remote
+    return re.sub(r"\s+(`?JAVIS_BRANCH:\s*\S+)\s*$", r"\n\1", short)
+
+
+# ---- one turn ----
+
+def reports(store, repo, remote, resumed):
+    """Does this chat hear from the session through its own hooks? Only a project linked by hand has them. A chat that
+    was read here once stays that way."""
+    if remote and used(store, remote):
+        return False
+    import cloud_link
+    return resumed or cloud_link.linked(store, repo)
+
+
+def used(store, remote):
+    """Is this session read here? Then its hooks, if it has any, are not needed (cloud_watch)."""
+    key = str(remote or "").partition("_")[2]
+    return bool(key and store._read(
+        "SELECT 1 FROM cloud_events e JOIN cloud_runs r USING(run_id) WHERE r.remote_id IN (?,?) AND e.type='turn' "
+        "AND json_extract(e.payload,'$.via')=? LIMIT 1", ("session_" + key, "cse_" + key, VIA)))
+
+
+def _left(store, run_id):
+    """(since, shown) of a turn that Javis was watching when it went down."""
+    since = shown = ""
+    for row in store._read("SELECT type,payload FROM cloud_events WHERE run_id=? AND type IN "
+                           "('turn','tool_call','tool_result') ORDER BY seq", (run_id,)):
+        data = json.loads(row["payload"])
+        since = data.get("since", "") if row["type"] == "turn" else since
+        shown = max(shown, data.get("at", ""))
+    return since, shown
+
+
+async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cwd, *, resumed=False):
+    """Send the message, wait for the answer and bring it back. Returns (status, error, detail, answer)."""
+    from cloud_watch import queue
+    remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
+
+    async def confirm():
+        await emit("turn", {"via": VIA, "since": since})
+
+    async def halt():
+        await queue(process, binary, env, cwd, remote, STOP)
+
+    async def find():
+        return await environment(api, process, binary, env, cwd, repo)
+
+    async def working():
+        def task():
+            rows = db.store._read("SELECT trigger FROM cloud_tasks WHERE id=?", (_task_key(pick),))
+            return rows[0]["trigger"] if rows else ""
+        try:
+            status, data, _ = await api.call("list_runs", trigger_id=await asyncio.to_thread(task))
+        except (Lost, SendError):
+            return False
+        return any(isinstance(r, dict) and str(r.get("id") or "").partition("_")[2] == remote.partition("_")[2]
+                   and r.get("worker_status") == "running" for r in data.get("data") or ()) if status == 200 else False
+
+    async with bridge(binary, env) as api:
+        if resumed:
+            since, shown = await asyncio.to_thread(_left, db.store, run["run_id"])
+        elif remote:
+            try:
+                since = max((line[0] for line in await log(api, remote)), default="0")
+            except Lost:
+                raise SendError("claudeOffline") from None
+            stop.check()
+            try:
+                await queue(process, binary, env, cwd, remote, prompt)
+            except SendError as exc:
+                if str(exc) != "claudeUnsure":
+                    raise
+                sure = False  # The log will tell whether it arrived.
+            else:
+                await confirm()
+        else:
+            remote = await start(db.store, api, pick, prompt, stop, find)
+            url = "https://claude.ai/code/" + remote
+            await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
+            await confirm()
+        sent(remote)
+        watch = Watch(api, remote, prompt, emit, since=since, shown=shown, begun=resumed,
+                      confirm=None if sure else confirm)
+        status, error, detail, answer = await watch.follow(stop, halt, working)
+    if error == "silent" and not sure and not watch.mine:
+        error = "claudeUnsure"
+    if answer:
+        answer = await full(process, binary, env, cwd, remote, repo, prompt, answer)
+        # Scheduled tasks are told to sum up in this tag, and Claude may do so against the rules above.
+        answer = tidy(re.sub(r"</?routine_summary>\s*", "", answer).strip())
+    return status, error, detail, answer

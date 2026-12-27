@@ -1,17 +1,20 @@
 """Start a program that the kernel keeps out of some folders (Landlock, Linux 5.13 and later). See brain_wall.py.
 
-    python -I -S brain_wall_exec.py [--closed DIR]... [--read-only DIR]... [--open DIR]... -- program args...
+    python -I -S brain_wall_exec.py [--closed DIR]... [--read-only DIR]... [--open DIR]... [--env NAME=VALUE]... -- program args...
 
 A coding engine (Claude Code, Codex, Grok Build, Antigravity) runs shell commands Javis never sees one by one, and a
 command can spell a path in a hundred ways, so reading its text is a tripwire and not a wall. Here the limit is put on
 the process itself: it, and everything it starts, gets "Permission denied" on a closed folder however the path is
 written, through a link or from a script. A read-only folder can be read and not changed. `--open` gives back one folder
-inside a closed or read-only one. A single file can be closed the same way as a folder.
+inside a closed or read-only one. A single file can be closed the same way as a folder. `--env` adds a variable for the
+program; PYTHONPATH goes in front of what is there.
 
 Landlock only grants: a rule opens a folder and all that is under it, and nothing can be taken out again. So the rules
 are made by walking down from "/" to the closed folders and opening every neighbour on the way. What follows from that:
 - the folders on the way (for Docker: "/" and "/brains") cannot be listed, and an entry made in them later is closed.
   `brain_wall._reachable` therefore refuses this mode when a folder the program must make files in is on the way;
+- a rule holds for the file itself and not for its name: a file on the way that is replaced while the program runs is closed
+  from then on. steady_file.py is for those Javis saves meanwhile;
 - before Landlock's second version (Linux 5.19) a file cannot be moved from one folder to another, only copied: programs
   get the error they know from moving between two disks;
 - `sudo` and other set-uid programs do not gain rights any more (no_new_privs, which Landlock asks for).
@@ -100,6 +103,9 @@ def plan(closed, read_only, opened=()) -> list:
 
     if special:
         walk("/")
+        # A file named on its own inside a read-only folder is also read under another name it gets later (steady_file.py).
+        rules += [(p, False) for p in read_only if os.path.isfile(p) and not any(_under(p, c) for c in closed)
+                  and any(r != p and _under(p, r) for r in read_only)]
         rules += [(os.path.realpath(p), True) for p in opened]
     return rules
 
@@ -139,8 +145,8 @@ def restrict(closed, read_only=(), opened=()) -> None:
 
 
 def parse(argv) -> tuple:
-    """(closed, read only, open, program and its arguments)."""
-    given, i = {"--closed": [], "--read-only": [], "--open": []}, 0
+    """(closed, read only, open, variables, program and its arguments)."""
+    given, i = {"--closed": [], "--read-only": [], "--open": [], "--env": []}, 0
     while i < len(argv):
         if argv[i] == "--":
             return (*given.values(), argv[i + 1:])
@@ -151,12 +157,20 @@ def parse(argv) -> tuple:
     raise ValueError("no program to start")
 
 
+def add_env(pairs, env=os.environ) -> None:
+    for pair in pairs:
+        name, _, value = pair.partition("=")
+        kept = env.get(name) if name == "PYTHONPATH" else ""
+        env[name] = value + os.pathsep + kept if kept else value
+
+
 def main(argv) -> int:
     try:
-        closed, read_only, opened, program = parse(argv)
+        closed, read_only, opened, env, program = parse(argv)
         if not program:
             raise ValueError("no program to start")
         restrict(closed, read_only, opened)
+        add_env(env)
     except Exception as e:  # noqa: BLE001 - said on stderr, and nothing is started
         print(f"[brain wall] {type(e).__name__}: {e}", file=sys.stderr)
         return FAILED

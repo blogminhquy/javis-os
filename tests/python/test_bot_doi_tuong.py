@@ -193,6 +193,16 @@ check("group chats and approvals cannot take up the private chat limit",
 group_chats = chatbot_cuoc_chat.danh_sach(
     bot5["accounts"], q="Lớp", bot=bot5, chat_type="group")
 check("group search still matches group names", [d["id"] for d in group_chats] == [G], group_chats)
+# Issue #2714: an account in more than 80 groups could not tick the rest; the form asks for up to 1000 now.
+acc5 = bot5["accounts"][0]
+for i in range(230):
+    conversations.ghi_su_kien({"channel": acc5["channel"], "account_id": acc5["id"], "external_chat_id": f"many{i}",
+                               "chat_type": "group", "title": f"Many {i}", "sender_type": "customer", "sender_id": "u",
+                               "text": "hi", "external_message_id": f"many{i}", "created_at": now - 5000 - i})
+many = chatbot_cuoc_chat.danh_sach(bot5["accounts"], limit=1000, bot=bot5, chat_type="group")
+check("every group of the account can be picked", len([d for d in many if d["id"].startswith("many")]) == 230, len(many))
+check("the inbox page itself keeps its own cap", len(conversations.danh_sach(limit=1000)) <= conversations.MAX_DANH_SACH)
+check("the form asks for them", (ROOT / "dashboard" / "chatbots.js").read_text(encoding="utf-8").count("&limit=1000") == 1)
 chatbot_runtime._ghi_nhom_cho(b5, {"chat_id": G2, "chat_type": "group", "chat_title": "Nhóm lạ"}, "hi")
 ds2 = chatbot_cuoc_chat.danh_sach(bot5.get("accounts") or [], "", 50, chatbot_runtime.nhom_cho(b5), bot5)
 check("cuộc chat đang chờ duyệt được đánh dấu `cho`", {d["id"]: d for d in ds2}[G2]["cho"])

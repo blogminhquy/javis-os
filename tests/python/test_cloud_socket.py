@@ -13,7 +13,14 @@ import main
 
 
 class SocketTests(unittest.TestCase):
+    def test_local_after_cloud_in_multi_repo_project(self):
+        with patch("main._inherited_repos", return_value=["org/demo", "org/other"]):
+            self.local_greeting(switch=True)
+
     def test_local_greeting_must_reach_the_selected_profile(self):
+        self.local_greeting()
+
+    def local_greeting(self, switch=False):
         import cloud_policy
         import cloud_store
         import fast_path_runtime
@@ -29,6 +36,9 @@ class SocketTests(unittest.TestCase):
                               full_name="org/demo", base_ref="main", target_preference="local",
                               effective_target="local", github_id=1, repo_id=2, base_sha="b"*40,
                               principal=cloud_policy.principal("openai-oauth", "profile-b")), 0)
+        if switch:
+            cloud = db.select(dict(pick, target_preference="cloud", effective_target="cloud"), pick["revision"])
+            pick = db.select(pick, cloud["revision"])
         gh = Mock()
         gh.branch_sha.return_value = "b"*40
         gh.repo.return_value = {"id":2}
@@ -63,7 +73,14 @@ class SocketTests(unittest.TestCase):
         self.codex_turns("direct", "'--env' not in sys.argv and sys.stdin.read().endswith('\\n\\none') "
                                    "and 'github.com/org/demo.git' in open('.git/config').read()")
 
-    def codex_turns(self, env, first):
+    def test_cloud_uploads(self):
+        staging = Path(main.STAGING)
+        staging.mkdir(exist_ok=True)
+        (staging / "demo.py").write_text("print(123)")
+        (staging / "screen.png").write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+        self.codex_turns("direct", "'print(123)' in sys.stdin.read() and '--image' in sys.argv", uploads=True)
+
+    def codex_turns(self, env, first, uploads=False):
         import cloud_store
         store = main.get_store()
         brain = main._brain_key("brain")
@@ -78,6 +95,8 @@ import json,sys
 uid='01234567-89ab-cdef-0123-456789abcdef'
 assert '--cloud' in sys.argv and '--json' in sys.argv
 if 'resume' in sys.argv:
+    if UPLOADS:
+        assert open(sys.argv[sys.argv.index('--image')+1], 'rb').read().endswith(b'fixture')
     assert uid in sys.argv and sys.stdin.read()=='two'
 else:
     assert FIRST
@@ -85,7 +104,7 @@ print(json.dumps(dict(type='thread.started', thread_id=uid)))
 print(json.dumps(dict(type='item.completed', item=dict(type='reasoning',text='hidden'))))
 print(json.dumps(dict(type='item.completed', item=dict(type='agent_message',text='fixture answer'))))
 print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
-""".replace("FIRST", first))
+""".replace("FIRST", first).replace("UPLOADS", str(uploads)))
         cli.chmod(0o700)
         api = TestClient(main.app, base_url="http://127.0.0.1")
         pick = dict(provider="openai-oauth", model_id="fixture", account_ref="main",
@@ -103,6 +122,11 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
             for msg in ("one", "two"):
                 packet = dict(session_id=sid,brain="brain",client_msg_id=msg,message=msg,
                               execution_text=msg,execution=selection)
+                if uploads:
+                    bad = dict(packet, execution_uploads=["../demo.py"])
+                    ws.send_json(bad)
+                    self.assertEqual(ws.receive_json().get("execution_error"), "context")
+                    packet["execution_uploads"] = ["demo.py", "screen.png"] if msg == "one" else ["screen.png"]
                 ws.send_json(packet)
                 frames = [ws.receive_json()]
                 self.assertEqual(frames[0]["type"],"chat_ack")
@@ -120,17 +144,30 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
             clone.assert_not_called()
 
     def test_cloud_only(self):
+        self.claude_turns()
+
+    def test_explicit_cloud_repo_outside_project_defaults(self):
+        self.claude_turns(project_repos=["org/first", "org/second", "org/third"])
+
+    def claude_turns(self, project_repos=None):
+        import cloud_store
         store = main.get_store()
         brain = main._brain_key("brain")
         sid = store.create_session(brain=brain)
+        if project_repos:
+            project = store.create_project("Cloud defaults", brain=brain)
+            store.set_project_repos(project, project_repos)
+            self.assertTrue(store.set_project(sid, project))
         store.set_pinned_model(sid, "anthropic-cli", "opus")
         api = TestClient(main.app, base_url="http://127.0.0.1")
         url = f"/github/session/{sid}/execution"
         data = dict(brain="brain", revision=0, provider="anthropic-cli", model_id="opus", account_ref="main",
-                    full_name="org/app", base_ref="main", target_preference="auto", effective_target="cloud")
+                    full_name="org/app", base_ref="sandbox/attachment-guard" if project_repos else "main",
+                    target_preference="auto", effective_target="cloud")
         gh = Mock()
         gh.branch_sha.return_value = "a"*40
         gh.repo.return_value = {"id": 1, "full_name": "org/app"}
+        remote = "session_project" if project_repos else "session_demo"
         cli = Path(root.name) / "fixture"
         cli.write_text("""#!/usr/bin/env python3
 import sys
@@ -140,7 +177,7 @@ if '--cloud' in sys.argv:
 else:
     assert '-p' in sys.argv and '--environment' in sys.argv
     print('{"ok":true,"session_id":"session_demo","pool_id":"ccpool_sandbox","url":"https://claude.ai/code/session_demo"}')
-""")
+""".replace("session_demo", remote))
         cli.chmod(0o700)
         with patch("github_repos.client",return_value=gh), patch("cloud_policy.supports",return_value=True), \
              patch("cloud_policy.verified",return_value=(str(cli),"--environment","ccpool_sandbox","fixture")), \
@@ -160,6 +197,12 @@ else:
                 self.assertEqual(ws.receive_json()["execution_error"],"stale")
                 ws.send_json(dict(msg,execution=dict(b,effective_target="local")))
                 self.assertEqual(ws.receive_json()["execution_error"],"stale")
+                if project_repos:
+                    ws.send_json(dict(msg, execution=dict(b, full_name=project_repos[0])))
+                    self.assertEqual(ws.receive_json()["execution_error"], "stale")
+                    with patch("cloud_policy.verified", side_effect=cloud_store.Conflict("login")):
+                        ws.send_json(dict(msg, execution=b, message="chào em", execution_text="chào em"))
+                        self.assertEqual(ws.receive_json()["execution_error"], "login")
                 with patch("main._route_ready", return_value=False):
                     ws.send_json(dict(msg, execution=b))
                     self.assertEqual(ws.receive_json()["execution_error"], "unavailable")
@@ -192,15 +235,22 @@ else:
                 with patch("cloud_policy.verified", return_value=(str(cli),"--environment","ccpool_sandbox","other")):
                     ws.send_json(dict(packet,client_msg_id="changed"))
                     self.assertEqual(ws.receive_json()["execution_error"], "account")
-                self.assertEqual(saved["run"]["remote_id"],"session_demo")
+                self.assertEqual(saved["run"]["remote_id"], remote)
                 self.assertEqual(len(store.get_messages(sid)),2)
                 self.assertFalse(store.set_pinned_model(sid,"gemini","x"))
                 self.assertFalse(store.set_pinned_reasoning(sid,"high"))
                 self.assertFalse(store.set_project(sid,"other"))
-                fork = api.put("/github/session/another/execution", json=dict(data, fork_from=sid))
+                fork_sid = "another_" + sid
+                fork = api.put(f"/github/session/{fork_sid}/execution", json=dict(data, fork_from=sid))
                 self.assertEqual(fork.status_code, 200, fork.text)
                 self.assertIsNone(fork.json()["binding"]["locked_at"])
-                self.assertFalse(store.get_messages("another"))
+                self.assertFalse(store.get_messages(fork_sid))
+                with patch("cloud_policy.supports", return_value=True), patch("cloud_policy.local_principal", return_value="fixture"):
+                    local = api.put(f"/github/session/local_{sid}/execution", json=dict(
+                        data, fork_from=sid, target_preference="local"))
+                    self.assertEqual(local.status_code, 200, local.text)
+                    self.assertEqual(local.json()["binding"]["effective_target"], "local")
+                    self.assertEqual(api.get(url, params={"brain":"brain"}).json()["binding"]["effective_target"], "cloud")
                 self.assertEqual(api.put(url,json=dict(data,revision=1)).status_code,409)
                 with patch.dict(os.environ,JAVIS_CLOUD_PICKER="0"):
                     ws.send_json(dict(packet,client_msg_id="off"))

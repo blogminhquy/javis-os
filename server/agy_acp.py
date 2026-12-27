@@ -47,7 +47,11 @@ issue #2314), on this path only. A bot turn is held to the bot's own access on t
   inside that folder (antigravity_cli.bot_temp_env), so the folder is the one place agy reaches without asking;
 - agy still runs file steps in that folder without asking, so any step that is not a "javis" call ends the turn at
   once (the tripwire): the turn is cancelled, the process stopped, its text dropped, and `cli.bot_tripped` names the
-  step. On 1.5.32 the step's first notice comes under 10 ms before it completes;
+  step. On 1.5.32 the step's first notice comes under 10 ms before it completes. Two reads do not end the turn
+  (2026-12-25, `harmless_read`): a path inside that empty folder where nothing exists, which is what a model opens when
+  its role tells it to read a file, and the tool descriptions agy saves for this session's own hub
+  (~/.gemini/antigravity-cli/mcp/<hub name>/, issue #2734), which the model opens before it calls one of them. Neither
+  shows the bot anything it may not see. Not measured on a real agy: that the turn goes on after such a read;
 - no warm process, no resumed thread, and no stream-json or one-shot fallback, which would load HOME's servers as
   they are. Anything that fails before the message is sent
 raises agy_warm.Fallback and AntigravityCLI.query tries the stream-json path, then one-shot (a bot turn reports the error instead).
@@ -90,6 +94,11 @@ THOUGHT_CAP = 4000
 # Customer bot turns (issue #2314, see the module docstring).
 BOT_POLICY = "bot"
 HUB_NAME = "javis"
+# agy's own steps that only read one path, and the argument that carries it (lower case).
+READ_STEPS = frozenset({"read_file", "view_file", "list_dir", "list_directory"})
+READ_PATH_KEYS = frozenset({"path", "absolutepath", "filepath", "file_path", "directorypath"})
+READ_NOTE_KEYS = frozenset({"toolsummary", "toolaction"})     # the model's own words about the step
+HARMLESS_READS_MAX = 30       # per turn; one more ends it like any native step
 NULL_SERVER = Path(__file__).resolve().with_name("mcp_null_server.py")
 
 
@@ -188,6 +197,106 @@ def native_step(update, st: dict) -> str:
             st["hub_ids"].add(tid)
         return ""
     return name or "tool"
+
+
+def refused_step(line: str, msg: dict) -> str:
+    """The tool step whose permission request `line` (answer_request's reply to `msg`) turned down, "" otherwise."""
+    if msg.get("method") != "session/request_permission":
+        return ""
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    outcome = ((json.loads(line).get("result") or {}).get("outcome") or {})
+    chosen = next((o.get("kind") for o in (params.get("options") or [])
+                   if isinstance(o, dict) and o.get("optionId") == outcome.get("optionId")), None)
+    if outcome.get("outcome") == "selected" and str(chosen or "").startswith("allow"):
+        return ""
+    call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+    _tid, name, args = step_name({**call, "sessionUpdate": "tool_call"})
+    named = {str(k).lower(): v for k, v in args.items()}
+    if named.get("servername") or named.get("toolname"):
+        name = f"{named.get('servername') or '?'}/{named.get('toolname') or '?'}"
+    return " ".join((name or "tool").split())[:120]
+
+
+def hub_name_note(hub_name: str) -> str:
+    """Told to a held turn, whose hub has a name of its own (hub_alias): agy keeps the tool lists of earlier sessions on
+    disk under "javis", and a model that calls that name gets nothing (issue #2734)."""
+    return ("# === JAVIS MCP SERVER NAME ===\nIn this message the Javis MCP server is named exactly "
+            f'"{hub_name}". Use that as the server name in every MCP call. A server or a saved tool list named '
+            f'"{HUB_NAME}" is an old one with no tools: do not call it.\n\n')
+
+
+def after_refusal(refused: list, hub_name: str) -> str:
+    """The one follow-up a turn gets when a refused step ended it before it wrote anything (issues #2734, #2677)."""
+    where = (f' The Javis MCP server is named exactly "{hub_name}": call its tools for files and connected services.'
+             if hub_name else " To look at files, open them with your file viewing tool.")
+    return ("Your last message ended without an answer because this step was refused by a permission rule: "
+            + "; ".join(refused[-3:]) + ". Do not call it again, and do not run terminal commands." + where
+            + " What you already did still stands, do not repeat it. Go on from there and write the final answer now. "
+              "When something could not be done without the refused step, say so in the answer.")
+
+
+def tool_note_folder(cli, hub_name: str) -> Optional[Path]:
+    """Where agy saves the tool descriptions of this session's hub. None unless the hub has a name of its own: the
+    folder "javis" may hold the owner's list, left by a run at Full access."""
+    import antigravity_cli
+    if not str(hub_name or "").startswith(HUB_NAME + "_"):
+        return None
+    home = Path(cli.agy_home) if getattr(cli, "agy_home", None) else antigravity_cli._home_dir()
+    return home / ".gemini" / "antigravity-cli" / "mcp" / hub_name
+
+
+def _harmless_path(args, folder, notes=None) -> bool:
+    """The arguments of a read step name one path that shows a bot nothing new: inside `folder` (the turn's own empty
+    folder) where there is no file, or a .json or .md inside `notes` (tool_note_folder). Anything unclear is False:
+    another text argument, `..`, a path something could expand, the temp folder agy itself writes to."""
+    import antigravity_cli
+    if not isinstance(args, dict):
+        return False
+    paths = []
+    for k, v in args.items():
+        key = str(k).lower()
+        if key in READ_PATH_KEYS:
+            paths.append(v)
+        elif key not in READ_NOTE_KEYS and not (v is None or isinstance(v, (bool, int, float))):
+            return False
+    if len(paths) != 1 or not isinstance(paths[0], str) or not paths[0].strip():
+        return False
+    raw = paths[0].strip()
+    if any(c in raw for c in "~$%\0") or ".." in raw.replace("\\", "/").split("/"):
+        return False
+    try:
+        base = Path(str(folder)).resolve()
+        target = (base / raw).resolve()          # an absolute `raw` replaces `base`
+        if notes is not None:
+            # The parent is resolved, the hub's own folder is not: a link in its place leads nowhere.
+            own = notes.parent.resolve() / notes.name
+            if target == own or (target.is_relative_to(own) and target.suffix.lower() in (".json", ".md")):
+                return True
+        if not target.is_relative_to(base):
+            return False
+        parts = target.relative_to(base).parts
+        if parts and parts[0].lower() == antigravity_cli.BOT_TEMP_DIR.lower():
+            return False
+        return not parts or not os.path.lexists(target)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def harmless_read(update, st: dict, folder, notes=None) -> bool:
+    """For a bot turn: this native step only reads a path that shows it nothing new (_harmless_path), so the turn may go
+    on. Every later notice of the step that carries arguments is checked again."""
+    tid, _, args = step_name(update)
+    seen = st["harmless_reads"]
+    if not tid:
+        return False
+    name = str(update.get("name") or "").strip().lower()
+    if tid in seen:
+        return (not name or name in READ_STEPS) and (not args or _harmless_path(args, folder, notes))
+    name = name or str(update.get("title") or "").strip().lower()
+    if name not in READ_STEPS or len(seen) >= HARMLESS_READS_MAX or not _harmless_path(args, folder, notes):
+        return False
+    seen.add(tid)
+    return True
 
 
 def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=(), hub_name=HUB_NAME) -> str:
@@ -530,8 +639,9 @@ def tool_output(update: dict) -> str:
 
 def new_state(servers: Optional[list] = None) -> dict:
     """Per-turn state of `translate`. `servers`: MCP server names, longest first (server_names). `hub_ids`: the
-    "javis" steps of a bot turn (native_step)."""
-    return {"tools": {}, "done": set(), "context": 0, "servers": list(servers or []), "hub_ids": set()}
+    "javis" steps of a bot turn (native_step). `harmless_reads`: see harmless_read."""
+    return {"tools": {}, "done": set(), "context": 0, "servers": list(servers or []), "hub_ids": set(),
+            "harmless_reads": set()}
 
 
 def translate(update: dict, st: dict) -> list:
@@ -581,6 +691,13 @@ def usage_event(usage, context: int) -> Optional[dict]:
     return {"type": "usage", "context_tokens": int(context or 0) or inp + cached, "input_tokens": inp,
             "output_tokens": out, "total_tokens": int(usage.get("totalTokens") or 0) or inp + cached + out,
             "cached": cached}
+
+
+def add_usage(before: Optional[dict], now: Optional[dict]) -> Optional[dict]:
+    """One usage event for a turn that took two prompts: the tokens add up, the thread's size is the latest."""
+    if not before or not now:
+        return now or before
+    return {**now, **{k: before[k] + now[k] for k in ("input_tokens", "output_tokens", "total_tokens", "cached")}}
 
 
 async def run(cli, prompt: str) -> AsyncIterator[dict]:
@@ -662,12 +779,13 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             if lost:
                 why["cold"] = "thread_lost"
         continuing = bool(want) and not lost
+        note = hub_name_note(hub_name) if held and hub_name not in ("", HUB_NAME) else ""
         if continuing and cli.resume_prompt is not None:
-            text = cli.resume_prompt
+            text = note + cli.resume_prompt
         elif continuing:
-            text = prompt
+            text = note + prompt
         else:
-            text = agy.first_message(cli.instructions, prompt)
+            text = agy.first_message(cli.instructions, note + prompt)
         rid = handle.new_id()
         if handle.lane is not None:
             handle.lane.attach()      # the hub reads this turn behind the process's key until the turn ends
@@ -704,6 +822,10 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     keep = False
     ok = False
     timed_out = False
+    refused: list = []       # tool steps turned down in this turn
+    said = 0                 # how much text came before the last refusal ("Let me read the file" is not an answer)
+    asked_again = False      # the one follow-up after a refusal was sent
+    spent: Optional[dict] = None
     try:
         yield {"type": "session", "session_id": sid, "warm": warm,
                **({} if warm else {"cold": why.get("cold") or "new_thread"})}
@@ -712,6 +834,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         pieces: list = []
         st = new_state(server_names(cli, servers))
         st["hub_name"] = hub_name
+        notes = tool_note_folder(cli, hub_name) if bot else None
         errors: list = []
         used_tool = after_tool = maybe_running = False
         status = ""
@@ -732,9 +855,14 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             method = msg.get("method")
             if method:
                 if "id" in msg:
+                    answer = answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name)
+                    step = refused_step(answer, msg)
+                    if step:
+                        said = len(pieces)
+                        if step not in refused:
+                            refused.append(step)
                     try:
-                        await asyncio.to_thread(agy_warm._write, proc,
-                                                answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name))
+                        await asyncio.to_thread(agy_warm._write, proc, answer)
                     except (OSError, ValueError):
                         pass
                     continue
@@ -747,6 +875,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 # a permission request agy titles generically ("Calling a tool") for that step is still allowed.
                 native = native_step(params.get("update"), st) if held else ""
                 if native and bot and not getattr(cli, "bot_native_ok", False):
+                    if harmless_read(params.get("update"), st, cwd, notes):
+                        continue         # not a step of the bot's: nothing of it is reported or counted as a tool
                     # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read
                     # can reach the answer; the `finally` below stops the process.
                     cli.bot_tripped = native
@@ -789,14 +919,28 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             else:
                 res = msg.get("result") if isinstance(msg.get("result"), dict) else {}
                 stop = str(res.get("stopReason") or "")
+                u = add_usage(spent, usage_event(res.get("usage"), st["context"]))
+                if refused and not asked_again and stop in OK_STOPS + ("cancelled",) and not "".join(pieces[said:]).strip():
+                    # agy ends the whole turn when a step is refused. Ask once more in the same thread, naming the step.
+                    asked_again = True
+                    next_rid = handle.new_id()
+                    try:
+                        await asyncio.to_thread(agy_warm._write, proc, request_line(next_rid, "session/prompt", {
+                            "sessionId": sid, "prompt": [{"type": "text", "text": after_refusal(
+                                refused, hub_name if held else "")}]}))
+                        rid, spent = next_rid, u
+                        print(f"[antigravity acp] {cli.tag}: refused {refused[-1]!r} ended the turn, asked once more",
+                              file=sys.stderr)
+                        continue
+                    except (OSError, ValueError):
+                        pass
                 status = "success" if stop in OK_STOPS else "error"
                 if stop == "refusal":
                     errors.append(localefmt.chu("Model từ chối trả lời câu này.",
                                                 "The model declined to answer this."))
-                elif status == "error":
+                elif status == "error" and not (refused and stop == "cancelled"):   # that one is named below
                     errors.append(localefmt.chu(f"Antigravity CLI dừng lượt ({stop or 'không rõ lý do'}).",
                                                 f"Antigravity CLI stopped the turn ({stop or 'no reason given'})."))
-                u = usage_event(res.get("usage"), st["context"])
                 if u:
                     yield u
             break
@@ -825,6 +969,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             yield {"type": "error", "content": e}
         if text:
             yield {"type": "final", "content": text}
+        elif refused and not errors:
+            names = ", ".join(refused[-3:])
+            yield {"type": "error", "content": localefmt.chu(
+                f"Antigravity CLI dừng mà chưa trả lời, vì bước này không được phép ở mức quyền của việc: {names}.",
+                f"Antigravity CLI stopped without an answer: this step is not allowed at the job's access level: {names}.")}
         elif ok:
             yield {"type": "error", "content": localefmt.chu(
                 "Antigravity CLI chạy xong nhưng không trả về nội dung nào.",

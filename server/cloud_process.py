@@ -11,6 +11,7 @@ import time
 import cloud_claude as claude
 import cloud_codex as codex
 import cloud_policy as policy
+import cloud_tasks
 from cloud_link import SendError
 from cloud_store import Conflict
 
@@ -212,12 +213,25 @@ def keep_answer(db, rid, text):
 FRAMES = {"progress": "thinking", "tool_call": "tool_call", "tool_result": "tool_result"}
 
 
+def _image_args(cwd, images):
+    """Write the entire batch in a worker before starting Codex."""
+    args = []
+    for index, (ext, data) in enumerate(images):
+        path = os.path.join(cwd, f"attachment-{index}.{ext}")
+        with open(path, "xb") as image:
+            image.write(data)
+        args.extend(["--image", path])
+    return args
+
+
 async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     """One Cloud turn, from the checks to the answer. `resumed`: the message was sent before Javis restarted, so only
     the answer is still to be fetched. `over(status, answer)` hears how it ended."""
     rid = run["run_id"]
     provider = pick["provider"]
     stage = run["status"]
+
+    prompt += run.get("upload_text", "")
 
     async def emit(kind, payload, **fields):
         nonlocal stage
@@ -248,7 +262,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         await stop.slot()
         slot = True
 
-    async def speak(binary, flag, env, cwd, text):
+    async def speak(binary, flag, env, cwd, text, images=()):
         """Send one message to the thread and read the turn to its end."""
         parser = codex.Codex(reached)
 
@@ -265,6 +279,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                     await emit(kind, payload)
 
         argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
+        if images:
+            argv[-1:-1] = await asyncio.to_thread(_image_args, cwd, images)
         stop.check()
         code, _, err = await process(argv, env, cwd, text, feed, stop)
         await feed(b"\n")
@@ -329,7 +345,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         nonlocal error, detail, ended
         # Say the project and the branch until a turn of this thread is known to have started with them.
         first = direct and not await asyncio.to_thread(db.confirmed, run["remote_id"])
-        parser, state, text = await speak(binary, flag, env, cwd, codex.opening(pick, prompt) if first else prompt)
+        parser, state, text = await speak(binary, flag, env, cwd, codex.opening(pick, prompt) if first else prompt,
+                                          run.get("upload_images", ()))
         # Only the provider's own end of the turn proves that no work goes on there. A CLI that died proves nothing.
         ended = parser.failed and not parser.worked
         if stop.asked.is_set() or state == "completed":
@@ -364,8 +381,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         return state, text
 
     async def claude_chat(binary, env, cwd):
-        """Claude Code on a project that is linked to a task on claude.ai. The session reports back by itself."""
-        nonlocal error, detail, slot
+        """Claude Code on the web: read from its log (cloud_tasks), or reporting by itself (cloud_watch)."""
+        nonlocal error, detail, slot, refused
         import cloud_watch
 
         def sent(remote):
@@ -382,8 +399,13 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         async def ask():
             await tell("needs_input", "")
 
-        state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent, ask,
-                                                            resumed=resumed)
+        if hooks:
+            state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent, ask,
+                                                                resumed=resumed)
+        else:
+            state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, process,
+                                                                binary, env, cwd, resumed=resumed)
+            refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
         return state, text
 
     async def claude_turn(binary, env, cwd):
@@ -479,18 +501,21 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     submitted = ended = refused = slot = False
     reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
     claude_direct = direct and provider == "anthropic-cli"
+    hooks = False
     stop = Stop(claude_direct)
     if provider == "openai-oauth" or claude_direct:
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())
     try:
-        if resumed and not claude_direct:
+        hooks = claude_direct and await asyncio.to_thread(cloud_tasks.reports, db.store, pick["full_name"], reached,
+                                                          resumed)
+        if resumed and not hooks:
             try:
                 await asyncio.wait_for(stop.asked.wait(), RESUME_DELAY)
             except asyncio.TimeoutError:
                 pass
             stop.check()
-        if resumed and claude_direct:
+        if resumed and hooks:
             submitted = True
             status, answer = await claude_chat("", {}, "")
             await say()
@@ -521,7 +546,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             if not resumed:
                 await emit("status", {"status": "submitted"}, status="submitted")
             submitted = True
-            if resumed:
+            if resumed and not claude_direct:
                 status, answer = await answered(*await recover(binary, flag, env, cwd))
             elif provider == "openai-oauth":
                 status, answer = await codex_turn(binary, flag, env, cwd)

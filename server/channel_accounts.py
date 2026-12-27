@@ -209,6 +209,13 @@ def keys_of_other_brains(brain: str) -> List[str]:
     return sorted(k for k, owner in brain_owners().items() if not mine(owner))
 
 
+def keys_of_brain(brain: str) -> List[str]:
+    """Conversation account keys that DO belong to `brain`, by the same rule. Empty `brain` = none, never all."""
+    br = _clean_brain(brain)
+    mine = _brain_matcher(br)
+    return sorted(k for k, owner in brain_owners().items() if mine(owner)) if br else []
+
+
 def _ao_cua(conn_id: str, label: str = "") -> dict:
     """Bản ảo của một tài khoản kênh kiểu "account" (Zalo cá nhân), cùng hình với `_public`."""
     s = channels.spec("zalo_personal")

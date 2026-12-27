@@ -107,7 +107,7 @@ check("member bell: the ... menu holds mark read only; read one, read all, the c
   assert.ok(!h.includes("data-noti-go"), "no owner-style main button on a member's notice");
   click({ closest: (sel) => (sel === "[data-row]" ? row : sel === "[data-pa]" ? { dataset: { pa: "read" } } : null) });
   await tick();
-  assert.ok(b.sent.some(([u, body]) => u === "/me/inbox/read" && body === '{"id":"a1"}'));
+  assert.ok(b.sent.some(([u, body]) => u === "/me/inbox/read" && body === '{"ids":["a1"]}'));
   b.win.JavisInbox.docPhien("s-own");
   await tick();
   b.el("notificationReadAll")._h.click.forEach((f) => f());

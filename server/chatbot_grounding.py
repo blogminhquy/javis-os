@@ -20,6 +20,7 @@ Xem docs/dev/2026-08-bot-chuyen-trach-spec.md, giai đoạn 2.
 """
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import math
 import re
@@ -27,6 +28,7 @@ import sys
 import threading
 import os
 import unicodedata
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -66,6 +68,7 @@ BO_QUA_FILE = {"claude.md", "agents.md", "readme.md", "index.md", "log.md",
                "_open-questions.md", "_session-handoff.md", "memory.md"}
 
 MAX_FILE = 400          # trần số file quét, tránh brain khổng lồ làm chậm từng tin nhắn
+MAX_FILE_LISTED = 2_000 # the same cap for the files and folders an Agent lists: a catalog has one file per product
 MAX_BYTES = 120_000     # trần đọc mỗi file
 LINKED_MAX = 500_000    # characters indexed per linked Google file (bot_linked_docs.MAX_TEXT, #2250)
 CHUNK_MAX = 1_400       # cỡ một mảnh tài liệu đưa vào prompt
@@ -151,18 +154,22 @@ _CACHE: Dict[str, dict] = {}
 _CACHE_MAX = 64     # one slot per brain, plus one per chat with scoped documents (0.338.0); oldest dropped first
 
 
-def _dau_van(root: Path, files: Optional[Iterable[str]] = None) -> tuple:
-    """Vân tay rẻ tiền của cây thư mục: (số file, mtime lớn nhất). Đổi một trong hai là dựng
-    lại chỉ mục. Không băm nội dung - sửa file mà giữ nguyên mtime là ca không đáng trả giá
-    quét toàn bộ mỗi tin nhắn."""
-    n, moi = 0, 0.0
-    for p in _duyet(root, files):
+def _dau_van(docs: Iterable[Path]) -> tuple:
+    """Cheap fingerprint of the bot's documents: how many, and a hash of every path with its time and size. The content
+    is not hashed: an edit that keeps both is not worth reading everything at each message.
+
+    It used to be (count, newest time) only. A file swapped for another one, or put back from a backup with an old
+    date, left both unchanged, and the bot went on quoting the price of a file that was gone."""
+    h, n = hashlib.sha1(), 0
+    for p in docs:
         n += 1
         try:
-            moi = max(moi, p.stat().st_mtime)
+            st = p.stat()
+            mark = f"{st.st_mtime_ns}:{st.st_size}"
         except OSError:
-            pass
-    return (n, round(moi, 3))
+            mark = "-"
+        h.update(f"{p}\0{mark}\n".encode("utf-8", "replace"))
+    return (n, h.hexdigest())
 
 
 def _walk(root: Path) -> list:
@@ -194,13 +201,80 @@ def _walk(root: Path) -> list:
     return out
 
 
+# A file or folder name that says "not for customers": `noi-bo.md`, `Giá vốn.md`, `internal/`, `cost-prices.md`,
+# `BangGiaVon.md`. The Vietnamese words are matched without their marks, and then the marks have to be ones the expected
+# word has, whatever letter they sit on: `Gía vốn`, `Nội bô` and `noi bo` are the same slip of the keyboard, while "Nồi
+# bò kho" (a dish), "Bị mất" (lost) and "Gia nhập hội viên" (joining) are other words. A name that reads both ways is
+# left out: the owner can still list that file by its own name, and a leaked cost price cannot be taken back.
+_PRIVATE_WORDS = re.compile(
+    r"\b(?:internal(?! doors?\b)|private(?! (?:label|rooms?|class(?:es)?|lessons?|tours?|part(?:y|ies)|dining)\b)|"
+    r"confidential|(?:top|trade) secrets?|margins?|cogs|"
+    r"cost (?:prices?|sheet|list|table)|(?:wholesale|unit|product|import|purchase|landed|our) costs?|"
+    r"(?:supplier|purchase|import) prices?)\b|^(?:secrets?|costs?)(?: \d+)?$")
+_PRIVATE_VI = ("nội bộ", "giá vốn", "giá nhập", "vốn nhập", "bí mật", "tuyệt mật", "tối mật")
+# Written as one word, at either end of it: `banggianhap.md`, `noibogiasi.md`; not `hanoiboutique.md`. The two most used
+# ones count in the middle too: `banggiavonthang12.md`, `tailieunoibocongty.md`.
+_RUN = r"noibo|giavon|gianhap|vonnhap|bimat|tuyetmat|toimat"
+_PRIVATE_RUN = re.compile(rf"(?<![a-z])(?:{_RUN})(?!t|o|u|g(?!ia))|(?<!ha)(?:{_RUN})(?![a-z])|"
+                          r"giavon(?!g(?!ia))|(?<!ha)noibo(?!t)")
+
+
+def _marks(s: str) -> set:
+    """The accents of a word, without the letters they sit on (`vốn` -> circumflex and acute)."""
+    return {c for c in unicodedata.normalize("NFD", s) if unicodedata.combining(c)}
+
+
+def _private_vi(words: list) -> bool:
+    plain = [_bo_dau(w).lower() for w in words]
+    for phrase in _PRIVATE_VI:
+        want = phrase.split()
+        bare = [_bo_dau(w) for w in want]
+        for i in range(len(words) - 1):
+            if plain[i:i + 2] != bare:
+                continue
+            got = [_marks(w) for w in words[i:i + 2]]
+            if phrase == "giá vốn":         # no other Vietnamese word is spelled "gia von"
+                return True
+            if phrase == "giá nhập" and not got[0] and got[1]:
+                continue                    # "gia nhập": to join
+            if all(g <= _marks(w) for g, w in zip(got, want)):
+                return True
+    return False
+
+
+def _says_private(name: str) -> bool:
+    s = unicodedata.normalize("NFC", name)
+    s = "".join(" " + c if i and c.isupper() and not s[i - 1].isupper() else c for i, c in enumerate(s))
+    s = re.sub(r"[\W_]+", " ", s.lower()).strip()
+    return bool(_PRIVATE_WORDS.search(s) or _private_vi(s.split()) or _PRIVATE_RUN.search(_bo_dau(s)))
+
+
+def _folder_docs(folder: Path) -> list:
+    """The text files under one listed folder, in name order. Links are not followed, so nothing outside comes in."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(folder, onerror=None):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d.lower() not in BO_QUA and not _says_private(d))
+        for f in sorted(filenames):
+            p = Path(dirpath) / f
+            if p.suffix.lower() in DUOI and not _says_private(p.stem) and not p.is_symlink():
+                out.append(p)
+                if len(out) >= MAX_FILE_LISTED:
+                    return out
+    return out
+
+
 def _bot_paths(root: Path, files: Iterable[str]) -> list:
     """The paths a bot may read when it is limited to its Agent's documents (owner, 2026-11-09): the files listed in
     the Agent's Documents section, plus the chat-scoped folder `rieng-theo-nhom/`. Nothing else of the brain is walked.
 
     A listed path that leaves the brain (`..`, a symlink out) is dropped here; `_ung_vien` then applies the same rules
-    as for a whole-brain walk (text files only, no operating folder or file, `chat_scope` keeps a file private)."""
-    out, seen = [], set()
+    as for a whole-brain walk (text files only, no operating folder or file, `chat_scope` keeps a file private).
+
+    A listed FOLDER stands for the documents inside it (PR #2532): it used to be skipped as "not a text file", so the
+    bot said it had no price while the price list lay in that folder. Files whose name says they are internal are left
+    out of a folder (`_says_private`); one listed by its own name counts. The Agent's order is kept, so the cap drops
+    from the last folder, not from the alphabet."""
+    out, seen, taken = [], set(), set()
     try:
         base = root.resolve()
     except OSError:
@@ -212,10 +286,14 @@ def _bot_paths(root: Path, files: Iterable[str]) -> list:
         seen.add(rel)
         p = root / rel
         try:
-            p.resolve().relative_to(base)
+            real = p.resolve()
+            real.relative_to(base)
         except (OSError, ValueError):
             continue
-        out.append(p)
+        for f in _folder_docs(p) if real != base and p.is_dir() else (p,):
+            if f not in taken:
+                taken.add(f)
+                out.append(f)
     try:
         for e in os.scandir(root):
             if e.name.lower() == SCOPED_DIR and e.is_dir(follow_symlinks=False):
@@ -228,11 +306,45 @@ def _bot_paths(root: Path, files: Iterable[str]) -> list:
     return out
 
 
+class _Replay:
+    """An iterator read once and handed out as often as asked, no further than somebody needed."""
+
+    def __init__(self, it):
+        self._it, self._got = iter(it), []
+
+    def __iter__(self):
+        i = 0
+        while True:
+            if i == len(self._got):
+                try:
+                    self._got.append(next(self._it))
+                except StopIteration:
+                    return
+            yield self._got[i]
+            i += 1
+
+
+# While one question is being answered (`thu_thap`) the documents are listed once: its two searches each need the list,
+# the fingerprint and the chat's own files, which walked a catalog of 2,000 files six times (2.1 s per question).
+_ONE_LISTING: contextvars.ContextVar = contextvars.ContextVar("bot_doc_listing", default=None)
+
+
 def _ung_vien(root: Path, files: Optional[Iterable[str]] = None):
+    """Every file that may be a document of the bot (see `_list_candidates`), listed once per question."""
+    memo = _ONE_LISTING.get()
+    if memo is None:
+        return _list_candidates(root, files)
+    key = (str(root), None if files is None else tuple(files))
+    if key not in memo:
+        memo[key] = _Replay(_list_candidates(root, None if files is None else key[1]))
+    return memo[key]
+
+
+def _list_candidates(root: Path, files: Optional[Iterable[str]] = None):
     """Every file that may be a document of the bot, as (path, scope). `scope` is None for a document every chat
     may see, else the tuple of chat ids that may see it (empty: nobody). See `file_scope` and `SCOPED_DIR`."""
     try:
-        it = sorted(_walk(root) if files is None else _bot_paths(root, files))
+        it = sorted(_walk(root)) if files is None else _bot_paths(root, files)
     except OSError:
         return
     for p in it:
@@ -259,14 +371,14 @@ def _ung_vien(root: Path, files: Optional[Iterable[str]] = None):
 
 
 def _duyet(root: Path, files: Optional[Iterable[str]] = None):
-    """The documents every chat may see, capped at `MAX_FILE`. A file whose frontmatter carries `chat_scope` is
+    """The documents every chat may see, capped at `MAX_FILE` (`MAX_FILE_LISTED` for an Agent's own). A file whose frontmatter carries `chat_scope` is
     never one of them, wherever it lies: the owner marked it private, so it must not leak through the general
     index just because it sits outside `rieng-theo-nhom/`."""
     dem = 0
     for p, scope in _ung_vien(root, files):
         if scope is not None:
             continue
-        if dem >= MAX_FILE:
+        if dem >= (MAX_FILE if files is None else MAX_FILE_LISTED):
             return
         dem += 1
         yield p
@@ -388,7 +500,7 @@ def scoped_paths(root: Any, chat_id: Any, files: Optional[Iterable[str]] = None)
     out = []
     try:
         for n, (p, scope) in enumerate(_ung_vien(r, files)):
-            if n >= MAX_FILE + MAX_SCOPED_FILES:
+            if n >= MAX_FILE_LISTED + MAX_SCOPED_FILES:
                 break
             if scope and ids.intersection(scope):
                 out.append(p.relative_to(r).as_posix())
@@ -521,11 +633,12 @@ def chi_muc(root: Any, extra: Optional[List[dict]] = None, files: Optional[Itera
     ve = _van_extra(extra)
     if ve:
         key += "|extra:" + "|".join(sorted(p for p, _ in ve))
-    fs = None if files is None else tuple(sorted({str(f) for f in files}))
+    # In the Agent's order: past the cap, what the owner listed last is what is left out.
+    fs = None if files is None else tuple(dict.fromkeys(str(f) for f in files))
     if fs is not None:
         key += "|files:" + hashlib.sha1("\0".join(fs).encode("utf-8", "replace")).hexdigest()
     try:
-        van = (_dau_van(r, fs), ve)
+        van = (_dau_van(_duyet(r, fs)), ve)
     except Exception as e:
         print(f"[chatbot grounding] quét {r} lỗi: {e}", file=sys.stderr)
         return {"manh": [], "idf": {}}
@@ -664,8 +777,24 @@ def excerpt(text: str, question: str, limit: int) -> str:
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
+SHORT_QUESTION = 4      # fewer words with meaning than this: the question leans on what was said before
+TOPIC_WORDS = 6         # how many words of the last answer join the search
+
+
+def _with_topic(root: Any, cau_hoi: str, last_answer: Any, extra, chat_id: Any, files) -> str:
+    """A short question plus what the chat is about ("Nay giá sao ạ" names no product, the bot's last answer did): the
+    rarest words of that answer that the documents hold, so its polite filler never dilutes the search. "" when the
+    question stands on its own or the answer shares no word with the documents."""
+    if not last_answer or len(set(_tach_tu(cau_hoi))) >= SHORT_QUESTION:
+        return ""
+    idf = chi_muc(root, list(extra or []) + scoped_docs(root, chat_id, files) or None, files)["idf"]
+    words = {t: a for t, a in _tach_cap(str(last_answer)) if t in idf}
+    top = sorted(words, key=lambda t: -idf[t])[:TOPIC_WORDS]
+    return " ".join([cau_hoi] + [words[t] for t in words if t in top]) if top else ""
+
+
 def thu_thap(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = None,
-             chat_id: Any = None, files: Optional[Iterable[str]] = None) -> dict:
+             chat_id: Any = None, files: Optional[Iterable[str]] = None, last_answer: str = "") -> dict:
     """Khối tài liệu nhét vào prompt cho MỘT câu hỏi.
 
     Trả `{"co": bool, "khoi": str, "nguon": [path...]}`. `co=False` nghĩa là brain không có gì
@@ -673,14 +802,28 @@ def thu_thap(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = 
     lặng thì model tự lấp bằng trí nhớ chung của nó.
 
     Only the customer's words are searched: notes Javis added to the turn are dropped first (`customer_words`).
+    `last_answer` (PR #2532): what the bot said last in this private chat. A short question is then also searched
+    together with what that answer was about, and those documents take turns with the ones the words alone find.
     """
     cau_hoi = customer_words(cau_hoi)
+    files = None if files is None else tuple(dict.fromkeys(str(f) for f in files))
+    listing = _ONE_LISTING.set({})
     try:
-        hit = tim(root, cau_hoi, k, extra, chat_id, files)
+        hit = relevant_hits(tim(root, cau_hoi, k, extra, chat_id, files))
+        topic = _with_topic(root, cau_hoi, last_answer, extra, chat_id, files) if cau_hoi else ""
+        if topic:
+            both, seen = [], set()
+            for pair in zip_longest(relevant_hits(tim(root, topic, k, extra, chat_id, files)), hit):
+                for h in pair:
+                    if h and (h["path"], h["ten"], h["text"]) not in seen:
+                        seen.add((h["path"], h["ten"], h["text"]))
+                        both.append(h)
+            hit, cau_hoi = both[:k], topic
     except Exception as e:
         print(f"[chatbot grounding] tìm lỗi: {e}", file=sys.stderr)
         return {"co": False, "khoi": "", "nguon": []}
-    hit = relevant_hits(hit)
+    finally:
+        _ONE_LISTING.reset(listing)
     if not hit:
         return {"co": False, "khoi": "", "nguon": []}
     phan, nguon, con = [], [], NGAN_SACH

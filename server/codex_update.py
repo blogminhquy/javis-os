@@ -39,6 +39,7 @@ import winproc
 PACKAGE = "@openai/codex"
 PERIOD_S = 24 * 3600
 TIMEOUT_S = 300
+TIMED_OUT = -9   # the return code `_run` gives a command that did not finish in time
 SETTING_KEY = "codex_auto_update"   # under settings["model"]; the switch on the ChatGPT card of the Models page
 _ENV = "JAVIS_CODEX_AUTO_UPDATE"
 _OFF_VALUES = ("0", "false", "no", "off")
@@ -117,7 +118,9 @@ def _is_brew(cli: str) -> bool:
         real = os.path.realpath(cli).replace("\\", "/").lower()
     except Exception:  # noqa: BLE001
         real = str(cli).lower()
-    return "/cellar/" in real or "/homebrew/" in real or "/linuxbrew/" in real
+    if "/node_modules/" in real:
+        return False      # npm installed it: with Homebrew's Node the global npm folder is /opt/homebrew/lib (#2675)
+    return "/cellar/" in real or "/caskroom/" in real or "/homebrew/" in real or "/linuxbrew/" in real
 
 
 def manual_command(cli: str | None = None) -> str:
@@ -125,6 +128,8 @@ def manual_command(cli: str | None = None) -> str:
     cli = cli or claude_cli.find_codex_cli()
     if cli and _is_brew(cli):
         return "brew upgrade codex"
+    if deploy_info.deploy_mode() == "docker":
+        return f"npm install -g --prefix ~/.local {PACKAGE}@latest"   # the image's own npm folder belongs to root
     return f"npm install -g {PACKAGE}@latest"
 
 
@@ -150,7 +155,7 @@ def user_prefix() -> Path:
     return Path.home() / ".local"
 
 
-def _run(cmd: list) -> tuple:
+def _run(cmd: list, timeout: int = TIMEOUT_S) -> tuple:
     """(return code, output). Never raises."""
     env = dict(os.environ)
     env.setdefault("NPM_CONFIG_UPDATE_NOTIFIER", "false")
@@ -158,12 +163,31 @@ def _run(cmd: list) -> tuple:
     env.setdefault("NPM_CONFIG_AUDIT", "false")
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=TIMEOUT_S, env=env, stdin=subprocess.DEVNULL, **winproc.kwargs_no_window())
+                           timeout=timeout, env=env, stdin=subprocess.DEVNULL, **winproc.kwargs_no_window())
         return r.returncode, ((r.stdout or "") + "\n" + (r.stderr or "")).strip()
     except subprocess.TimeoutExpired:
-        return -1, localefmt.chu("quá 5 phút chưa xong", "not done after 5 minutes")
+        return TIMED_OUT, localefmt.chu("quá 5 phút chưa xong", "not done after 5 minutes")
     except Exception as e:  # noqa: BLE001
         return -1, f"{type(e).__name__}: {e}"
+
+
+def _new_copy(cmd: list, cli: str | None) -> str:
+    """The Codex this install command wrote, "" when it cannot be told."""
+    if "--prefix" in cmd:
+        folder = user_prefix()
+        for p in (folder / "bin" / "codex", folder / "codex.cmd"):
+            if p.exists():
+                return str(p)
+        return ""
+    return cli or claude_cli.find_codex_cli() or ""
+
+
+def _why_not_running(path: str) -> str:
+    """What the copy says when it cannot even print its version, "" when it runs (or there is nothing to ask)."""
+    if not path:
+        return ""
+    rc, out = _run([path, "--version"], 30)
+    return "" if rc == 0 or rc == TIMED_OUT else (out or f"exit {rc}")
 
 
 def _no_permission(out: str) -> bool:
@@ -221,6 +245,13 @@ def update(reason: str = "manual", target: str = "") -> dict:
             rc, out = _run(cmd)
             if rc == 0 or not (i == 0 and len(cmds) > 1 and _no_permission(out)):
                 break
+        broken = _why_not_running(_new_copy(cmds[i], cli)) if rc == 0 and cmds and cmds[i][1:2] != ["upgrade"] else ""
+        if broken:
+            # npm calls an install fine when it could not fetch the package that holds the real program (#2706).
+            rc, out = _run(cmds[i] + ["--force"])
+            broken = _why_not_running(_new_copy(cmds[i], cli)) if rc == 0 else ""
+            if broken:
+                rc, out = 1, broken
         npm_latest.forget(PACKAGE)
         cli_after = claude_cli.find_codex_cli()
         after = installed_version(cli_after) or before
@@ -228,6 +259,9 @@ def update(reason: str = "manual", target: str = "") -> dict:
            "ts": now, "reason": reason, "for_latest": target, "path": cli_after or ""}
     if rc != 0:
         res["error"] = why or _short_error(out)
+        if broken:
+            res["error"] = localefmt.chu(f"Đã cài Codex mới nhưng bản đó không chạy được: {res['error']}",
+                                         f"The new Codex was installed but does not run: {res['error']}")
         res["manual"] = manual_command(cli)
         if _busy(out):
             res["error"] = localefmt.chu(

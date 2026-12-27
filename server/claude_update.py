@@ -98,6 +98,8 @@ def _chay(cmd: list, timeout: int):
     env = dict(os.environ)
     # App Claude Desktop đặt biến này cho tiến trình con; để nguyên thì `claude update` từ chối.
     env.pop("DISABLE_AUTOUPDATER", None)
+    if cmd[-1:] == ["update"]:
+        env.pop("AGY_CLI_DISABLE_AUTO_UPDATE", None)   # quiet for every other `agy` call (antigravity_cli), not this one
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=timeout, env=env, stdin=subprocess.DEVNULL,
                           creationflags=claude_cli._no_window())

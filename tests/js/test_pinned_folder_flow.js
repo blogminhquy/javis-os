@@ -65,6 +65,7 @@ function makeEnv() {
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
+  env.window = win;
   env.api = win.JavisPinnedFolder;
   env.chip = () => elems.pinChip || null;
   env.host = host;
@@ -129,6 +130,20 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check("panel shows the current folder as its own row", /class="cp-mi cp-pin-current"[^>]*>[\s\S]*app/.test(box.innerHTML), box.innerHTML.slice(0, 300));
   check("panel keeps Unpin as a separate button", /<button type="button" class="cp-mi" data-unpin="1">/.test(box.innerHTML));
   check("folder search asks the server for folders only", SRC.indexOf("only_dirs=true") !== -1 && SRC.indexOf("include_dirs=true") === -1);
+
+  const existing = makeEnv();
+  existing.sid = "existing";
+  existing.window.matchMedia = () => ({ matches: true });
+  const search = { value: "", addEventListener() {}, focus() { throw Error("Unexpected mobile focus"); } };
+  const panel = { innerHTML: "", addEventListener() {}, querySelector: () => search };
+  existing.registered.panel(panel, { close() {} });
+  check("the plus menu can choose a folder in an existing chat", panel.innerHTML.includes("cp-search"));
+  existing.replies["/pin"] = { ok: true, folder: { name: "demo", path: "projects/demo" } };
+  await existing.api.pin("projects/demo");
+  check("the folder is attached to this session", existing.calls.some(c => c.url === "/coding/session/existing/pin") && existing.chip());
+  existing.window.JavisExecution = {guard: () => false, active: () => true};
+  existing.registered.panel(panel, { close() {} });
+  check("switching from a bound project requires explicit detachment", panel.innerHTML.includes("data-remove-project"));
 
   if (fails.length) { console.log("\nFAIL - test_pinned_folder_flow: " + fails.length); process.exit(1); }
   console.log("\nOK - test_pinned_folder_flow: all pass");

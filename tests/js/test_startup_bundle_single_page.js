@@ -42,7 +42,8 @@ const MOVED = {
   // 2026-12-14: a folder download's measuring and its "zipping" note, fetched when a folder is downloaded.
   folderdl: ["folder-download.js"],
   // 2026-12-14: the Models page and the Apps page, split out of console.js.
-  models: ["console-models.js"], apps: ["console-apps.js"],
+  // 2026-12-27: dragging the cards of the Models page.
+  models: ["models-order.js", "console-models.js"], apps: ["console-apps.js"],
 };
 Object.keys(MOVED).forEach(group => MOVED[group].forEach(f => {
   check(f + " loads with the group \"" + group + "\"", files(group).includes(f), files(group));
@@ -194,7 +195,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    inbox, and asks both and the plugin items again when the account comes back to the page, so a right given while it
 //    is signed in shows up. The menu is on every screen, so this is start-up code by nature; the page itself is the
 //    lazy group "account" (member-agents.js).
-const CEILING = 2892 * 1024;
+//    2888 (2026-12-27, -4 KB): models-order.js (dragging the cards of the Models page) joined the lazy group "models",
+//    and the colours of a Zalo reply (zalo-style.js) load with the two inbox pages.
+const CEILING = 2888 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

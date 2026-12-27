@@ -133,8 +133,8 @@ PINNED = ("faq/chinh-sach.md", "huong-dan/cai-vps.md", "memory/facts/bi-mat.md",
           "inbox/khach-gui.md", "agents/cskh.md", "workflows/quy-trinh.md", "CLAUDE.md", "faq/lien-ket.md",
           "../" + OUTSIDE.name + "/ngoai.md")
 dt.turn_files = lambda: PINNED
-NAMES = {"javis_docs_search", "javis_docs_list", "javis_docs_read"}
-check("exactly the three document tools", {t["fn"] for t in tools} == NAMES and set(route) == NAMES)
+NAMES = {"javis_docs_search", "javis_docs_list", "javis_docs_read", "javis_total"}
+check("exactly the three document tools and the calculator", {t["fn"] for t in tools} == NAMES and set(route) == NAMES)
 check("every tool is marked read-only", all(r["effect"] == "read" and r["required_mode"] == "readonly"
                                             for r in route.values()))
 check("no brain, no tools", dt.build(None) == ([], {}) and dt.build(OUTSIDE / "khong-co") == ([], {}))
@@ -142,6 +142,26 @@ check("no brain, no tools", dt.build(None) == ([], {}) and dt.build(OUTSIDE / "k
 
 def call(name, **args):
     return run(route[name]["call"](args))
+
+
+# Issue #2729: a quote is added by code, not by the model.
+quote = call("javis_total", items=[{"name": "A", "price": 100000}, {"name": "B", "price": 150000},
+                                   {"name": "C", "price": 100000, "quantity": 2}])
+check("total: the sum, the count and the words", "Total: 450000" in quote and "Items: 4" in quote and "Lines: 3" in quote
+      and "Bốn trăm năm mươi nghìn" in quote, quote)
+check("total: decimals add exactly, a discount subtracts", "Total: 0.3" in call("javis_total", items=[
+    {"name": "a", "price": 0.1}, {"name": "b", "price": 0.2}]) and "Total: 90" in call("javis_total", items=[
+        {"name": "a", "price": 100}, {"name": "discount", "price": -10}]))
+check("total: plain digits in quotes count", "Total: 200000" in call("javis_total", items=[
+    {"name": "a", "price": "100000", "quantity": "2"}]))
+for bad in (None, [], "x", [1], [{"name": "a"}], [{"price": 1}], [{"name": "a", "price": "100.000"}],
+            [{"name": "a", "price": True}], [{"name": "a", "price": float("nan")}], [{"name": "a", "price": 1e30}],
+            [{"name": "a", "price": 1, "quantity": -1}], [{"name": "a", "price": 1}] * 201):
+    check(f"total refuses {str(bad)[:40]}", call("javis_total", items=bad).startswith("ERROR"))
+for n, w in ((0, "không"), (15, "mười lăm"), (21, "hai mươi mốt"), (105, "một trăm lẻ năm"), (1005000, "một triệu không trăm lẻ năm nghìn"),
+             (1000500, "một triệu không nghìn năm trăm"), (1000000500, "một tỷ không nghìn năm trăm"),
+             (1500000000, "một tỷ năm trăm triệu"), (1001000000, "một tỷ không trăm lẻ một triệu")):
+    check(f"words {n}", dt.words_vi(n) == w, dt.words_vi(n))
 
 
 lst = call("javis_docs_list")
@@ -230,8 +250,15 @@ import chatbot_runtime  # noqa: E402
 
 base = {"name": "Bot", "agent": {"slug": "cskh", "brain": "shop"}, "nguon_tra_loi": "tai_lieu",
         "_tai_lieu": {"co": False, "khoi": "", "nguon": []}}
-p_suggest = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="suggest"))
-p_docs = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs"))
+
+
+def full_prompt(cfg):
+    """Everything the model reads about a turn: the fixed system prompt, then the turn's own block."""
+    return chatbot_runtime.build_bot_prompt(cfg) + chatbot_runtime.build_turn_block(cfg)
+
+
+p_suggest = full_prompt(dict(base, muc_quyen="suggest"))
+p_docs = full_prompt(dict(base, muc_quyen="read_docs"))
 check("suggest + docs-only + no match: still says 'no info'", "CHỈ TRẢ LỜI THEO" in p_suggest
       and "javis_docs_search" not in p_suggest)
 check("read_docs + no match: told to search with the tools first", "javis_docs_search" in p_docs
@@ -240,9 +267,9 @@ check("read_docs prioritises snippets over opening an entire file",
       "Ưu tiên javis_docs_search" in p_docs and "Chỉ dùng javis_docs_read" in p_docs)
 check("read_docs + no match: the 'say you have no info' rule waits until after searching",
       "CHỈ TRẢ LỜI THEO" not in p_docs and "Đã tìm kỹ mà vẫn không có" in p_docs)
-p_agent = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs", nguon_tra_loi="agent"))
+p_agent = full_prompt(dict(base, muc_quyen="read_docs", nguon_tra_loi="agent"))
 check("agent-mode read_docs bot is not forced into docs-only", "Đã tìm kỹ" not in p_agent and "javis_docs_read" in p_agent)
-p_auto = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs", _tu_dong=True))
+p_auto = full_prompt(dict(base, muc_quyen="read_docs", _tu_dong=True))
 check("group auto-reply counts documents the bot opens itself", "bạn tự mở" in p_auto)
 
 

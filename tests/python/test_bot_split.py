@@ -101,7 +101,7 @@ REPLY = {"v": f"Dạ mẫu 500ml giá 120k ạ.\n{M}\nChị lấy thêm chai 1 l
 
 
 async def _engine(text, meta, progress, *, channel="", bot=None, **kw):
-    CALLS.append({"prompt": chatbot_runtime.build_bot_prompt(bot or {}), "channel": channel})
+    CALLS.append({"prompt": chatbot_runtime.build_bot_prompt(bot or {}) + chatbot_runtime.build_turn_block(bot or {}), "channel": channel})
     return {"text": REPLY["v"], "files": []}
 
 

@@ -299,6 +299,11 @@ _POST_MIGRATION = "CREATE UNIQUE INDEX IF NOT EXISTS outbox_idem ON outbox(goal_
 
 # Who a host-policy write grant is recorded as (`auto_scope`), and the blocks that policy clears by itself.
 AUTO_SCOPE_BY = "host:auto_scope"
+# Notices that ask the owner to look, decide or fix something. They mean nothing once the goal is over: a close drops
+# the ones not sent yet, and none is sent for a goal already closed (issue #2676). Results and news (succeeded, failed,
+# maintained, expired, method_changed) are not in here.
+OWNER_ASK_KINDS = ("goal.blocked", "goal.guard", "goal.waiting_human", "goal.publish_conflict", "goal.stalled",
+                   "goal.deadline_passed", "goal.monitoring_lost", "goal.discovery_done", "goal.review_blocked")
 SCOPE_WAITS = ("scope_pending", "grant_missing", "path_rejected")
 # The wait for the owner to approve a product, which `auto_accept` no longer needs.
 APPROVAL_WAIT = "human_confirmation"
@@ -539,6 +544,7 @@ class GoalStore:
                 c.execute(stmt)
         self._remove_fixed_reviewers()
         self._a2_reconcile()
+        self._settle_closed_goals()
         # A3: đối soát lượt giữ khi mở kho, gồm lúc nâng lại sau khi bản 0.88 đã chạy (mục 6.8).
         self.reconcile_holds()
 
@@ -1988,6 +1994,24 @@ class GoalStore:
                 c.execute("UPDATE wake_reasons SET state='served', settled_at=?, settled_by=? WHERE id=? AND "
                           "state='pending'", (time.time(), f"reconciled:{r['aid']}", r["rid"]))
 
+    def _settle_closed_goals(self) -> None:
+        """Goals closed by an older version left requests and notices waiting for the owner for ever (issue #2676):
+        settle them when the store opens. Reads first, so an open with nothing left over takes no write lock."""
+        marks = ",".join("?" for _ in OWNER_ASK_KINDS)
+        with closing(self._conn()) as c:
+            left = [r["id"] for r in c.execute(
+                "SELECT id FROM goals WHERE status<>'active' AND (block_reason<>'' OR run_state IN ('blocked','waiting') "
+                "OR id IN (SELECT goal_id FROM scope_requests WHERE status='pending') OR id IN "
+                f"(SELECT goal_id FROM outbox WHERE delivered_at IS NULL AND kind IN ({marks})))",
+                OWNER_ASK_KINDS).fetchall()]
+        if not left:
+            return
+        now = time.time()
+        with self._Tx(self) as c:
+            for gid in left:
+                c.execute("UPDATE goals SET run_state='dormant', block_reason='' WHERE id=? AND status<>'active'", (gid,))
+                self._close_owner_asks(c, gid, now)
+
     # ───────────── trạng thái chạy và khoá lượt ─────────────
 
     def run_state(self, p: Principal, goal_id: str) -> dict:
@@ -2010,6 +2034,9 @@ class GoalStore:
                 raise ScopeError("mục tiêu không tồn tại trong brain này")
             if expect_revision is not None and (int(row["revision"]) != int(expect_revision)
                                                 or row["status"] != "active"):
+                return False
+            if row["status"] != "active":
+                # A turn that ends after the owner cancelled: the goal is over, it can neither wait nor ask again.
                 return False
             changed = (row["run_state"], row["block_reason"]) != (run_state, reason)
             c.execute("UPDATE goals SET run_state=?, block_reason=?, updated_at=? WHERE id=?",
@@ -2920,6 +2947,7 @@ class GoalStore:
                 return False
             closed = True
             self._close_goal_holds(c, goal_id, "goal_closed", now)
+            self._close_owner_asks(c, goal_id, now)
             c.execute("DELETE FROM wakeups WHERE goal_id=? AND kind!='settle'", (goal_id,))
             # Mục tiêu kết thúc không nhận sự kiện nữa: bỏ lý do thức (A2 mục 6). Sổ thức giữ để xem lại.
             c.execute("DELETE FROM wake_reasons WHERE goal_id=?", (goal_id,))
@@ -3041,6 +3069,7 @@ class GoalStore:
             c.execute("UPDATE goals SET status='cancelled', run_state='dormant', block_reason='', updated_at=? "
                       "WHERE id=?", (now, goal_id))
             self._close_goal_holds(c, goal_id, "goal_closed", now)
+            self._close_owner_asks(c, goal_id, now)
             c.execute("DELETE FROM wakeups WHERE goal_id=? AND kind!='settle'", (goal_id,))
             c.execute("DELETE FROM wake_reasons WHERE goal_id=?", (goal_id,))
             c.execute("INSERT INTO goal_events(goal_id,revision,kind,source,payload_json,by,created_at) "
@@ -3095,6 +3124,7 @@ class GoalStore:
                 c.execute("UPDATE goals SET status='cancelled', run_state='dormant', block_reason='', updated_at=? "
                           "WHERE id=? AND status='active'", (now, gid))
                 self._close_goal_holds(c, gid, "goal_closed", now)
+                self._close_owner_asks(c, gid, now)
                 c.execute("DELETE FROM wakeups WHERE goal_id=? AND kind!='settle'", (gid,))
                 c.execute("DELETE FROM wake_reasons WHERE goal_id=?", (gid,))
                 payload = {"reason": reason, "days": int(round(age / 86400))}
@@ -3308,6 +3338,22 @@ class GoalStore:
             self._lesson_move(c, h["lesson_id"], ("active",), "out_of_scope", "reframed", "host", now)
         elif why == "reverted_outside":
             self._lesson_move(c, h["lesson_id"], ("active",), "revoked", "reverted_outside", "host", now)
+
+    def _close_owner_asks(self, c, goal_id: str, now: float) -> None:
+        """The goal is over, so nothing of it waits for the owner any more: its open write-scope request is withdrawn
+        with the draft that hung on it, and the notices not sent yet that ask for a decision are dropped (marked in
+        their payload, so the record says they were never sent)."""
+        c.execute("UPDATE submissions SET status='stale', status_reason='goal_closed', hold_until=NULL, updated_at=? "
+                  "WHERE goal_id=? AND status='awaiting_scope'", (now, goal_id))
+        c.execute("UPDATE bindings SET status='closed', closed_at=? WHERE goal_id=? AND authority='draft' AND status IN "
+                  "('live','sealed')", (now, goal_id))
+        c.execute("UPDATE scope_requests SET status='withdrawn', decided_at=? WHERE goal_id=? AND status='pending'",
+                  (now, goal_id))
+        marks = ",".join("?" for _ in OWNER_ASK_KINDS)
+        for r in c.execute(f"SELECT id, payload_json FROM outbox WHERE goal_id=? AND delivered_at IS NULL AND kind IN "
+                           f"({marks})", (goal_id, *OWNER_ASK_KINDS)).fetchall():
+            c.execute("UPDATE outbox SET delivered_at=?, payload_json=? WHERE id=?",
+                      (now, _j({**json.loads(r["payload_json"] or "{}"), "skipped": "goal_closed"}), r["id"]))
 
     def _close_goal_holds(self, c, goal_id: str, why: str, now: float, revision: Optional[int] = None) -> None:
         """Mục tiêu kết thúc, bị huỷ, hay sang revision mới: trả mọi lượt giữ còn `held` (lượt đang gắn action thì để

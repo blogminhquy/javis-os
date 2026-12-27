@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -62,6 +64,47 @@ def den_han(now: float | None = None) -> bool:
     return (now - float(doc_trang_thai().get("ts") or 0)) >= CHU_KY
 
 
+def _broken(cli: str) -> bool:
+    """This binary cannot run at all (a cut file, a missing one). Slow is not broken."""
+    try:
+        return claude_update._chay([cli, "--version"], 60).returncode != 0
+    except subprocess.TimeoutExpired:
+        return False
+    except OSError:
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def restore_previous(cli: str) -> str:
+    """Put back the newest working copy agy left beside itself (`agy.<number>.old`) when the current one is broken.
+    Returns its version, "" when nothing was done (#2720)."""
+    if not _broken(cli):
+        return ""
+    real = Path(os.path.realpath(cli))
+    try:
+        copies = sorted((p for p in real.parent.glob(real.stem + ".*.old") if p.is_file()),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return ""
+    for old in copies:
+        # The name keeps the binary's ending, so Windows can run the copy to try it.
+        trial = real.with_name(f"{real.stem}.restore{real.suffix}")
+        try:
+            shutil.copy2(old, trial)
+            trial.chmod(trial.stat().st_mode | 0o700)
+            ver = claude_update.phien_ban(str(trial))
+            if ver:
+                os.replace(trial, real)
+                print(f"[antigravity] {real.name} could not run, version {ver} is back from {old.name}", file=sys.stderr)
+                return ver
+        except OSError as e:
+            print(f"[antigravity] could not bring back {old.name}: {e}", file=sys.stderr)
+        finally:
+            trial.unlink(missing_ok=True)
+    return ""
+
+
 def cap_nhat(ly_do: str = "tay") -> dict:
     """Chạy `agy update`. Không bao giờ ném lỗi: mọi hỏng hóc trả về trong `error`.
 
@@ -71,6 +114,7 @@ def cap_nhat(ly_do: str = "tay") -> dict:
     if not cli:
         return {"ok": False, "error": localefmt.chu("Chưa thấy Antigravity CLI trên máy.",
                                                     "Antigravity CLI was not found on this machine.")}
+    restore_previous(cli)      # the update runs with this very file: a broken one could never repair itself
     truoc = claude_update.phien_ban(cli)
     try:
         r = claude_update._chay([cli, "update"], 300)
@@ -79,6 +123,10 @@ def cap_nhat(ly_do: str = "tay") -> dict:
         rc, ra = -1, localefmt.chu("quá 5 phút chưa xong", "not done after 5 minutes")
     except Exception as e:
         rc, ra = -1, f"{type(e).__name__}: {e}"
+    back = restore_previous(cli)
+    if back:
+        rc, ra = 1, localefmt.chu(f"Bản mới không chạy được, đã đưa bản {back} về lại.",
+                                  f"The new version does not run, version {back} is back in place.")
     sau = claude_update.phien_ban(cli) or truoc
     kq = {"ok": rc == 0, "truoc": truoc, "sau": sau, "doi": bool(sau and sau != truoc),
           "ts": now, "ly_do": ly_do}

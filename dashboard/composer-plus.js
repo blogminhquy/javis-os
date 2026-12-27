@@ -235,7 +235,12 @@
   function init() {
     menu = $("plusMenu"); btn = $("plusBtn");
     if (!menu || !btn) return;
-    btn.addEventListener("click", function (e) { e.stopPropagation(); isOpen() ? close() : open(); });
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      // An account that is not the owner attaches files here and has no other row of the menu (issue #2763).
+      if (document.documentElement.classList.contains("is-member")) { if (window.JavisAttach) window.JavisAttach.pick(); return; }
+      isOpen() ? close() : open();
+    });
     menu.addEventListener("click", function (e) {
       e.stopPropagation();
       if (e.target.closest("[data-back]")) { render(topRows()); return; }

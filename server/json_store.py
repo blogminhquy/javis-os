@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 import localefmt
+import steady_file
 
 _last: Dict[str, str] = {}          # str(path) -> the last text read or written successfully
 _lock = threading.Lock()
@@ -129,13 +130,15 @@ def guard(data: Any, path: Any = "") -> None:
 
 
 def save(path: Path, data: Any, indent: Optional[int] = 2) -> str:
-    """Write the store atomically (temp file, then replace). Refuses an `Unreadable` store. Returns the text."""
+    """Write the store atomically (temp file, then replace; steady_file.py for a store that programs behind the wall between
+    brains read). Refuses an `Unreadable` store. Returns the text."""
     path = Path(path)
     guard(data, path)
     text = json.dumps(data, ensure_ascii=False, indent=indent) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    if not steady_file.publish(path, text.encode("utf-8")):
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
     remember(path, text)
     return text

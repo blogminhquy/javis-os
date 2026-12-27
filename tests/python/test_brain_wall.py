@@ -11,6 +11,7 @@ from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -342,6 +343,55 @@ else:
         check("another list of brains is another file, so a kept process is not reused", bw.program("/bin/cat", str(A)) != prog)
     bw.set_shared(C, False)
     check("a script cannot be changed from inside", run("sh", "-c", f"echo x >> '{prog}'")[0] != 0)
+
+    # What Javis saves while a turn runs stays readable for that turn (steady_file.py). Before, the first save of
+    # settings.json closed it until the turn ended.
+    import config  # noqa: E402
+    import json_store  # noqa: E402
+    import steady_file  # noqa: E402
+    shutil.rmtree(STATE / "plugin-data", ignore_errors=True)
+    config.update_settings({"workspace_name": "before"})
+    loop = ("import sys\nfor line in sys.stdin:\n    try: print(ascii(open(line[1:-1], line[0]).read() if line[0] == 'r' else "
+            "open(line[1:-1], 'r+').write('x')), flush=True)\n    except OSError as e: print(type(e).__name__, flush=True)")
+    with bound(turn(assistant="lan")):
+        line = bw.command([sys.executable, "-c", loop], str(A))
+    running = subprocess.Popen(line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=str(A))
+
+    def ask(path, how="r"):
+        running.stdin.write(f"{how}{path}\n")
+        running.stdin.flush()
+        return running.stdout.readline().strip()
+    SETTINGS = STATE / "settings.json"
+    check("a turn reads the settings", "'before'" in ask(SETTINGS).replace('"', "'"))
+    if not steady_file.prepare(SETTINGS) or not steady_file.publish(SETTINGS, SETTINGS.read_bytes()):
+        print("skip the files that stay readable: this disk has no hard links or no leases")
+    else:
+        seen = []
+        for i in range(2 * steady_file.COUNT):
+            config.update_settings({"workspace_name": f"after {i}"})
+            seen.append(f"after {i}" in ask(SETTINGS))
+        check("and each later version, while it runs", all(seen), seen)
+        for i in range(3 * steady_file.COUNT):
+            config.update_settings({"workspace_name": f"quick {i}"})
+        check("also after many saves at once", f"quick {i}" in ask(SETTINGS))
+        seen = []
+        for i in range(3):
+            json_store.save(STATE / "chatbots.json", {"version": i})
+            seen.append(f': {i}' in ask(STATE / "chatbots.json"))
+        check("also a file first saved after it started", all(seen), seen)
+    (STATE / "plugin-data" / "p").mkdir()
+    (STATE / "plugin-data" / "p" / "x").write_text("later", encoding="utf-8")
+    check("and what is made later in a folder engines read from", ask(STATE / "plugin-data/p/x") == "'later'")
+    (STATE / "later.sqlite3").write_text("every chat", encoding="utf-8")
+    (STATE / "else.json").write_text("{}", encoding="utf-8")
+    check("a store made later is closed, as is any other new file", ask(STATE / "later.sqlite3") == ask(STATE / "else.json") == "PermissionError")
+    check("the other stores and brains too", ask(STATE / "conversations.db") == ask(B / "notes/x.md") == "PermissionError")
+    was = SETTINGS.read_bytes()
+    check("it writes neither the settings nor their spares", ask(SETTINGS, "w") == "PermissionError" and SETTINGS.read_bytes() == was
+          and {ask(s, "w") for s in steady_file.spares(SETTINGS) if s.exists()} <= {"PermissionError"})
+    running.stdin.close()
+    running.wait(timeout=30)
+
     os.environ["JAVIS_BRAIN_WALL"] = "soft"
     with bound(turn(assistant="lan")):
         check("soft mode starts the program as it is", bw.command(["x"], str(A)) == ["x"] and bw.level(A) == "soft")
@@ -359,6 +409,34 @@ else:
     check("the first Landlock version closes too", first(f"cat '{B}/notes/x.md'").returncode == 1)
     p = first("echo 1 > f && mkdir -p d1 && mv f d1/ && cat d1/f && rm -r d1")
     check("and mv between folders falls back to a copy", p.returncode == 0 and p.stdout.strip() == "1", p.stderr)
+
+    # A scheduled script that opens the data of another brain: the error says what happened (issue #2743)
+    import asyncio  # noqa: E402
+    import reminders  # noqa: E402
+    scripts = A / "Javis" / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "other.py").write_text(f"import sqlite3; sqlite3.connect('{B}/shop.db').execute('select 1 from t')", encoding="utf-8")
+    (scripts / "typo.py").write_text("print('half'); raise ValueError('bad date')", encoding="utf-8")
+    jobs = reminders.RemindersFeature(reminders.RemindersDeps(
+        brain_root=lambda _b: str(A), atomic_write_text=lambda p, t: None, send_telegram=None, build_system_prompt=lambda _b: "",
+        aux_model=lambda: None, safe_tools=[], readonly_tools=[], scheduler_brains=lambda: [str(A)]))
+    out, err, code = asyncio.run(jobs._run_script(str(A), "other.py"))
+    check("a script kept out of another brain fails with the reason", code == 1 and "unable to open database file" in err
+          and "Brain Default" in err.splitlines()[0], err)
+    bell = reminders._bell_notice("failed", "Sales", err, {})["summary"]
+    (scripts / "deep.py").write_text(f"def f(n):\n    return open('{B}/notes/x.md') if not n else (f(n - 1) or {'0 + ' * 60}0)\nf(9)",
+                                     encoding="utf-8")
+    out, err, code = asyncio.run(jobs._run_script(str(A), "deep.py"))
+    check("a long traceback is cut, the reason never is", "Brain Default" in err.splitlines()[0] and len(err) < 2300
+          and "Permission denied" in err.splitlines()[-1], err)
+    check("the bell keeps the error itself", "unable to open database file" in bell, bell)
+    check("a refusal by a database or a git server is not about the brains", not any(bw.script_hint(e, str(A)) for e in (
+        "psycopg2.errors.InsufficientPrivilege: permission denied for table orders",
+        "git@github.com: Permission denied (publickey).", "ValueError: bad date", "")))
+    check("a refusal worded by a Rust program is", bool(bw.script_hint("rg: /b/data.db: Permission denied (os error 13)", str(A))))
+    out, err, code = asyncio.run(jobs._run_script(str(A), "typo.py"))
+    check("any other error is what the script printed, nothing added", code == 1 and out.strip() == "half"
+          and err.strip().endswith("ValueError: bad date"), err)
 
     # Javis's own terminal, the shell of the API engines
     import coding_terminal  # noqa: E402

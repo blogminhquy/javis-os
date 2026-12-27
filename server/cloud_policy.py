@@ -11,8 +11,9 @@ import plan_accounts
 from cloud_store import Conflict
 
 PROVIDERS = {"openai-oauth": "codex", "anthropic-cli": "claude"}
-# The environment of a chat the owner sends to Codex Cloud from the dashboard: Codex picks the project from the Git
-# origin (codex exec --cloud without --env), so nothing has to be verified or renewed before the first message.
+# The environment of a chat the owner sends to the cloud from the dashboard. Codex picks the project from the Git origin
+# (codex exec --cloud without --env), and Claude gets it with the message (cloud_tasks). So nothing has to be verified
+# or renewed before the first message.
 DIRECT = "direct"
 
 
@@ -38,34 +39,17 @@ def target(provider, preference):
 
 
 def mode(provider):
-    """What Cloud means for this connection when no administrator flag is set.
-
-    "chat": Javis sends the message and shows the answer here (Codex).
-    "handoff": the project has to be linked to a task on claude.ai first (cloud_link), because the Claude CLI starts a
-    hosted session from an interactive terminal only and refuses scripts. `capability` says "chat" for a project that is
-    linked. Until then Javis can open claude.ai/code with the project and the message filled in.
-    "": no Cloud, or an administrator turned it off."""
+    """"chat": Javis sends the message to the cloud and shows the answer here. "": no Cloud, or an administrator turned
+    it off."""
     if not enabled("picker") or not supports(provider):
         return ""
     flag = os.getenv("JAVIS_CLOUD_" + PROVIDERS[provider].upper())
-    if flag == "1":
-        return "chat"
-    if flag not in (None, ""):
-        return ""
-    return "chat" if provider == "openai-oauth" else "handoff"
+    return "chat" if flag in (None, "", "1") else ""
 
 
 def direct(provider):
-    """Codex without an administrator's list of verified environments."""
+    """The login of this machine is enough: no administrator's list of verified environments."""
     return mode(provider) == "chat" and not enabled(PROVIDERS[provider])
-
-
-def claude_link(provider, store, repo):
-    """Is this Claude Code on a project the owner linked to a task on claude.ai?"""
-    if provider != "anthropic-cli" or mode(provider) != "handoff":
-        return False
-    import cloud_link
-    return cloud_link.linked(store, repo)
 
 
 def native(env, account):
@@ -305,10 +289,9 @@ def verified(provider, account, model, repo, ref, sha="", *, store=None, bound="
     if bound and bound.startswith("ui:"):
         import cloud_setup
         return cloud_setup.resolve(store, bound, provider, account, model, repo, ref, sha, sid, repo_id)
-    claude = claude_link(provider, store, repo)
-    if bound == DIRECT or (not bound and (claude or direct(provider))):
-        if not claude and not direct(provider):
-            raise Conflict("unlinked" if mode(provider) == "handoff" else "disabled")
+    if bound == DIRECT or (not bound and direct(provider)):
+        if not direct(provider):
+            raise Conflict("disabled")
         binary, _, flag, identity = dashboard_check(provider, model or "", account)
         return binary, flag, DIRECT, identity
     name = PROVIDERS[provider]
@@ -370,8 +353,9 @@ def capability(provider, model, mcfg, repo, ref, *, store=None):
     account = account_ref(mcfg, provider)
     info = dict(cloud=cloud, mode=mode(provider), account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
-    if claude_link(provider, store, repo):
-        info["mode"] = "chat"
+    if provider == "anthropic-cli" and direct(provider):
+        import cloud_link
+        info["linked"] = bool(repo and store and cloud_link.linked(store, repo))
     if cloud and not info["mode"]:
         info["reason"] = "managed"
     elif cloud and repo and info["mode"] == "chat":

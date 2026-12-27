@@ -208,23 +208,23 @@ class PolicyTests(unittest.TestCase):
                 policy.verified("openai-oauth", "main", "m", "org/app", "main", bound=policy.DIRECT)
 
     def test_what_cloud_means_without_flags(self):
-        """Codex answers in this chat, Claude opens on claude.ai/code. Neither needs a flag or a check beforehand."""
+        """Codex and Claude answer in this chat. Neither needs a flag, and only the CLI and its login are looked at."""
         with patch.dict("os.environ"), patch("cloud_policy.supports", side_effect=lambda p: p in policy.PROVIDERS):
             for name in ("PICKER", "CODEX", "CLAUDE", "VERIFIED"):
                 os.environ.pop("JAVIS_CLOUD_" + name, None)
             self.assertEqual([policy.mode(p) for p in ("openai-oauth", "anthropic-cli", "gemini")],
-                             ["chat", "handoff", ""])
+                             ["chat", "chat", ""])
             with patch("cloud_policy.dashboard_check", return_value=("codex", "1", "--env", "me")) as check:
                 self.assertEqual(policy.verified("openai-oauth", "main", "", "org/app", "dev"),
                                  ("codex", "--env", policy.DIRECT, "me"))
                 self.assertEqual(policy.capability("openai-oauth", "m", {}, "org/app", "dev")["reason"], "")
                 check.side_effect = Conflict("login")
                 self.assertEqual(policy.capability("openai-oauth", "m", {}, "org/app", "dev")["reason"], "login")
-                check.reset_mock()
+                self.assertEqual(policy.capability("anthropic-cli", "opus", {}, "org/app", "dev")["reason"], "login")
+                check.side_effect, check.return_value = None, ("claude", "1", "--environment", "me")
                 self.assertEqual(policy.capability("anthropic-cli", "opus", {}, "org/app", "dev")["reason"], "")
-                check.assert_not_called()
-            with self.assertRaises(Conflict):
-                policy.verified("anthropic-cli", "main", "opus", "org/app", "dev")
+                self.assertEqual(policy.verified("anthropic-cli", "main", "opus", "org/app", "dev"),
+                                 ("claude", "--environment", policy.DIRECT, "me"))
 
     def test_cli_help_is_read_once_until_the_cli_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

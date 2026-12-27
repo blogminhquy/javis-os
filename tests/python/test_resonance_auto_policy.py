@@ -512,6 +512,74 @@ check("7f outside edit: a hand edit does not answer the owner's objection, the g
       (hand13, store.get(AGENT, g13.id).status, run_state(g13.id)))
 store.cancel(OWNER, g13.id, g13.revision)
 
+# 8. Issue #2676: a goal that is over asks the owner for nothing more. An old-flow goal waits for an Allow with a draft
+# kept, two notices are on their way, and then the owner cancels it.
+def rows(sql, *args):
+    with closing(store._conn()) as c:
+        return [dict(r) for r in c.execute(sql, args).fetchall()]
+
+
+def waiting_goal(session, path):
+    RS.GoalStore.auto_scope = False
+    m = mid()
+    with RA.turn(A, session, m, USER, BRAIN, slug="viet-bai", store=store):
+        o = asyncio.run(GOAL({"op": "create", **proposal(path)}))
+        asyncio.run(SUBMIT({"path": path, "content": GOOD, "handoff": handoff_of(o)}))
+    RS.GoalStore.auto_scope = True
+    g = store.find_by_key(OWNER, R.message_ref(session, m))
+    store.notice(AGENT, g.id, "goal.waiting_human", {"criteria": ["x"]}, idem="wait")
+    store.notice(AGENT, g.id, "goal.method_changed", {}, idem="news")
+    return g
+
+
+def left(goal):
+    return (rows("SELECT id FROM scope_requests WHERE goal_id=? AND status='pending'", goal.id)
+            + rows("SELECT id FROM submissions WHERE goal_id=? AND status='awaiting_scope'", goal.id)
+            + rows("SELECT id FROM bindings WHERE goal_id=? AND authority='draft' AND status IN ('live','sealed')", goal.id)
+            + rows("SELECT id FROM outbox WHERE goal_id=? AND kind='goal.waiting_human' AND delivered_at IS NULL", goal.id))
+
+
+g14 = waiting_goal("s14", "Docs/huy-khi-cho.md")
+before14 = left(g14)
+store.cancel(OWNER, g14.id, g14.revision)
+check("8 cancel: the pending scope request, its draft and the unsent waiting notice are all closed",
+      len(before14) == 4 and not left(g14), (before14, left(g14)))
+check("8 cancel: a notice that is only news still goes out",
+      len(rows("SELECT id FROM outbox WHERE goal_id=? AND kind='goal.method_changed' AND delivered_at IS NULL", g14.id)) == 1)
+check("8 cancel: the file was never written", not (Path(BRAIN) / "Docs/huy-khi-cho.md").exists())
+late14 = store.set_run_state(AGENT, g14.id, "blocked", "engine_blocked", notify="goal.blocked", idem="late")
+check("8 a turn that ends after the cancel cannot make the goal wait or ask again",
+      late14 is False and run_state(g14.id) == {"run_state": "dormant", "block_reason": ""}
+      and not rows("SELECT id FROM outbox WHERE goal_id=? AND idem='late'", g14.id), run_state(g14.id))
+store.notice(AGENT, g14.id, "goal.publish_conflict", {"path": "x.md", "had_baseline": True}, idem="late2")
+sent14 = []
+
+
+async def _take(goal, kind, text, card="", **kw):
+    sent14.append((goal.id, kind))
+    return True
+
+
+asyncio.run(R.drain_outbox(store, _take, limit=500))
+check("8 a late question about a closed goal is not sent, its news is",
+      (g14.id, "goal.publish_conflict") not in sent14 and (g14.id, "goal.method_changed") in sent14, sent14)
+
+g15 = waiting_goal("s15", "Docs/xong-khi-cho.md")
+check("8 finish: the same is closed when a goal finishes",
+      store.finish(AGENT, g15.id, g15.revision, "failed") and not left(g15)
+      and len(rows("SELECT id FROM outbox WHERE goal_id=? AND kind='goal.failed'", g15.id)) == 1, left(g15))
+
+# Rows an older version left behind on a goal it closed are settled when the store opens; open goals are not touched.
+g16, g17 = waiting_goal("s16", "Docs/cu.md"), waiting_goal("s17", "Docs/dang-cho.md")
+with closing(store._conn()) as c:
+    c.execute("UPDATE goals SET status='cancelled', run_state='blocked', block_reason='engine_blocked' WHERE id=?", (g16.id,))
+    c.commit()
+RS.GoalStore(store.path)
+check("8 upgrade: what an old version left on a closed goal is settled", not left(g16)
+      and run_state(g16.id) == {"run_state": "dormant", "block_reason": ""}, (left(g16), run_state(g16.id)))
+check("8 upgrade: a goal still open keeps its request and its notice", len(left(g17)) == 4, left(g17))
+store.cancel(OWNER, g17.id, g17.revision)
+
 # 7d. The short form of the done notice keeps the same promise as the long one.
 short4 = R.notice_text(done4, "goal.succeeded", {"deliverable": D4}, {"detail": "brief"})
 short4c = R.notice_text(done4, "goal.succeeded", {"deliverable": D4, "confirmed": True}, {"detail": "brief"})

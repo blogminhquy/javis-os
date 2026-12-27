@@ -27,7 +27,7 @@ def execution_row(store, sid, requested):
     return None
 
 
-def dispatch(db, pick, revision, request_id, prompt, publish):
+def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None):
     if pick["effective_target"] == "cloud" and not running(db.sid):
         last = db.recent()
         # Its end could not be written, and nothing works on it any more. The same request again is only a repeat.
@@ -44,6 +44,9 @@ def dispatch(db, pick, revision, request_id, prompt, publish):
         return True
     if pick["effective_target"] == "local":
         return False
+    # Only the typed message goes to history and notifications. The extra input lives for one run.
+    if uploads:
+        run["upload_text"], run["upload_images"] = uploads
     start_remote(db, pick, run, prompt, publish)
     return True
 
@@ -197,8 +200,11 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
         raise cs.Conflict("stale")
     if not pick["locked_at"] and coding_store.thu_muc_cua_phien(db.sid):
         raise cs.Conflict("folder")
-    if not pick["locked_at"] and set(inherited) - {pick["full_name"]}:
-        raise cs.Conflict("scope")
+    # Project repositories are defaults. For an override, require the exact selection
+    # saved for this owner and web session, never a repository supplied by the socket.
+    if not pick["locked_at"] and inherited and pick["full_name"].casefold() not in {n.casefold() for n in inherited}:
+        if not pick.get("binding_id") or db.get() != pick:
+            raise cs.Conflict("scope")
     if pick["effective_target"] == "cloud":
         if any(payload.get(k) for k in ("attachments", "files", "origin_chat", "wf_run")):
             raise cs.Conflict("context")
@@ -296,7 +302,13 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
             raise cs.Conflict("unavailable")
         await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload, codex_model)
         original = await asyncio.to_thread(store.get_session, sid)
-        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish):
+        uploads = None
+        if "execution_uploads" in payload:
+            if pick["effective_target"] != "cloud":
+                raise cs.Conflict("context")
+            from cloud_uploads import prepare
+            uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick["provider"], payload["message"])
+        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish, uploads):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)
             except Exception:  # noqa: BLE001 - Git and filesystem errors must not escape over the socket

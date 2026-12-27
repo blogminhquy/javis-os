@@ -154,9 +154,6 @@
     var k = ta && ta.getAttribute("data-box");
     if (k && ta.value) _boxText[k] = ta.value;
   }
-  // The mic of the reply box (owner, 2026-11-05: "thêm nút chép lời để nói bằng giọng nói rồi chép lại, khỏi phải gõ").
-  // dictate.js does the listening; the state lives here because the 5-second redraw rebuilds the box.
-  var _dict = null, _dictState = "idle", _dictBase = "", _dictHeard = "", _dictConv = 0, _dictSend = false;
   var _statusLoc = "", _typeLoc = "";   // bộ lọc (0.65.3), lưu ở trình duyệt qua JavisConvFilters
   // The quick row (owner, 2026-11-24): messages or comment threads ("" = both), chats with a phone number only, and the
   // server's numbers for them (quick_counts), null before the first answer.
@@ -186,6 +183,8 @@
   var _ctEdit = null;       // {id, f: "phone" | "email", text, busy}: the phone or email being edited in the Info panel
   var _toastT = null;
   var _tags = [];           // the owner's inbox tags [{id, name, color, count}], from the list endpoint
+  var _oneTag = [];         // channel accounts whose chats carry one tag: Zalo accounts whose labels follow the tags
+  function oneTagNote(c) { return c && _oneTag.indexOf(c.channel_account_id) >= 0 ? window.t("ht.tag_one_zalo") : ""; }
   var _tagPop = false, _tagEdit = 0, _tagNewColor = "green", _tagErr = "";   // thread tag picker: open, tag being edited, new tag colour, last error
   var _facets = null, _botList = [];    // số đếm cho dropdown và các bot có hội thoại (server cấp, toàn hòm thư)
   var _chon = null;         // id hội thoại đang mở
@@ -977,6 +976,7 @@
       if (d.who_counts) _whoCounts = d.who_counts;
       if (d.quick_counts) _quick = d.quick_counts;
       if (d.tags) _tags = d.tags;
+      if (d.one_tag_accounts) _oneTag = d.one_tag_accounts;
       if (d.channels) _kenhDS = d.channels;
       if (window.Icons && Icons.learnChannels) Icons.learnChannels(_kenhDS);
       var vet = JSON.stringify([_items, _stats, _facets, _botList, _conDS, _tags, _whoCounts, _quick]);
@@ -1110,7 +1110,7 @@
               ic("ellipsis") + '</span></span>' +
           '<span class="ht-item-sub">' +
             '<small>' + (pre ? '<span class="ib-pre">' + esc(pre) + ' </span>' : "") +
-              esc(window.JavisHtMedia ? window.JavisHtMedia.tomTat(c.last_message || "", window.t) : (c.last_message || "")) + '</small>' +
+              esc(window.JavisHtMedia ? window.JavisHtMedia.tomTat(lastWords(c), window.t) : lastWords(c)) + '</small>' +
             // Messages in the whole conversation (0.148.0), grey; the red number is only the UNREAD ones (owner, 2026-10-28:
             // v5 dropped it and he reads it to see how far a chat has gone).
             (c.message_count ? '<span class="ht-count" title="' + esc(window.t("ht.so_tin_title", { count: c.message_count })) + '">' +
@@ -1269,7 +1269,7 @@
     }
     var ten = c.title || c.customer_name || c.external_chat_id || "";
     var body;
-    if (_rm.view === "tags") body = F.tagMenuHtml(_tags, c.tags || [], ic);
+    if (_rm.view === "tags") body = F.tagMenuHtml(_tags, c.tags || [], ic, oneTagNote(c));
     else if (_rm.view === "copy") {
       // No clipboard access (plain http on a VPS address): show the value selected, ready to copy by hand.
       body = '<div class="ht-rm-copy"><div>' + esc(window.t("ht.rm_copy_manual")) + '</div>' +
@@ -1726,6 +1726,16 @@
         var cuoi = _msgs.length ? _msgs[_msgs.length - 1].id : 0;
         moi = (d.messages || []).filter(function (m) { return m.id > cuoi; });
         _msgs = _msgs.concat(moi);
+        // A message recalled on Zalo after it was drawn: an "after=id" poll brings no edits, so the answer names them.
+        var gone = {}, taken = {};
+        (d.recalled || []).forEach(function (r) { gone[r] = true; });
+        _msgs = _msgs.map(function (m) {
+          if (!gone[m.id] || (m.metadata && m.metadata.recalled)) return m;
+          _dauVetTin = "";
+          if (m.external_message_id) taken[m.external_message_id] = true;
+          return Object.assign({}, m, { text: window.t("ht.zalo_recall"), message_type: "text", metadata: { recalled: true } });
+        });
+        if (Object.keys(taken).length) _msgs = _msgs.map(function (m) { return withoutQuote(m, taken); });
         // Metadata on an existing AI message changes after the Zalo send.
         // An "after=id" poll returns no such edits; refresh only while pending,
         // and repaint once the transport has reported an outcome. Only the last 30 are asked for, so an older one
@@ -2060,9 +2070,8 @@
       var ask = box.querySelector(".ib-ask");
       if (ask) ask.onclick = function () { aiReply(c, ta.value.trim(), "ask"); };
       var mic = box.querySelector(".ib-mic");
-      if (mic) mic.onclick = function () { toggleMic(c); };
-      // While the words arrive by themselves the box is read only: typing would be overwritten by the next result.
-      ta.readOnly = dictOn(c);
+      if (mic) mic.onclick = toggleMic;
+      if (_dict) _dict.redraw();
     }
     bindPins(box);
     paintInfo();
@@ -2667,6 +2676,7 @@
       '<div class="ht-tagpop-h"><b>' + esc(window.t("ht.tag_title")) + '</b>' + infoBtn() +
         '<button type="button" class="ht-tag-close" aria-label="' + esc(window.t("common.close")) + '">' + ic("x") + '</button></div>' +
       infoBody(esc(window.t("ht.tag_info"))) +
+      (oneTagNote(_conv) ? '<div class="ht-tagpop-none">' + esc(oneTagNote(_conv)) + '</div>' : "") +
       (rows ? '<div class="ht-tagpop-list">' + rows + '</div>' : '<div class="ht-tagpop-none">' + esc(window.t("ht.tag_none")) + '</div>') +
       '<div class="ht-tagpop-new">' +
         '<input class="ht-tagpop-nname" maxlength="40" placeholder="' + esc(window.t("ht.tag_new_ph")) + '" aria-label="' + esc(window.t("ht.tag_new_ph")) + '">' +
@@ -2825,7 +2835,7 @@
 
   async function deleteTag(id) {
     var g = _tags.filter(function (x) { return x.id === id; })[0];
-    if (!g || !confirm(window.t("ht.tag_del_confirm", { name: g.name, n: g.count }))) return;
+    if (!g || !confirm(window.t("ht.tag_del_confirm", { name: g.name, n: g.count }) + (g.zalo ? " " + window.t("ht.tag_del_zalo") : ""))) return;
     _tagErr = "";
     try {
       var d = await api("/conversations/tags/" + id, { method: "DELETE" });
@@ -3054,132 +3064,37 @@
   }
 
   // ---------------------------------------------------------------- Mic: speak, the words land in the reply box
-  // Same engine as the team chat (dictate.js): live text while speaking, nothing is sent by itself. The owner reads
-  // the words, fixes them, then presses Send (or A.I. draft, where the words are the instruction).
-  function dictOn(c) { return !!(_dict && _dictState !== "idle" && c && c.id === _dictConv); }
-
-  // Enter while recording stops and sends in one press, like the main chat (owner 2026-11-05). Pressing the mic redraws
-  // it, so the focus falls back to the page and the reply box's own Enter never runs: listen on the document instead.
-  var _dictKeys = false;
-  function watchDictEnter() {
-    if (_dictKeys) return;
-    _dictKeys = true;
-    document.addEventListener("keydown", function (e) {
-      if (!_conv || !dictOn(_conv) || _chon !== _dictConv) return;
-      var A = window.JavisActs;
-      var send = A ? A.enterSends(e, false) : e.key === "Enter" && !e.shiftKey && !e.isComposing;
-      if (!send) return;
-      var tg = e.target, tag = String((tg && tg.tagName) || "").toUpperCase();
-      var ok = !tg || tag === "BODY" || tag === "HTML" || tg === replyBox()
-        || !!(tg.classList && tg.classList.contains("ib-mic"));
-      if (!ok) return;
-      e.preventDefault(); e.stopPropagation();
-      gui(_conv);
-    }, true);
-  }
-
-  function micHtml(c) {
-    var st = dictOn(c) ? _dictState : "idle";
-    var lab = window.t(st === "idle" ? "ib.mic" : st === "transcribing" ? "ib.mic_busy" : "ib.mic_stop");
-    return '<button type="button" class="s-btn-ghost ib-mic' + (st !== "idle" ? " is-rec" : "") + '" aria-pressed="' +
-      (st === "listening" ? "true" : "false") + '" title="' + esc(lab) + '" aria-label="' + esc(lab) + '"' +
-      (st === "transcribing" ? " disabled" : "") + '>' +
-      (st === "idle" ? ic("mic") : st === "transcribing" ? spin() : ic("square")) + '</button>';
-  }
-
+  // The same bar as the main chat (composer-dictate.js). Nothing is sent by itself: the owner reads the words, fixes
+  // them, then presses Send (or A.I. draft, where the words are the instruction). The words belong to the chat they
+  // were said in: `key` is that chat's id.
+  var _dict = null;
+  function dictOn(c) { return !!(_dict && c && _dict.on(c.id)); }
   function replyBox() { return _host && _host.querySelector(".ht-thread .ib-cin textarea"); }
-
-  function paintMic() {
-    var b = _host && _host.querySelector(".ht-thread .ib-mic");
-    if (b && _conv) b.outerHTML = micHtml(_conv);
-    var nb = _host && _host.querySelector(".ht-thread .ib-mic");
-    if (nb && _conv) { var c = _conv; nb.onclick = function () { toggleMic(c); }; }
-    var ta = replyBox();
-    if (ta) ta.readOnly = dictOn(_conv);
-  }
-
-  function touchOnly() {
-    try { return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches); } catch (e) { return false; }
-  }
-
-  // The last messages of the open chat, for the rewrite at the end of a dictation (dictate.js polish).
-  function dictContext() {
-    var D = window.JavisDictate;
-    var m = _host && _host.querySelector(".ht-thread .ht-msgs");
-    return D && D.recentMessages ? D.recentMessages(m, ".ht-msg:not(.ht-react) .ht-bubble", 4) : [];
-  }
-
-  function toggleMic(c) {
-    var D = window.JavisDictate;
-    if (!D) { setNote(window.t("dict.unsupported"), true); return; }
-    if (_dict && _dictState === "listening") { _dict.stop(); return; }
-    if (_dict && _dictState !== "idle") return;
-    var ta = replyBox();
-    // A phone would keep the keyboard up over the words; put it away while listening (see composer-dictate.js, 0.409.0).
-    if (ta && touchOnly() && document.activeElement === ta) { try { ta.blur(); } catch (e) { /* ignore */ } }
-    _dictBase = ta ? ta.value : "";
-    _dictHeard = "";
-    _dictConv = c.id;
-    _dictSend = false;
+  function toggleMic() {
+    var C = window.JavisComposerDictate;
+    if (!C) { setNote(window.t("dict.unsupported"), true); return; }
     if (_actNote) setNote("");
-    // A computer shows the words in the box while speaking (owner, 2026-11-06: in the chat box, not a bubble above); a
-    // phone keeps them for the end. When the recording ends the main brain rewrites the sentence in context and that is
-    // what lands, or is sent (see composer-dictate.js).
-    var forConv = c.id;
-    var live = !(D.isPhoneUA && D.isPhoneUA());
-    var dict = D.create({
-      context: dictContext,
-      onText: function (text, final) {
-        if (_dict !== dict) return;
-        _dictHeard = String(text || "");
-        if (final || !live || _dictState !== "listening" || _chon !== forConv) return;
-        var box = replyBox();
-        if (box) {
-          box.value = D.joinText(_dictBase, _dictHeard);
-          box.style.height = "auto"; box.style.height = box.scrollHeight + "px";
-          box.scrollTop = box.scrollHeight;
-        }
-      },
-      onState: function (st) {
-        if (_dict !== dict) return;
-        var was = _dictState;
-        _dictState = st;
-        if (st === "idle") _dict = null;
-        paintMic();
-        if (st !== "idle" || was === "idle") return;
-        var send = _dictSend, heard = _dictHeard;
-        _dictSend = false; _dictHeard = "";
-        if (_chon !== _dictConv || !_conv) return;
-        var box = replyBox();
-        if (box && heard) {
-          box.value = D.joinText(_dictBase, heard);
-          box.style.height = "auto"; box.style.height = box.scrollHeight + "px";
-          box.scrollTop = box.scrollHeight;
-        }
-        if (send) { gui(_conv); return; }
-        if (box && !touchOnly()) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) { /* ignore */ } }
-      },
-      onError: function (code) {
-        var ios = D.isIOS && D.isIOS();
-        setNote(window.t(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
-          : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "dict.unsupported"
-          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed"), true);
+    var box = function (key) { return _chon === key ? replyBox() : null; };
+    _dict = _dict || C.attach({
+      key: function () { return _chon; },
+      host: function (key) { var b = box(key); return b && b.parentNode; },
+      input: box,
+      sendBtn: ".ht-send", mic: ".ib-mic",
+      send: function () { gui(_conv); },
+      // The box still holds the message being sent: words added now would go out with it a second time.
+      busy: function () { return _dangGui ? "dict.sending" : ""; },
+      note: function (key) { setNote(window.t(key), true); },
+      // The last messages of the open chat, for the rewrite at the end of a dictation (dictate.js polish).
+      context: function () {
+        var D = window.JavisDictate, m = _host && _host.querySelector(".ht-thread .ht-msgs");
+        return D && D.recentMessages ? D.recentMessages(m, ".ht-msg:not(.ht-react) .ht-bubble", 4) : [];
       }
     });
-    _dict = dict;
-    _dictState = "listening";
-    watchDictEnter();
-    paintMic();
-    dict.start();
+    _dict.toggle();
   }
 
   // Another chat opened or the page closed: drop the recording, its words belong to the chat it started in.
-  function dropMic() {
-    if (!_dict) return;
-    var d = _dict;
-    _dict = null; _dictState = "idle"; _dictSend = false; _dictHeard = "";
-    try { d.cancel(); } catch (e) { /* ignore */ }
-  }
+  function dropMic() { if (_dict) _dict.drop(); }
 
   // Ô trả lời khách: Gửi (gửi nguyên văn) và A.I. trả lời (chữ trong ô là lệnh cho A.I.). Nói rõ trước khi bấm gửi: gửi từ đây
   // là TIẾP QUẢN (bot đang trực sẽ im ở cuộc này), và với kênh tài khoản cá nhân thì tin đi dưới tên chính bạn.
@@ -3299,7 +3214,7 @@
       filesHtml(c) +
       '<div class="ib-cin">' +
         '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '" data-box="' + esc(boxKeyOf(c)) + '"></textarea>' +
-        micHtml(c) +
+        '<button type="button" class="s-btn-ghost ib-mic" title="' + esc(t("dict.btn")) + '" aria-label="' + esc(t("dict.btn")) + '">' + ic("mic") + '</button>' +
         (fm ? '<button type="button" class="s-btn-ghost ib-plus" title="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) +
           '" aria-label="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) + '">' + ic("plus") + '</button>' +
           '<input type="file" class="ib-plus-in" hidden multiple' + (fm === "image" ? ' accept="image/*"' : "") + '>' : "") +
@@ -3417,7 +3332,7 @@
   }
 
   async function gui(c) {
-    if (dictOn(c)) { _dictSend = true; if (_dictState === "listening") _dict.stop(); return; }
+    if (dictOn(c)) { _dict.sendNow(); return; }
     var box = _host.querySelector(".ht-thread");
     var ta = box && box.querySelector(".ib-cin textarea");
     var nut = box && box.querySelector(".ht-send");
@@ -3532,6 +3447,12 @@
     return name ? esc(name) : "";
   }
 
+  // The last message as the list shows it: a bot's Zalo colour marks are not words.
+  function lastWords(c) {
+    var s = c.last_message || "";
+    return window.JavisZaloStyle ? window.JavisZaloStyle.plain(s) : s;
+  }
+
   // One message of the open chat. `side` is the CSS class of the row (khach = customer, bot = AI agent, nguoi = a person
   // of the business, hethong = system); those class names are a CSS contract shared with every inbox stylesheet.
   function renderMessage(t) {
@@ -3545,6 +3466,7 @@
         ' <span class="ht-notice-time">· ' + esc(gio(t.created_at)) + '</span></span></div>';
     }
     var who = senderName(t);
+    var recalled = !!(t.metadata && t.metadata.recalled);
     if (t.message_type === "reaction") return renderReaction(t, side, who);
     var body;
     // Photos and files (0.171.0, ht-media.js): a photo shows inside the bubble, a file becomes a card to download. Only
@@ -3552,12 +3474,17 @@
     // Owner, 2026-10-25: a photo the owner (or the bot) sends must show as a photo too, so they can check what went out;
     // it used to read "image https://...zdn.vn/....jpg". Any non-text message goes through the same parser.
     var wantMedia = t.sender_type === "customer" || (t.message_type && t.message_type !== "text");
-    var media = (wantMedia && window.JavisHtMedia) ? window.JavisHtMedia.phanTich(t, t.conversation_id) : null;
+    var media = (wantMedia && !recalled && window.JavisHtMedia) ? window.JavisHtMedia.phanTich(t, t.conversation_id) : null;
     var hasMedia = !!(media && (media.anh || media.file || media.label || media.items));
-    if (hasMedia) {
+    if (recalled) {
+      body = '<em class="ht-recalled">' + esc(window.t("ht.zalo_recall")) + "</em>";
+    } else if (hasMedia) {
       body = window.JavisHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
     } else if (t.sender_type === "ai" && window.mdToHtml) {
-      try { body = window.mdToHtml(t.text || "", "", { chat: true }); } catch (e) { body = esc(t.text || ""); }
+      try {
+        body = window.mdToHtml(t.text || "", "", { chat: true });
+        if (window.JavisZaloStyle) body = window.JavisZaloStyle.html(body);
+      } catch (e) { body = esc(t.text || ""); }
     } else {
       body = esc(t.text || "");
     }
@@ -3627,6 +3554,14 @@
         '<span>' + esc(tr(has ? "ht.cmt_priv_open" : "ht.priv_private")) + '</span></button>';
     }
     return html + '</div>';
+  }
+
+  // A drawn reaction or reply without the words of a message that was recalled (`taken`: its channel ids).
+  function withoutQuote(m, taken) {
+    var md = m.metadata || {}, r = md.reaction, q = md.replyTo;
+    if (r && taken[r.target_msg_id]) return Object.assign({}, m, { metadata: Object.assign({}, md, { reaction: Object.assign({}, r, { target_text: "" }) }) });
+    if (q && taken[q.msgId]) return Object.assign({}, m, { metadata: Object.assign({}, md, { replyTo: Object.assign({}, q, { text: window.t("ht.zalo_recall") }) }) });
+    return m;
   }
 
   // An emoji reaction (0.334.0): one small line beside the side that reacted, the emoji and what it was put on, instead
@@ -4046,25 +3981,23 @@
     opts = opts || {};
     // Gọi từ tab Chatbot thì sổ kênh có thể chưa nạp: không có nó thì modal hiện ra trống trơn.
     if (!_kenhDS.length) { try { await taiTK(); } catch (e) {} }
-    var kenhBot = _kenhDS.filter(function (k) { return k.kind === "bot"; });
-    var kenhKhac = _kenhDS.filter(function (k) { return k.kind !== "bot"; });
-    var chon = kenhBot.length ? kenhBot[0].id : "";
+    var chon = "";
     var uname = "", meta = {}, tokenForm = null, noteInfo = null;
+    // Two states (2026-12-27): the list of channels, then only the picked one with its form right under it. The form used
+    // to sit below the whole list, so with a dozen channels a pick near the top changed nothing on screen. A channel
+    // connected elsewhere (personal Zalo) is a card like the others; its way to the Apps page shows once picked.
     var box = el('<div class="ht-modal"><div class="ht-form">' +
       '<h3>' + esc(window.t("ht.them_tk")) + '</h3>' +
-      '<label>' + esc(window.t("ht.lb_loai_kenh")) + '</label>' +
-      '<div class="cb-kenh">' + kenhBot.map(function (k) {
-        return '<button class="cb-kenh-o' + (k.id === chon ? " on" : "") + '" data-k="' + esc(k.id) + '" type="button">' +
+      '<div class="ht-pick-h"><label>' + esc(window.t("ht.lb_loai_kenh")) + '</label>' +
+        '<button type="button" class="s-btn-ghost ht-pick-back" hidden>' + ic("arrow-left") + ' ' +
+        esc(window.t("ht.chon_kenh_khac")) + '</button></div>' +
+      '<div class="cb-kenh">' + _kenhDS.map(function (k) {
+        var soon = k.kind !== "bot" && k.kind !== "account";
+        return '<button class="cb-kenh-o" data-k="' + esc(k.id) + '" type="button"' + (soon ? " disabled" : "") + '>' +
           '<span class="cb-kenh-logo">' + (Icons.kenh ? Icons.kenh(k.logo, { size: "26px" }) : "") + '</span>' +
-          '<b>' + esc(k.nhan) + '</b><small>' + esc(k.tom_tat || "") + '</small></button>';
+          '<b>' + esc(k.nhan) + '</b><small>' + esc(k.tom_tat || "") +
+          (soon ? ' ' + esc(window.t("ht.kenh_sap_co")) : "") + '</small></button>';
       }).join("") + '</div>' +
-      (kenhKhac.length ? '<div class="ht-kenh-khac">' + kenhKhac.map(function (k) {
-        return '<div class="ht-src"><span class="ht-src-ic">' + (Icons.kenh ? Icons.kenh(k.logo, { size: "18px" }) : "") + '</span>' +
-          '<span class="ht-src-text"><strong>' + esc(k.nhan) + '</strong><small>' + esc(k.tom_tat || "") + ' ' +
-          esc(k.kind === "account" ? window.t("ht.kenh_noi_o_ket_noi") : window.t("ht.kenh_sap_co")) + '</small></span>' +
-          (k.kind === "account" ? '<button type="button" class="s-btn-ghost ht-di-ket-noi">' + esc(window.t("ht.mo_ket_noi")) + '</button>' : "") +
-          '</div>';
-      }).join("") + '</div>' : "") +
       '<div class="cb-hint ht-card-hint" id="htCardHint" hidden></div>' +
       '<div id="htTokenPart">' +
       '<label id="htTokenLabel"></label>' +
@@ -4084,9 +4017,34 @@
     var dong = function () { if (box.parentNode) box.parentNode.removeChild(box); };
     box.onmousedown = function (e) { if (e.target === box) dong(); };
     box.querySelector(".ht-close").onclick = dong;
-    box.querySelectorAll(".ht-di-ket-noi").forEach(function (n) {
-      n.onclick = function () { dong(); try { window.JavisNav.go("mcp"); } catch (e) {} };
-    });
+    // Back to the full list: nothing picked, so no form and no Save.
+    function showList() {
+      chon = "";
+      box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.hidden = false; n.classList.remove("on"); });
+      box.querySelector(".ht-pick-back").hidden = true;
+      box.querySelector("#htCardHint").hidden = true;
+      box.querySelector("#htTokenPart").hidden = true;
+      box.querySelector(".ht-save").hidden = true;
+      if (!_kenhDS.length) {
+        box.querySelector("#htCardHint").textContent = window.t("ht.khong_kenh_token");
+        box.querySelector("#htCardHint").hidden = false;
+      }
+    }
+    // Only the picked card stays, and the form starts at the top.
+    function showPicked(id) {
+      box.querySelectorAll(".cb-kenh-o").forEach(function (n) {
+        n.classList.toggle("on", n.dataset.k === id);
+        n.hidden = n.dataset.k !== id;
+      });
+      box.querySelector(".ht-pick-back").hidden = false;
+      box.querySelector(".ht-form").scrollTop = 0;
+    }
+    box.querySelector(".ht-pick-back").onclick = function () {
+      var last = chon;
+      showList();
+      var card = box.querySelector('.cb-kenh-o[data-k="' + last + '"]');
+      if (card) card.focus();
+    };
     // Vietnamese interface opens docs/, every other language docs/en/ (same rule as the owner channel guides).
     function guideUrl(k) {
       var h = (k && k.huong_dan) || {};
@@ -4098,6 +4056,17 @@
     function apKenh(id) {
       chon = id; uname = ""; meta = {};
       var k = kenhCua(id);
+      showPicked(id);
+      if (k.kind === "account") {
+        var way = box.querySelector("#htCardHint");
+        way.innerHTML = esc(window.t("ht.kenh_noi_o_ket_noi")) +
+          '<button type="button" class="s-btn ht-di-ket-noi">' + esc(window.t("ht.mo_ket_noi")) + '</button>';
+        way.querySelector(".ht-di-ket-noi").onclick = function () { dong(); try { window.JavisNav.go("mcp"); } catch (e) {} };
+        way.hidden = false;
+        box.querySelector("#htTokenPart").hidden = true;
+        box.querySelector(".ht-save").hidden = true;
+        return;
+      }
       var lab = box.querySelector("#htTokenLabel");
       lab.textContent = "Token " + k.nhan;
       // A step-by-step guide for channels whose setup takes many clicks (Messenger, 0.436.1). On the label, not in the
@@ -4134,7 +4103,7 @@
       var hint = box.querySelector("#htCardHint");
       hint.hidden = !k.the_ket_noi;
       hint.innerHTML = k.the_ket_noi ? esc(window.t("ht.the_ket_noi", { kenh: k.nhan })) +
-        ' <button type="button" class="s-btn ht-mo-the">' + esc(window.t("ht.mo_the", { kenh: k.nhan })) + '</button>' : "";
+        '<button type="button" class="s-btn ht-mo-the">' + esc(window.t("ht.mo_the", { kenh: k.nhan })) + '</button>' : "";
       box.querySelector("#htTokenPart").hidden = !!k.the_ket_noi;
       box.querySelector(".ht-save").hidden = !!k.the_ket_noi;
       var mo = hint.querySelector(".ht-mo-the");
@@ -4147,7 +4116,6 @@
           try { if (window.JavisNapCham) window.JavisNapCham.goi("packs", openForm); else openForm(); } catch (e) {}
         }, 400);
       };
-      box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.classList.toggle("on", n.dataset.k === id); });
       hienWebhook(k);
     }
     // Kênh nhận tin qua webhook (Messenger, 0.134.0): hiện địa chỉ và mã xác minh để dán sang Meta.
@@ -4229,8 +4197,7 @@
       };
     }
     box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.onclick = function () { apKenh(n.dataset.k); }; });
-    if (chon) apKenh(chon);
-    else box.querySelector("#htTokenLabel").textContent = window.t("ht.khong_kenh_token");
+    showList();
     box.querySelector("#htCheck").onclick = async function () {
       var t = box.querySelector("#htToken").value.trim();
       var note = box.querySelector("#htTokenNote");

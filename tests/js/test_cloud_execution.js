@@ -23,7 +23,7 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   const vm = require("node:vm");
   const fs = require("node:fs");
   const note = { replaceChildren(){}, append(...parts) { this.textContent += parts.map(p => p.textContent ?? p).join(""); } };
-  const elements = {executionNote: note, executionProject: {lastChild:{}}};
+  const elements = {executionNote: note};
   const page = {
     JavisSessions: {current: () => "s", brain: () => "brain"}, addEventListener() {}, t: key => key,
   };
@@ -258,7 +258,7 @@ async function places() {
       JavisActs: {copy: async text => { copied.push(text); return true; }},
       JavisModelBar: {selection: () => ({provider, model: "m"})} };
     const info = { ok: true, picker: true, account_ref: "main", providers: ["openai-oauth", "anthropic-cli"], local: true,
-      modes: {"openai-oauth": "chat", "anthropic-cli": "handoff"}, default_branch: "main", reason: "", ...cap };
+      modes: {"openai-oauth": "chat", "anthropic-cli": "chat"}, reason: "", ...cap };
     const sandbox = { window: page, URLSearchParams, JSON, Event: class {}, localStorage: local, sessionStorage: store({}),
       navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
       setTimeout: () => 0,
@@ -271,7 +271,11 @@ async function places() {
       },
       document: {readyState: "complete", addEventListener(){}, createElement: element, body: element("body"),
         getElementById: id => elements[id] ??= element(id)} };
+    const under = sandbox.document.getElementById("cpUnder");
+    under.prepend = child => under.children.unshift(child);
     vm.runInNewContext(source, sandbox);
+    assert.equal(under.children.some(child => child.id === "executionProject"), false,
+      "The plus menu is the only project picker before a repository is attached");
     await new Promise(resolve => setImmediate(resolve));
     const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
     const dialog = () => elements.executionDialog;
@@ -279,9 +283,8 @@ async function places() {
     const find = label => all(dialog()).find(n => n?.onclick && n.children.some(c => c.textContent === vi["execution." + label]));
     const press = async label => { await find(label).onclick(); await tick(); };
     const says = label => all(dialog()).some(n => n?.textContent === vi["execution." + label]);
-    const send = async message => { assert.equal(page.JavisExecution.beforeSend(false, false, message), false); await tick(); };
-    return {ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, send, info,
-      server, tick, link, sid: value => { id = value; }};
+    return {sandbox, tick, ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, info,
+      server, link, sid: value => { id = value; }};
   }
   const PLACES = "javis.execution.place";
   const text = key => vi["execution." + key];
@@ -292,6 +295,30 @@ async function places() {
   assert.equal(page.ui.remote(), false);
   assert.equal(page.note.textContent, "");
   assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "local");
+
+  // A Local tap while the Cloud PUT is still awaiting its response must win.
+  page = await open("openai-oauth", store({}));
+  const writes = [];
+  let releaseCloud;
+  page.sandbox.window.JavisSessions.current = () => "saved";
+  page.sandbox.fetch = async (url, opts) => {
+    if (opts.method !== "PUT") return {ok: true, json: async () => url.startsWith("/github/session/")
+      ? {binding: {...fresh, revision: 1}, run: {}} : page.info};
+    const data = JSON.parse(opts.body);
+    writes.push([data.effective_target, data.revision]);
+    if (writes.length === 1) await new Promise(resolve => { releaseCloud = resolve; });
+    return {ok: true, json: async () => ({binding: {...data, revision: data.revision + 1}})};
+  };
+  await page.ui.reconnect();
+  page.ui.dialog();
+  const places = () => page.all(page.dialog()).filter(n => n?.className === "ex-place");
+  places()[1].onclick();
+  await page.tick();
+  places()[0].onclick();
+  releaseCloud();
+  await page.tick();
+  assert.deepEqual(writes, [["cloud", 1], ["local", 2]]);
+  assert.equal(page.ui.beforeSend("", false, "hello").effective_target, "local");
 
   // Cloud picked once stays picked for that kind of model, and Codex sends at once.
   page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
@@ -311,60 +338,69 @@ async function places() {
   assert.ok(page.note.children.some(b => b.textContent === text("openModels")));
   assert.equal(page.ui.beforeSend(false, false, "hi"), false);
 
-  // Without a link the message can go to the page of Claude, with the project and the text filled in. The chat here
-  // never claims to be running it.
+  // Claude sends at once too, with nothing to set up for the project: any branch, any length, uploads included.
   const claude = {[PLACES]: '{"anthropic-cli":"cloud"}'};
   page = await open("anthropic-cli", store(claude));
-  await page.ui.choose("org/app", "main");
-  assert.ok(page.note.textContent.startsWith(text("handoff")));
-  await page.send("Fix a + b & c");
-  assert.equal(page.opened.length, 0);
-  await page.press("linkOnce");
-  let link = new URL(page.opened[0]);
-  assert.equal(link.origin + link.pathname, "https://claude.ai/code");
-  assert.equal(link.searchParams.get("repositories"), "org/app");
-  assert.equal(link.searchParams.get("prompt"), "Fix a + b & c");
-  assert.ok(!page.opened[0].includes("+"));  // The Claude app reads a plus sign as a plus sign.
-  assert.ok(page.note.textContent.startsWith(text("opened")));
-  assert.equal(page.ui.locked(), false);
-
-  // The link has no field for a branch, so another branch goes into the message.
-  page = await open("anthropic-cli", store(claude));
   await page.ui.choose("org/app", "dev");
-  await page.send("Fix it");
-  await page.press("linkOnce");
-  link = new URL(page.opened[0]);
-  assert.ok(link.searchParams.get("prompt").endsWith("\n\nFix it"));
+  assert.equal(page.note.textContent, "");
+  const sent = page.ui.beforeSend("", false, "x".repeat(9000));
+  assert.deepEqual([sent.effective_target, sent.base_ref], ["cloud", "dev"]);
+  assert.equal(page.opened.length + page.copied.length + page.asked.length, 0);
 
-  // A message too long for a link is copied instead of being cut.
-  page = await open("anthropic-cli", store(claude));
+  // A tap on Cloud is all it takes: the dialog closes by itself. Reopened, it offers the link as an extra.
+  page = await open("anthropic-cli", store({}));
   await page.ui.choose("org/app", "main");
-  const long = "x".repeat(9000);
-  await page.send(long);
-  await page.press("linkOnce");
-  assert.ok(page.opened[0].length < 200);
-  assert.deepEqual(page.copied, [long]);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.ok(page.note.textContent.startsWith(text("opened_copied")));
+  assert.equal(page.ui.remote(), false);
+  page.ui.dialog();
+  page.all(page.dialog()).filter(n => n?.className === "ex-place")[1].onclick();
+  await page.tick();
+  assert.ok(page.ui.remote());
+  assert.equal(page.dialog().open, false);
+  page.ui.dialog();
+  assert.equal(page.find("linkStart").className, "ex-row");
+  assert.equal(page.find("linkDone"), undefined);
+  page.info.linked = true;
+  await page.ui.check();
+  page.ui.dialog();
+  assert.ok(page.find("linkDone") && !page.find("linkStart"));
 
-  // The way to the page of Claude stays open when linking is not possible at all.
-  page = await open("anthropic-cli", store(claude), {}, {answer: () => ({ok: false, code: "linkDomain"})});
-  await page.ui.choose("org/app", "main");
-  await page.send("hi");
-  assert.ok(page.says("linkDomain"));
-  await page.press("linkOnce");
-  assert.equal(page.opened.length, 1);
+  // What stops Claude has words of its own and the button that fixes it, on the chat that is free again.
+  const grant = "https://claude.ai/customize/connectors/integration-github?check_repo=org%2Fapp";
+  for (const [error, detail, label, target] of [
+    ["claudeRepo", grant, "claudeRepoOpen", grant],
+    ["claudeRepo", "javascript:alert(1)", "claudeRepoOpen", "https://claude.ai/customize/connectors"],
+    ["claudeRepo", "", "claudeRepoOpen", "https://claude.ai/customize/connectors"],
+    ["claudeSetup", "", "claudeSetupOpen", "https://claude.ai/code"],
+    ["claudeTool", "", "openModels", ""], ["claudeLimit", "", "", ""], ["noBranch", "", "branch", ""]]) {
+    page = await open("anthropic-cli", store(claude));
+    page.sandbox.window.JavisSessions.current = () => "saved";
+    const state = {binding: {...chosen, revision: 3}, run: {run_id: "R", status: "failed", error, last_seq: 1},
+      events: [{sid: "saved", run_id: "R", seq: 1, type: "status", payload: {status: "failed", error, detail}}]};
+    const plain = page.sandbox.fetch;
+    page.sandbox.fetch = async (url, opts) => url.startsWith("/github/session/")
+      ? {ok: true, json: async () => state} : plain(url, opts);
+    await page.ui.reconnect();
+    assert.ok(page.note.textContent.startsWith(text(error === "noBranch" ? "claude_noBranch" : error)), error);
+    assert.ok(!page.note.textContent.includes("javascript:") && !page.note.textContent.includes("http"));
+    const button = page.note.children.find(b => b.onclick);
+    assert.equal(button?.textContent, label ? text(label) : undefined, error);
+    if (target) { button.onclick(); assert.deepEqual(page.opened, [target]); }
+  }
 
   // Linking: the four steps, the values to copy, and what the server says when a pasted value is wrong.
   const setup = {file: "missing", pull: "", linked: false, domain: "javis.example", variables: "JAVIS_CLOUD_URL=u\nJAVIS_CLOUD_KEY=k",
     prompt: "Carry it out"};
   page = await open("anthropic-cli", store(claude), {}, setup);
   await page.ui.choose("org/app", "main");
-  await page.send("hi");
+  page.ui.dialog();
+  await page.press("linkStart");
   for (const [label, value] of [["linkCopyDomain", setup.domain], ["linkCopyVars", setup.variables], ["linkCopyPrompt", setup.prompt]]) {
     await page.press(label);
     assert.equal(page.copied.pop(), value);
   }
+  const beforeRefresh = page.all(page.dialog()).filter(n => n?.tag === "input");
+  beforeRefresh[0].value = "address";
+  beforeRefresh[1].value = "test-key";
   setup.file = "pull"; setup.pull = "https://github.com/org/app/pull/1";
   await page.press("linkFileAdd");
   assert.deepEqual(page.asked.pop(), ["POST", "/github/claude-link/file", {full_name: "org/app"}]);
@@ -372,17 +408,17 @@ async function places() {
   setup.answer = (url, opts) => opts.method === "PUT" ? {ok: false, code: "linkKey"} : null;
   const fields = page.all(page.dialog()).filter(n => n?.tag === "input");
   assert.deepEqual(fields.map(f => f.type), ["url", "password"]);
+  assert.deepEqual(fields.map(f => f.value), ["address", "test-key"]);
   fields[0].value = "address"; fields[1].value = "wrong";
   await page.press("linkSave");
   assert.deepEqual(page.asked.pop(), ["PUT", "/github/claude-link", {full_name: "org/app", address: "address", token: "wrong"}]);
   assert.ok(page.says("linkKey") && page.dialog().open);
   setup.answer = null;
-  page.info.mode = "chat";
+  page.info.linked = true;
   await page.press("linkSave");
   assert.equal(page.dialog().open, false);
   assert.equal(fields[1].value, "");
   assert.equal(page.note.textContent, "");
-  // Linked: Send starts it from this chat, like Codex.
   assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "cloud");
   assert.equal(page.opened.length, 0);
 
@@ -424,7 +460,7 @@ async function places() {
   }
 
   // Why a model bar redraw does not hide the reason, and what linking again looks like after Claude refused the token.
-  page = await open("anthropic-cli", store(claude), {mode: "chat"}, {file: "ready", linked: true, domain: "d", variables: "v", prompt: "p"});
+  page = await open("anthropic-cli", store(claude), {mode: "chat", linked: true}, {file: "ready", linked: true, domain: "d", variables: "v", prompt: "p"});
   await page.ui.choose("org/app", "main");
   page.server.run = {run_id: "A", status: "failed", error: "linkToken", last_seq: 1};
   page.server.binding = {full_name: "org/app", base_ref: "main", revision: 3, target_preference: "cloud"};
@@ -461,7 +497,8 @@ async function places() {
     _slash: {type: "passthrough"}, ...state});
   assert.equal(refusal({}), "");
   assert.equal(refusal({atts: [{path: "a.txt"}]}), "context");
+  assert.equal(refusal({atts: [{name: "demo.py", path: "/stage/demo.py", url: "/upload/raw?name=demo.py"}]}), "");
   assert.equal(refusal({handsFree: true}), "voice");
   assert.equal(refusal({_slash: {type: "prefix"}}), "command");
-  console.log("remembered place, Codex send, missing login and Claude handoff OK");
+  console.log("remembered place, Codex send, missing login, Claude send and its fixes OK");
 }
