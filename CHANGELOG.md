@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.14] - 2026-12-27
+### Sửa lỗi
+- **Trợ lý trưởng giao nhiều phần trong một câu không còn bị rơi mất phần nào** khi viết thiếu dấu đóng ở giữa.
+- **Nhắn "làm tiếp" trong nhóm là trợ lý mở việc luôn**, thay vì lặp lại câu xin giao việc. Phần đã xong không bị làm lại.
+- **Thẻ xin duyệt ghi rõ từng lệnh là của trợ lý nào**, mỗi lệnh một dòng, và xem được trọn lệnh dài.
+- **Tài khoản được mời gửi được ảnh và file trong khung chat**, Javis nhìn được ảnh như khi chủ máy gửi. Danh sách thành viên nhóm hiện đúng ảnh đại diện của bạn.
+
 ## [0.795.13] - 2026-12-27
 ### Thêm mới
 - **Bot mức Đọc tài liệu cộng tiền chính xác.** Báo giá nhiều món do Javis cộng, kèm số tiền bằng chữ, bot không còn tự nhẩm.
