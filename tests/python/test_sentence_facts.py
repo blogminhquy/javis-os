@@ -4,7 +4,8 @@
 
 A rewrite model writes numbers its own way, so the check compares values, not characters. Pins:
   - the same number, amount, hour or phone number written another way is accepted;
-  - a changed, lost or swapped one is refused, and so is a "không" that came or went, also right next to a number;
+  - a changed or swapped one is refused, and so is a lost "không" or "tối", also with a second "không" in the sentence;
+  - a phone number keeps its leading zero;
   - a sentence always agrees with itself, and no input makes the check raise (it runs at the end of every dictation).
 """
 from _paths import ROOT  # noqa: E402,F401
@@ -105,6 +106,48 @@ SAME = (
     ("205 đơn", "hai trăm lẻ năm đơn"),
     ("2005", "hai nghìn không trăm lẻ năm"),
     ("12 giờ đêm", "00:00 đêm"),
+    ("claude 4 6", "Claude 4.6"),
+    ("claude bốn sáu", "Claude 4.6"),
+    ("python 3 12", "Python 3.12"),
+    ("hai mươi phẩy ba phần trăm", "20,3%"),
+    ("mười phẩy hai phần trăm", "10,2%"),
+    ("hai lăm phẩy năm phần trăm", "25,5%"),
+    ("7 rưỡi tối", "19:30"),
+    ("họp 7 rưỡi", "Họp 7:30."),
+    ("họp 7 rưỡi", "Họp 7 giờ 30."),
+    ("at 7 p.m.", "19:00"),
+    ("at 7 p.m. tomorrow", "At 7 PM tomorrow."),
+    ("i dont know", "I don't know"),
+    ("làm 2 tiếng rưỡi", "Làm 2,5 tiếng."),
+    ("làm hai tiếng rưỡi", "Làm 2 tiếng 30 phút."),
+    ("làm hai tiếng rưỡi", "Làm 2 tiếng rưỡi."),
+    ("hai ba ngày nữa", "2-3 ngày nữa"),
+    ("một hai hôm nữa", "1-2 hôm nữa"),
+    ("không không gửi", "Không gửi."),
+    ("mua một cái", "Mua cái."),
+    ("giao năm đơn", "Giao 5 đơn."),
+    ("chờ mười phút", "Chờ 10 phút."),
+    ("họp ngày ba tháng năm", "Họp ngày 3/5."),
+    ("gọi 0987 654 321", "Gọi 0987654321."),
+    ("gọi 0987654321", "Gọi 0987 654 321."),
+    ("số không chín tám bảy sáu năm bốn ba hai một", "Số 0987 654 321."),
+    ("7 giờ 05", "7:05"),
+    ("tăng 1,5 triệu", "Tăng một triệu rưỡi."),
+    ("một tháng rưỡi", "1,5 tháng"),
+    ("ngân sách hai triệu rưỡi", "2.500.000"),
+    ("mười giờ sáng", "10:00"),
+    ("3 giờ chiều mai họp với 5 người", "15:00 mai họp với 5 người."),
+    ("gpt bốn o", "GPT-4o"),
+    ("gpt năm chấm sáu", "GPT-5.6"),
+    ("đầu tư 2 triệu", "Đầu tư 2.000.000"),
+    ("chi hai lăm triệu", "Chi 25 triệu."),
+    ("chi hai tư triệu", "Chi 24 triệu."),
+    ("số không chín hai tư sáu bảy tám chín một hai", "Số 0924678912."),
+    ("hai lăm phần trăm", "25%"),
+    ("ngày hai lăm tháng mười hai", "Ngày 25/12."),
+    ("tỷ lệ 0,125", "tỷ lệ không phẩy một hai năm"),
+    ("không ai trả lời thì đừng gọi nữa", "Không ai trả lời thì đừng gọi nữa."),
+    ("lấy 5 đơn 3 cái lấy 5 đơn 3 cái nhé", "Lấy 5 đơn 3 cái nhé."),
 )
 CHANGED = (
     ("hai năm tăng giá", "Hai năm không tăng giá."),
@@ -150,6 +193,34 @@ CHANGED = (
     ("20 đơn", "hai đơn"),
     ("i don't know", 'I know.'),
     ("1 đơn hoàn và 1 đơn mới", "4 đơn hoàn và 1 đơn mới."),
+    ("đừng xoá đơn cũ và không gửi tin cho khách", "Đừng xoá đơn cũ và gửi tin cho khách."),
+    ("không gửi cho khách được không", "Gửi cho khách được không?"),
+    ("gửi cho khách được không", "Không gửi cho khách được không?"),
+    ("gọi số 0987654321", "Gọi số 987654321."),
+    ("gọi 0987 654 321", "Gọi 987654321."),
+    ("số không chín tám bảy sáu năm bốn ba hai một", "Số 987654321."),
+    ("otp 012345", "OTP 12345."),
+    ("giao năm đơn", "Giao 6 đơn."),
+    ("giao hai đơn", "Giao ba đơn."),
+    ("chờ mười phút", "Chờ 20 phút."),
+    ("họp ngày ba tháng năm", "Họp ngày 4/6."),
+    ("nhắc anh 7 giờ tối uống thuốc", "Nhắc anh 7 giờ uống thuốc."),
+    ("họp 7 rưỡi", "Họp 7 giờ."),
+    ("họp 7 rưỡi", "Họp 7:45."),
+    ("làm 2 tiếng rưỡi", "Làm 2 tiếng."),
+    ("làm 2 tiếng rưỡi", "Làm 3 tiếng rưỡi."),
+    ("ngày 5 tháng 3", "Ngày 3 tháng 5."),
+    ("chuyển 2 triệu cho Lan và 3 triệu cho Hoa", "Chuyển 3 triệu cho Lan và 2 triệu cho Hoa."),
+    ("ngày năm tháng ba", "Ngày 3 tháng 5."),
+    ("claude 4 6", "Claude 4.5"),
+    ("hai mươi phẩy ba phần trăm", "23%"),
+    ("chi hai lăm triệu", "Chi 5 triệu."),
+    ("7 rưỡi tối nhắc anh", "7 rưỡi sáng nhắc anh."),
+    ("at 9 pm call me", "At 9 call me."),
+    ("mã 4 4 5 6", "Mã 4 5 6."),
+    ("mã 4 5 6 7", "Mã 7 6 5 4."),
+    ("không đừng gửi", "Đừng gửi."),
+    ("làm một tiếng rưỡi", "Làm 1 tiếng."),
 )
 for said, written in SAME:
     check(f"the same facts: {said} / {written}", keeps_facts(said, written))
@@ -157,6 +228,8 @@ for said, written in CHANGED:
     check(f"other facts: {said} / {written}", not keeps_facts(said, written))
 check("a không the first hearing missed may come from the second",
       keeps_facts("gửi khách", "Không gửi khách.", "không gửi khách") and not keeps_facts("gửi khách", "Không gửi khách.", "gửi khách"))
+check("... but the second hearing never takes one away",
+      not keeps_facts("đừng gửi khách và không gọi", "Đừng gửi khách và gọi.", "đừng gửi khách và gọi"))
 check("a word said twice may be dropped", keeps_facts("lấy 5 đơn lấy 5 đơn nhé", "Lấy 5 đơn nhé."))
 
 # ---- Real sentences: each agrees with itself, also when it comes in without capitals and commas ----

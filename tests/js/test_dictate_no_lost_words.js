@@ -221,7 +221,11 @@ async function press(nav, more, keep) {
   globalThis.fetch = (...a) => slow.then(() => quick(...a));
   answers = [{ ok: true, text: "Xong." }];
   d = D.create({ box: () => box, onStream: () => {}, onState: () => {}, onText: () => {} });
-  d.start(); await settle(); d.stop(); await settle();
+  d.start(); await settle();
+  const first = last(runs);
+  d.stop(); first.say("muộn");
+  check("words that arrive after stop do not turn the line back to listening", said() === "dict.hint_transcribing", said());
+  await settle();
   const d2 = D.create({ box: () => box2, onStream: () => {}, onState: () => {}, onText: () => {} });
   d2.start(); await settle();
   const before = said2();

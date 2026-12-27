@@ -151,7 +151,10 @@ NGUONG_KHOP_TU = 0.4
 # made of do not count: "ừ được rồi" and "Được rồi, các bạn hãy nhớ like và share video này..." share two words too.
 SHARED_WORDS_MIN = 2
 OUTRO_WORDS = frozenset("cảm ơn các bạn được rồi hôm nay hẹn gặp lại xin chào mình chúng ta tôi và đã hãy nhớ like share video "
-                        "kênh này để ủng hộ đăng ký theo dõi lắng nghe tiếp theo nhé nha ạ".split())
+                        "kênh này để ủng hộ đăng ký theo dõi lắng nghe tiếp theo nhé nha ạ chúc lành".split())
+# Such a line speaks to an audience. "Cảm ơn em nhé" and "Đăng ký tên miền này" are made of the same words and do not.
+OUTRO_SIGNS = ({"các", "bạn"}, {"ủng", "hộ"}, {"đăng", "ký", "kênh"}, {"like", "share"}, {"video", "tiếp", "theo"},
+               {"cảm", "ơn", "dõi"})
 SHARED_DRAFT_PART = 0.4
 SHARED_SOUND = 0.5
 _NUMBER_WORDS = {"một": "1", "hai": "2", "ba": "3", "bốn": "4", "tư": "4", "năm": "5", "sáu": "6", "bảy": "7",
@@ -169,9 +172,9 @@ def telling_words(words) -> int:
 
 
 def like_an_outro(text) -> bool:
-    """Most of the words are the ones a made-up opening or closing line is made of."""
+    """It speaks to an audience, and most of its words are the ones a made-up opening or closing line is made of."""
     words = compare_words(text)
-    return telling_words(words) * 2 < len(words)
+    return telling_words(words) * 2 < len(words) and any(sign <= set(words) for sign in OUTRO_SIGNS)
 
 
 def khop_ban_nhap(nhap, nghe) -> tuple:

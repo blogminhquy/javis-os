@@ -14,13 +14,15 @@ import unicodedata
 from typing import NamedTuple
 
 _TOKEN = re.compile(r"(\d+(?:[.,]\d+)*)|[^\W\d_]+(?:['’][^\W\d_]+)?|:")
-_THOUSANDS = re.compile(r"\d{1,3}(?:[.,]\d{3})+")
+_THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:[.,]\d{3})+")
 _PHONE = re.compile(r"(?<![\d.,])0\d{1,3}(?:[-. ]\d{2,4}){2,4}(?![\d.,]*\d)")
+_HALF_DAY_DOTS = re.compile(r"\b([ap])\.\s?m\b\.?")      # "7 p.m."
 _POWERS = str.maketrans({"²": " 2", "³": " 3"})
 _DIGIT = {"không": 0, "một": 1, "mốt": 1, "hai": 2, "ba": 3, "bốn": 4, "tư": 4, "năm": 5, "lăm": 5, "sáu": 6, "bảy": 7,
           "bẩy": 7, "tám": 8, "chín": 9, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
           "eight": 8, "nine": 9}
 _TEN = {"mười": 10, "ten": 10, "eleven": 11, "twelve": 12}
+_AFTER_TENS = {"lăm", "mốt", "tư"}
 _TENS = {"mươi": 10, "chục": 10, "trăm": 100, "hundred": 100}
 _SCALE = {"nghìn": 1000, "ngàn": 1000, "k": 1000, "thousand": 1000, "triệu": 10 ** 6, "tr": 10 ** 6, "million": 10 ** 6,
           "tỷ": 10 ** 9, "tỉ": 10 ** 9, "billion": 10 ** 9}
@@ -30,8 +32,8 @@ _HALF_DAY = {"sáng", "am", "trưa", "chiều", "tối", "đêm", "pm"}
 _LONGEST = 30      # digits; anything longer is an id, compared as it is written
 _CODE_WORDS = 6    # this many digits read out in a row are a phone number or a code, also with a "không" at either end
 # "dừng", "đúng", "chừa" become one of these by losing or gaining a mark, so each is listed only as it is written.
-_NEGATIONS = {"không", "khong", "hông", "hong", "hổng", "khum", "đừng", "chưa", "chẳng", "chả", "chớ",
-              "not", "never", "cannot", "without"}
+_NEGATIONS = {"không", "khong", "ko", "hông", "hong", "hổng", "khum", "đừng", "chưa", "chẳng", "chả", "chớ",
+              "not", "never", "cannot", "dont", "without"}
 # "không đồng" is a price only when nothing makes it a longer word ("không đồng ý", "không đồng thuận").
 _AFTER_PRICE = {"cho", "một", "với", "và", "hay", "hoặc", "thôi", "nhé", "nha", "ạ", "rồi", "đến", "tới", "khi", "nếu"}
 _BEFORE_HOUR = {"lúc", "từ", "đến", "tới", "vào", "trước", "sau"}
@@ -49,11 +51,12 @@ class _Number(NamedTuple):
     values: frozenset  # what it is worth, one entry per way to read it
     parts: frozenset   # or: numbers that only stand next to each other
     sure: bool         # a number for certain, so a rewrite must keep it
-    kind: str = ""     # "digits": read out one after the other; "time": on the clock
+    kind: str = ""     # "digits": read out one after the other; "time": on the clock; "half": "2 tiếng rưỡi"
 
 
 def _words(text) -> list:
     text = unicodedata.normalize("NFC", str(text or "")).translate(_POWERS).lower()
+    text = _HALF_DAY_DOTS.sub(r"\1m", text)
     text = _PHONE.sub(lambda m: d if 9 <= len(d := re.sub(r"\D", "", m.group())) <= 11 else m.group(), text)
     out, last = [], 0
     for m in _TOKEN.finditer(text):
@@ -98,15 +101,19 @@ def _amount(words: list, i: int):
     while j < len(words) and (j == i or words[j].joined):
         word, one = words[j].text, _single(words[j])
         if one is not None:
+            # "hai lăm" is 25, unless more digits follow ("hai lăm sáu bảy...").
+            if unit and word in _AFTER_TENS and not group and not (j + 1 < len(words) and words[j + 1].text in _DIGIT):
+                group, ten, unit, sure = unit * 10, 1, None, True
             if unit is not None:
                 break
             unit, sure = one, sure or words[j].number
-            if isinstance(one, int) and j + 1 < len(words) and words[j + 1].joined and words[j + 1].text in _POINT:
-                tail, end = _decimals(words, j + 2)
-                if tail:
-                    unit, sure, j = float(f"{one}.{int(tail):0{len(tail)}d}"), True, end - 1
+        elif word in _POINT and isinstance(unit or group, int) and (unit is not None or group):     # "hai mươi phẩy ba"
+            tail, end = _decimals(words, j + 1)
+            if not tail:
+                break
+            group, unit, ten, sure, j = 0, float(f"{group + (unit or 0)}.{int(tail):0{len(tail)}d}"), 0, True, end - 1
         elif word in _TEN and unit is None:
-            group, ten, sure = group + _TEN[word], 1, sure or bool(group or total)
+            group, ten, sure = group + _TEN[word], 1, True
         elif word in _TENS and unit is not None:
             group, unit, ten, sure = group + unit * _TENS[word], None, _TENS[word] // 10, True
         elif word in _SCALE and (group or unit is not None) and not (scale and _SCALE[word] >= scale):
@@ -158,8 +165,10 @@ def _read_out(words: list, i: int):
     readings = {whole} | ({whole[1:]} if first == "năm" else set())      # "năm hai không hai sáu": the year
     if last in ("năm", "không"):                                          # "hai lăm năm", "... ba hai một không"
         readings.add(whole[:-1])
+    parts = frozenset(_plain(said)) if number and len(said) < 4 else frozenset()     # four and more are one code
+    dotted = {".".join(said)} if len(said) == 2 else set()                # "Claude 4 6" is Claude 4.6
     sure = number or len(said) >= _CODE_WORDS or any(_inner_zero(words, k, i, j) for k in range(i, j))
-    return _Number(i, j, frozenset(readings | _plain(readings)), frozenset(_plain(said)) if number else frozenset(), sure, "digits")
+    return _Number(i, j, frozenset(_plain(readings) | dotted), parts, sure, "digits")
 
 
 def _inner_zero(words: list, k: int, start: int, end: int) -> bool:
@@ -168,7 +177,8 @@ def _inner_zero(words: list, k: int, start: int, end: int) -> bool:
 
 
 def _plain(digits) -> set:
-    return {_key(int(d)) for d in digits if len(d) <= _LONGEST}
+    """Digits by what they are worth, but a code by how it is written: 0987 is not 987."""
+    return {d if len(d) > _LONGEST or (d[0] == "0" and len(d) > 2) else _key(int(d)) for d in digits}
 
 
 def _numbers(words: list) -> list:
@@ -179,8 +189,8 @@ def _numbers(words: list) -> list:
             n = _Number(i, i + 1, frozenset({text.replace(",", "."), re.sub(r"\D", "", text)}), frozenset(), True)
         elif n is not None and n.end == i + 1:
             n = _read_out(words, i) or n
-            if n.end == i + 1 and text[0] == "0":
-                n = n._replace(values=n.values | {re.sub(r"\D", "", text)})     # a code: 0123 is not 123
+            if n.end == i + 1 and text.isdecimal():
+                n = n._replace(values=frozenset(_plain({text})))
             elif text == "không" and _zero(words, i, []):
                 n = n._replace(sure=True)
         if n is not None:
@@ -211,6 +221,13 @@ def _clock(hour: int, minute: int, half: str) -> int:
     return (hour * 60 + minute) % 1440
 
 
+def _and_a_half(n, end: int):
+    """`n` of something and a half: "2 tiếng rưỡi", also written "2,5 tiếng" or "2 tiếng 30 phút"."""
+    worth = sorted(v for v in n.values if v.replace(".", "", 1).isdecimal() and len(v) <= _LONGEST)
+    return _Number(n.start, end, frozenset(_key(float(v) + 0.5) for v in worth), frozenset({*worth[:1], "half"}), True, "half") \
+        if worth else n
+
+
 def _facts(words: list, rewritten: bool) -> list:
     """The numbers of the sentence, with the clock times put together from theirs."""
     numbers, out, i = _numbers(words), [], 0
@@ -220,10 +237,11 @@ def _facts(words: list, rewritten: bool) -> list:
         i += 1
         hours = [int(v) for v in n.values if len(v) <= 2 and v.isdecimal() and int(v) <= 24]
         mark = words[at].text if at < len(words) and words[at].joined else ""
-        if n.kind or not hours or not (mark in _HOUR or mark in ("am", "pm")):
-            out.append(n)
+        if n.kind or not hours or not (mark in _HOUR or mark in ("am", "pm", "rưỡi")):
+            after = words[at + 1].text if mark and at + 1 < len(words) and words[at + 1].joined else ""
+            out.append(_and_a_half(n, at + 1 + (mark != "rưỡi")) if not n.kind and "rưỡi" in (mark, after) else n)
             continue
-        hour, minute, end = max(hours), 0, at + 1
+        hour, minute, end = max(hours), 30 if mark == "rưỡi" else 0, at + 1
         after = words[end].text if end < len(words) and words[end].joined and mark in _HOUR else ""
         follows = numbers[i] if i < len(numbers) and numbers[i].start == end + (after == "kém") and after else None
         if after == "rưỡi":
@@ -231,40 +249,48 @@ def _facts(words: list, rewritten: bool) -> list:
         elif follows and _minutes(words, follows) >= 0:
             minute, end, i = _minutes(words, follows) * (-1 if after == "kém" else 1), follows.end, i + 1
         half, said = _nearest(marks, n.start, end), hour * 60 + minute
-        # "7 giờ 30" and "7 giờ 30 tối" may be the same time, "7 giờ 30 sáng" and "7 giờ 30 tối" never are.
-        if half:
-            keys = {f"t{_clock(hour, minute, half)}", f"{'known' if rewritten else 'open'}{said}"}
-        else:
-            keys = {f"t{said}", f"open{said}"} | (set() if rewritten else {f"known{said}"})
-        out.append(_Number(n.start, end, frozenset(keys), frozenset({_key(hour)} | ({_key(abs(minute))} if minute else set())),
-                           True, "time"))
+        # "7 giờ 30" may come back as "7 giờ 30 tối", but a "tối" that was said is never lost or changed.
+        keys = {f"t{_clock(hour, minute, half) if half else said}"} | ({f"any{said}"} if bool(half) == rewritten else set())
+        if mark == "rưỡi" and not half:
+            keys.add(_key(hour + 0.5))       # "2 rưỡi" may be no hour at all
+        parts = {_key(hour)} | ({_key(abs(minute))} if minute else set()) if rewritten or not half else set()
+        out.append(_Number(n.start, end, frozenset(keys), frozenset(parts), True, "time"))
     return out
 
 
 def _keeps_numbers(a: list, b: list) -> bool:
     said, written = _facts(a, False), _facts(b, True)
-    plain, on_clock = set(), set()
-    for n in written:
-        if n.kind == "time":
-            on_clock |= n.values | n.parts
-        else:
-            plain |= n.values | (n.parts if n.kind == "digits" else frozenset())
-    everything = plain | on_clock
-    left, used_up = [n for n in written if n.sure], False
+    offered = [n.values | (n.parts if n.kind in ("digits", "half") else frozenset()) for n in written]
+    plain = set().union(*(o for o, n in zip(offered, written) if n.kind != "time"))
+    if "30" in plain:
+        plain.add("half")
+    everything = plain.union(*(n.values | n.parts for n in written if n.kind == "time"))
+    known = set().union(*(n.values | n.parts for n in said))
+    left, used_up, vanished, seen, place = list(written), False, set(), set(), 0
     for n in said:
         parts = n.parts and n.parts <= (plain if n.kind == "time" else everything)      # "5 giờ" may become "5 tiếng"
         if not n.values & everything and not parts:
             if n.sure:
                 return False
+            vanished |= {str(_DIGIT[w.text]) for w in a[n.start:n.end] if w.text in _DIGIT}
             continue
-        twin = next((w for w in left if n.values & w.values), None)
+        twin = next((w for w in left if w.sure == n.sure and n.values & w.values), None) or \
+            next((w for w in left if n.values & w.values), None)
         if twin:
             left.remove(twin)
-        elif not parts:
-            used_up = used_up or n.sure
-    # "1 đơn hoàn, 1 đơn mới" turned into "4 đơn hoàn, 1 đơn mới": one 1 is short, and a number nobody said is there.
-    known = set().union(*(n.values | n.parts for n in said)) if said else set()
-    return not (used_up and any(not (w.values | w.parts) & known for w in left))
+        used_up = used_up or (n.sure and not parts and not (twin and twin.sure))
+        # The first time each is said, in the order they were said: "ngày 5 tháng 3" is not "ngày 3 tháng 5".
+        if not n.values & seen and (n.sure or "1" not in n.values):
+            seen |= n.values
+            spots = [i for i, o in enumerate(offered) if o & n.values]
+            if spots and spots[-1] < place:
+                return False
+            place = next((i for i in spots if i >= place), place)
+    # A number is short ("1 đơn hoàn, 1 đơn mới" turned into "4 đơn hoàn, 1 đơn mới", "năm đơn" into "sáu đơn"), and one
+    # that nobody said is there. "hai ba trăm nghìn" written as 200-300 nghìn did say its 2.
+    strangers = [w for w in left if not (w.values | w.parts) & known]
+    return not (used_up and any(w.sure for w in strangers) or
+                vanished and any(not {v.rstrip("0") for v in w.values | w.parts} & vanished for w in strangers))
 
 
 def _zero(words: list, i: int, numbers: list) -> bool:
@@ -284,10 +310,11 @@ def _zero(words: list, i: int, numbers: list) -> bool:
     return run.end - run.start >= _CODE_WORDS or _inner_zero(words, i, run.start, run.end)
 
 
-def _negates(words: list) -> bool:
+def _negations(words: list) -> int:
+    """How many times the sentence says no. A stuttered "không không" is one."""
     numbers = _numbers(words)
-    return any(w.text.endswith(("n't", "n’t")) or (w.text in _NEGATIONS and not (w.text == "không" and _zero(words, i, numbers)))
-               for i, w in enumerate(words))
+    return sum(1 for i, w in enumerate(words) if not (i and words[i - 1].text == w.text) and
+               (w.text.endswith(("n't", "n’t")) or (w.text in _NEGATIONS and not (w.text == "không" and _zero(words, i, numbers)))))
 
 
 def words_without_spelling(text: str) -> int:
@@ -300,7 +327,7 @@ def keeps_facts(original: str, rewritten: str, other: str = "") -> bool:
     """False when a rewrite lost a number, or lost or made up a "không". `other`: a second hearing of the sentence,
     where a "không" the first one missed may come from."""
     a, b = _words(original), _words(rewritten)
-    said, has = _negates(a), _negates(b)
-    if said != has and not (has and _negates(_words(other))):
+    said, has = _negations(a), _negations(b)
+    if said != has and not (has > said and _negations(_words(other)) >= has):
         return False
     return _keeps_numbers(a, b)

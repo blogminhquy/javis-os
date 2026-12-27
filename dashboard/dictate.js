@@ -180,7 +180,7 @@
   // `who` is the recording it is about: only one that starts takes the line away from another box.
   var hintEl = null, hintBox = null, hintHost = null, hintWho = null;
   function hint(box, st, who) {
-    if (hintWho !== who && (hintWho ? st !== "opening" && st !== "listening" : st === "idle")) return;
+    if (hintWho !== who && (hintWho ? st !== "opening" : st === "idle")) return;
     if (hintEl) hintEl.remove();
     if (hintBox) hintBox.classList.remove("dict-blank");
     if (hintHost) hintHost.style.position = "";
@@ -432,7 +432,7 @@
         spoken = joinText(kept, buildRun(e.results, android));
         heard("result");
         if (opts.onText) opts.onText(spoken, false);
-        show("listening");
+        show(on ? "listening" : said);
       };
       // The recognizer's own sense of sound, for a wave on a phone that has no mic stream to measure (2026-11-22).
       r.onsoundstart = r.onspeechstart = function () { if (rec === r && !cancelled) heard("sound"); };
