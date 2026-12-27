@@ -357,6 +357,14 @@
     return '<span class="tm-ava tm-ava-img" aria-hidden="true"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
   }
 
+  // The signed-in person's own row (issue #2762): the photo of the Account page, or the first letter of "You".
+  function youFaceHtml() {
+    var A = typeof window !== "undefined" && window.JavisAccount;
+    var url = A && A.avatar && A.avatarUrl ? A.avatarUrl(A.avatar()) : "";
+    return '<span class="tmp-face tmp-initial tmp-you' + (url ? " tm-ava-img" : "") + '" aria-hidden="true">' +
+      (url ? '<img src="' + esc(url) + '" alt="">' : esc(tw("teams.pick.you").charAt(0))) + "</span>";
+  }
+
   // Ảnh trợ lý: ĐÚNG ảnh trợ lý đang dùng (bộ vẽ JavisAvatar của trang Cộng sự, theo slug và `avatar` trong file trợ
   // lý; trợ lý chưa chọn ảnh thì bộ vẽ tự suy từ slug, giống mọi trang khác). Chưa có bộ vẽ (test dưới node) thì về chữ
   // đầu trên nền màu.
@@ -1738,7 +1746,7 @@
     var cr = (team && team.creator) || {};
     var youName = tw("teams.pick.you") + (cr.name ? " (" + cr.name + ")" : "");
     var you = '<div class="tm-mrow tm-mrow-you"><div class="tm-mhead tm-mhead-static">' +
-      '<span class="tmp-face tmp-initial tmp-you" aria-hidden="true">' + esc(tw("teams.pick.you").charAt(0)) + "</span>" +
+      youFaceHtml() +
       '<span class="tm-mtext"><span class="tm-mname">' + esc(youName) + '</span><span class="tm-mrole">' +
       esc(tw("teams.pick.you_role")) + '</span></span><span class="tmp-badge">' + esc(tw("teams.pick.owner_badge")) +
       "</span></div></div>";
@@ -2254,7 +2262,8 @@
           esc(tw("teams.ap.quote_row")) + '" title="' + esc(tw("teams.ap.quote_row")) + '">' + ic("quote") + "</button>" : "") + "</div>";
     }).join("") + "</div>" : "";
     body += apFoldHtml("list-todo", "teams.ap.calls", (ap.actions || []).map(function (a) {
-      return "<li><code>" + esc(a.call || a.label) + "</code>" +
+      // #2764: one card can hold the calls of several coworkers, so each call says whose it is.
+      return "<li>" + (a.who ? '<b class="tm-ap-who">' + esc(a.who) + "</b> " : "") + "<code>" + esc(a.call || a.label) + "</code>" +
         (a.job_wide ? " · " + esc(tw("teams.ap.job_wide")) : "") +
         (a.used ? " · " + esc(tw("teams.ap.used")) : "") + "</li>";
     }));

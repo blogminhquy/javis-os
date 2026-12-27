@@ -37,6 +37,7 @@ STATUSES = ("pending", "approved", "consumed", "rejected", "changes_requested", 
             "cancelled", "revoked")
 DECISIONS = {"approve": "approved", "reject": "rejected", "changes": "changes_requested"}
 TEXT_MAX = 2000
+CALL_MAX = 6200        # one call as the card lists it; team_gate.shown cuts before this and says so
 EVIDENCE_MAX = 10
 JOIN_MAX_CALLS = 15        # calls one card may list once sibling steps of a wave joined it (3 steps x 5 calls)
 JOB_WIDE_MAX_REUSES = 20   # times one read approved for the whole job may be reused by other steps (issue 1950)
@@ -74,6 +75,12 @@ def fingerprint(kind: str, name: str, args: Any) -> str:
 
 def _clip(v: Any, n: int = TEXT_MAX) -> str:
     return str(v or "").strip()[:n]
+
+
+def cut(text: Any, limit: int) -> str:
+    """`text` for someone who approves what they read: a cut says it is one (issue #2764)."""
+    t = str(text or "").strip()
+    return t if len(t) <= limit else t[:limit] + f"… (+{len(t) - limit})"
 
 
 def _j(v: Any) -> str:
@@ -192,8 +199,9 @@ class ApprovalStore:
             raise ValueError("kind")
         now = self.clock()
         aid = "ap_" + secrets.token_hex(8)
-        fps = [{"fp": str(f.get("fp")), "label": _clip(f.get("label"), 300), "call": _clip(f.get("call"), 1500),
-                "used_at": None, **({"job_wide": True} if f.get("job_wide") is True else {})}
+        fps = [{"fp": str(f.get("fp")), "label": _clip(f.get("label"), 300), "call": _clip(f.get("call"), CALL_MAX),
+                "who": _clip(f.get("who"), 80), "used_at": None,
+                **({"job_wide": True} if f.get("job_wide") is True else {})}
                for f in (fingerprints or []) if isinstance(f, dict) and f.get("fp")]
         with self._Tx(self) as c:
             old = c.execute("SELECT * FROM team_approvals WHERE task_id=? AND status='pending'", (task_id,)).fetchone()
@@ -222,15 +230,21 @@ class ApprovalStore:
                 return None
             fps = json.loads(r["fingerprints_json"] or "[]")
             have = {f.get("fp") for f in fps}
+            added = 0
             for f in fingerprints or []:
                 if isinstance(f, dict) and f.get("fp") and f["fp"] not in have and len(fps) < JOIN_MAX_CALLS:
-                    fps.append({"fp": str(f["fp"]), "label": _clip(f.get("label"), 300), "call": _clip(f.get("call"), 1500),
-                                "used_at": None, **({"job_wide": True} if f.get("job_wide") is True else {})})
+                    fps.append({"fp": str(f["fp"]), "label": _clip(f.get("label"), 300), "call": _clip(f.get("call"), CALL_MAX),
+                                "who": _clip(f.get("who") or who, 80), "used_at": None,
+                                **({"job_wide": True} if f.get("job_wide") is True else {})})
                     have.add(f["fp"])
-            text = _clip(f"{r['action']}\n\n{_clip(who, 80) or requested_by}: {_clip(action, 800)}")
+                    added += 1
+            text = _clip(f"{r['action']}\n\n{_clip(who, 80) or requested_by}: {cut(action, 800)}")
             kind = "action" if fps and r["kind"] == "question" else r["kind"]
-            c.execute("UPDATE team_approvals SET fingerprints_json=?, action=?, kind=?, updated_at=? WHERE approval_id=?",
-                      (_j(fps), text, kind, now, aid))
+            # Issue #2764: the title kept naming the first coworker and their count alone, over a card that by then also
+            # let another one act.
+            title = _clip(f"{r['title']} + {_clip(who, 80) or requested_by}" + (f" ({added})" if added else ""), 200)
+            c.execute("UPDATE team_approvals SET fingerprints_json=?, title=?, action=?, kind=?, updated_at=? "
+                      "WHERE approval_id=?", (_j(fps), title, text, kind, now, aid))
             self._event(c, aid, "joined", requested_by, {"step_id": step_id})
             return self._row(c.execute("SELECT * FROM team_approvals WHERE approval_id=?", (aid,)).fetchone())
 
@@ -438,7 +452,8 @@ def view(ap: Optional[dict]) -> Optional[dict]:
                                    "title", "action", "scope", "impact", "evidence", "deadline_at", "status",
                                    "decided_by", "decision_note", "decided_at", "consumed_at", "close_reason",
                                    "message_id", "created_at")} | {
-        "actions": [{"label": f.get("label"), "call": f.get("call") or "", "used": bool(f.get("used_at")),
+        "actions": [{"label": f.get("label"), "call": f.get("call") or "", "who": f.get("who") or "",
+                     "used": bool(f.get("used_at")),
                      "job_wide": f.get("job_wide") is True}
                     for f in ap.get("fingerprints") or []],
         "held_steps": len(ap.get("held_ops") or [])}
