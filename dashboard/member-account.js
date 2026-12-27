@@ -11,8 +11,6 @@
      button off and "Ask the owner to turn this channel on". Every explanation sits behind a closed (i).
    - "Sign out" right under it (2026-12-24): ends the session on this device;
    - rows other features add (JavisMemberAccount.addRow, used by the menu order of D7);
-   - "My background work" (member-background.js, C7 2026-12-20): its own reminders, loops and jobs, each with a switch
-     and a cancel, drawn only when its provider grants background work;
    - a collapsed Security section before the danger zone (2026-12-20): "Change password", the shared form of
      set-password.js (mode "change": current password, the new one twice), a toast when done and no reload; the (i)
      says other devices are signed out (POST /me/password ends every other session of the account).

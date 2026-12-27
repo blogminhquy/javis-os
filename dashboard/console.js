@@ -197,8 +197,7 @@
   // `menu_order`). The owner keeps the app's order: null here.
   let _menuOrder = null;
   // Member dashboard (2026-12-17): an account that is not the owner sees and opens only the pages it can use
-  // (rail-layout.js MEMBER_PAGES, plugin items). Known at once from the page (account-mode.js), so the owner's menu is
-  // never drawn first for them. The owner: every page, exactly as before.
+  // (rail-layout.js MEMBER_PAGES, plugin items), known at once from the page (account-mode.js). The owner: every page.
   const isMember = () => !!(typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.member());
   function pageOpen(id) {
     if (!isMember()) return true;
@@ -281,9 +280,10 @@
       },
     });
   }
-  // The pages the server opens for a member: Chatbot (an inbox it holds, C6), Partners (a partner or workflow it may
-  // use) and Tasks (it may make background work, or still has some). A read that failed changes nothing.
+  // The pages the server opens for a member (rail-layout.js MEMBER_OPTIONAL). A read that failed changes nothing.
   const _memberHas = {};
+  // The first answer is in; the page refused last (navigateTo); the group boot opened, the saved one being empty.
+  let _memberRead = false, _refusedPage = "", _railFell = "";
   async function loadMemberPages() {
     const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
     if (!who || !who.member || !L) return;
@@ -293,15 +293,22 @@
         if (r.ok || r.status === 403) _memberHas[id] = r.ok && has(await r.json());
       } catch (e) {}
     };
+    const had = _memberHas.tasks;
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
       ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
       ask("tasks", "/me/background?menu=1", d => !!d.shown)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
+    _memberRead = true;
+    const nav = Alpine.store("nav"), want = railOpenSaved(), ids = g => railGroupIds().find(x => x.id === g)?.ids || [];
+    // The saved group has items now: it opens, unless the person opened another or is on a page of this one.
+    if (_railFell && nav.opened === _railFell && ids(want)[0] && !ids(_railFell).includes(nav.active)) nav.opened = want;
     _railTick();
+    if (nav.active === OWNER_ONLY_PAGE) {      // a link came before the answer
+      if (pageOpen(_refusedPage)) nav.go(_refusedPage); else renderOwnerOnly(body());
+    } else if (nav.active === "tasks" && had !== _memberHas.tasks) window.JavisMemberBackground?.refresh();
   }
-  // Its rights can change while it is signed in: the menu asks again when it touches the page or comes back to it, at
-  // most every 30 seconds.
+  // Its rights can change while it is signed in: asked again on a touch or a return, at most every 30 seconds.
   let _memberAsked = Date.now();
   function memberMenuAgain() {
     if (!isMember() || document.hidden || Date.now() - _memberAsked < 30000) return;
@@ -645,9 +652,7 @@
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
-    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
-    if (!pageOpen("conversations")) return false;
-    if (isMember()) return false;   // C6: no deep link
+    if (isMember()) return false;   // its own page, or the "only the owner" line: no module to wait for
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -659,8 +664,7 @@
   // this brain does not have leaves the reader on the Tasks page with a line saying so, never on a blank screen.
   async function openTaskLink(id) {
     Alpine.store("nav").go("tasks");
-    if (!pageOpen("tasks")) return false;   // a member: the "only the owner" line, no wait and no "link missing" toast
-    if (isMember()) return false;   // its own list (member-background.js): no item to open there, no wait for tasks.js
+    if (isMember()) return false;   // as in openConvLink, and no "link missing" toast
     for (let i = 0; i < 150; i++) {
       const nv = window.JavisTasks;
       if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
@@ -677,6 +681,7 @@
   // The pseudo page a member lands on for a page only the owner can use (navigateTo, renderPage).
   const OWNER_ONLY_PAGE = "owner-only";
   function renderOwnerOnly(el) {
+    if (!_memberRead) { el.innerHTML = ""; return; }      // loadMemberPages opens the page or draws this line
     // data-i18n: on a cold load this can draw before the dictionary is in; applyDom fills the words in then.
     el.innerHTML = '<div class="owner-only"><p data-i18n="rail.owner_only">' + esc(window.t("rail.owner_only")) + '</p>' +
       '<button type="button" class="owner-only-back">' + ic("message-circle") + ' <span data-i18n="rail.back_to_chat">' +
@@ -737,7 +742,7 @@
     if (tab && !["general", "voice", "pet", "usage", "updates"].includes(tab)) tab = "general";
     if (oldTab) id = "settings";
     // A page a member cannot use (a link, a voice command, an old bookmark): the "only the owner" line in its place.
-    if (!pageOpen(id)) { id = OWNER_ONLY_PAGE; tab = null; }
+    if (!pageOpen(id)) { _refusedPage = id; id = OWNER_ONLY_PAGE; tab = null; }
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
     // A page holding unsaved edits (the mascot menu card) asks first: OK drops them, Cancel stays on the page.
     if (window.JavisLeaveGuard && !window.JavisLeaveGuard.ok()) return;
@@ -957,10 +962,10 @@
     // 2026-12-21: the Sharing page is drawn by share-page.js.
     share: ["share"],
   };
-  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js, its Tasks page member-background.js.
-  Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
-  Object.defineProperty(NHOM_TRANG, "workspace", { enumerable: true, get: () => isMember() ? ["account"] : ["congviec"] });
-  Object.defineProperty(NHOM_TRANG, "tasks", { enumerable: true, get: () => isMember() ? ["account"] : ["nhiemvu"] });
+  // A member's own Chatbot (C6), Partners and Tasks pages: [its lazy group, the owner's group, its module].
+  const MEMBER_VIEWS = { conversations: ["memberinbox", "hoithoai", "JavisMemberInbox"],
+    workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"] };
+  for (const id in MEMBER_VIEWS) Object.defineProperty(NHOM_TRANG, id, { enumerable: true, get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
@@ -1085,9 +1090,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
-    if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
-    if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);
-    if (id === "tasks" && isMember()) return window.JavisMemberBackground?.render(el);
+    if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
@@ -6574,8 +6577,9 @@
     if (member) {
       // A saved or default group the member's menu does not have opens the first one it has, so Account is in sight.
       try {
-        const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id);
+        const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id), was = nav.opened;
         if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || "";
+        if (nav.opened !== was) _railFell = nav.opened;
       } catch (e) {}
       graphEnabled = false;
       recomputeGraph();

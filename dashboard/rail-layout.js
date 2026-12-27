@@ -138,7 +138,7 @@
   // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
   var MEMBER_PAGES = ["chat", "account"];
   // Only once the server says so: C6 the member holds an inbox; "workspace" (Partners) it may use a partner or workflow;
-  // "tasks" it may make background work, or still has some (its own list, never the owner's Tasks page).
+  // "tasks" it may make background work, or has some.
   var MEMBER_OPTIONAL = ["conversations", "workspace", "tasks"];
   var memberExtra = [];
   function setMemberExtra(ids) {

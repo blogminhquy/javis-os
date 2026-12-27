@@ -95,7 +95,7 @@
 .ma-sec-h .ma-nm { flex: 1; min-width: 0; font-weight: 700; font-size: 18px; }
 .ma-sec-h:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 20px; }
 .ma-sec-b { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
-/* "My background work" (member-background.js, C7 2026-12-20). The switch is the Tasks page's (tasks.css .nv-sw). */
+/* The Tasks page of an account (member-background.js, C7 2026-12-20). The switch is the Tasks page's (tasks.css .nv-sw). */
 .mb-card .ma-card-h > svg { width: 22px; height: 22px; flex: none; color: var(--text2); }
 .mb-row { min-height: 48px; }
 .mb-ic { display: inline-flex; width: 36px; height: 36px; flex: none; align-items: center; justify-content: center;

@@ -126,7 +126,7 @@ check("index.html: account-mode.js runs right after fetch-gop.js, before every f
 });
 
 check("console.js: a page a member cannot use shows the owner-only line, by link, voice or saved page", () => {
-  assert.ok(consoleSrc.includes("if (!pageOpen(id)) { id = OWNER_ONLY_PAGE; tab = null; }"), "navigateTo, the one door of every page change");
+  assert.ok(consoleSrc.includes("if (!pageOpen(id)) { _refusedPage = id; id = OWNER_ONLY_PAGE; tab = null; }"), "navigateTo, the one door of every page change");
   assert.ok(consoleSrc.includes("if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);"), "renderPage, also on a redraw");
   assert.ok(consoleSrc.includes('let id = isMember() ? "chat" : "home";'), "a member lands on Chat");
   assert.ok(/data-i18n="rail\.owner_only"/.test(consoleSrc) && /data-i18n="rail\.back_to_chat"/.test(consoleSrc));

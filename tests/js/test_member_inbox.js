@@ -95,8 +95,9 @@ check("no other page can be opened that way", () => {
 
 check("console.js hands a member's Chatbot page to member-inbox.js, in its own lazy group", () => {
   const src = read("console.js");
-  assert.ok(src.indexOf('get: () => isMember() ? ["memberinbox"] : ["hoithoai"]') > 0);
-  assert.ok(src.includes('if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);'));
+  assert.ok(src.includes("get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]]"), "the owner keeps its own group");
+  assert.ok(src.includes('if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);'));
+  assert.ok(/conversations: \["memberinbox", "hoithoai", "JavisMemberInbox"\]/.test(src));
   assert.ok(src.includes('ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0)'));
   const html = read("index.html");
   const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);

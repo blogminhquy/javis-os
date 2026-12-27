@@ -87,9 +87,10 @@ check("a Tasks page of its own, in the menu once the server says so", () => {
   assert.deepEqual(L.memberGroups(viec), [{ id: "viec", ids: ["tasks"] }]);
   L.setMemberExtra([]);
   assert.ok(src.includes('ask("tasks", "/me/background?menu=1", d => !!d.shown)'));
-  assert.ok(src.includes('"tasks", { enumerable: true, get: () => isMember() ? ["account"] : ["nhiemvu"] }'));
-  assert.ok(src.includes('if (id === "tasks" && isMember()) return window.JavisMemberBackground?.render(el);'));
-  assert.ok(src.indexOf('if (id === "tasks" && isMember())') < src.indexOf('if (id === "tasks") {'));
+  assert.ok(src.includes("get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]]"), "the owner keeps its own group");
+  assert.ok(src.includes('if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);'));
+  assert.ok(/tasks: \["account", "nhiemvu", "JavisMemberBackground"\]/.test(src));
+  assert.ok(src.indexOf('if (MEMBER_VIEWS[id] && isMember())') < src.indexOf('if (id === "tasks") {'));
   assert.ok(!read("member-account.js").includes("JavisMemberBackground"));
 });
 check("its routes are in the member list of account-mode.js", () => {
