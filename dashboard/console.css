@@ -3260,7 +3260,7 @@ body.aa-crop-open { overflow:hidden; }
 .ht-card-hint .s-btn { display: flex; align-items: center; width: fit-content; min-height: 44px; margin-top: 12px; }
 /* Add channel: "Channel type" and "Pick another channel" on one row; a pick hides the other cards. */
 .ht-pick-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-.ht-pick-h label { margin: 0; }
+.ht-form .ht-pick-h label { margin: 0; }
 .ht-pick-back { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ht-pick-back[hidden], .ht-form .cb-kenh-o[hidden] { display: none; }
 .ht-form .cb-kenh-o:disabled { opacity: .6; cursor: default; }
