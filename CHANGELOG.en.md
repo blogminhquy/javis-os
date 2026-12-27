@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.799.0] - 2026-12-27
+### Added
+- **Bookmarks on the Browser page.** Press the star to save a page, put it in a folder, open it again from the bookmarks bar or a new tab. Bookmarks import from Chrome, Edge and Firefox.
+- **Chrome extensions on the Browser page.** Open an extension on the Chrome Web Store and press "Install in Javis's browser", or install from a .crx or .zip file. Javis says what the extension may do before it is installed. This needs the full Chromium, with a download button right there when it is missing.
+### Improved
+- **The Browser page is much smoother, above all with Javis on a VPS.** The picture follows your hand at about 30 frames a second instead of 4 to 10, and the page stops when you stop scrolling instead of drifting on for seconds.
+- **The pet no longer covers buttons** while a panel is open on the Browser page.
+
 ## [0.798.1] - 2026-12-27
 ### Fixed
 - **Speech that mixes Vietnamese and English comes out right more often.** A correct transcript is no longer thrown away because the browser heard the English words as something else, and ordinary Vietnamese words are no longer turned into product names.
