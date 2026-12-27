@@ -161,17 +161,38 @@ async function start(rows) {
   assert.ok(has("q") && has("r") && badge() === 2, "a refused delete does not hide the notice: " + badge());
   refuse = false;
 
-  // 10. A notice arrives for the last chat opened in this tab (app.js calls docPhien). That says nothing about anyone
-  // looking at it: the tab may be hidden, or the notice (a plain reminder) is not in the chat at all. It stays unread.
-  await start([]);
-  db = [notice("v", { session_id: "chat-1", level: "urgent" })];
-  window.JavisInbox.docPhien("chat-1");
-  await wait();
-  assert.strictEqual(unread(), 1, "nobody has seen it: the server keeps it unread");
+  // 10. A notice arrives for the last chat opened in this tab. That says nothing about anyone looking at it: the tab may
+  // be hidden, or the notice (a plain reminder) is not in the chat at all. It stays unread and shows at once.
+  await start([notice("w", { session_id: "chat-1", level: "urgent" })]);
+  db.unshift(notice("v", { session_id: "chat-1", level: "urgent" }));
   window.JavisInbox.refresh();
   await wait();
+  assert.strictEqual(unread(), 2, "nobody has seen it: the server keeps it unread, and the older one too");
   openBell();
-  assert.ok(has("v") && badge() === 1, "and the bell shows it");
+  assert.ok(has("v") && badge() === 2, "and the bell shows it");
+  await start([]);
+  db = [notice("v2", { session_id: "chat-1", level: "urgent" })];
+  window.JavisInbox.docPhien("chat-1");
+  await wait();
+  assert.strictEqual(unread(), 1, "a list that does not know the notice yet never reads it");
+
+  // 10b. Its text was drawn in the chat the owner is reading: that one notice is read, before or after its list lands,
+  // and an older unread notice of the same chat stays.
+  await start([notice("w", { session_id: "chat-1", level: "urgent" })]);
+  db.unshift(notice("x", { session_id: "chat-1", level: "urgent" }));
+  hold = true;
+  window.JavisInbox.refresh();              // the list is on its way when the text shows in the chat
+  window.JavisInbox.seen("x");
+  await answerHeld(() => true);
+  assert.ok(!has("x") && has("w") && badge() === 1 && unread() === 1, "seen before the list arrived: " + badge());
+  await start([notice("y", { session_id: "chat-1", level: "urgent" }), notice("z", { session_id: "chat-1", level: "urgent" })]);
+  window.JavisInbox.seen("y");
+  await wait();
+  assert.ok(!has("y") && has("z") && badge() === 1 && unread() === 1, "seen after it arrived: " + badge());
+  sent.length = 0;
+  window.JavisInbox.seen("y");
+  await wait();
+  assert.strictEqual(sent.length, 0, "a notice already read is not sent again");
 
   // 11. A staff member's bell: a notice about a customer chat opens that chat in their own inbox and reads its siblings.
   const went = [], chats = [];

@@ -131,6 +131,28 @@ async def _run():
     await main._notify_owner(main.WEB_CHAT_PREFIX + SID, "⚠ Việc 'Ramp ngân sách' bị chặn.", level="urgent")
     check("việc kẹt VẪN cộng số chưa đọc (vẫn kêu)", inbox_mod.so_chua_doc() == truoc2 + 1)
 
+    # 2026-12-27: a page where the owner is reading that chat may read the notice, but only once its text is in the
+    # chat. The server says so in a second frame, after the message itself.
+    async def frames(text, **k):
+        got.clear()
+        await main._notify_owner(main.WEB_CHAT_PREFIX + SID, text, level="urgent", **k)
+        return [(f["type"], f.get("id")) for f in got if f["type"] in ("inbox", "push", "inbox_in_chat")], inbox_mod.danh_sach(1)[0]["id"]
+
+    seen, newest = await frames("⚠ Việc 'Gửi báo giá' bị chặn.")
+    check("a notice whose text went into its chat: bell, message, then the notice's id",
+          seen == [("inbox", None), ("push", None), ("inbox_in_chat", newest)])
+    check("the server itself reads nothing", inbox_mod.so_chua_doc() == truoc2 + 2)
+    seen, newest = await frames("Uống nước", source="reminder", in_chat=False)
+    check("a plain reminder is not in the chat: the bell only", seen == [("inbox", None)])
+    real = main.push_to_chat
+
+    async def failed(*_a, **_k):
+        return False
+    main.push_to_chat = failed
+    seen, newest = await frames("⚠ Việc 'Đặt hàng' bị chặn.")
+    main.push_to_chat = real
+    check("a message that did not reach its chat: the bell only", seen == [("inbox", None)])
+
 
 asyncio.run(_run())
 

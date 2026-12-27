@@ -214,6 +214,16 @@ r = cl.delete(f"/conversations/tags/{tid}")
 check("DELETE removes the tag", r.status_code == 200 and all(t["id"] != tid for t in r.json()["tags"]), r.text)
 check("DELETE a missing tag: 404", cl.delete(f"/conversations/tags/{tid}").status_code == 404)
 
+# 2026-12-27: the tags are the labels of the synced Zalo accounts (zalo_label_sync.py). The first page says which accounts
+# carry one tag per chat, and reading it brings their next sync forward; later pages and brief lists do neither.
+import zalo_personal_channel  # noqa: E402
+seen = []
+_real_open, zalo_personal_channel.inbox_open = zalo_personal_channel.inbox_open, lambda: seen.append(1)
+first, later, brief = (cl.get("/conversations" + q).json() for q in ("", "?offset=50", "?brief=1"))
+zalo_personal_channel.inbox_open = _real_open
+check("the first page names the one-tag accounts and tells the label sync the inbox is open",
+      first["one_tag_accounts"] == [] and "one_tag_accounts" not in later and "one_tag_accounts" not in brief and seen == [1], seen)
+
 # The CRM pack's customer tags (customers.tags_json) are a separate thing and keep working.
 cust = conversations.chi_tiet(a)["customer_id"]
 check("CRM customer tags untouched by inbox tags", conversations.dat_tag_khach(cust, ["VIP"]) == ["VIP"]

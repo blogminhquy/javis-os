@@ -631,6 +631,8 @@ def register(app, deps: ConversationsDeps):
                 status=status, chat_type=chat_type, hesitant=hesitant, **extra))
             await run_in_threadpool(_attach_state, items, ctx)
         head = await run_in_threadpool(_first_page_extras, items, hesitant, bot_id, channel, account_id, others)
+        import zalo_personal_channel as zc
+        await run_in_threadpool(zc.inbox_open)      # someone looks at the inbox: Zalo's labels are read more often
         if not channels:
             # The inbox's 5-second refresh already holds the channel list (it changes only when a pack is installed),
             # and with pack logos it is the heaviest part of the first page (#1999), so a tick asks without it.
@@ -767,7 +769,7 @@ def register(app, deps: ConversationsDeps):
                                                 exclude_account_ids=list(others or [])),
                 "facets": facets,
                 "bots": [{"id": bid, "name": ten[bid], **facets["bots"][bid]} for bid in ten],
-                "tags": conversations.list_tags(),
+                "tags": conversations.list_tags(), "one_tag_accounts": conversations.one_tag_accounts(),
                 "channels": channels.cho_giao_dien()}
 
     async def _tim_sdt_tren_zalo(items: list, q: str, loc: dict) -> tuple:

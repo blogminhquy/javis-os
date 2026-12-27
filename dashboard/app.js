@@ -1494,17 +1494,15 @@ function handleMessage(data) {
     return;
   }
   if (data.type === "inbox") {
-    // Việc nền vừa để lại một mẩu thư → chấm đỏ trên chuông nhảy NGAY, không đợi tải lại
-    // trang. Nếu thư thuộc đúng hội thoại đang mở thì coi như đã đọc luôn: người dùng đang
-    // nhìn thẳng vào nội dung, bắt họ bấm thêm một lần nữa trong hòm là đếm hai lần.
-    try {
-      if (window.JavisInbox) {
-        if (sid && sid === savedSessionId) window.JavisInbox.docPhien(sid);
-        else window.JavisInbox.refresh();
-      }
-    } catch (e) {}
+    // A new notice: the bell shows it now, whichever chat is open (this tab may be hidden or on another page).
+    try { if (window.JavisInbox) window.JavisInbox.refresh(); } catch (e) {}
     // `cleared`: a notice turned read (approval answered), not new work.
     if (!data.cleared) { try { if (window.JavisStar) window.JavisStar.moment("work"); } catch (e) {} }
+    return;
+  }
+  if (data.type === "inbox_in_chat") {
+    // The text of notice `id` was just drawn in its chat (the "push" frame above): read where the owner is looking at it.
+    try { if (isActive && window.JavisPush.reading(sid)) window.JavisInbox.seen(data.id); } catch (e) {}
     return;
   }
   if (data.type === "status") {
