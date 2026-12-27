@@ -239,12 +239,7 @@ def clean_completion(text, draft: str) -> str:
 
 async def _ask_api(pick, prompt: str) -> str:
     provider, key, model, url = pick
-    body = {
-        "model": model,
-        "temperature": 0.3,
-        "max_tokens": 80,
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
-    }
+    body = transcript_fix.short_api_body(provider, model, SYSTEM, prompt, 80, temperature=0.3)
     async with httpx.AsyncClient(timeout=API_TIMEOUT_S) as client:
         r = await client.post(url, json=body, headers={"Authorization": "Bearer " + key})
         r.raise_for_status()

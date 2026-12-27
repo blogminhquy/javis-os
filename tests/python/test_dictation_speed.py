@@ -118,6 +118,9 @@ body = transcript_fix.quick_api_body("openai", "gpt-5-mini", "sys", "p", "một 
 check("OpenAI gpt-5: low, max_completion_tokens, no temperature",
       body.get("reasoning_effort") == "low" and "max_completion_tokens" in body and "temperature" not in body
       and "max_tokens" not in body)
+body = transcript_fix.quick_api_body("openai", "gpt-6-luna", "sys", "p", "một hai")
+check("OpenAI gpt-6-luna: thinking off, max_completion_tokens, no temperature",
+      body.get("reasoning_effort") == "none" and "max_completion_tokens" in body and "temperature" not in body)
 body = transcript_fix.quick_api_body("openai", "gpt-4o-mini", "sys", "p", "một hai")
 check("OpenAI gpt-4o-mini: as before (temperature 0, max_tokens, no thinking field)",
       body.get("temperature") == 0 and "max_tokens" in body and "reasoning_effort" not in body)
