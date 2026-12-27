@@ -3139,6 +3139,7 @@
     var live = !(D.isPhoneUA && D.isPhoneUA());
     var dict = D.create({
       context: dictContext,
+      box: function () { return _dict === dict && _chon === forConv ? replyBox() : null; },
       onText: function (text, final) {
         if (_dict !== dict) return;
         _dictHeard = String(text || "");
@@ -3170,10 +3171,8 @@
         if (box && !touchOnly()) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) { /* ignore */ } }
       },
       onError: function (code) {
-        var ios = D.isIOS && D.isIOS();
-        setNote(window.t(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
-          : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "dict.unsupported"
-          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed"), true);
+        if (code === "ear_part") _dictSend = false;   // a piece is missing: read it before a customer does
+        setNote(window.t(D.errorKey(code)), true);
       }
     });
     _dict = dict;

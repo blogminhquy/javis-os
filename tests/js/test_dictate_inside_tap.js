@@ -47,7 +47,8 @@ Date.now = () => now;
 
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 
 (async () => {
@@ -107,7 +108,9 @@ function fresh() {
   const CD = fs.readFileSync(path.join(ROOT, "dashboard/composer-dictate.js"), "utf8");
   const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/vi.json"), "utf8"));
   const EN = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/en.json"), "utf8"));
-  check("iPhone gets its own mic-blocked note", /ios \? "dict\.denied_ios" : "dict\.denied"/.test(CD));
+  const TM = fs.readFileSync(path.join(ROOT, "dashboard/teams.js"), "utf8");
+  D = fresh();
+  check("iPhone gets its own mic-blocked note", D.errorKey("denied") === "dict.denied_ios");
   check("that note names Safari's aA menu in both languages", /aA/.test(VI["dict.denied_ios"] || "") && /aA/.test(EN["dict.denied_ios"] || ""));
 
   // ── Dictation switched off on the iPhone (service-not-allowed) is its own note, pointing at Settings > Keyboard ──
@@ -121,12 +124,11 @@ function fresh() {
   runs[runs.length - 1].onend(); await tick();
   check("service-not-allowed is reported as 'service', not as a blocked mic", errs.join(",") === "service", errs.join(","));
   check("the composer and the team chat both map 'service' to the Dictation note",
-    /code === "service" \? \(ios \? "dict\.service_ios"/.test(CD)
-    && /code === "service" \? \(ios \? "dict\.service_ios"/.test(fs.readFileSync(path.join(ROOT, "dashboard/teams.js"), "utf8")));
+    D.errorKey("service") === "dict.service_ios" && [CD, TM].every((src) => /D\.errorKey\(code\)/.test(src)));
   check("that note says where Dictation is turned on, in both languages",
     /Đọc chính tả/.test(VI["dict.service_ios"] || "") && /Dictation/.test(EN["dict.service_ios"] || ""));
   check("no dictation note sends an ordinary user to a Groq key any more",
-    ["dict.nothing", "dict.unsupported", "teams.mic_unsupported"].every((k) => !/Groq/.test(VI[k] + EN[k])));
+    ["dict.nothing", "dict.unsupported", "dict.ear", "dict.ear_part"].every((k) => !/Groq/.test(VI[k] + EN[k])));
 
   Date.now = realNow;
   if (fails.length) { console.log("\nFAIL - test_dictate_inside_tap: " + fails.length); process.exit(1); }

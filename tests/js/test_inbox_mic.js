@@ -32,9 +32,10 @@ const tm = CV.slice(CV.indexOf("  function toggleMic(c) {"), CV.indexOf("  funct
 check("it uses the shared engine and joins the words after what was typed",
   /window\.JavisDictate/.test(tm) && /D\.create\(/.test(tm) && /D\.joinText\(_dictBase, heard\)/.test(tm) && /context: dictContext/.test(tm));
 check("words only land in the chat the recording started in", /_chon !== _dictConv/.test(tm));
+check("a text with a piece missing is not sent to the customer by itself", /code === "ear_part"\) _dictSend = false/.test(tm));
 check("a second press stops listening", /_dictState === "listening"\) \{ _dict\.stop\(\); return; \}/.test(tm));
 check("nothing is sent unless Send was pressed", /if \(send\) \{ gui\(_conv\); return; \}/.test(tm) && !/gui\(/.test(tm.replace("if (send) { gui(_conv); return; }", "")));
-check("errors use the shared dictation notes (iPhone gets its own)", /dict\.denied_ios/.test(tm) && /dict\.service_ios/.test(tm) && /dict\.nothing/.test(tm));
+check("errors use the shared dictation notes (iPhone gets its own)", /window\.t\(D\.errorKey\(code\)\)/.test(tm));
 
 const g = CV.slice(CV.indexOf("  async function gui(c) {"), CV.indexOf("  async function gui(c) {") + 300);
 check("Send while listening stops first, then sends the final text", /if \(dictOn\(c\)\) \{ _dictSend = true;/.test(g));

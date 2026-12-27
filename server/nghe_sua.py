@@ -9,11 +9,15 @@ nghe thì không được: Web Speech không nhận từ điển riêng, còn Wh
 Cách làm, ba lớp bổ trợ nhau:
   1. `goi_y_whisper` - đưa bộ từ vựng vào tham số `prompt` của Whisper để nó ưu tiên viết
      đúng những tên này (hotwords). Chỉ Groq Whisper có, Web Speech không.
-  2. `sua` - so khớp MỜ THEO ÂM: mỗi từ (hoặc cặp từ, vì "Javis" hay bị tách thành "Gia vít")
-     được rút về một khoá âm (bỏ dấu, gộp những âm máy nghe hay lẫn: j/gi/d/z, v/w, đuôi
-     s/t/d) rồi so với khoá âm của từng từ trong bộ từ vựng. Trùng gần như hoàn toàn thì sửa ở
-     mọi vị trí; trùng vừa phải thì CHỈ sửa khi từ đứng ở vị trí GỌI TÊN (đầu câu, trước "ơi",
-     sau "hey"...), vì đó là chỗ người ta gọi trợ lý chứ không nói về ai khác.
+  2. `sua` - hai luật khác nhau cho hai loại từ (2026-12-27):
+     - TÊN TRỢ LÝ ("Javis"): so khớp MỜ THEO ÂM. Mỗi từ (hoặc cặp từ, vì "Javis" hay bị tách
+       thành "Gia vít") được rút về một khoá âm (bỏ dấu, gộp những âm máy nghe hay lẫn: j/gi/d/z,
+       v/w, đuôi s/t/d). Trùng gần như hoàn toàn thì sửa ở mọi vị trí; trùng vừa phải thì CHỈ sửa
+       khi đứng ở vị trí GỌI TÊN (đầu câu, trước "ơi", sau "hey"...).
+     - MỌI TỪ KHÁC (thuật ngữ AI, từ người dùng khai): chỉ sửa khi mặt chữ đã là chính từ đó viết
+       tách ra ("open router"), hoặc lệch đúng một chữ cái và thứ máy chép KHÔNG phải một từ có
+       thật ("Jemini"). Khoá âm bỏ hết dấu nên quá thô cho nhóm này: nó từng đổi "hạn chót" thành
+       "Anthropic", "quá dài" thành "Claude", "Claude Code" thành "Claude Codex".
   3. Bộ não giọng được dặn (voice_brain.SYSTEM_PROMPT) rằng câu đến từ máy nghe và phải hiểu
      theo ngữ cảnh. Những ca lớp 2 cố ý bỏ qua (xem `_NGOI_THU_BA`) trông cậy vào lớp này.
 
@@ -39,9 +43,8 @@ import unicodedata
 # Tên trợ lý luôn có mặt, không cần người dùng khai. Bộ từ vựng người dùng thêm nằm ở
 # settings `voice.hotwords` (chuỗi, ngăn bằng dấu phẩy hoặc xuống dòng).
 BASE_VOCABULARY = ("Javis",)
-# Thuật ngữ AI và sản phẩm hay bị nghe nhầm, đưa vào LỚP SỬA luôn (không chỉ mồi Whisper). Mỗi tên
-# phải tự khác âm với các tên còn lại, nếu không lớp sửa sẽ đổi nhầm: "Groq" và "Grok" đều có,
-# nên nói "Groq" vẫn giữ nguyên, còn "Grox" mới được sửa thành "Grok" (2026-11-06).
+# Thuật ngữ AI và sản phẩm hay bị nghe nhầm, đưa vào LỚP SỬA luôn (không chỉ mồi Whisper). "Groq" và
+# "Grok" đều có, nên cả hai được giữ như máy chép; "Grox" gần cả hai như nhau thì để model viết lại quyết (2026-12-27).
 AI_TERMS = ("Javis OS", "Groq", "Grok", "Claude", "ChatGPT", "Gemini", "OpenAI", "OpenRouter",
              "DeepSeek", "Ollama", "Whisper", "Codex", "Antigravity", "Anthropic", "Telegram")
 MAX_VOCABULARY = 60          # Whisper chỉ nhìn ~224 token cuối của prompt; hơn nữa là vô ích
@@ -287,14 +290,18 @@ def _ten_rieng_hai_chu(toks, i, n, s, term) -> bool:
     if not s[toks[i + n - 1].end():sau.start()].isspace():
         return False
     w = sau.group(0)
-    return w[:1].isupper() and w.lower() not in _KET_GOI
+    return w[:1].isupper() and w.lower() not in _KET_GOI and w != "OS"
 
 
-# Ca nghe nhầm ĐÃ BIẾT, sửa theo đúng chính tả, không cần so âm. Tên Javis hay bị máy nghe ra
-# "Jarvis" (2026-11-06, chủ dự án báo: nói "Javis OS" mà chép thành "Jarvis OS").
+# Known mishearings, matched by spelling: no sound key involved. The assistant's name often comes out as "Jarvis"
+# (2026-11-06). The AI products below are the ones a Vietnamese ear spells out the same wrong way every time.
 KNOWN_MISHEARINGS = (("Jarvis OS", "Javis OS"), ("Jarvis", "Javis"))
 _KNOWN_MISHEARINGS_RE = [(re.compile(r"(?<!\w)" + re.escape(a) + r"(?!\w)", re.IGNORECASE), b)
-                 for a, b in KNOWN_MISHEARINGS]
+                 for a, b in KNOWN_MISHEARINGS] + [(re.compile(r"(?<![\w/@.])(?:" + a + r")(?![\w/@])", re.IGNORECASE), b)
+                 for a, b in (
+    (r"(?:chắc|chát|chạt|chách|chat)[ -](?:gpt|gbt|gpd|jpt|g[ .]p[ .]t)", "ChatGPT"),
+    (r"(?:cloud|claud|clau|clot|claw|lót|(?:cờ|cơ|cl)[ ](?:lốt|lót|lao|lâu|lau|lát|lô|lo))[ ]code", "Claude Code"),
+)]
 
 
 def fix_known_mishearings(text) -> str:
@@ -304,15 +311,101 @@ def fix_known_mishearings(text) -> str:
     return s
 
 
+# The assistant's name, for the sound-alike rule. Every other term goes through `_spelled_like`.
+_ASSISTANT = frozenset(t.lower() for t in BASE_VOCABULARY)
+# What a half-heard "Javis" looks like once the tone marks are gone: one open "a" syllable, then v (or w, b, ph) with
+# i or e. "đầu viết" and "đa nhịp" share most of the sound key and are ordinary words.
+_ASSISTANT_SHAPE = re.compile(r"(?:gi|ch|tr|[bcdhjklnrstxyz])?a[hr]?(?:ph|[vwbf])[iye][a-z]{0,2}")
+# Two everyday phrases with the full sound of "Javis" ("duck skin", "spices"): only fixed where a name is called.
+_ORDINARY_PHRASES = frozenset(("da vịt", "gia vị"))
+
+
+def _one_letter_apart(a: str, b: str) -> bool:
+    """The two spellings differ by exactly one letter (changed, added or dropped)."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    rest_a, rest_b = a[i:], b[i:]
+    return rest_a[1:] == rest_b[1:] or rest_a[1:] == rest_b or rest_a == rest_b[1:]
+
+
+# Words of the trade the English dictionary does not know, one letter away from a product name.
+_TRADE_WORDS = frozenset("codec codecs webcam webcast openapi".split())
+
+
+def _vietnamese_shape(word: str) -> bool:
+    """The letters of a Vietnamese syllable, tone marks aside."""
+    import phien_am
+    return phien_am._la_am_tiet_viet(bo_dau(word))
+
+
+def _is_real_word(word: str) -> bool:
+    """A word somebody can have said: a Vietnamese syllable, an abbreviation, or a word of the English dictionary."""
+    low = word.lower()
+    if not word.isascii() or (len(word) >= 2 and word.isupper()) or low in _TRADE_WORDS or _vietnamese_shape(word):
+        return True
+    import phien_am
+    try:
+        return phien_am.tra_cmu(low) is not None
+    except Exception:   # noqa: BLE001 - no dictionary: treat it as a word and leave it alone
+        return True
+
+
+def _plain(joined: str) -> str:
+    return bo_dau(joined).replace("y", "i")
+
+
+def _joined(text: str) -> str:
+    return "".join(text.lower().split())
+
+
+def _spelling_index(terms) -> dict:
+    """The terms fixed by spelling, looked up by their letters."""
+    exact, plain = {}, {}
+    for t in terms:
+        exact.setdefault(_joined(t), t)
+        plain.setdefault(_plain(_joined(t)), t)
+    return {"exact": exact, "plain": plain}
+
+
+def _by_spelling(words: list, index: dict) -> str:
+    """The term that `words` (one to three syllables as heard) are another spelling of, or "". Spelling only, never
+    sound: a wrong fix turns a sentence that was heard right into nonsense, and the rewrite model reads what this
+    leaves."""
+    heard = "".join(words).lower()
+    if heard in index["exact"]:
+        return index["exact"][heard]                            # "open router", "pan cake"
+    term = index["plain"].get(_plain(heard), "")
+    if term:
+        # Same letters, other tone marks. "za lô" holds a syllable no Vietnamese word has; "Cà Na" for "Cà Ná" is a
+        # name when the recognizer itself wrote it as one. "bao ăn" for a customer named "Bảo An" is neither.
+        if any(not _vietnamese_shape(w) for w in words):
+            return term
+        name = len(words) >= 2 and len(words) == len(term.split()) and all(w[:1].isupper() for w in words)
+        return term if name else ""
+    if not heard.isascii() or len(heard) < 4:
+        return ""
+    near = [t for j, t in index["exact"].items() if _one_letter_apart(heard, j)]
+    # Two names equally near ("Grox": Groq or Grok) is a guess, and guessing is the model's job.
+    if len(near) != 1 or all(_is_real_word(w) for w in words):
+        return ""
+    return near[0]
+
+
 def sua(text, tv) -> str:
     """Sửa những từ nghe nhầm thành từ trong bộ từ vựng `tv`. Không có gì để sửa thì trả y nguyên."""
     s = fix_known_mishearings(text)
     prefix, speech = split_ui_context(s)
     if prefix:
         return prefix + sua(speech, tv)
-    ds = [(t, khoa_am(t), len(t.split())) for t in (tv or []) if t and khoa_am(t)]
-    if not s or not ds:
+    terms = [t for t in (tv or []) if t and khoa_am(t)]
+    if not s or not terms:
         return s
+    # The assistant's name by sound, everything else by spelling (see the module notes).
+    ds = [(t, khoa_am(t), len(t.split())) for t in terms if t.split()[0].lower() in _ASSISTANT]
+    index = _spelling_index(terms)
     toks = list(_TU.finditer(s))
     if not toks:
         return s
@@ -324,11 +417,10 @@ def sua(text, tv) -> str:
     is_filler = [bo_dau(w) in dem for w in words]
     is_protected = [w in PROTECTED_WORDS for w in lower]
     is_common = [unicodedata.normalize("NFC", w) in COMMON_WORDS for w in lower]
-    joined_terms = ["".join(t.lower().split()) for t, _, _ in ds]
     solo = {}
 
     def _diem_don(j):
-        """Điểm cao nhất của RIÊNG tiếng thứ j so với cả bộ từ vựng (0 khi dưới ngưỡng gọi tên: không ai cần số đó)."""
+        """Điểm của RIÊNG tiếng thứ j so với tên trợ lý (0 khi dưới ngưỡng gọi tên: không ai cần số đó)."""
         if j not in solo:
             k = khoa_am(words[j])
             solo[j] = (max((similar_from(k, kt, NGUONG_GOI_TEN) for _, kt, _ in ds), default=0.0)
@@ -358,24 +450,28 @@ def sua(text, tv) -> str:
                 if any(is_filler[j] for j in span):
                     continue
             uv_lower = uv.lower()
-            uv_joined = "".join(uv_lower.split())
+            uv_joined = _joined(uv)
             # A command or number word, or (in a group) an everyday word: only a group already spelled like the term.
             held = any(is_protected[j] for j in span) or (n >= 2 and any(is_common[j] for j in span))
-            for (term, kt, so_tieng), term_joined in zip(ds, joined_terms):
-                if held and uv_joined != term_joined:
-                    continue
-                if n > so_tieng + 1:
+            found = []         # (d, term), the exact spelling first
+            spelled = index["exact"].get(uv_joined, "") if held else _by_spelling(words[i:i + n], index)
+            if spelled:
+                found.append((1.0, spelled))
+            for term, kt, so_tieng in ds:
+                if held or n > so_tieng + 1:
                     continue           # không ghép quá số tiếng của từ vựng (+1 cho ca bị tách)
-                exact = uv_lower == term.lower()
-                d = 1.0 if exact else similar_from(k, kt, NGUONG_GOI_TEN)
-                if d < NGUONG_GOI_TEN:
+                d = similar_from(k, kt, NGUONG_GOI_TEN)
+                if d < NGUONG_GOI_TEN or (d < 1.0 and len(k) < KHOA_MIN_MO):
                     continue
-                if d < 1.0 and len(k) < KHOA_MIN_MO:
+                if d < NGUONG_MOI_NOI and not _ASSISTANT_SHAPE.fullmatch(bo_dau(uv_joined)):
                     continue
+                if uv_lower in _ORDINARY_PHRASES:
+                    d = min(d, NGUONG_GOI_TEN)
                 if n >= 2 and any(_diem_don(j) >= d for j in span):
                     continue
-                # Hoà điểm (hai tên cùng khoá âm, như Groq và Grok): ưu tiên tên viết ĐÚNG như máy nghe.
-                if best is None or d > best[0] or (d == best[0] and exact and best[2].lower() != uv_lower):
+                found.append((d, term))
+            for d, term in found:
+                if best is None or d > best[0] or (d == best[0] and n > best[1] and uv_joined == _joined(term)):
                     best = (d, n, term, uv)
         if best is None or best[0] < NGUONG_GOI_TEN:
             i += 1

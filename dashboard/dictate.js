@@ -1,97 +1,40 @@
 /* dictate.js - the mic button of a text composer: speak, the words land in the input (0.176.0).
 
-   Team chat has no voice call, yet the owner still wants to talk instead of type (2026-10-16). This is NOT the
-   voice call of the main chat (voice.js): no turn taking, no reading aloud, nothing is sent by itself. It only
-   turns speech into text inside the box, the owner reads it and presses Send.
+   NOT the voice call of the main chat (voice.js): no turn taking, no reading aloud, nothing is sent by itself. Every
+   screen with a mic uses it: composer-dictate.js, teams.js, conversations.js, inbox-agent-chat.js, editor-dictate.js.
 
-   Two engines, picked per press:
-   - Web Speech (Chrome, Edge, Safari): live text while speaking. When the server has an upload ear (GET
-     /voice/ear says kind "upload", Groq Whisper), the same audio is also recorded and sent to POST /stt on stop;
-     its text replaces the browser's draft, the same rule the main chat uses (Vietnamese reads much better).
-   - No Web Speech (Firefox): record only, POST /stt on stop. No upload ear either: report "unsupported".
+   Engines, picked per press (plan):
+   - Web Speech (Chrome, Edge, Safari): live text while speaking, one language only.
+   - An ear (GET /voice/ear says "upload"): the recording goes to POST /stt on stop, where a speech model hears it. Its
+     text is better, above all for Vietnamese with English in it, so it wins over the browser's.
+   - A computer runs both side by side. A PHONE lets only ONE thing capture the mic (0.339.0): both together left both
+     deaf. With an ear it only records, without one it only runs Web Speech (no level meter).
 
-   0.230.0: the main chat composer uses it too (composer-dictate.js), with cancel() and a level meter (onStream),
-   and a run the browser ends on its own restarts until the owner presses stop.
+   What browsers do, learned on real devices:
+   - iOS opens a mic only during a tap (0.419.0): the ear is asked in the background and remembered (localStorage), so
+     a press never waits for the network first. iOS also gets one utterance per run; restarts string them together.
+   - Chrome on some Android phones hands every result back as the WHOLE sentence so far (2026-11-05). The text is
+     rebuilt from the whole result list on every event (buildRun); on Android a neighbour entry that repeats or grows
+     the one before it replaces it. Known limit: "có" then "có lẽ tôi đi" is read as one sentence grown.
+   - rec.stop() may never answer, onstop may never fire, /stt may hang: every wait has a limit (0.409.0). A second
+     stop forces the end, X closes the bar at once.
+   - In the background (2026-11-08) a recognizer run the browser cuts is parked and starts again when the page is
+     back; a recorder the phone stops keeps its audio as a segment and a new one opens on return.
+   - A recognizer switched off on the device ("service-not-allowed") is reported as "service", not as a blocked mic.
 
-   0.339.0: a PHONE lets only ONE thing capture the mic (the rule voice.js learned in 0.59.35, see _nhaMicStream).
-   Opening the recorder (or the level meter) next to Web Speech left both deaf on an iPhone: the timer ran, the meter
-   stayed flat and no word ever arrived (owner report 2026-10-26). On a phone a press now uses one engine only:
-   with an upload ear, record only (the text arrives on stop, the meter works); without one, Web Speech only (no
-   meter, no recorder). iOS also gets non-continuous runs, the restart loop strings them together.
+   On stop (2026-11-13) the screen turns to "transcribing" at once and the recording is on its way while the recognizer
+   still closes. Then POST /stt/fix rewrites the sentence in context (2026-11-06, server/transcript_fix.py), `quick`
+   when an ear heard it (2026-11-22). Any trouble keeps the words as heard. localStorage "javis.debug.dictate" = "1"
+   prints the results and how long each step took.
 
-   0.409.0: stop and X always close the bar. A browser that never answers rec.stop() with onend, a MediaRecorder that
-   never fires onstop, or a /stt call that hangs used to leave the run waiting forever: each wait now has a watchdog,
-   a second stop forces the end, and X closes the bar at once.
-
-   0.419.0: the mic opens INSIDE the tap on an iPhone (owner report 2026-10-30, iPhone 15 Pro Max: press the mic, the
-   bar flashes and closes). Safari only lets a page start the mic or its speech recognizer during the brief moment that
-   follows a tap. start() first asked GET /voice/ear and only then opened the mic; the answer is cached for a minute, so
-   nearly every real press went to the network first (through Cloudflare, and since 0.416 through fetch-gop.js and the
-   service worker), and by the time it came back the tap no longer counted: Safari refused, the run reported "denied"
-   or "failed" and the bar closed. The ear is now asked in the background (on load, when the tab comes back, after each
-   press), and a press opens the mic synchronously: with the known answer, whatever its age, and with "no ear" when there
-   is none yet (owner, same day: ordinary users never set up Groq, so the browser's own recognizer is the path that must
-   always work; a Groq user only loses the re-listen on a press made before the first answer came). A failed refresh
-   keeps the last known answer. A recognizer the phone itself has switched off (iOS "service-not-allowed": Dictation
-   off in Settings) is reported as "service", not as a blocked mic, so the note can say where to turn it on.
-
-   2026-11-05: no more "tôi tôi bị tôi bị học" on Android. Chrome on Android, on some phones and
-   Google app versions (hence "only now and then"), hands every new result back as the WHOLE sentence so far: "tôi",
-   "tôi bị", "tôi bị học", several of them marked final, sometimes the same one twice. Appending each piece filled the
-   box with every draft of the sentence. On Android a piece that grows, repeats or trims the one before it now replaces
-   that one (addPiece). A computer and an iPhone never send results like that, so they keep plain appending.
-
-   2026-11-06: the run's text is REBUILT from the whole result list on every event (buildRun), not added up event by
-   event. The list is the browser's own state of the run: a result that grows is the same entry updated, so reading
-   the list again shows it once. The 2026-11-05 rule above also dropped a short piece that arrived after a longer one
-   ("tôi về rồi" then "tôi" lost the second "tôi"); that rule is gone. Android keeps two narrow rules, between
-   NEIGHBOUR entries of the list only, as voice.js learned on real phones: the same entry sent twice is kept once,
-   and an entry that is the one before it grown ("tôi", "tôi bị") takes its place. Known limit: a new sentence that
-   starts with the whole sentence right before it ("có", then "có lẽ tôi đi") is read as the same sentence grown.
-   Computers and iPhones never send such neighbours, so they keep every entry.
-
-   2026-11-06 (later the same day): the faded bubble is gone and every recording ends with a REWRITE (owner: "nói xong
-   ấn Enter hoặc ấn tắt thì nó tự dùng mô hình viết lại thành câu đúng ngữ cảnh, không phải câu nghe được", and "đừng
-   chỉ sửa vài từ, hãy sửa cả cấu trúc"). On a computer the words show right in the text box while speaking, as before
-   0.481.9. When the recording ends (stop, Enter, Send, the 5-minute limit) the whole sentence goes to POST /stt/fix
-   with `final` and a few recent messages of the chat as context: a model rewrites it into what the owner meant, any
-   language, any mishearing, not a word list (server/transcript_fix.py). The run stays in "transcribing" while that
-   happens, so a Send pressed during the recording sends the rewritten sentence. A phone keeps the words for the end,
-   as the owner asked on 2026-11-05. Any failure or a slow answer keeps the words as heard: never lose a sentence.
-
-   2026-11-08: a recording keeps going in the background (owner: "khi đang chép lời mà ấn Alt Tab sang một trang
-   khác thì nó sẽ bị dừng lại", and wants it to run on in whatever tab or app is in front, computer or phone). The
-   composer used to stop the recording the moment the tab was hidden; that is gone (composer-dictate.js). What the
-   browser itself does in the background is handled here:
-   - A recognizer run that ends or errors while the page is hidden is PARKED, not counted as a failure: no error note,
-     no tight restart loop. A normal end in the background (a computer's browser keeps listening there) still restarts
-     as before. When the page is visible again a parked run starts again, keeping every word heard so far.
-   - A phone cuts the mic when its browser goes to the background, and the recorder may stop by itself. Its audio is
-     kept as a segment (it used to be thrown away when the recorder was already inactive on stop), the mic reopens
-     when the page comes back, and on stop every segment is sent to POST /stt and the texts are joined.
-   A phone's browser cannot hear while another app is in front: that is the system's rule, not ours. The recording
-   simply picks up again when the owner comes back, without pressing anything.
-
-   2026-11-13: pressing stop answers at once and the wait after it is shorter (owner: "khi ấn dừng nó rất chậm",
-   "phần đang viết lại câu cho đúng nó rất chậm"). Three waits used to line up one after the other: the browser
-   closing its recognizer (up to 1.5 seconds, during which the bar still looked like recording), then the recorder
-   stopping and its audio going to POST /stt, then the rewrite. Now the bar turns to "transcribing" the moment stop is
-   pressed, and the recorder stops and uploads right then, while the recognizer is still closing. The recording is also
-   made at a speech bitrate (32 kbit/s Opus, not on iOS), about a quarter of the browser's default size, so a long
-   dictation uploads faster. With localStorage "javis.debug.dictate" = "1" the console shows how long each step took.
-
-   2026-11-22: the phone path works like the ChatGPT and Claude apps, and stop gives the text back at once (owner: "ở
-   điện thoại ấn vào thì nó không chép được lời và không nhìn thấy cái sóng âm", "chức năng viết lại lời đang bị quá
-   chậm", ChatGPT and Claude transcribe smoothly with their own model and are fast on stop).
-   - The ear answer is remembered across page loads (localStorage "javis.dictate.ear") and asked as soon as the script
-     loads. A press made before the first answer of a fresh page used to count as "no ear", so a phone ran the browser's
-     recognizer (no meter, and in an iPhone app often no words at all) instead of recording for the model.
-   - Text an ear heard (a speech model: the ChatGPT plan, Groq, OpenAI, Gemini) is already what the ChatGPT app shows on
-     stop, so its rewrite is asked with `quick`: only a model that answers in a second may polish it, never a
-     subscription CLI, and the browser waits at most QUICK_POLISH_WAIT_MS. The browser's own words keep the full rewrite.
-   - opts.onHeard(kind) reports the recognizer's own events ("sound", "silence", "result"), so a screen with a level
-     meter can still draw a moving wave when a phone runs the recognizer alone and no mic stream exists to measure.
-   - nothingKey(): the note for "nothing heard". On a phone with no ear it says how to get one (sign in to ChatGPT).
+   2026-12-27, no words lost, and mixed Vietnamese and English:
+   - Both hearings go to the rewrite: what one recognizer dropped or garbled is often whole in the other.
+   - An ear that does not answer is asked again (RETRY_MS). Still nothing: the browser's words land, or the note says
+     the words were not written down ("ear", "ear_part"), never "nothing was heard". A phone then runs the browser's
+     recognizer for a few minutes, so the next press does write.
+   - The recorder runs TAIL_MS longer than the press on stop: the end of the last word used to be cut.
+   - opts.box: the empty text box says what is going on (hint): the mic is opening, listening, writing. The mic counts
+     as open only when it is.
 
    joinText and buildRun are pure so node tests can run them. */
 (function () {
@@ -159,6 +102,12 @@
   // MediaRecorder.stop(), and the answer of POST /stt.
   var END_WAIT_MS = 1500;
   var STT_WAIT_MS = 45000;
+  // The waits before an ear that did not answer is asked again. The second only when no browser text can stand in.
+  var RETRY_MS = [1000, 4000];
+  var TAIL_MS = 250;
+  // How long a phone leaves an ear alone that did not answer.
+  var EAR_REST_MS = 300000;
+  function wait(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
 
   // Speech needs far less than the browser's default recording bitrate (about 128 kbit/s in Chrome): 32 kbit/s Opus
   // is what voice messages use, the ear hears it just as well, and the upload is about a quarter of the size.
@@ -188,6 +137,7 @@
 
   var earKind = storedEar();   // cached answer of GET /voice/ear: "upload", "" (none) or null (not asked yet)
   var earAt = 0;        // asked again after a minute, so a key added on the Models page counts without a reload
+  var earDownAt = 0;    // when a press got no answer from it
   function askEar() {
     var fresh = earKind !== null && earAt > 0 && Date.now() - earAt < 60000;
     if (fresh || typeof fetch !== "function") return Promise.resolve(earKind || "");
@@ -236,11 +186,36 @@
     return { speech: !!o.speech, record: false, meter: false };
   }
 
+  // The empty text box says what is going on, on a layer over it: its own placeholder belongs to chat-suggest.js.
+  var hintEl = null, hintBox = null, hintHost = null;
+  function hint(box, st) {
+    if (hintEl) hintEl.remove();
+    if (hintBox) hintBox.classList.remove("dict-blank");
+    if (hintHost) hintHost.style.position = "";
+    hintEl = hintBox = hintHost = null;
+    if (!box || !box.parentNode || st === "idle" || box.value) return;
+    var host = box.parentNode, cs = getComputedStyle(box), key = "dict.hint_" + st;
+    // Placed against the box's own row, so a line that shows up above the row does not leave the hint behind.
+    if (getComputedStyle(host).position === "static") { host.style.position = "relative"; hintHost = host; }
+    hintEl = document.createElement("div");
+    hintEl.className = "dict-hint";
+    hintEl.setAttribute("role", "status");
+    hintEl.textContent = window.t ? window.t(key) : key;
+    ["font", "padding", "lineHeight", "textAlign"].forEach(function (p) { hintEl.style[p] = cs[p]; });
+    hintEl.style.top = (box.offsetTop + box.clientTop) + "px";
+    hintEl.style.left = (box.offsetLeft + box.clientLeft) + "px";
+    hintEl.style.width = box.clientWidth + "px";
+    hintBox = box;
+    box.classList.add("dict-blank");
+    host.insertBefore(hintEl, box.nextSibling);
+  }
+
   // opts: onText(text, final) gets the WHOLE spoken text so far; onState("listening" | "transcribing" | "idle");
   // session() (optional) the id of the chat the words go to, sent with the recording so the server hears with the ear
-  // of the model that chat runs on;
-  // onError(code) with "unsupported", "denied", "service" (0.419.0: the device's speech service is off), "failed" or "nothing" (0.339.0: the run ended with no word at all,
-  // reported only when no other error was); onStream(stream | null) when given also opens the mic for a level meter
+  // of the model that chat runs on; box() (optional) the text box the words go to, for hint();
+  // onError(code), see errorKey: "nothing" only when no other error was reported, "ear" when a recording was made and
+  // nobody wrote it down, "ear_part" when a piece of it is missing (the caller must not send that text by itself);
+  // onStream(stream | null) when given also opens the mic for a level meter
   // even without an upload ear (0.230.0); onHeard("sound" | "silence" | "result") the recognizer's own events
   // (2026-11-22), for a wave when there is no mic stream to measure. Returns { start, stop, cancel, active, busy }.
   function create(opts) {
@@ -253,7 +228,9 @@
     var early = null, busyShown = false, stopAt = 0, closing = false;
     // Background (2026-11-08): recorder audio cut off by the phone, a recognizer run parked until the page is visible.
     var segments = [], parked = false, SRnow = null, planNow = null, mime = "audio/webm";
-    var state = function (s) { if (opts.onState) opts.onState(s); };
+    var opened = false, recAt = 0, dataAt = 0;   // the mic is really open; when the recorder started and gave its audio
+    var show = function (s) { try { if (opts.box) hint(opts.box(), s); } catch (e) { /* only a hint */ } };
+    var state = function (s) { opened = s === "listening"; if (opts.onState) opts.onState(s); show(s); };
     var reported = false;   // an error was already shown for this press: "nothing" would only hide it
     var deaf = false;   // recognizer died, recorder on: a partial draft is not sent (#2195)
     var err = function (c) {
@@ -270,31 +247,54 @@
       stream = null;
     }
 
-    // Every recorded segment in order, each heard on its own, the texts joined (2026-11-08).
-    function uploadAll(blobs) {
-      var out = "";
-      return (blobs || []).reduce(function (p, b) {
-        return p.then(function () { return upload(b); }).then(function (t) { out = joinText(out, t); });
+    // Stops the recorder a moment after the press and has every segment heard, in order (2026-11-08):
+    // { text, other: what an ear wrote that does not match the browser's words, lost: a segment nobody wrote down }.
+    function hear() {
+      var m = media, ms = m && m.state === "recording" ? api.tailMs : 0;
+      if (!ms) return stopRecorder().then(uploadAll);
+      return wait(ms).then(function () { return media === m ? stopRecorder().then(uploadAll) : {}; });
+    }
+
+    function uploadAll(segs) {
+      var out = { text: "", other: "", lost: false };
+      // The browser's words cover the whole recording: next to one piece of it they would look like another sentence.
+      var draft = deaf || segs.length > 1 ? "" : spoken;
+      return segs.reduce(function (p, seg) {
+        return p.then(function () { return upload(seg, draft, 0); }).then(function (r) {
+          out.text = joinText(out.text, r.text);
+          out.other = joinText(out.other, r.other);
+          out.lost = out.lost || !!r.lost;
+        });
       }, Promise.resolve()).then(function () { return out; });
     }
 
-    function upload(blob) {
-      if (!blob || blob.size < 2000 || cancelled) return Promise.resolve("");
+    function upload(seg, draft, tried) {
+      var blob = seg.blob;
+      if (blob.size < 2000 || cancelled) return Promise.resolve({});
       var fd = new FormData();
       var ext = /mp4/.test(blob.type) ? "m4a" : /ogg/.test(blob.type) ? "ogg" : "webm";
       fd.append("file", blob, "voice." + ext);
       fd.append("lang", "auto");
-      fd.append("draft", deaf ? "" : spoken);
+      fd.append("draft", draft);
+      fd.append("seconds", String(Math.round(seg.seconds)));
       // The chat being dictated into (2026-11-08): a partner's chat hears with the ear of that partner's own model.
       var sid = "";
       try { sid = typeof opts.session === "function" ? String(opts.session() || "") : ""; } catch (e) { sid = ""; }
       if (sid) fd.append("session", sid);
-      var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      var t = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, STT_WAIT_MS) : 0;
+      var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, late = false;
+      var t = ctl ? setTimeout(function () { late = true; try { ctl.abort(); } catch (e) {} }, STT_WAIT_MS) : 0;
       return fetch("/stt", { method: "POST", body: fd, credentials: "same-origin", signal: ctl ? ctl.signal : undefined })
         .then(function (r) { return r.json(); })
-        .then(function (d) { clearTimeout(t); return d && d.ok ? String(d.text || "").trim() : ""; },
-          function () { clearTimeout(t); return ""; });
+        .then(function (d) { return d || {}; }, function () { return { ly_do: late ? "late" : "loi" }; })
+        .then(function (d) {
+          clearTimeout(t);
+          var why = d.ly_do || "loi";
+          if (d.ok) return { text: String(d.text || "").trim() };
+          if (why === "khong_nghe_ro" || why === "rong") return {};
+          if (why === "lech_ban_nhap") return { other: String(d.other || "") };
+          if (why !== "loi" || cancelled || tried >= (draft ? 1 : RETRY_MS.length)) return { lost: true };
+          return wait(RETRY_MS[tried]).then(function () { return upload(seg, draft, tried + 1); });
+        });
     }
 
     // Opens the mic when something needs it: the recorder (upload ear) or the caller's level meter.
@@ -314,8 +314,9 @@
           try { media = ro ? new MediaRecorder(s, ro) : new MediaRecorder(s); }
           catch (e) { media = new MediaRecorder(s); }
           mime = media.mimeType || mime;
-          media.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+          media.ondataavailable = function (e) { if (e.data && e.data.size) { chunks.push(e.data); dataAt = Date.now(); } };
           media.start();
+          recAt = Date.now();
         }
         return true;
       }, function () { if (record && !quiet) err("denied"); return false; });
@@ -323,7 +324,8 @@
 
     // What the current recorder holds becomes one finished segment.
     function bank(m) {
-      if (chunks.length) segments.push(new Blob(chunks, { type: (m && m.mimeType) || mime }));
+      if (chunks.length) segments.push({ blob: new Blob(chunks, { type: (m && m.mimeType) || mime }),
+        seconds: Math.max(0, dataAt - recAt) / 1000 });
       chunks = [];
     }
 
@@ -351,11 +353,12 @@
 
     // The last step of every recording (2026-11-06): the model rewrites the sentence with the chat as context.
     // `quick` (2026-11-22): the ear heard it, so only a model that answers in a second polishes it.
-    function polish(text, quick) {
+    // `other`: what the second recognizer wrote for the same recording.
+    function polish(text, quick, other) {
       if (!text || opts.polish === false) return Promise.resolve(text);
       var ctx = [];
       try { ctx = typeof opts.context === "function" ? (opts.context() || []) : []; } catch (e) { ctx = []; }
-      return polishText(text, ctx, quick ? QUICK_POLISH_WAIT_MS : 0, quick);
+      return polishText(text, ctx, quick ? QUICK_POLISH_WAIT_MS : 0, quick, other);
     }
 
     function heard(kind) {
@@ -377,7 +380,7 @@
       if (cancelled || (!hadRecorder && !spoken)) {
         stopRecorder();
         // Nothing was heard and nothing can listen again: say so instead of closing the bar in silence.
-        if (!cancelled && !spoken) err("nothing");
+        if (!cancelled) { err("nothing"); earDownAt = 0; }
         state("idle");
         return;
       }
@@ -386,15 +389,19 @@
       busyShown = true;
       if (!stopAt) stopAt = Date.now();
       // The recording stop() already sent, else stop and send it now (a run that ended by itself).
-      var heard = sent || (hadRecorder ? stopRecorder().then(uploadAll) : Promise.resolve(""));
-      heard.then(function (text) {
+      var heard = sent || (hadRecorder ? hear() : Promise.resolve({}));
+      heard.then(function (h) {
         if (debugOn()) { try { console.debug("[dictate] heard after " + (Date.now() - stopAt) + " ms"); } catch (x) {} }
         if (cancelled) return "";
         // The ear's text when there is one (a speech model: quick polish only), else what the browser heard.
-        var byEar = !!text;
-        text = text || spoken;
+        var draft = deaf ? "" : spoken, byEar = !!h.text && !(h.lost && draft);
+        var text = byEar ? h.text : spoken;
+        if (h.lost) {
+          if (!text) err("ear"); else if (!draft) err("ear_part");
+          if (!h.text) earDownAt = Date.now();
+        }
         if (!text) return "";
-        return polish(text, byEar);
+        return polish(text, byEar, byEar ? spoken : h.text || h.other);
       }).then(function (text) {
         finishing = false;
         if (debugOn()) { try { console.debug("[dictate] ready after " + (Date.now() - stopAt) + " ms"); } catch (x) {} }
@@ -428,6 +435,7 @@
         spoken = joinText(kept, buildRun(e.results, android));
         heard("result");
         if (opts.onText) opts.onText(spoken, false);
+        show("listening");
       };
       // The recognizer's own sense of sound, for a wave on a phone that has no mic stream to measure (2026-11-22).
       r.onsoundstart = r.onspeechstart = function () { if (rec === r && !cancelled) heard("sound"); };
@@ -463,7 +471,7 @@
       if (on || finishing || closing) return;
       on = true; spoken = ""; cancelled = false; reported = false; deaf = false;
       segments = []; parked = false; planNow = null;
-      early = null; busyShown = false; stopAt = 0; closing = false;
+      early = null; busyShown = false; stopAt = 0; closing = false; opened = false;
       var SR = recognizer();
       SRnow = SR;
       if (typeof document !== "undefined" && document.addEventListener) {
@@ -472,7 +480,9 @@
       }
       // A known answer, however old, is used NOW so the mic opens inside the tap; the refresh only serves the next
       // press (0.419.0, see the note at the top). No answer yet counts as "no ear": the browser's recognizer.
-      go(earKind || "");
+      // An ear that just failed on a phone rests: only one engine runs there, so its silence would lose this press too.
+      show("opening");
+      go(SR && isPhone() && Date.now() - earDownAt < EAR_REST_MS ? "" : earKind || "");
       warmEar();
 
       function go(ear) {
@@ -543,6 +553,7 @@
         if (rec && !finishing) { var r0 = rec; rec = null; r0.onend = null; try { r0.abort(); } catch (e) {} finish(); }
         return;
       }
+      if (!opened) { cancel(); return; }   // the mic was still opening: nothing was recorded
       on = false;
       stopAt = Date.now();
       if (!rec) { finish(); return; }
@@ -554,7 +565,7 @@
       busyShown = true;
       closing = true;
       state("transcribing");
-      if (media || segments.length > 0 || chunks.length > 0) early = stopRecorder().then(uploadAll);
+      if (media || segments.length > 0 || chunks.length > 0) early = hear();
       // iOS sometimes never answers stop() with onend: end the run ourselves, keeping the words heard so far.
       setTimeout(function () {
         if (rec !== r) return;
@@ -597,7 +608,8 @@
   // The whole recording rewritten by the server (POST /stt/fix with `final`, server/transcript_fix.py): what the owner
   // meant, in context, not just a word list. `context` is a few recent messages of the chat. Any failure, odd answer or
   // no answer in time gives the words back unchanged. Shared by every chat screen's mic.
-  function polishText(text, context, waitMs, quick) {
+  // `other`: a second hearing of the same recording for the model to compare with.
+  function polishText(text, context, waitMs, quick, other) {
     var raw = String(text == null ? "" : text);
     if (!raw.trim() || typeof fetch !== "function") return Promise.resolve(raw);
     var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -610,7 +622,8 @@
     try {
       req = fetch("/stt/fix", { method: "POST", credentials: "same-origin", signal: ctl ? ctl.signal : undefined,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: raw, final: true, quick: !!quick, context: (context || []).slice(-6) }) });
+        body: JSON.stringify({ text: raw, final: true, quick: !!quick, other: other || undefined,
+          context: (context || []).slice(-6) }) });
     } catch (e) { clearTimeout(timer); return Promise.resolve(raw); }
     var asked = Promise.resolve(req).then(function (r) { return r.json(); })
       .then(function (d) { clearTimeout(timer); return !gaveUp && d && d.ok && d.text ? String(d.text) : raw; },
@@ -641,10 +654,19 @@
     return isPhone(nav) && ear !== "upload" ? "dict.nothing_phone" : "dict.nothing";
   }
 
+  // The i18n key of an onError code, the same words on every screen. Safari on an iPhone has no padlock in the address
+  // bar, so its two notes say where its switches really are (0.419.0).
+  function errorKey(code) {
+    var ios = isIOS() ? "_ios" : "";
+    return code === "denied" || code === "service" ? "dict." + code + ios : code === "nothing" ? nothingKey()
+      : /^(unsupported|ear|ear_part)$/.test(code) ? "dict." + code : "dict.failed";
+  }
+
   // The ear the last press found: "upload" (a model listens again on stop), "" (browser text only) or null.
   var api = { create: create, joinText: joinText, buildRun: buildRun, polishText: polishText,
     recentMessages: recentMessages, isPhoneUA: isPhoneUA, plan: plan, isPhone: isPhone, isIOS: isIOS,
     isAndroid: isAndroid, recorderOptions: recorderOptions, nothingKey: nothingKey,
+    errorKey: errorKey, tailMs: TAIL_MS, retryMs: RETRY_MS,
     ear: function () { return earKind; }, warm: askEar };
   if (typeof window !== "undefined") window.JavisDictate = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

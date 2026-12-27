@@ -48,7 +48,8 @@ global.fetch = (url, init) => String(url).indexOf("/stt/fix") !== -1
   : (sttHangs ? new Promise(() => {}) : Promise.resolve({ json: () => Promise.resolve({ ok: true, text: "chữ Groq" }) }));
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 
 (async () => {

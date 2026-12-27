@@ -90,6 +90,14 @@ def setting(cfg: dict) -> str:
     return DEFAULT
 
 
+def _plan_paused(provider: str) -> bool:
+    try:
+        import plan_ban
+        return plan_ban.paused(provider)
+    except Exception:   # noqa: BLE001 - an unreadable mark only means the ear is tried and refused
+        return False
+
+
 def availability(cfg: dict) -> dict:
     """{tên tai: True/False}: tai nào chạy được NGAY bây giờ với cấu hình này."""
     m = (cfg or {}).get("model") or {}
@@ -98,7 +106,8 @@ def availability(cfg: dict) -> dict:
         key_field = ear.get("key_field")
         if ear.get("plan") == "openai-oauth":
             o = m.get("openai_oauth") or {}
-            out[name] = bool(o.get("access_token") or o.get("refresh_token"))
+            # Paused after a lock (plan_ban): every upload would be refused here, so the mic must not count on it.
+            out[name] = bool(o.get("access_token") or o.get("refresh_token")) and not _plan_paused(ear["plan"])
         else:
             out[name] = bool(m.get(key_field)) if key_field else True
     return out
@@ -207,17 +216,56 @@ def whisper_lang(lang: str):
 # A sentence the ear heard much shorter than the browser did is a sign the ear dropped part of it (#2195: the ChatGPT
 # plan wrote 2 words where the browser had 9). It is asked once more before the next ear or the draft takes over.
 SHORT_MIN_DRAFT_WORDS = 6
+# 2026-12-27: half the words is a coarse test, a long sentence can lose its whole middle and pass it. So a hole counts
+# too: this many words of the draft in a row with nothing like as many in their place.
+HOLE_WORDS = 5
+# On a phone with an ear there is no draft to compare with. Vietnamese is spoken at three to four syllables a second,
+# so well under one a second over a recording of some length is a hole, or somebody thinking: one more try either way.
+NO_DRAFT_MIN_SECONDS = 8.0
+NO_DRAFT_WORDS_PER_SECOND = 0.6
 
 
-def _missed(draft: str, res: dict, text: str) -> bool:
+def seconds_of(value) -> float:
+    """The length of a recording as the page reported it. 0 (not known) for anything odd."""
+    try:
+        seconds = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return seconds if 0 < seconds < 3600 else 0.0
+
+
+def _has_hole(draft: str, text: str) -> bool:
+    """A run of the draft's words is missing from what the ear wrote."""
+    import difflib
+    a, b = stt.compare_words(draft), stt.compare_words(text)
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("delete", "replace") and (i2 - i1) - (j2 - j1) >= HOLE_WORDS and (j2 - j1) * 2 < i2 - i1:
+            return True
+    return False
+
+
+def _missed(draft: str, res: dict, text: str, seconds: float = 0.0) -> bool:
     """The ear lost speech the browser heard: a draft of at least SHORT_MIN_DRAFT_WORDS words, and the ear heard
-    nothing or under half as many words."""
+    nothing, under half as many words, or left a hole. With no draft: far too few words for `seconds` of recording."""
     n = len(str(draft or "").split())
+    heard = len(str(text or "").split())
+    if not n:
+        return ((res.get("ok") or res.get("ly_do") == "khong_nghe_ro") and seconds >= NO_DRAFT_MIN_SECONDS
+                and heard < seconds * NO_DRAFT_WORDS_PER_SECOND)
     if n < SHORT_MIN_DRAFT_WORDS:
         return False
     if not res.get("ok"):
         return res.get("ly_do") == "khong_nghe_ro"
-    return len(str(text or "").split()) * 2 < n
+    return heard * 2 < n or _has_hole(draft, text)
+
+
+def _wrong_language(draft: str, text: str) -> bool:
+    """The browser heard Vietnamese and the ear wrote something with no Vietnamese in it: it guessed the language of a
+    mixed sentence from its English words, or translated it. The browser writes Vietnamese or English only, so accents on
+    a good part of the draft mean Vietnamese, also in a sentence with no letter that only Vietnamese has."""
+    import transcript_fix
+    return (len(str(draft or "").split()) >= 4 and transcript_fix.not_vietnamese(text)
+            and transcript_fix._share(draft, transcript_fix._VI_ANY) >= 0.4)
 
 
 def _local_ear():
@@ -230,13 +278,15 @@ def _local_ear():
 
 
 async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm", lang: str = "",
-                            draft: str = "", provider: str = "groq", fallbacks=()) -> dict:
+                            draft: str = "", provider: str = "groq", fallbacks=(), seconds: float = 0.0) -> dict:
     """Chạy tai dạng tải lên cho một câu đã ghi âm. Trả cùng khuôn với route /stt:
 
         {"ok": True, "text": "...", "model": "..."}
         {"ok": False, "text": "", "ly_do": "...", "model": "..."}
 
-    ok=False thì trình duyệt giữ chữ của Web Speech, không mất lượt.
+    ok=False thì trình duyệt giữ chữ của Web Speech, không mất lượt. Khi lý do là `lech_ban_nhap` thì có thêm `other`:
+    chữ tai nghe được, để bước viết lại câu đọc cả hai bản (transcript_fix.rewrite_transcript, 2026-12-27).
+    `seconds`: độ dài bản ghi, để nhận ra câu bị nghe hụt khi không có bản nháp.
 
     `fallbacks` (select_ear): the ears tried next, in order, then the offline Whisper when installed and there is no
     draft. An ear goes to the
@@ -254,18 +304,25 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         # and would have kept its draft anyway. So it only steps in when there is no draft to fall back on: the
         # browser's recognizer died (#2195) and only the recording holds the sentence.
         names += [f for f in _local_ear() if f not in names]
-    res, retried, mismatch = {}, False, False
+    res, retried, rejected = {}, False, []
+
+    async def again(name, wanted_lang, why, got):
+        """The one second try of a sentence, on a cleaned-up copy of the recording."""
+        copy = await stt._as_mp3(data, fname, clean=True)
+        r = await _hear(cfg, name, copy or data, "voice.mp3" if copy else fname, wanted_lang, hotwords)
+        t = nghe_sua.sua(r.get("text", ""), tv) if r.get("ok") else ""
+        print(f"[stt] tai {name} {why} ({len(got.split())}/{len(draft.split())}tu, {seconds:.0f}s), nghe lai: "
+              f"{len(t.split())}tu", file=sys.stderr)
+        return r, t
+
     for name in names:
         res = await _hear(cfg, name, data, fname, wlang, hotwords)
         text = nghe_sua.sua(res.get("text", ""), tv) if res.get("ok") else ""
-        if not retried and _missed(draft, res, text):
+        if not retried and _missed(draft, res, text, seconds):
             retried = True
-            again = await _hear(cfg, name, data, fname, wlang, hotwords)
-            text2 = nghe_sua.sua(again.get("text", ""), tv) if again.get("ok") else ""
-            print(f"[stt] tai {name} hut cau ({len(text.split())}/{len(draft.split())}tu), nghe lai: "
-                  f"{len(text2.split())}tu", file=sys.stderr)
-            if again.get("ok") and len(text2.split()) > len(text.split()):
-                res, text = again, text2
+            res2, text2 = await again(name, wlang, "hut cau", text)
+            if res2.get("ok") and len(text2.split()) > len(text.split()):
+                res, text = res2, text2
         if not res.get("ok"):
             if res.get("ly_do") in stt._TRY_NEXT or _missed(draft, res, text):
                 print(f"[stt] tai {name} hỏng ({res.get('ly_do')}), thử tai kế tiếp", file=sys.stderr)
@@ -274,14 +331,22 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         # Log chỉ ghi SỐ ĐO (độ dài, độ giống), không ghi lời người dùng.
         if draft:
             ok, word_sim, sound_sim = stt.khop_ban_nhap(draft, text)
+            if not ok and not retried and not wlang and _wrong_language(draft, text):
+                retried = True
+                res2, text2 = await again(name, "vi", "sai tieng", text)
+                if res2.get("ok") and stt.khop_ban_nhap(draft, text2)[0]:
+                    res, text, ok = res2, text2, True
+            # Two ears that wrote the same sentence outvote the browser, which heard it in one language only.
+            if not ok and len(text.split()) >= 4 and stt.loc_ao_giac(text) == text:
+                ok = any(stt.khop_ban_nhap(r, text)[1] >= 0.7 for r in rejected)
             print(f"[stt] tai={name} audio={len(data) // 1024}KB nhap={len(draft.split())}tu tai={len(text.split())}tu "
                   f"giong_tu={word_sim} giong_am={sound_sim} -> {'tai' if ok else 'GIU NHAP'}", file=sys.stderr)
             if not ok:
-                mismatch = True
+                rejected.append(text)
                 continue
         return {"ok": True, "text": text, "ly_do": "", "model": res.get("model", "")}
-    if mismatch:
-        return {"ok": False, "text": "", "ly_do": "lech_ban_nhap", "model": res.get("model", "")}
+    if rejected:
+        return {"ok": False, "text": "", "ly_do": "lech_ban_nhap", "model": res.get("model", ""), "other": rejected[0]}
     return {"ok": False, "text": res.get("text", ""), "ly_do": res.get("ly_do", ""), "model": res.get("model", "")}
 
 

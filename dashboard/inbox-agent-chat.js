@@ -1391,6 +1391,7 @@
     var base = ta.value, heard = "";
     var live = !(Dc.isPhoneUA && Dc.isPhoneUA());
     var d = Dc.create({
+      box: function () { return ta; },
       context: function () {
         var m = pane(c.id);
         return Dc.recentMessages && m ? Dc.recentMessages(m.querySelector(".ag-msgs"), ".ag-bub, .ag-text", 4) : [];
@@ -1407,7 +1408,7 @@
         if (heard) { ta.value = Dc.joinText(base, heard); st(c.id).typed = ta.value; growTyping(ta); }
         try { ta.focus(); } catch (e) { /* ignore */ }
       },
-      onError: function (code) { D.toast(t(code === "denied" ? "dict.denied" : code === "unsupported" ? "dict.unsupported" : "dict.failed")); }
+      onError: function (code) { D.toast(t(Dc.errorKey(code))); }
     });
     dict = d;
     d.start();

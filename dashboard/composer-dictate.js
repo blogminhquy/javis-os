@@ -1,49 +1,23 @@
 /* composer-dictate.js - the main chat's "record, it becomes text" mic (0.230.0).
 
-   The owner asked on 2026-10-19 for two separate voice buttons in the composer, like Codex and ChatGPT: the sound-wave
-   button (#voiceBtn) stays the live voice chat, and a new mic (#dictBtn) only records. While recording, the button row
-   turns into a bar: X drops the recording, a meter shows the mic level, a timer runs, the square stops and leaves the
-   text in the box to edit, and the send button stops and sends in one press. Nothing is sent by itself.
+   Two voice buttons sit in the composer: the sound-wave button (#voiceBtn) is the live voice chat, the mic (#dictBtn)
+   only records. While recording, the button row turns into a bar: X drops the recording, a meter shows the mic level, a
+   timer runs, the square stops and leaves the text in the box to edit, and the send button stops and sends in one
+   press. Nothing is sent by itself. The speech work is dictate.js; this file only draws the composer around it. fmtTime,
+   levelOf, waveLevel and enterSendsFrom are pure so node tests can run them.
 
-   The speech work is dictate.js (Web Speech live text, Groq Whisper on stop when the server has an upload ear); this
-   file only draws the composer around it. fmtTime and levelOf are pure so node tests can run them.
-
-   0.409.0, phone (owner report 2026-10-30, iPhone): the first recording worked, after that X and stop did nothing and
-   the timer ran on. The trap: stop focused the text box, so the keyboard came up; the next press of the mic made the
-   still focused box read-only, iOS dropped the keyboard but kept the focus and left the page slid up, and on that slid
-   page iOS hit-tests a fixed layer away from where it draws it: a tap on X or stop landed on the box instead (the
-   "AutoFill" bubble in the owner's screenshot). On a touch screen the box now gives up focus while recording (and
-   cannot take it back), stop no longer pops the keyboard, and mobile-chat.js slides the page back once the keyboard
-   is down even when something is still focused.
-
-   Enter while recording (owner 2026-11-05: "bật mic ghi âm thành chữ thì ấn Enter phải gửi luôn, không cần ấn tắt"):
-   it stops and sends in one press, like the send button. Pressing the mic moves the focus to the mic, and the bar then
-   hides that button, so the focus fell back to the page: Enter landed on <body> and the old check (only the text box)
-   ignored it, leaving stop as the only way out. Enter now sends from the text box, the page itself or the composer
-   buttons; X and stop, when reached with Tab, keep their own meaning, and another field elsewhere keeps its Enter.
-
-   2026-11-05: the words appear only after the recording ends, like a voice memo (owner, same day: "no need to copy the
-   text onto the screen as I speak; press it like a recorder, then the text comes out"). While recording the box keeps
-   what was typed before; the heard text is held in S.heard and written once, when the run is idle (stop, send, or the
-   5-minute limit). X still drops everything.
-
-   2026-11-06: a computer gets the faded live bubble back. While the owner speaks, the words show in a faded dashed
-   bubble at the foot of the chat (app.js nhapGiong, the same bubble the voice chat uses), so the owner can see the
-   recognizer is hearing. The box still stays still until the recording ends. A phone gets no bubble: Android phones
-   resend the whole sentence on every result, and the bubble repeated it. Tablets count as computers here.
-
-   2026-11-06 (later): the bubble is gone. Owner: in the old version the words appeared right in the chat box, not up
-   above like an answer. A computer writes them into the box while speaking again; when the recording ends the main
-   brain rewrites the whole sentence in context (dictate.js polish, server/transcript_fix.py) and THAT sentence lands
-   in the box, or is sent when Send or Enter ended the recording. A phone still gets the text only at the end.
-
-   2026-11-08: a hidden tab no longer stops the recording (see dictate.js for how the background is handled).
-
-   2026-11-22: the wave always moves while the phone hears (owner: "không nhìn thấy cái sóng âm" on a phone). A phone
-   with no ear runs the browser's recognizer alone and may not open a second mic capture for the meter (0.339.0), so
-   there was no level to draw and the wave stayed a flat dotted line. With no analyser the bars now follow the
-   recognizer's own events (dictate.js onHeard): they rise while it hears sound or hands back words and fall when it
-   reports silence, so a wave that never moves means the phone is not hearing at all. waveLevel is pure for node tests. */
+   - A computer writes the words into the box while speaking, a phone only at the end (2026-11-06, Android phones resend
+     the whole sentence on every result). The rewritten sentence lands once, when the run is idle; X drops everything.
+   - Phone keyboard trap (0.409.0): on a page iOS has slid up for the keyboard, a tap lands away from where the button
+     is drawn. On a touch screen the box gives up focus while recording and cannot take it back, stop does not pop the
+     keyboard, and mobile-chat.js slides the page back once the keyboard is down.
+   - Enter while recording stops and sends, like the send button (2026-11-05), from the text box, the page itself or the
+     composer's buttons; X and stop reached with Tab keep their own meaning, another field keeps its Enter.
+   - A hidden tab does not stop the recording (2026-11-08, see dictate.js).
+   - The wave moves by the recognizer's own events when a phone has no mic stream to measure (2026-11-22): a wave that
+     never moves means the phone is not hearing.
+   - 2026-12-27: the timer and the wave start when the mic is really open ("opening" until then): words said before that
+     were never recorded, while the bar already looked like a recording. The empty box says which step it is. */
 (function () {
   "use strict";
 
@@ -111,7 +85,7 @@
     return D && D.recentMessages ? D.recentMessages($("chatArea"), ".msg-user:not(.msg-nhap-giong) .utext, .msg-javis > .bubble", 4) : [];
   }
 
-  // state: "idle" | "listening" | "transcribing"
+  // state: "idle" | "opening" (the mic is not open yet) | "listening" | "transcribing"
   var S = { dict: null, state: "idle", base: "", heard: "", sendAfter: false, startedAt: 0, clock: null,
     ctx: null, src: null, analyser: null, buf: null, raf: 0, levels: [], lastPush: 0, voice: false, resultAt: 0 };
 
@@ -217,6 +191,7 @@
     var on = st !== "idle";
     if (card) {
       card.classList.toggle("dictating", on);
+      card.classList.toggle("dict-opening", st === "opening");
       card.classList.toggle("dict-busy-on", st === "transcribing");
     }
     if (busy) busy.hidden = st !== "transcribing";
@@ -234,17 +209,6 @@
     if (!on) stopMeter();
   }
 
-  // Browser speech hears one language only, so a Vietnamese sentence with English words comes out wrong. Only an ear
-  // (a model listening to the audio again) fixes that; say once per page how to get one when the machine has none.
-  var earTipShown = false;
-  // 0.419.0: off. The owner (2026-10-30): ordinary users never set Groq up, so a tip pointing at an API key is noise.
-  var EAR_TIP = false;
-  function earTip(D, inp) {
-    if (!EAR_TIP || earTipShown || !D || !D.ear || D.ear() !== "" || !inp || inp.value === S.base) return;
-    earTipShown = true;
-    note("dict.no_ear");
-  }
-
   function finished() {
     var inp = $("chatInput"), send = S.sendAfter, D = window.JavisDictate;
     S.dict = null;
@@ -253,7 +217,6 @@
     var words = S.heard;
     S.heard = "";
     if (words && D) writeInput(D.joinText(S.base, words));
-    earTip(D, inp);
     if (!inp) return;
     inp.readOnly = false;
     if (send && inp.value.trim()) {
@@ -288,6 +251,7 @@
         if (!final && live && S.state === "listening") writeInput(D.joinText(S.base, S.heard));
       },
       context: chatContext,
+      box: function () { return $("chatInput"); },
       onHeard: function (kind) {
         if (kind === "result") S.resultAt = Date.now();
         else S.voice = kind === "sound";
@@ -301,11 +265,9 @@
         if (st === "idle" && was !== "idle") finished();
       },
       onError: function (code) {
-        // 0.419.0: Safari on an iPhone has no padlock in the address bar; say where its mic switch really is.
-        var ios = D.isIOS && D.isIOS();
-        note(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
-          : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "dict.unsupported"
-          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed");
+        // A sentence with a piece missing is read before it goes out.
+        if (code === "ear_part") S.sendAfter = false;
+        note(D.errorKey(code));
       },
       onStream: onStream
     });
@@ -316,18 +278,19 @@
       if (AC && !S.ctx) S.ctx = new AC();
       if (S.ctx && S.ctx.state !== "running" && S.ctx.resume) S.ctx.resume();
     } catch (e) {}
-    // Show the bar at once; the mic and the ear answer a moment later.
-    S.state = "listening";
-    drawState("listening");
+    // Show the bar at once; it counts as listening when the mic is open.
+    S.state = "opening";
+    drawState("opening");
     S.dict.start();
   }
 
-  function stop() { if (S.dict && S.state === "listening") S.dict.stop(); }
+  // While the mic is still opening, stop drops the run (dictate.js).
+  function stop() { if (S.dict && S.state !== "transcribing") S.dict.stop(); }
 
   function sendNow() {
     if (!S.dict) return;
     S.sendAfter = true;
-    if (S.state === "listening") S.dict.stop();
+    stop();
   }
 
   function cancel() {

@@ -1939,6 +1939,14 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 .dict-busy { flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-voice.dict-busy-on .dict-wave, .hud-voice.dict-busy-on .dict-time { display: none; }
 .hud-voice.dict-busy-on .dict-stop { opacity: .45; cursor: default; }
+/* 2026-12-27: until the mic is open there is no wave and no running timer (composer-dictate.js). */
+.hud-voice.dict-opening .dict-wave, .hud-voice.dict-opening .dict-time { visibility: hidden; }
+/* What the empty text box says while a mic records (dictate.js hint): laid over the box, out of the composer's grid,
+   with the box's own placeholder and the suggested next message out of the way. */
+.dict-hint { position: absolute; grid-column: auto; grid-row: auto; box-sizing: border-box; margin: 0; border: 0;
+  pointer-events: none; color: var(--text2); background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+textarea.dict-blank::placeholder { color: transparent !important; }
+.dict-blank ~ .sug-ghost { visibility: hidden; }
 .hud-voice.dictating .voice-input { caret-color: transparent; }
 @media (max-width: 860px) {
   .dict-cancel, .dict-stop { width: 40px; height: 40px; }

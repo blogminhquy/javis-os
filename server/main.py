@@ -24760,11 +24760,13 @@ async def tts(
 # ============================================
 @app.post("/stt")
 async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: str = Form(""),
-                    session: str = Form("")):
-    """Dashboard gửi file ghi âm (webm/opus) sau khi hết câu -> chữ qua Groq Whisper.
+                    session: str = Form(""), seconds: str = Form("")):
+    """One recording from the browser (webm/opus, m4a on an iPhone) -> text, by the ear in use (voice_ear).
 
-    Dùng lại đúng `stt.groq_nghe` của kênh Telegram/Zalo. Trả `{"ok": true, "text": ...}` hoặc
-    `{"ok": false, "ly_do": ...}`; trình duyệt lỗi thì giữ chữ của Web Speech, không mất lượt.
+    `draft`: what the browser's own recognizer heard; `seconds`: how long the recording is, so a sentence heard too
+    short is noticed without a draft (2026-12-27). Returns `{"ok": true, "text": ...}` or `{"ok": false, "ly_do": ...}`;
+    on a failure the browser keeps its own words. `lech_ban_nhap` also carries `other`, the text the ear wrote, for
+    `/stt/fix`.
     """
     cfg = cfgmod.read_settings()
     data = await file.read()
@@ -24786,16 +24788,18 @@ async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: s
     # Mồi từ vựng, sửa tên trợ lý, đối chiếu bản nháp: xem voice_ear.transcribe_upload.
     # WebSocket còn quét nghe_sua.sua thêm lần nữa (cho cả chữ Web Speech); hàm idempotent.
     return await voice_ear.transcribe_upload(cfg, data, file.filename or "voice.webm", lang, draft,
-                                             provider=ear["provider"], fallbacks=ear.get("fallbacks") or ())
+                                             provider=ear["provider"], fallbacks=ear.get("fallbacks") or (),
+                                             seconds=voice_ear.seconds_of(seconds))
 
 
 @app.post("/stt/fix")
 async def stt_fix_route(request: Request):
     """Fix what the mic heard (2026-11-06), see transcript_fix.py.
 
-    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool}: the main brain rewrites the
-    whole sentence in context; with `quick` (the ear heard it) never through a subscription CLI. Without `final` (a
-    page from before): the older word-level fix. Never an error: any trouble gives back the result of the word rules.
+    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool, "other": "..."}: the main
+    brain rewrites the whole sentence in context; with `quick` (the ear heard it) never through a subscription CLI.
+    `other`: what the second recognizer wrote for the same recording, read beside `text` (2026-12-27). Without `final`
+    (a page from before): the older word-level fix. Never an error: any trouble gives back the result of the word rules.
     """
     try:
         body = await request.json()
@@ -24812,7 +24816,8 @@ async def stt_fix_route(request: Request):
         ctx = [str(c)[:300] for c in ctx[-6:]] if isinstance(ctx, list) else []
         # `quick` (2026-11-22): a speech model heard the text, so only a model that answers in a second may polish it.
         quick = bool((body or {}).get("quick"))
-        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick)}
+        other = str((body or {}).get("other") or "")
+        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick, other=other)}
     return {"ok": True, **await transcript_fix.fix_transcript(cfg, text)}
 
 

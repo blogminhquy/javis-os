@@ -70,6 +70,11 @@ _CO_CHU = re.compile(r"[^\W_]", re.U)   # còn ít nhất một chữ cái hay c
 _GIU_TOI_THIEU = 4   # số chữ tối thiểu để một mẩu hai bên câu bịa được coi là lời nói thật
 
 
+def _runs_into(before: str, line: str) -> bool:
+    """`line` carries on the clause of `before`: only a space between them, and no capital letter."""
+    return bool(before[:-1].strip()) and before.rstrip()[-1:].isalnum() and line[:1].islower()
+
+
 def loc_ao_giac(text) -> str:
     """Cắt những câu Whisper BỊA ra, giữ nguyên phần người dùng nói thật.
 
@@ -106,6 +111,12 @@ def loc_ao_giac(text) -> str:
         if n_dau >= _GIU_TOI_THIEU and n_duoi >= _GIU_TOI_THIEU:
             phan.append(cau)
             continue
+        # 2026-12-27: a sentence that names the line ("write a caption asking viewers to subscribe to my channel") runs
+        # straight into it in lower case. A made-up outro is a sentence of its own: it starts with a capital, or
+        # stands alone. Cutting the first kind threw away half of what was said, so it stays whole.
+        if n_dau >= 2 and n_dau + n_duoi >= _GIU_TOI_THIEU and _runs_into(dau, cau[len(dau):]):
+            phan.append(cau)
+            continue
         # Còn lại: bỏ vùng bịa, giữ hai đầu nếu còn ra hồn một câu nói. Dưới mức đó thường chỉ
         # là "Hãy", "Nhớ", "nha các bạn" dính liền với chính câu bịa.
         da_bo = True
@@ -132,6 +143,21 @@ def loc_ao_giac(text) -> str:
 # Đo trên cặp thật: sửa đúng giống âm 0,80 tới 1,0; câu bịa 0,06 tới 0,44.
 NGUONG_KHOP_AM = 0.6
 NGUONG_KHOP_TU = 0.4
+# 2026-12-27: a sentence mixing Vietnamese and English fails both measures although the ear is right. The browser
+# listens for ONE language, so it writes the English half as unrelated Vietnamese words, or drops it: "Mở Castle
+# Facebook" for "Mở dashboard Facebook ads rồi báo cáo ROAS tuần này". What survives is the Vietnamese half, in order.
+# So shared words settle it: at least two, and either 40% of the draft or a sound half alike. Measured on the bench
+# clips (tools/stt_bench): the right text failed on 3 of 26 before and on none now. Made-up lines share one word at most.
+SHARED_WORDS_MIN = 2
+SHARED_DRAFT_PART = 0.4
+SHARED_SOUND = 0.5
+_NUMBER_WORDS = {"một": "1", "hai": "2", "ba": "3", "bốn": "4", "tư": "4", "năm": "5", "sáu": "6", "bảy": "7",
+                 "tám": "8", "chín": "9", "mười": "10"}
+
+
+def compare_words(text) -> list:
+    """The words of a sentence as two hearings of it are compared: no case, no punctuation, "ba" the same as "3"."""
+    return [_NUMBER_WORDS.get(w, w) for w in (x.casefold() for x in _CHU_THUONG.findall(str(text or "")))]
 
 
 def khop_ban_nhap(nhap, nghe) -> tuple:
@@ -143,9 +169,10 @@ def khop_ban_nhap(nhap, nghe) -> tuple:
     a, b = str(nhap or "").strip(), str(nghe or "").strip()
     if not a or not b:
         return True, 1.0, 1.0
-    wa = [w.casefold() for w in _CHU_THUONG.findall(a)]
-    wb = [w.casefold() for w in _CHU_THUONG.findall(b)]
-    tu = difflib.SequenceMatcher(None, wa, wb, autojunk=False).ratio() if wa and wb else 0.0
+    wa, wb = compare_words(a), compare_words(b)
+    match = difflib.SequenceMatcher(None, wa, wb, autojunk=False)
+    tu = match.ratio() if wa and wb else 0.0
+    shared = sum(m.size for m in match.get_matching_blocks()) if wa and wb else 0
     am = 0.0
     try:
         import nghe_sua
@@ -155,7 +182,8 @@ def khop_ban_nhap(nhap, nghe) -> tuple:
         am = difflib.SequenceMatcher(None, ka, kb, autojunk=False).ratio() if ka and kb else 0.0
     except Exception:
         pass
-    return (tu >= NGUONG_KHOP_TU or am >= NGUONG_KHOP_AM), round(tu, 2), round(am, 2)
+    mixed = shared >= SHARED_WORDS_MIN and (shared >= SHARED_DRAFT_PART * len(wa) or am >= SHARED_SOUND)
+    return (tu >= NGUONG_KHOP_TU or am >= NGUONG_KHOP_AM or mixed), round(tu, 2), round(am, 2)
 
 
 _CHU_THUONG = re.compile(r"[^\W_]+", re.U)
@@ -268,6 +296,8 @@ async def groq_nghe(data, ten_file, api_key, model="", ngon_ngu=None, hotwords="
 # in Vietnamese sounds the way Whisper does. Same endpoint shape as Groq (OpenAI-compatible), same `prompt` hint.
 OPENAI_STT_URL = "https://api.openai.com/v1/audio/transcriptions"
 OPENAI_STT_MODEL = stt_models.DEFAULTS["openai"]     # starting point; stt_models follows OpenAI's newest transcribe
+# Its prompt may be a sentence, not only a list of names (Whisper would copy a sentence into the transcript).
+MIXED_SPEECH_NOTE = "Tiếng Việt xen tiếng Anh, từ tiếng Anh giữ đúng chính tả tiếng Anh. "
 
 
 async def openai_nghe(data, ten_file, api_key, model="", ngon_ngu=None, hotwords=""):
@@ -348,6 +378,8 @@ async def _api_transcribe(url, ten, data, ten_file, api_key, mdl, ngon_ngu, hotw
         form["language"] = goi_y
     if hw := str(hotwords or "").strip():
         form["prompt"] = hw[-600:]     # Whisper keeps only ~224 tokens at the END: cut the front
+        if ten == "openai" and "whisper" not in str(mdl):
+            form["prompt"] = MIXED_SPEECH_NOTE + form["prompt"]
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(STT_TIMEOUT)) as c:
             r = await c.post(url,
@@ -465,6 +497,8 @@ GEMINI_MAX_MB = 18                        # inline audio rides in a request capp
 _GEMINI_MIME = {".mp3": "audio/mp3", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg",
                 ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".aiff": "audio/aiff"}
 _GEMINI_PROMPT = ("Chép lại NGUYÊN VĂN lời nói trong đoạn âm thanh này thành chữ, đúng ngôn ngữ người nói dùng. "
+                  "Người nói có thể xen tiếng Anh vào câu tiếng Việt: từ tiếng Anh viết đúng chính tả tiếng Anh, "
+                  "không phiên âm, không dịch. "
                   "Chỉ trả về phần chữ chép lại: không chào, không giải thích, không tóm tắt, không dịch. "
                   "Không có lời nói nào nghe được thì trả về đúng một chuỗi rỗng.")
 
@@ -473,8 +507,13 @@ _GEMINI_PROMPT = ("Chép lại NGUYÊN VĂN lời nói trong đoạn âm thanh n
 _TRY_NEXT = ("thieu_key", "loi", "qua_lon")
 
 
-async def _as_mp3(data: bytes, ten_file: str) -> bytes:
-    """`data` re-encoded as a small mono mp3 by ffmpeg, or b"" when that is not possible.
+# The copy a sentence is heard from the second time: no rumble, quiet speech brought up to the level of loud speech.
+# The same bytes sent again mostly come back with the same hole (2026-12-27).
+CLEAN_FILTER = "highpass=f=80,dynaudnorm=f=250:g=11:m=15"
+
+
+async def _as_mp3(data: bytes, ten_file: str, clean: bool = False) -> bytes:
+    """`data` re-encoded as a small mono mp3 by ffmpeg, or b"" when that is not possible. `clean`: with CLEAN_FILTER.
 
     For an audio format Gemini does not take (Zalo's .m4a, a browser's .webm). Uses files, not pipes: an .m4a often
     keeps its index at the end, which ffmpeg cannot read from a pipe."""
@@ -490,7 +529,8 @@ async def _as_mp3(data: bytes, ten_file: str) -> bytes:
         with open(src, "wb") as f:
             f.write(data)
         proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", dst,
+            "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", src, "-vn", *(("-af", CLEAN_FILTER) if clean else ()),
+            "-ac", "1", "-ar", "16000", "-b:a", "48k" if clean else "32k", dst,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             **winproc.kwargs_no_window())
         try:

@@ -50,6 +50,13 @@ and spelled, which is all the ChatGPT and Claude apps do on stop. The browser as
 `rewrite_transcript` only tries what answers in about a second (a main brain on an API key, the quick API key) and never
 starts a subscription CLI: no quick model on the machine means the word rules alone, at once. The browser's own words
 (no ear) still get the full rewrite, the main brain's CLI included: they need it.
+
+2026-12-27, sentences that mix Vietnamese and English:
+  - The rewrite can read TWO hearings of the sentence (`other`): the ear's and the browser's. Each drops or garbles a
+    different part, so what one lost is often whole in the other. The first one stays the text to follow.
+  - A rewrite that lost a number or a "không" is refused (`keeps_facts`), like one that changed the language.
+  - A machine on the ChatGPT plan with no API key had no quick model at all, so a dictation there only got the word
+    rules. The plan now answers over the same direct call as the voice brain (`_ask_chatgpt_plan`), no program started.
 """
 from __future__ import annotations
 
@@ -83,8 +90,10 @@ _URLS = {
 _DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
     "openai": openai_responses.DEFAULT_MODEL,
-    "openrouter": "openai/gpt-4o-mini",
-    "gemini": "gemini-2.5-flash",
+    # 2026-12-27: gpt-4o-mini was weak at exactly this, a Vietnamese sentence with English in it, and leaves OpenAI's API
+    # on 2027-01-14. Google's page puts the end of gemini-2.5-flash at 2026-10-16.
+    "openrouter": "openai/" + openai_responses.DEFAULT_MODEL,
+    "gemini": "gemini-3.5-flash-lite",
     "deepseek": "deepseek-flash",
 }
 
@@ -230,6 +239,9 @@ _CLI_PROVIDERS = (aux_engine.CLAUDE, aux_engine.CODEX, aux_engine.GROK_CLI, aux_
 # Other keys worth a quick call when neither Groq nor the background model has one, fastest and cheapest first.
 _QUICK_ORDER = ("openai", "gemini", "openrouter", "deepseek")
 _rewrite_cache: dict = {}
+# The ChatGPT plan over HTTP: no key, no program to start, but a bigger model than the quick keys run.
+PLAN = "chatgpt"
+PLAN_TIMEOUT_S = 9.0
 
 # Set by main.py: `async def ask(prompt: str) -> str` runs ONE text-only turn on the main brain, in an empty folder,
 # with no tools and no MCP (the same sandbox as the group chat judge).
@@ -254,7 +266,13 @@ REWRITE_RULES = (
     "- Máy chép theo âm nên hay sai: từ gần âm, tên riêng, tên sản phẩm, từ tiếng Anh bị chép thành âm Việt "
     "(\"lót code\" là \"Claude Code\", \"chắc gpt\" là \"ChatGPT\"), từ bị tách hay dính sai, thiếu dấu câu. "
     "Đoán từ đúng dựa vào âm đọc gần giống, đoạn hội thoại gần đây và danh sách tên riêng.\n"
+    "- Người nói hay xen từ tiếng Anh vào câu tiếng Việt. Từ họ nói bằng tiếng Anh thì viết đúng chính tả tiếng Anh, "
+    "không dịch ra tiếng Việt; phần nói tiếng Việt thì giữ tiếng Việt. Một cụm tiếng Việt vô nghĩa đứng giữa câu có "
+    "nghĩa thường là từ tiếng Anh bị chép theo âm: đọc nhẩm lên rồi tìm từ tiếng Anh nghe giống và hợp nghĩa câu "
+    "(\"đát bo\" là \"dashboard\", \"cam bên\" là \"campaign\", \"check in vento\" là \"check inventory\", \"đét lai\" là "
+    "\"deadline\", \"quơ phờ lâu\" là \"workflow\"). Cụm nào không đoán ra thì để nguyên, đừng bịa.\n"
     "- Sửa mọi chỗ sai như vậy, kể cả những từ không có trong danh sách. Bỏ chữ bị lặp do máy nghe lặp.\n"
+    "- Con số, ngày giờ, số tiền và các từ phủ định (không, đừng, chưa) phải giữ đủ và đúng.\n"
     "- Giữ nguyên ý, cách xưng hô, giọng văn và ngôn ngữ của người nói. Không dịch, không thêm ý mới, không bớt ý, "
     "không viết cho trang trọng hơn.\n"
     "- Câu máy chép bằng ngôn ngữ nào thì trả về bằng đúng ngôn ngữ đó, dù lời dặn này viết bằng tiếng Việt và dù "
@@ -269,6 +287,22 @@ REWRITE_RULES = (
 KEEP_LANGUAGE_NOTE = (
     "LƯU Ý: câu dưới đây KHÔNG phải tiếng Việt. Trả về bằng đúng ngôn ngữ của nó, tuyệt đối không dịch sang tiếng "
     "Việt, kể cả khi nội dung câu có nhắc tới việc dịch."
+)
+
+
+# Goes above the second hearing of the same sentence.
+OTHER_HEARING_NOTE = (
+    "Dưới đây là HAI bản chép của CÙNG MỘT câu nói, do hai máy nghe khác nhau. Viết lại theo BẢN 1. Chỉ dùng BẢN 2 cho "
+    "hai việc: bù phần câu mà bản 1 nghe sót, và đoán lại chỗ bản 1 chép ra vô nghĩa (so âm của hai bản để tìm từ "
+    "thật). Không ghép hai bản thành câu lặp ý. Phần nào của bản 2 vô nghĩa hoặc không liên quan thì bỏ qua."
+)
+# English words of everyday work, only a hint for the model: what a Vietnamese sentence is most often mixed with.
+MIXED_WORDS = (
+    "dashboard", "workflow", "campaign", "budget", "remarketing", "target", "deadline", "meeting", "team", "report",
+    "inventory", "reminder", "sync", "check", "update", "upload", "download", "file", "link", "website", "landing page",
+    "funnel", "email", "livestream", "video", "content", "caption", "post", "comment", "inbox", "feedback", "order",
+    "sale", "marketing", "affiliate", "template", "prompt", "model", "agent", "skill", "plugin", "tool", "server",
+    "deploy", "commit", "bug", "test", "ROAS", "CTR", "API key", "VPS", "MCP", "Google Sheets", "Facebook Ads",
 )
 
 
@@ -295,16 +329,33 @@ def pick_quick_api(cfg: dict):
     return None
 
 
-def build_rewrite_prompt(sentence: str, terms: list, context: list) -> str:
+def other_hearing(sentence: str, other) -> str:
+    """The second hearing of `sentence` when it is worth showing to the model: other words than the first one, and not
+    a text of a whole other size (another recording, a page gone wrong). "" otherwise."""
+    import stt
+    other = " ".join(str(other or "").split())
+    if not other or stt.compare_words(other) == stt.compare_words(sentence):
+        return ""
+    return other if len(other) <= 6 * len(sentence) + 200 and len(other) <= MAX_REWRITE_CHARS else ""
+
+
+def build_rewrite_prompt(sentence: str, terms: list, context: list, other: str = "") -> str:
     parts = [REWRITE_RULES]
     if terms:
         parts.append("Tên riêng và thuật ngữ hay gặp (viết đúng chính tả): " + ", ".join(terms))
+    if not not_vietnamese(sentence) or (other and not not_vietnamese(other)):
+        parts.append("Từ tiếng Anh hay được nói xen (chỉ để gợi ý chính tả, đừng cố đưa vào câu): "
+                     + ", ".join(MIXED_WORDS))
     ctx = [str(c).strip() for c in (context or []) if str(c or "").strip()]
     if ctx:
         parts.append("Hội thoại gần đây (chỉ để hiểu ngữ cảnh, không viết lại):\n" + "\n".join("- " + c for c in ctx))
     if not_vietnamese(sentence):
         parts.append(KEEP_LANGUAGE_NOTE)
-    parts.append("Câu máy chép được:\n<cau_may_chep>\n" + sentence + "\n</cau_may_chep>")
+    if other:
+        parts.append(OTHER_HEARING_NOTE)
+        parts.append("BẢN 2:\n<ban_2>\n" + other + "\n</ban_2>")
+    parts.append(("BẢN 1, câu cần viết lại" if other else "Câu máy chép được") + ":\n<cau_may_chep>\n" + sentence
+                 + "\n</cau_may_chep>")
     return "\n\n".join(parts)
 
 
@@ -315,21 +366,59 @@ _LEAD = re.compile(r"^(?:câu (?:đã )?(?:viết lại|sửa|chỉnh)[^:]{0,20}
 def clean_rewrite(text: str) -> str:
     t = str(text or "").strip()
     t = re.sub(r"^```[a-z]*\s*|\s*```$", "", t).strip()
-    t = re.sub(r"</?cau_may_chep>", "", t).strip()
+    t = re.sub(r"</?(?:cau_may_chep|ban_2)>", "", t).strip()
     t = _LEAD.sub("", t).strip()
     return _clean(t)
 
 
-def is_safe_rewrite(original: str, rewritten: str) -> bool:
+def is_safe_rewrite(original: str, rewritten: str, other: str = "") -> bool:
     """A rewrite, not an answer: not empty, about the same number of words (between half and 1.6 times, plus a few
-    words of slack for short sentences), and not much longer in characters."""
+    words of slack for short sentences), and not much longer in characters. With a second hearing the rewrite may grow
+    up to the longer of the two: filling in what the first one dropped is what the second one is for."""
     if not rewritten:
         return False
     n_orig = len(original.split())
     n_new = len(rewritten.split())
-    if n_new < max(1, n_orig // 2) or n_new > int(n_orig * 1.6) + 4:
+    n_long, chars = max(n_orig, len(other.split())), max(len(original), len(other))
+    if n_new < max(1, n_orig // 2) or n_new > int(n_long * 1.6) + 4:
         return False
-    return len(rewritten) <= int(len(original) * 1.8) + 40
+    return len(rewritten) <= int(chars * 1.8) + 40
+
+
+_DIGITS = re.compile(r"\d+(?:[.,]\d{3})*")
+
+
+def _numbers(text: str) -> list:
+    return [re.sub(r"\D", "", m) for m in _DIGITS.findall(text)]
+
+
+def _negates(text: str) -> bool:
+    """A "không", "đừng", "chưa", "not"... in the sentence. The three Vietnamese ones that turn into another word
+    without their tone marks ("dừng", "đúng", "chừa") only count when written right, or without any mark."""
+    words = [w.lower() for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)?", unicodedata.normalize("NFC", text))]
+    vietnamese = {"không", "khong", "hông", "hong", "hổng", "khum", "đừng", "chưa", "chẳng", "chả", "chớ"}
+    return any(w in vietnamese or w in ("not", "never", "cannot", "without") or w.endswith(("n't", "n’t"))
+               for w in words)
+
+
+def keeps_facts(original: str, rewritten: str, other: str = "") -> bool:
+    """False when a rewrite lost a number, or lost or made up a "không". Those two change what is ordered while the
+    sentence still reads well, so nobody looks twice."""
+    have = _numbers(rewritten)
+    joined = "".join(have)
+    spoken = {digit for word, digit in _spoken_numbers().items() if re.search(rf"\b{word}\b", rewritten.lower())}
+    for number in _numbers(original):
+        if number not in have and number not in joined and number not in spoken:
+            return False
+    said = _negates(original)
+    if said and not _negates(rewritten):
+        return False
+    return said or not _negates(rewritten) or _negates(other)
+
+
+def _spoken_numbers() -> dict:
+    import stt
+    return stt._NUMBER_WORDS
 
 
 def _terms(cfg: dict) -> list:
@@ -352,7 +441,8 @@ def quick_timeout(sentence: str) -> float:
 
 
 def quick_api_body(provider: str, model: str, system: str, prompt: str, sentence: str) -> dict:
-    """The chat/completions request of the quick key, with room for the whole sentence.
+    """The chat/completions request of the quick key, with room for the whole sentence (`sentence`: the longest text the
+    answer may have to hold).
 
     Vietnamese costs two to three tokens a word, so the answer gets six a word."""
     return short_api_body(provider, model, system, prompt, min(3000, 6 * len(str(sentence or "").split()) + 200))
@@ -367,6 +457,7 @@ def short_api_body(provider: str, model: str, system: str, prompt: str, answer: 
       - Groq gpt-oss: `reasoning_effort` low (its lowest); Groq qwen3: none.
       - Gemini 2.5 flash: none switches thinking off; other thinking Gemini models: low.
       - DeepSeek thinks by default: `thinking` disabled (the same switch engine.py sends).
+      - OpenRouter: its own `reasoning` field, whatever vendor the model is from.
       - OpenAI o-series and GPT from 5 on: none or low, no `temperature` (they refuse 0) and `max_completion_tokens`
         (openai_responses.short_answer_fields)."""
     m = (model or "").lower()
@@ -387,6 +478,11 @@ def short_api_body(provider: str, model: str, system: str, prompt: str, answer: 
             thinks = True
     elif provider == "deepseek":
         body["thinking"] = {"type": "disabled"}
+    elif provider == "openrouter" and m.startswith("openai/") and openai_responses.is_reasoning_model(m):
+        body.pop("temperature", None)
+        off = openai_responses.accepts_none(m)
+        body["reasoning"] = {"effort": "none" if off else "low"}
+        thinks = not off
     elif provider == "openai" and openai_responses.is_reasoning_model(m):
         body.pop("temperature", None)
         body.update(openai_responses.short_answer_fields(model, answer))
@@ -409,8 +505,36 @@ async def _ask_quick_api(pick, prompt: str, sentence: str) -> str:
     return choice["message"]["content"] or ""
 
 
+def plan_model(cfg: dict):
+    """The model the ChatGPT plan rewrites a dictation with, or None when the plan cannot be asked now (not signed in,
+    paused after a lock, out of quota). The light pick of an Automatic background model, else the first model of the
+    card ("" lets the engine choose)."""
+    m = (cfg or {}).get("model") or {}
+    o = m.get("openai_oauth") or {}
+    if not (o.get("access_token") or o.get("refresh_token")):
+        return None
+    try:
+        import voice_brain
+        if voice_brain._chatgpt_main_resting():
+            return None
+        return str(model_routing.background_picks(m, "openai-oauth").get("light") or "")
+    except Exception:   # noqa: BLE001 - one model less to ask, never a lost dictation
+        return None
+
+
+async def _ask_chatgpt_plan(model: str, prompt: str) -> str:
+    """One text-only answer from the ChatGPT plan, over the direct call the voice brain already makes: no tools, no
+    program to start. A plan out of quota goes to rest there, for the chat too."""
+    import voice_brain
+    import voice_ear
+    creds = await voice_ear.chatgpt_creds()
+    brain = voice_brain.CodexVoiceBrain(model, creds_fn=lambda: creds)
+    brain.system = REWRITE_SYSTEM
+    return "".join([piece async for piece in brain.stream(prompt, [])])
+
+
 def rewrite_tries(cfg: dict, quick: bool = False) -> list:
-    """Names of the models a rewrite asks, in order: "main" and/or the quick key's provider. Pure, for tests.
+    """Names of the models a rewrite asks, in order: "main", the quick key's provider, the ChatGPT plan. Pure, for tests.
 
     Fast first: a main brain on an API key, else the quick API key and then the main brain's CLI. `quick` (the text came
     from a speech model, see the 2026-11-22 note at the top) leaves the CLI out."""
@@ -418,14 +542,18 @@ def rewrite_tries(cfg: dict, quick: bool = False) -> list:
     pick = pick_quick_api(cfg or {})
     main = ["main"] if _ASK is not None and not (quick and cli) else []
     fast = [pick[0]] if pick is not None and _ask_quick_api is not None else []
+    # After the quick key, before a CLI starts. Not behind a main brain on an API key: that one has answered or failed.
+    if cli and plan_model(cfg or {}) is not None:
+        fast.append(PLAN)
     return fast + main if cli else main + fast
 
 
-async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False) -> dict:
+async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False, other="") -> dict:
     """Return {"text": the sentence the owner meant, "source": "main" | <provider> | "rules", "ai": bool}.
 
     Order, fast first: a main brain on an API key, else the quickest API key on the machine and then the main brain's
-    CLI; the word-level rules when nothing gives a usable rewrite. `quick`: never the CLI (rewrite_tries). Never raises.
+    CLI; the word-level rules when nothing gives a usable rewrite. `quick`: never the CLI (rewrite_tries). `other`: what
+    a second recognizer wrote for the same recording. Never raises.
     """
     original = " ".join(str(text or "").split())
     if not original:
@@ -449,17 +577,22 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False)
         return {"text": by_rules, "source": "rules", "ai": False}
     terms = _terms(cfg)
     ctx = [" ".join(str(c).split())[:300] for c in (context or []) if str(c or "").strip()][-6:]
-    cache_key = (by_rules, tuple(ctx))
+    other = other_hearing(by_rules, other)
+    longest = max(by_rules, other, key=len)
+    cache_key = (by_rules, other, tuple(ctx))
     if cache_key in _rewrite_cache:
         return dict(_rewrite_cache[cache_key])
-    prompt = build_rewrite_prompt(by_rules, terms, ctx)
+    prompt = build_rewrite_prompt(by_rules, terms, ctx, other)
     pick = pick_quick_api(cfg or {})
     runs = {"main": (lambda: _ASK(prompt), MAIN_TIMEOUT_S)}
     if pick is not None:
-        runs[pick[0]] = (lambda: _ask_quick_api(pick, prompt, by_rules), quick_timeout(by_rules))
+        runs[pick[0]] = (lambda: _ask_quick_api(pick, prompt, longest), quick_timeout(longest))
+    if PLAN in names:
+        runs[PLAN] = (lambda: _ask_chatgpt_plan(plan_model(cfg) or "", prompt),
+                      max(PLAN_TIMEOUT_S, quick_timeout(longest)))
     tries = [(n, runs[n][0], runs[n][1]) for n in names if n in runs]
     deadline = t0 + BUDGET_S
-    steps = [f"rules {rules_s:.2f}s" + (", quick" if quick else "")]
+    steps = [f"rules {rules_s:.2f}s" + (", quick" if quick else "") + (", 2 hearings" if other else "")]
     result = None
     for source, run, limit in tries:
         left = deadline - time.monotonic()
@@ -473,11 +606,14 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False)
             steps.append(f"{source} failed {time.monotonic() - t1:.1f}s ({type(e).__name__})")
             continue
         took = f"{time.monotonic() - t1:.1f}s"
-        if not is_safe_rewrite(by_rules, out):
+        if not is_safe_rewrite(by_rules, out, other):
             steps.append(f"{source} {took} not a rewrite ({len(out)} chars)")
             continue
         if not keeps_language(by_rules, out):
             steps.append(f"{source} {took} changed the language")
+            continue
+        if not keeps_facts(by_rules, out, other):
+            steps.append(f"{source} {took} changed a number or a negation")
             continue
         steps.append(f"{source} ok {took}")
         result = {"text": out, "source": source, "ai": True}

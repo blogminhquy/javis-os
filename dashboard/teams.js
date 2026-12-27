@@ -3036,7 +3036,7 @@
 
   function toggleMic() {
     var D = typeof window !== "undefined" && window.JavisDictate;
-    if (!D) { setNote(tw("teams.mic_unsupported")); return; }
+    if (!D) { setNote(tw("dict.unsupported")); return; }
     if (S.dict && S.dict.active()) { S.dict.stop(); return; }
     if (S.dictState === "transcribing") return;
     var input = S.el.querySelector(".tm-input");
@@ -3049,6 +3049,7 @@
     var live = !(D.isPhoneUA && D.isPhoneUA());
     S.dict = D.create({
       context: dictContext,
+      box: function () { return S.activeId === forTeam ? S.el.querySelector(".tm-input") : null; },
       onText: function (text, final) {
         heard = String(text || "");
         if (final || !live || S.dictState !== "listening" || S.activeId !== forTeam) return;
@@ -3081,11 +3082,8 @@
         if (st === "idle") { var inp = S.el.querySelector(".tm-input"); if (inp) inp.focus(); }
       },
       onError: function (code) {
-        // 0.419.0: the phone's own speech service switched off (iOS Dictation) gets the note that says where to turn it on.
-        var ios = D.isIOS && D.isIOS();
-        setNote(tw(code === "denied" ? (ios ? "dict.denied_ios" : "teams.mic_denied")
-          : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "teams.mic_unsupported"
-          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "teams.mic_failed"));
+        if (code === "ear_part") S.dictSend = false;   // a piece is missing: read it before it goes out
+        setNote(tw(D.errorKey(code)));
       }
     });
     S.dict.start();
