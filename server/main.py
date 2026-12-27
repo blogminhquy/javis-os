@@ -27281,6 +27281,9 @@ def _member_inbox_item(user_id, item) -> dict:
     out = {k: item.get(k) for k in _MEMBER_INBOX_KEYS if k in item}
     sid = str(item.get("session_id") or "")
     out["session_id"] = sid if sid and _member_chat_row(user_id, sid) else ""
+    link = str(item.get("channel") or "")
+    if link.startswith(channel_holder.LINK_PREFIX):
+        out["channel"] = link       # the customer chat the notice is about, opened in the member's own inbox
     return out
 
 

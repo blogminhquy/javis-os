@@ -43,6 +43,13 @@ check("the bell's list adds the older unread ones, newest first",
       [x["id"] for x in mine[40:]] == ["n2", "n1"] and len(mine) == 42, [x["id"] for x in mine[40:]])
 check("never another account's", "n3" not in {x["id"] for x in mine})
 
+put([row(1, body="y" * 5000)] + [row(i, read=True, body="z" * 5000) for i in range(10, 70)])
+mine = inbox.danh_sach(40, user="owner", all_unread=True)
+check("an older unread one brings the start of its text only, the page itself the whole text",
+      len(mine[40]["body"]) == inbox.OLD_BODY_CHARS and len(mine[0]["body"]) == 5000, [len(x["body"]) for x in mine[-2:]])
+check("and the stored text is untouched", len(inbox.danh_sach(100, user="owner")[-1]["body"]) == 5000)
+put([row(1), row(2), row(3, user_id="lan")] + [row(i, read=True, filtered=True) for i in range(10, 70)])
+
 main.cfgmod.gate_active = lambda: False
 client = TestClient(main.app, base_url="http://127.0.0.1")
 d = client.get("/inbox?limit=40").json()

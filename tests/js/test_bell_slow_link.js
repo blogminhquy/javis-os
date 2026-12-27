@@ -32,15 +32,16 @@ window.JavisOpenConv = (id) => opened.push(id);
 // ---- the server: its own copy of the notices, and requests answered when the test says so ----
 const notice = (id, more) => Object.assign({ id, kind: "report", title: "T " + id, body: "x", ts: 1, read: false }, more);
 let db = [];
-const unread = () => db.filter((x) => !x.read).length;
-let held = [], hold = false, down = false;
+let unread = () => db.filter((x) => !x.read).length;
+let held = [], hold = false, down = false, refuse = false;
 const sent = [];
 global.fetch = (url, opt) => {
   const body = opt && opt.body ? JSON.parse(opt.body) : null;
+  if (refuse && body) return Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({ error: "signed out" }) });
   let d = {};
-  if (url.startsWith("/inbox?")) d = { items: db.map((x) => Object.assign({}, x)), unread: unread() };
+  if (/^(?:\/me)?\/inbox\?/.test(url)) d = { items: db.map((x) => Object.assign({}, x)), unread: unread() };
   else if (url === "/notifications") d = { items: [] };
-  else if (url === "/inbox/read") {
+  else if (/^(?:\/me)?\/inbox\/read$/.test(url)) {
     sent.push(body);
     if (down) return Promise.reject(new Error("offline"));
     db.forEach((x) => { if (body.all || (body.ids || []).includes(x.id) || (body.session_id && x.session_id === body.session_id)) x.read = true; });
@@ -129,6 +130,58 @@ async function start(rows) {
   press("j", "delete");
   await answerHeld(() => true);
   assert.ok(!has("j") && has("k") && badge() === 1, "a deleted notice stays deleted");
+
+  // 7. Two reads whose answers disagree (the second reached the server first): the badge is what the list shows.
+  await start([notice("l"), notice("m"), notice("n")]);
+  hold = true;
+  press("l", "read");
+  db[0].read = false;                       // the server has not seen the first read yet
+  press("m", "read");
+  held[1].go();
+  await wait();
+  assert.ok(!has("l") && !has("m") && has("n") && badge() === 1, "badge and list agree whatever the answers say: " + badge());
+  db[0].read = true;
+  await answerHeld(() => true);
+  assert.strictEqual(badge(), 1);
+
+  // 8. The server's count is not the list's (a read landed while it was answering): the list is what counts.
+  await start([notice("o"), notice("p")]);
+  const count = unread;
+  unread = () => 0;
+  window.JavisInbox.refresh();
+  await wait();
+  assert.ok(has("o") && has("p") && badge() === 2, "two unread rows, badge 2: " + badge());
+  unread = count;
+
+  // 9. A delete the server refused (signed out meanwhile) brings the notice back, like one that never got there.
+  await start([notice("q"), notice("r")]);
+  refuse = true;
+  press("q", "delete");
+  await wait();
+  assert.ok(has("q") && has("r") && badge() === 2, "a refused delete does not hide the notice: " + badge());
+  refuse = false;
+
+  // 10. An answer arrives for the chat on screen (app.js calls docPhien): read, though the list held nothing unread.
+  await start([]);
+  db = [notice("v", { session_id: "chat-1" })];
+  window.JavisInbox.docPhien("chat-1");
+  await wait();
+  assert.strictEqual(unread(), 1, "opening a chat with nothing unread in the list asks the server nothing");
+  window.JavisInbox.docPhien("chat-1", true);
+  await wait();
+  assert.ok(unread() === 0 && badge() === 0, "no red dot for an answer the owner is looking at");
+
+  // 11. A staff member's bell: a notice about a customer chat opens that chat in their own inbox and reads its siblings.
+  const went = [], chats = [];
+  window.JavisAccount = { member: () => true };
+  window.JavisMemberInbox = { openId: (id) => chats.push(id) };
+  global.Alpine = { store: () => ({ go: (p) => went.push(p) }) };
+  await start([notice("s", { channel: "me-inbox:42" }), notice("t", { channel: "me-inbox:42" }), notice("u")]);
+  press("s");
+  await wait();
+  openBell();
+  assert.deepStrictEqual([chats, went], [[42], ["conversations"]], "the chat opens");
+  assert.ok(!has("s") && !has("t") && has("u") && badge() === 1, "and both notices about it are read");
 
   console.log("ok   bell: a pressed notice leaves at once and stays gone over a slow link");
 })().catch((e) => { console.error("FAIL " + (e && e.message)); process.exit(1); });

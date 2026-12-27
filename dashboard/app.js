@@ -1499,7 +1499,7 @@ function handleMessage(data) {
     // nhìn thẳng vào nội dung, bắt họ bấm thêm một lần nữa trong hòm là đếm hai lần.
     try {
       if (window.JavisInbox) {
-        if (sid && sid === savedSessionId) window.JavisInbox.docPhien(sid);
+        if (sid && sid === savedSessionId) window.JavisInbox.docPhien(sid, true);
         else window.JavisInbox.refresh();
       }
     } catch (e) {}

@@ -10,7 +10,7 @@
   // `f` the filter (all, need, done, remind, news), `view` list / filtered (Javis Core kept them quiet) / filter (its
   // settings), `menu` the filter menu open, `pop` the notice whose ... menu is open.
   var state = { items: [], read: new Set(), loadedAt: 0, loading: false,
-                thu: [], thuChuaDoc: 0, f: "all", view: "list", menu: false, pop: null, note: {}, policy: null,
+                thu: [], f: "all", view: "list", menu: false, pop: null, note: {}, policy: null,
                 // 0.408.0 (owner: "read notices must hide, Mark all read must clear them"): the list shows unread only;
                 // `xemDaDoc` is the "Show N read" link at the bottom, for this opening of the panel only.
                 xemDaDoc: false, an: new Set(), flash: "" };
@@ -109,11 +109,8 @@
     state.xemDaDoc = false;
     var f = state.f, n = unreadOf(f);
     if (f === "all") {
-      if (state.thuChuaDoc || state.thu.some(function (t) { return !t.read; })) {
-        var ids = noteRead(state.thu);
-        state.thuChuaDoc = 0;
-        docThu({ all: true }, ids).then(render);   // read state of the inbox is on the server
-      }
+      var ids = noteRead(state.thu);
+      if (ids.length) docThu({ all: true }, ids);   // read state of the inbox is on the server
     } else readItems(state.thu.filter(function (x) { return !x.filtered && catOf(x) === f; }));
     if ((f === "all" || f === "news") && unreadItems().length) {
       state.items.forEach(function (item) { state.read.add(String(item.id)); });
@@ -131,17 +128,19 @@
     if (x.channel === "store:updates" || x.group === "update") return "news";
     return "done";
   }
+  // Counted from the list, which holds every unread notice (/inbox): the badge and the panel cannot disagree.
+  function unreadInbox() { return state.thu.filter(function (x) { return !x.read; }); }
   // Unread notices of a kind; "all" is the bell's own count.
   function unreadOf(f) {
     var news = f === "all" || f === "news" ? unreadItems().length : 0;
-    if (f === "all") return news + state.thuChuaDoc;
-    return news + state.thu.filter(function (x) { return !x.read && !x.filtered && catOf(x) === f; }).length;
+    if (f === "all") return news + unreadInbox().length;
+    return news + unreadInbox().filter(function (x) { return !x.filtered && catOf(x) === f; }).length;
   }
   // 2026-12-27: a press reads a notice at once, before the server answers. A load that left before the press and came
   // back after it still said "unread" and brought the notice back with its red dot, so every load is corrected with
   // what was read (`readHere`) or deleted (`goneHere`) on this page. A read that never reached the server
   // (`lostReads`) goes out again with the next load.
-  var readHere = new Set(), lostReads = new Set(), goneHere = new Set(), readSeq = 0;
+  var readHere = new Set(), lostReads = new Set(), goneHere = new Set();
   // On this page only. Returns the ids that were unread.
   function noteRead(items) {
     var ids = [];
@@ -156,9 +155,8 @@
   function readItems(items) {
     var ids = noteRead(items);
     if (!ids.length) return;
-    state.thuChuaDoc = Math.max(0, state.thuChuaDoc - ids.length);
     render();
-    docThu({ ids: ids }, ids).then(render);
+    docThu({ ids: ids }, ids);
   }
   function readInboxItem(item) { readItems([item]); }
   // Notices about one customer chat open the same chat: pressing one reads them all.
@@ -194,26 +192,17 @@
     return d.toLocaleDateString(LOC(), { day: "2-digit", month: "2-digit" }) + " " +
            d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
   }
-  // Could this chat have an unread inbox item? Only a sure "no" returns false: the inbox has loaded, and either nothing
-  // is unread at all, or every unread item is in the list we hold and none of them is this chat's.
+  // Could this chat have an unread inbox item? Only a sure "no" returns false: the inbox has loaded and none is its.
   function coThuChuaDocCua(sid) {
-    if (!state.thuTai) return true;
-    if (!state.thuChuaDoc) return false;
-    var chua = (state.thu || []).filter(function (x) { return x && !x.read; });
-    if (chua.length < state.thuChuaDoc) return true;
-    return chua.some(function (x) { return x.session_id === sid; });
+    return !state.thuTai || unreadInbox().some(function (x) { return x.session_id === sid; });
   }
   async function docThu(body, ids) {
-    var mine = ++readSeq;
     ids = (ids || []).map(String);
     try {
       var opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
       var r = await (window.JavisAccount && window.JavisAccount.member() ? fetch("/me/inbox/read", opts) : fetch("/inbox/read", opts));
       if (r.ok === false) throw new Error("HTTP " + r.status);
-      var d = await r.json();
       ids.forEach(function (id) { lostReads.delete(id); });
-      // Something else was read meanwhile: its answer has the newer count.
-      if (typeof d.unread === "number" && mine === readSeq) state.thuChuaDoc = d.unread;
     } catch (e) { ids.forEach(function (id) { lostReads.add(id); }); }
   }
   // The partner or workflow a notice's chat belongs to; null for a plain chat and for old notices without a channel.
@@ -236,6 +225,18 @@
   }
   function moThu(item) {
     readItems(sameTarget(item));
+    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
+    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
+    if (mMine && window.Alpine) {
+      closePanel();
+      var want = +mMine[1];
+      var nap = window.JavisNapCham;
+      var open = function () { if (window.JavisMemberInbox) window.JavisMemberInbox.openId(want); };
+      if (window.JavisMemberInbox) open();
+      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
+      try { Alpine.store("nav").go("conversations"); } catch (e) {}
+      return;
+    }
     if (window.JavisAccount && window.JavisAccount.member()) {
       // Its own chat when the notice points at one (the server sends session_id only then), else just read.
       closePanel();
@@ -267,18 +268,6 @@
       closePanel();
       window.JavisExtHash = { id: "ext:" + mExt[1], hash: mExt[2] || "" };
       try { Alpine.store("nav").go("ext:" + mExt[1]); } catch (e) {}
-      return;
-    }
-    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
-    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
-    if (mMine && window.Alpine) {
-      closePanel();
-      var want = +mMine[1];
-      var nap = window.JavisNapCham;
-      var open = function () { if (window.JavisMemberInbox) window.JavisMemberInbox.openId(want); };
-      if (window.JavisMemberInbox) open();
-      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
-      try { Alpine.store("nav").go("conversations"); } catch (e) {}
       return;
     }
     // #1864: a bot's "needs a human" opens that customer chat.
@@ -430,12 +419,11 @@
   async function xoaThu(item) {
     goneHere.add(String(item.id));
     state.thu = state.thu.filter(function (x) { return x !== item; });
-    if (!item.read) state.thuChuaDoc = Math.max(0, state.thuChuaDoc - 1);
     render();
     try {
-      var d = await (await fetch("/inbox/delete", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: item.id }) })).json();
-      if (d && typeof d.unread === "number") { state.thuChuaDoc = d.unread; render(); }
+      var r = await fetch("/inbox/delete", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }) });
+      if (r.ok === false) throw new Error("HTTP " + r.status);
     } catch (e) { goneHere.delete(String(item.id)); taiThu(); }
   }
   // X on a news card: read, and hidden on this device for good.
@@ -468,7 +456,7 @@
     if (!trigger || !badge) return;
     var unread = unreadItems();
     // Chấm đỏ trên chuông đếm CẢ HAI tầng: thư riêng chưa đọc + tin chung chưa đọc.
-    var tong = unread.length + state.thuChuaDoc;
+    var tong = unread.length + unreadInbox().length;
     trigger.classList.toggle("has-unread", tong > 0);
     badge.hidden = tong === 0;
     badge.textContent = tong > 99 ? "99+" : String(tong);
@@ -489,21 +477,15 @@
     try {
       var d = await (await (window.JavisAccount && window.JavisAccount.member() ? fetch("/me/inbox?limit=40", { cache: "no-store" })
         : fetch("/inbox?limit=40", { cache: "no-store" }))).json();
-      var unread = Number(d.unread) || 0, again = [];
-      state.thu = (Array.isArray(d.items) ? d.items : []).filter(function (x) {
-        if (!goneHere.has(String(x.id))) return true;
-        if (!x.read) unread--;
-        return false;
-      });
+      var again = [];
+      state.thu = (Array.isArray(d.items) ? d.items : []).filter(function (x) { return !goneHere.has(String(x.id)); });
       state.thu.forEach(function (x) {
         if (x.read || !readHere.has(String(x.id))) return;   // see readHere: this load is older than the press
         x.read = true;
-        unread--;
         if (lostReads.has(String(x.id))) again.push(x.id);
       });
-      state.thuChuaDoc = Math.max(0, unread);
       state.thuTai = true;
-      if (again.length) docThu({ ids: again }, again).then(render);
+      if (again.length) docThu({ ids: again }, again);
       render();
       // Header status line (status-line.js, lazy: ask now, idle loading comes after the big groups).
       if (window.JavisNapCham) window.JavisNapCham.cho("statusline");
@@ -644,13 +626,14 @@
   window.JavisInbox = {
     refresh: function () { taiThu(); },
     // Hội thoại đang mở thì thư của nó coi như đã đọc - không thì một kết quả bị đếm hai lần.
-    docPhien: function (sid) {
+    // `fresh`: a notice of this chat has just arrived, so the list we hold does not have it yet.
+    docPhien: function (sid, fresh) {
       if (!sid) return;
       // Performance (2026-11-05): every chat switch posted a "read" and reloaded the inbox, two round trips, even
       // when nothing was unread. Skip them when the inbox we hold says this chat has nothing unread.
-      if (!coThuChuaDocCua(sid)) return;
+      if (!fresh && !coThuChuaDocCua(sid)) return;
       var ids = noteRead(state.thu.filter(function (x) { return x && x.session_id === sid; }));
-      if (ids.length) { state.thuChuaDoc = Math.max(0, state.thuChuaDoc - ids.length); render(); }
+      if (ids.length) render();
       docThu({ session_id: sid }, ids).then(function () { taiThu(); });
     },
     // For the header status line (status-line.js).
