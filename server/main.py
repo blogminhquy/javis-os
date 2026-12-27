@@ -44549,7 +44549,7 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
     return {"ok": True, "folder": str(brain)}
 
 
-# C7 (2026-12-20): an account's own background work on its Account page (/me/background). Before /batch, so the
+# C7 (2026-12-20): an account's own background work on its Tasks page (/me/background). Before /batch, so the
 # order of every route registered before stays as it was.
 import routes.account_background as account_background_routes   # noqa: E402
 account_background_routes.register(app)

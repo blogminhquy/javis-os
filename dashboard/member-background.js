@@ -1,19 +1,20 @@
-/* member-background.js - "My background work" on the Account page of an account that is not the owner (C7,
-   Javis Business v4, 2026-12-20).
+/* member-background.js - the Tasks page of an account that is not the owner: "My tasks" (C7, Javis Business
+   v4, 2026-12-20; a card on the Account page until 2026-12-27, when it became the Tasks item of the menu).
 
    An account whose permission provider grants background work makes reminders, one-off jobs and (at level "loop")
-   loops from its chat (javis_schedule, javis_task). The owner's Tasks page stays the owner's; this card is the
-   account's small window on its own items:
-   - one card, title "My background work" with a closed (i) saying what lands here and where results go;
+   loops from its chat (javis_schedule, javis_task). The owner's Tasks page (tasks.js) stays the owner's and none of its
+   routes open here; this page is the account's own small window on its own items:
+   - one card, title "My tasks" with a closed (i) saying what lands here and where results go;
    - one row per item, newest kinds first (loops, reminders, jobs): an icon for the kind, the name, one line of when
      or what state (a pause shows its reason under the name), a switch for a loop (its own on/off) or a reminder
      (running, paused), and a cancel button that asks once, in place;
-   - nothing to show: one quiet line. Level "" (no background work for this account) and no item left: the card is
-     not drawn at all.
+   - a button to the chat, where new work is asked for; nothing yet: one quiet line with an example;
+   - the menu shows the page while the account holds a level or still has items (console.js loadMemberPages). With
+     neither left while it is open, the page says who can grant it.
 
    Routes: GET /me/background, POST /me/background/cancel, POST /me/background/switch (server/routes/account_background.py).
-   member-account.js mounts it (JavisMemberBackground.mount) and keeps its host element across redraws. The pure
-   helpers are tested in node (tests/js/test_member_background.js). No em dash here. */
+   console.js draws the page (JavisMemberBackground.render). The pure helpers and the drawn page are tested in node
+   (tests/js/test_member_background.js). No em dash here. */
 (function (root) {
   "use strict";
 
@@ -40,7 +41,7 @@
   function cancellable(row) {
     return row.kind !== "task" || ["done", "cancelled", "archived"].indexOf(row.status) < 0;
   }
-  // Drawn when the account may make background work, or still has items (paused ones it may cancel).
+  // The menu item and the list: the account may make background work, or still has items (paused ones it may cancel).
   function show(level, count) { return level === "reminder" || level === "loop" || count > 0; }
 
   var api = { rowsOf: rowsOf, cancellable: cancellable, show: show };
@@ -60,7 +61,7 @@
   // A job's state, in words (the Kanban columns).
   var STATUS = { triage: "mbg.st.triage", todo: "mbg.st.todo", ready: "mbg.st.ready", running: "mbg.st.running",
                  review: "mbg.st.review", blocked: "mbg.st.blocked", done: "mbg.st.done", cancelled: "mbg.st.cancelled" };
-  var host = null, state = { level: "", rows: [] }, asking = "", busy = "";
+  var host = null, state = { level: "", rows: [] }, got = false, failed = false, asking = "", busy = "";
 
   async function call(url, body) {
     try {
@@ -94,17 +95,24 @@
   }
   function draw() {
     if (!host) return;
-    if (!show(state.level, state.rows.length)) { host.innerHTML = ""; return; }
+    if (!show(state.level, state.rows.length)) {
+      host.innerHTML = '<section class="ma-card mb-card"><p class="ma-muted">' +
+        esc(t(got ? "mbg.none" : failed ? "mbg.err" : "common.loading")) + "</p></section>";
+      return;
+    }
     var info = root.JavisInfo;
     host.innerHTML = '<section class="ma-card mb-card"><div class="ma-card-h">' + ic("clock") + '<div class="ma-nm">' +
       esc(t("mbg.title")) + "</div>" + (info ? info.btn(t("info.more")) : "") + "</div>" +
       (info ? info.body(esc(t(state.level === "loop" ? "mbg.info_loop" : "mbg.info"))) : "") +
       (state.rows.length ? '<div class="ma-rows">' + state.rows.map(rowHtml).join("") + "</div>"
-        : '<p class="ma-muted mb-empty">' + esc(t("mbg.empty")) + "</p>") + "</section>";
+        : '<p class="ma-muted mb-empty">' + esc(t("mbg.empty")) + "</p>") +
+      (state.level ? '<button type="button" class="ma-btn ' + (state.rows.length ? "ghost" : "pri") + '" data-bchat="1">' + ic("message-circle") + "<span>" +
+        esc(t("mbg.ask")) + "</span></button>" : "") + "</section>";
   }
   async function load() {
     var r = await call("/me/background");
-    if (r.ok) state = { level: r.data.level || "", rows: rowsOf(r.data) };
+    if (r.ok) { state = { level: r.data.level || "", rows: rowsOf(r.data) }; got = true; }
+    failed = !got;
     draw();
   }
   function find(k) { return state.rows.filter(function (r) { return key(r) === k; })[0]; }
@@ -118,8 +126,9 @@
     await load();
   }
   function onClick(e) {
-    var b = e.target.closest("button[data-bsw], button[data-bx], button[data-bgo], button[data-bno]");
+    var b = e.target.closest("button[data-bsw], button[data-bx], button[data-bgo], button[data-bno], button[data-bchat]");
     if (!b || !host.contains(b) || b.disabled) return;
+    if (b.dataset.bchat) { try { root.JavisNav.go("chat"); } catch (err) {} return; }
     if (b.dataset.bno) { asking = ""; return draw(); }
     if (b.dataset.bx) { asking = b.dataset.bx; return draw(); }
     if (b.dataset.bgo) {
@@ -134,14 +143,19 @@
     }
   }
 
+  // Back on the tab: a job may have finished, a reminder may have gone out.
+  function again() { if (host && host.isConnected && !document.hidden && !asking && !busy) load(); }
+  document.addEventListener("visibilitychange", again);
+  if (root.addEventListener) root.addEventListener("javis:i18n", draw);
+
   root.JavisMemberBackground = {
-    // Draw the card into `el` (kept by the caller across its own redraws) and load the account's items.
-    mount: function (el) {
-      if (host === el) return;
-      host = el;
+    render: function (el) {    // the Tasks page
+      el.innerHTML = '<div class="ma-page"><div></div></div>';
+      host = el.querySelector(".ma-page > div");
+      asking = "";
       host.addEventListener("click", onClick);
       draw();
-      load();
+      return load();
     },
     refresh: load,
   };

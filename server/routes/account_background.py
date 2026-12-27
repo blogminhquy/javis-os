@@ -1,10 +1,11 @@
 """Background work of an account that is not the owner, on its own page (C7, Javis Business v4, 2026-12-20).
 
-Three narrow member routes for the "My background work" card of the member Account page, instead of opening the
-owner's Tasks page routes (`/reminders`, `/loops`, `/kanban/*`) to accounts:
+Three narrow member routes for the member's own Tasks page (member-background.js; a card on its Account page until
+2026-12-27), instead of opening the owner's Tasks page routes (`/reminders`, `/loops`, `/kanban/*`) to accounts:
 
 - `GET /me/background`: the account's level ("", "reminder" or "loop") and its own reminders, loops and Kanban jobs,
-  every brain (account_background.own_items), each brain named as in the brain list (no folder path).
+  every brain (account_background.own_items), each brain named as in the brain list (no folder path). `?menu=1`:
+  only {level, shown}, whether the menu shows the page (it holds a level, or still has items).
 - `POST /me/background/cancel` {kind, brain, id}: cancel one of its own items ("reminder", "loop", "task").
 - `POST /me/background/switch` {kind, brain, id, on}: switch one of its own loops on or off, pause or resume one of
   its own reminders, or (kind "task", on true, 2026-12-22) let a job handed over to it run once it read it. Switching
@@ -67,7 +68,11 @@ def register(app) -> None:
         if refusal is not None:
             return refusal
         level = await asyncio.to_thread(account_background.level, who.user_id)
+        if request.query_params.get("menu") == "1" and level:
+            return {"ok": True, "level": level, "shown": True}      # asked often: no need to read every brain
         items = await asyncio.to_thread(account_background.own_items, who.user_id)
+        if request.query_params.get("menu") == "1":
+            return {"ok": True, "level": level, "shown": any(items.values())}
         # The page gets each brain by its name in the brain list, never a folder path of the server.
         for rows in items.values():
             for row in rows:

@@ -297,6 +297,14 @@ async def run():
           and got["reminders"] == [] and got["tasks"] == [], got)
     check("7. each brain is named as in the brain list, never a folder path",
           got["loops"][0]["brain"] == LANB.name and str(_TMP) not in json.dumps(got), got)
+    menu = lan_cl.get("/me/background?menu=1", headers={"host": "localhost"}).json()
+    check("7. the menu question: a level shows the page, no item in the answer", menu == {"ok": True, "level": "loop", "shown": True}, menu)
+    access.clear_provider()
+    access.set_provider(lambda q: False if q.get("kind") == "background" else provider(q), "test-bg",
+                        kinds=["background"])
+    menu = lan_cl.get("/me/background?menu=1", headers={"host": "localhost"}).json()
+    check("7. no level but items left: the page stays in the menu", menu == {"ok": True, "level": "", "shown": True}, menu)
+    access.set_provider(provider, "test-bg", kinds=["background"])
     got_m = minh_cl.get("/me/background", headers={"host": "localhost"}).json()
     check("7. minh sees its reminder and its job", [x["title"] for x in got_m["reminders"]] == ["Kiem kho"]
           and [x["title"] for x in got_m["tasks"]] == ["Gom don hom nay"], got_m)

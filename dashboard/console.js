@@ -281,8 +281,8 @@
       },
     });
   }
-  // The pages the server opens for a member: Chatbot (an inbox it holds, C6) and Partners (a partner or workflow it may
-  // use). A read that failed changes nothing.
+  // The pages the server opens for a member: Chatbot (an inbox it holds, C6), Partners (a partner or workflow it may
+  // use) and Tasks (it may make background work, or still has some). A read that failed changes nothing.
   const _memberHas = {};
   async function loadMemberPages() {
     const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
@@ -295,7 +295,8 @@
     };
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
-      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
+      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
+      ask("tasks", "/me/background?menu=1", d => !!d.shown)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _railTick();
   }
@@ -659,6 +660,7 @@
   async function openTaskLink(id) {
     Alpine.store("nav").go("tasks");
     if (!pageOpen("tasks")) return false;   // a member: the "only the owner" line, no wait and no "link missing" toast
+    if (isMember()) return false;   // its own list (member-background.js): no item to open there, no wait for tasks.js
     for (let i = 0; i < 150; i++) {
       const nv = window.JavisTasks;
       if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
@@ -955,9 +957,10 @@
     // 2026-12-21: the Sharing page is drawn by share-page.js.
     share: ["share"],
   };
-  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js.
+  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js, its Tasks page member-background.js.
   Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
   Object.defineProperty(NHOM_TRANG, "workspace", { enumerable: true, get: () => isMember() ? ["account"] : ["congviec"] });
+  Object.defineProperty(NHOM_TRANG, "tasks", { enumerable: true, get: () => isMember() ? ["account"] : ["nhiemvu"] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
@@ -1054,7 +1057,7 @@
     const cv = document.getElementById("cview");
     if (cv) cv.classList.toggle("cview-hoi-thoai", id === "conversations" || id === "chatbots");
     // 0.422.0: the Tasks page carries its own title at the top of its left column (owner's design), no page header.
-    if (cv) cv.classList.toggle("cview-nv", id === "tasks");
+    if (cv) cv.classList.toggle("cview-nv", id === "tasks" && !isMember());
     // 2026-11-20: the Plugins page took the Tasks page's shape, its own title at the top of its left column.
     if (cv) cv.classList.toggle("cview-pl", id === "plugins");
     // 2026-11-09 (owner): the Account page's own Account | Security tabs sit at the very top, no page header above them.
@@ -1084,6 +1087,7 @@
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
     if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
     if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);
+    if (id === "tasks" && isMember()) return window.JavisMemberBackground?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
