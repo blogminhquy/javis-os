@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.797.6] - 2026-12-27
+### Cải thiện
+- **Script theo lịch bị lỗi giờ nói nguyên nhân trước:** tin báo mở đầu bằng lý do, ví dụ "Script canh-don.py chạy lỗi: khóa shop hết hạn", và nói rõ lỗi nằm ở script chứ không phải Javis hỏng. Phần chi tiết kỹ thuật gấp lại bên dưới, bấm vào mới mở.
+- **Lỗi lặp lại chỉ còn một thẻ trong chuông:** trước đây script chạy mỗi 10 phút mà lỗi thì cứ 10 phút lại thêm một tin. Giờ thẻ cũ tự ghi "8 lần, gần nhất 11:20". Khung chat và Telegram được báo một lần, rồi nhắc lại sau gần một ngày nếu vẫn lỗi. Lỗi đổi nguyên nhân, bạn vừa sửa script hoặc tự bấm chạy thì Javis báo ngay.
+- Khi script chạy lại được, thẻ lỗi tự đổi thành "đã chạy lại được" và thôi nhắc.
+
 ## [0.797.5] - 2026-12-27
 ### Sửa lỗi
 - **Bấm đọc là thông báo biến mất ngay.** Mạng chậm cũng không còn cảnh thông báo vừa đọc hiện lại kèm chấm đỏ.

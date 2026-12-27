@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.797.6] - 2026-12-27
+### Improved
+- **A scheduled script that fails says why first:** the message opens with the reason, for example "Script watch.py failed: the shop key expired", and says the error is in the script, not in Javis. The technical details fold away underneath; press to open them.
+- **A failure that repeats is one card in the bell:** a script running every 10 minutes used to add a message every 10 minutes. Now the card counts, "8 times, last at 11:20". The chat and Telegram hear it once, then again after almost a day if it still fails. A new reason, an edited script or a run you start yourself is told at once.
+- When the script works again its card says so and stops asking.
+
 ## [0.797.5] - 2026-12-27
 ### Fixed
 - **A notice you open leaves the list right away.** On a slow connection it no longer comes back with its red dot.
