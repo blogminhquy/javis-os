@@ -57,6 +57,7 @@ BOTH = ["louis-nguyen", "louis-pham"]
     ("Em nhắn trực tiếp Louis Nguyễn nhé", BOTH[:1]),
     ("Nhắn anh Louis Nguyễn mai đi làm", BOTH[:1]),
     ("Nói với Louis Nguyễn là mai họp", BOTH[:1]),
+    ("Chuyển đơn khách không nhận cho Louis Nguyễn", BOTH[:1]),
 ])
 def test_everyone_named_can_be_notified(text, want):
     assert named(text) == want

@@ -1330,6 +1330,8 @@ MAX_RECALL_LOOK = 500            # newest messages of the chat looked at for one
 FULL_MARK = "bot_full_mark"
 # Issue #2073: the mark the last full-access turn started from, used again when that turn sent nothing.
 FULL_MARK_PREV = "bot_full_mark_prev"
+# (ids, ids): the inbox messages the notes of earlier turns carried, and those of this turn's note (`with_notes`).
+FULL_NOTED = "bot_full_noted"
 # A stored message counts as one the bot already holds, or as part of the message being answered, when this share of
 # its words is in the other text: the same words arrive in two shapes (a burst of messages joined into one turn, the
 # bot's reply before its markers and images came off).
@@ -1404,6 +1406,9 @@ def _history_entries(rows: list) -> list:
     return out
 
 
+_OPENED_NOTE = "[Written to the customer earlier in this chat, before the message below:\n{lines}]"
+
+
 def _as_history(entries: list) -> list:
     """Entries as engine history: neighbours of one role joined, and the list opens with a `user` message, as some
     providers require.
@@ -1423,7 +1428,7 @@ def _as_history(entries: list) -> list:
         else:
             out.append({"role": e["role"], "content": e["content"]})
     if lead:
-        note = "[Written to the customer earlier in this chat, before the message below:\n" + "\n".join(lead) + "]"
+        note = _OPENED_NOTE.format(lines="\n".join(lead))
         if out:
             out[0]["content"] = note + "\n" + out[0]["content"]
         else:
@@ -1554,24 +1559,36 @@ def _own_turn(row: dict) -> bool:
     return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
 
 
-def told_in_notes(sess: dict, cfg: dict, meta: dict, question: str) -> list:
-    """`[(time, role, text)]`, oldest first: what the engine thread of a Full-access bot learned from the notes of
-    `full_turn_catch_up` on its earlier turns (staff, owner, Page, customer messages nobody answered). The session store
-    has none of it, so a new thread that takes over from one that ended is told it from here. [] on the first turn since
-    a restart. Never raises."""
-    m, mark = meta or {}, sess.get(FULL_MARK_PREV)
+def with_notes(said: list, sess: dict, cfg: dict, meta: dict, question: str) -> list:
+    """`said` (`[(time, role, text)]` from the session store) for a new engine thread of a Full-access bot, together with
+    what the notes of `full_turn_catch_up` told the old one on its earlier turns (staff, owner, Page, customer messages
+    nobody answered), each in its place by time. The session store has none of that. Never raises."""
+    m, (earlier, now) = meta or {}, sess.get(FULL_NOTED) or ((), ())
+    noted = set(earlier) - set(now)
     try:
-        if mark is None or _rp_is_group(m) or not m.get("chat_id"):
-            return []
+        if not said or not noted or _rp_is_group(m) or not m.get("chat_id"):
+            return said
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         rows = conversations.tin_gan_day(kenh, aid, str(m["chat_id"]), conversations.MAX_TIN_MOT_LAN)
-        rows = [x for x in _without_current(rows, m, question) if not _own_turn(x) and int(x.get("id") or 0) <= int(mark)]
-        return [(float(x.get("created_at") or 0), e["role"],
+        at = lambda x: float(x.get("created_at") or 0)      # noqa: E731
+        # Nothing from before a reply that is not told: it would stand there without its answer.
+        first = max((i for i, x in enumerate(rows) if _own_turn(x) and at(x) < said[0][0]), default=-1) + 1
+        told = [(at(x), e["role"],
                  e["content"] if e["role"] == "user" else f"{_HISTORY_WHO.get(e['who'], 'Staff')}: {e['content']}")
-                for x in rows for e in _history_entries([x])]
+                for x in rows[first:] if int(x.get("id") or 0) in noted
+                for e in _history_entries([x])]
+        # A question whose turn failed was in the next note too, and it is in `said`.
+        asked = [(x[0], x[2]) for x in said if x[1] == "user"]
+        told = [t for t in told if t[1] != "user" or not any(t[2] in q and -60 <= when - t[0] <= 900 for when, q in asked)]
+        out = sorted(said + told, key=lambda x: x[0])
+        lead = next((i for i, x in enumerate(out) if x[1] == "user"), 0)
+        if lead:        # some providers require a `user` message first, as in `_as_history`
+            note = _OPENED_NOTE.format(lines="\n".join(x[2] for x in out[:lead]))
+            out = [(out[lead][0], "user", note + "\n" + out[lead][2])] + out[lead + 1:]
+        return out
     except Exception as e:      # noqa: BLE001 - the thread starts from the session store alone
-        print(f"[chatbot told in notes] {type(e).__name__}: {e}", file=sys.stderr)
-        return []
+        print(f"[chatbot with notes] {type(e).__name__}: {e}", file=sys.stderr)
+        return said
 
 
 def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: int, label: str = "") -> str:
@@ -1607,6 +1624,8 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         else:
             rows = [x for x in rows if int(x.get("id") or 0) > int(mark)]
         rows = [x for x in _without_current(rows, m, q) if not _own_turn(x)]
+        earlier, now = sess.get(FULL_NOTED) or ([], [])
+        sess[FULL_NOTED] = (earlier + now)[-conversations.MAX_TIN_MOT_LAN:], [int(x.get("id") or 0) for x in rows]
         lines = []
         for e in _history_entries(rows):
             text = e["content"]

@@ -16,6 +16,7 @@ import unicodedata
 
 VERB = r"\b(?:bao|nhan|gui|chuyen|noi voi|notify|tell|send|forward|report)\b"
 _VERBS = {"bao", "nhan", "gui", "chuyen", "notify", "tell", "send", "forward", "report"}
+_NO_VERBS = {"nhận", "nhân", "nhãn"}        # "nhắn" without its accents
 _TO = {"cho", "tới", "đến", "sang", "về", "to", "with"}
 _REACH = 120                    # letters between the verb and its "to"
 _TITLES = {"anh", "chị", "em", "cô", "chú", "bạn", "bác", "ông", "bà"}
@@ -62,6 +63,9 @@ class _Word:
     def among(self, words) -> bool:
         """One of these words, typed with its accents or with none: "đúng" is not "đừng"."""
         return (self.plain, self.marks) in _forms(words)
+
+    def verb(self) -> bool:
+        return self.plain in _VERBS and self.raw.lower() not in _NO_VERBS
 
 
 _FORMS: dict = {}
@@ -213,7 +217,7 @@ class _Reader:
             start -= 1
         if self._denied(i, start):
             return False
-        verbs = [k for k in range(start, i) if self.words[k].plain in _VERBS]
+        verbs = [k for k in range(start, i) if self.words[k].verb()]
         # The nouns "báo cáo", "thông báo" and "tin nhắn" are what is sent.
         real = [k for k in verbs if self.words[k + 1].plain != "cao" and (k == 0 or self.words[k - 1].plain not in ("thong", "tin"))]
         return not any(self._denied(k, start) for k in (real[-1:] or verbs))
@@ -230,7 +234,7 @@ class _Reader:
         out, verb_end = set(), None
         for i, word in enumerate(self.words):
             start = 0
-            if word.plain in _VERBS:
+            if word.verb():
                 verb_end, start = word.end, i + 1
             elif self._is(i, _SAY) and self._asks(i):
                 start = i + 2

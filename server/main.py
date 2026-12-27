@@ -33997,6 +33997,7 @@ def _tg_nho_sid(sess, sid: str) -> None:
 def _tg_quen_sid(sess) -> None:
     """Bỏ liên kết bền (đổi brain, /reset). Không xoá bản ghi hội thoại, chỉ thôi nối vào nó."""
     sess.pop("sids_before", None)
+    sess.pop(chatbot_runtime.FULL_NOTED, None)
     key = str(sess.get("key") or "")
     if key and _TG_SID_MAP.pop(key, None) is not None:
         _tg_save_sid_map()
@@ -34328,7 +34329,7 @@ def _is_turn_question(stored, text) -> bool:
     return stored == text or bool(stored.strip()) and stored in text
 
 
-def _tg_lich_su_kho(store, conv_sid, text, before=(), others=()):
+def _tg_lich_su_kho(store, conv_sid, text, before=(), with_notes=None):
     """Transcript đã lưu của phiên này, để MỒI LẠI ngữ cảnh sau restart.
 
     Vì sao cần: mọi mạch hội thoại của Telegram sống trong RAM - `sess['or']` của engine API,
@@ -34344,7 +34345,7 @@ def _tg_lich_su_kho(store, conv_sid, text, before=(), others=()):
     thật.
 
     `before`: the records `_tg_conv_sid` retired while the engine thread went on, oldest first. They come before this one.
-    `others`: `chatbot_runtime.told_in_notes`, put in their place by time.
+    `with_notes`: adds what the old thread was told beside this store (`chatbot_runtime.with_notes`).
     """
     if store is None or not conv_sid:
         return [], ""
@@ -34365,18 +34366,15 @@ def _tg_lich_su_kho(store, conv_sid, text, before=(), others=()):
         tom_tat = (store.get_session(conv_sid) or {}).get("compact_summary") or ""
     except Exception:
         pass
-    if tom_tat:     # it stands for the start of this record, so nothing older goes between them
-        others = [o for o in others if msgs and o[0] >= msgs[0][0]]
-    else:
+    if not tom_tat:     # a summary stands for the start of this record: nothing older goes between them
         for sid in reversed(before):
             try:
                 msgs = said(store.get_messages(sid)) + msgs
             except Exception as e:  # noqa: BLE001 - this record is told without the older one
                 print(f"[telegram mồi lại] {type(e).__name__}: {e}", file=sys.stderr)
-    if others:
-        asked = [m[2] for m in msgs if m[1] == "user"]      # a customer's message a turn did answer is here already
-        msgs = sorted(msgs + [o for o in others if o[1] != "user" or not any(o[2] in q for q in asked)],
-                      key=lambda m: m[0])
+    if with_notes:
+        start = msgs[0][0] if tom_tat and msgs else 0
+        msgs = [m for m in with_notes(msgs) if m[0] >= start]
     return [{"role": role, "content": content} for _, role, content in msgs], tom_tat
 
 
@@ -35781,7 +35779,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     def _past():
         """`(messages, summary)` a new engine thread is told: what the one that ended knew (issue #2780)."""
         return _tg_lich_su_kho(store, conv_sid, text, sess.get("sids_before") or (),
-                               chatbot_runtime.told_in_notes(sess, bot, meta, text) if _bot_full else ())
+                               (lambda said: chatbot_runtime.with_notes(said, sess, bot, meta, text)) if _bot_full else None)
 
     # Issue #2780: a thread that began with other rules than today's is not resumed (thread_rules.py). A Full-access bot
     # on Codex has its own way (`refresh_instructions` below) and Grok sends its instructions with every message.

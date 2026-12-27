@@ -170,6 +170,34 @@ def test_the_new_thread_of_a_private_chat_knows_all_the_old_one_did(shop, tmp_pa
     assert at == sorted(at) and [message.count(p) for p in ("20% off", "free shipping", "\nquestion 7.")] == [1, 1, 1]
 
 
+def test_the_new_thread_is_told_nothing_the_old_one_was_not(shop, tmp_path, monkeypatch):
+    """Old orders the bot has answered do not come back without its answers, and an engine that keeps no thread gets a
+    history that opens with the customer."""
+    monkeypatch.setattr(main, "_tg_lich_su_kho", STORED)
+    store = SessionStore(str(tmp_path / "s.db"))
+    for text in ("one pair, SIZE 42", "cancel that order"):             # before the restart, in an older record
+        inbox("customer", text)
+        inbox("ai", f"Answer to {text}")
+    inbox("human", "Hello from Linh")
+    sid = store.create_session(brain="b", engine="claude", model="m")
+    sess = {"last": None, "sent": set(), "or": None, "cli": FakeCLI("cli", cwd=main._brain_root("b"))}
+    for text, body in (("hi", "OLD RULE"), ("no", "OLD RULE"), ("still there?", "NEW RULE")):
+        inbox("customer", text)
+        store.append_message(sid, "user", text)
+        _, thread, _, message = bot_turn(sess, body, "anthropic-cli", "cli", chat_type="private", text=text, store=store,
+                                         conv_sid=sid)
+        inbox("ai", f"Answer to {text}")
+        store.append_message(sid, "assistant", f"Answer to {text}")
+    assert thread is None and "Answer to hi" in message and "Hello from Linh" in message
+    assert "SIZE 42" not in message and "cancel that order" not in message
+    said = [(store.get_messages(sid)[0]["ts"], "user", "hi")]
+    bot = {"id": "bot_c", "_kenh_luot": "telegram"}
+    first = chatbot_runtime.with_notes(said, sess, bot, {"chat_id": "c1", "chat_type": "private"}, "")[0]
+    assert first[1] == "user" and first[2].endswith("hi") and "Staff: Hello from Linh" in first[2]
+    main._tg_quen_sid(sess)                                             # /reset
+    assert chatbot_runtime.with_notes(said, sess, bot, {"chat_id": "c1", "chat_type": "private"}, "") == said
+
+
 def test_what_this_turn_may_do_ends_no_thread(shop):
     sess = {"last": None, "sent": set(), "or": None, "cli": FakeCLI("cli", cwd=main._brain_root("b"))}
     bot_turn(sess, "RULE", "anthropic-cli", "cli")
