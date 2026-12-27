@@ -1077,7 +1077,7 @@
   "settings.v2_last_error": "Lần nói gần nhất ({min} phút trước) làn nhanh không chạy được: bộ não giọng {brain} báo \"{error}\". Lượt đó đã đi bộ não chính. Kiểm tra bộ não này ở trang Models.",
   "settings.v2_load_fail": "Không đọc được tuỳ chọn giọng nói (máy chủ cũ?).",
   "settings.saving": "Đang lưu...",
-  "setm.or_model_ph": "Ví dụ: openai/gpt-4o-mini",
+  "setm.or_model_ph": "Ví dụ: openai/gpt-6-luna",
   "setm.tg_chat_ph": "Ví dụ: 123456789, 987654321",
   "common.net_err": "Lỗi mạng.",
   "common.timeout": "Máy chủ không phản hồi sau {s}s. Bấm thử lại nhé.",

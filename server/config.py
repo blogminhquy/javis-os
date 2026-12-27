@@ -6,6 +6,7 @@ Auth CHỈ bật khi đã đặt mật khẩu → bản local chưa đặt vẫn
 import json
 import kept
 import gemini_models
+import openrouter_models
 import os
 import re
 import threading
@@ -190,7 +191,7 @@ _DEFAULT = {
         # --- Legacy: giữ đồng bộ với main để engine cũ không vỡ (engine/claude_model/openrouter_model) ---
         "engine": "cli",                       # cli (Claude Code, đủ MCP) | openrouter | anthropic-api
         "claude_model": "",                    # "" = mặc định CLI; hoặc opus/sonnet/haiku/fable
-        "openrouter_model": "openai/gpt-4o-mini",
+        "openrouter_model": openrouter_models.DEFAULT_MODEL,
         # Catalog model theo provider (Telegram /model dùng key 'claude'+'openrouter'; picker dùng cả 3).
         "catalog": {
             # anthropic-cli: danh sách nền, LUÔN dùng được kể cả khi máy không có API key.
@@ -219,7 +220,7 @@ _DEFAULT = {
             "antigravity-cli": [],
             # Grok Build CLI: cung ly do, /provider/models hoi CLI roi nho lai.
             "grok-cli": [],
-            "openrouter": ["openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "google/" + gemini_models.DEFAULT_MODEL, "deepseek/deepseek-chat"],
+            "openrouter": list(openrouter_models.CATALOG),                         # OpenRouter (picker load động)
         },
     },
     # Ảnh sinh bằng javis_generate_image.

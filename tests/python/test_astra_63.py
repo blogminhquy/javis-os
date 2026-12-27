@@ -62,7 +62,7 @@ for model in ("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.5", "o3"):
     payload = payload_for(model, "low")
     assert payload["model"] == model
     assert payload.get("reasoning_effort") == "low", payload
-assert "reasoning_effort" not in payload_for("gpt-4o-mini", "high")
+assert "reasoning_effort" not in payload_for("gpt-4-turbo", "high")
 assert "reasoning_effort" not in payload_for("gpt-6.3-astra", "off")
 
 prices = usage_parsers.load_prices()

@@ -79,6 +79,7 @@ import gemini_models
 import model_routing
 import nghe_sua
 import openai_responses
+import openrouter_models
 import plain_prompt
 from sentence_facts import keeps_facts, words_without_spelling
 
@@ -98,9 +99,8 @@ _URLS = {
 _DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
     "openai": openai_responses.DEFAULT_MODEL,
-    # 2026-12-27: gpt-4o-mini was weak at exactly this, a Vietnamese sentence with English in it, and leaves OpenAI's API
-    # on 2027-01-14.
-    "openrouter": "openai/" + openai_responses.DEFAULT_MODEL,
+    # 2026-12-27: gpt-4o-mini, the older default, was weak at exactly this, a Vietnamese sentence with English in it.
+    "openrouter": openrouter_models.DEFAULT_MODEL,
     "gemini": gemini_models.DEFAULT_MODEL,
     "deepseek": "deepseek-flash",
 }
@@ -134,7 +134,9 @@ def _model_or_default(provider: str, model) -> str:
     default = _DEFAULT_MODELS.get(provider, "")
     if provider == "openai":
         return openai_responses.current_model(model)
-    return gemini_models.current_model(model, default) if provider in ("gemini", "openrouter") else model or default
+    if provider == "openrouter":
+        return openrouter_models.current_model(model)
+    return gemini_models.current_model(model, default) if provider == "gemini" else model or default
 
 
 def is_safe_fix(original: str, fixed: str) -> bool:

@@ -95,6 +95,7 @@ _write_update_state = update_state.write_state
 _record_boot_version = update_state.record_boot_version
 _update_outcome = update_state.update_outcome
 import gemini_models   # the Gemini card's default and catalog, and what a retired Gemini becomes
+import openrouter_models as openrouter_names   # the same for the OpenRouter card
 import git_brain
 import backup_github   # brain backup on the signed-in GitHub account (20/11/2026)
 import backup_alert   # bell notice when the GitHub brain sync keeps failing (#1928)
@@ -3101,7 +3102,7 @@ PROVIDER_DEFS = [   # thứ tự = thứ tự hiển thị card ở trang Models
     {"id": "antigravity-cli", "label": "Google Antigravity CLI", "kind": "cli", "key_field": None,
      "catalog_key": "antigravity-cli", "default_models": []},
     {"id": "openrouter",    "label": "OpenRouter",              "kind": "api", "key_field": "openrouter_key",    "catalog_key": "openrouter",
-     "default_models": ["openai/gpt-4o-mini"]},
+     "default_models": [openrouter_names.DEFAULT_MODEL]},
     {"id": "anthropic-api", "label": "Anthropic (API)",         "kind": "api", "key_field": "anthropic_api_key", "catalog_key": "anthropic-api",
      "default_models": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
                         "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5",
@@ -3231,6 +3232,10 @@ def _routing_migrate(cfg) -> bool:
         key_fields=_routing_key_fields(), telegram_chat_keys=_routing_telegram_chat_keys(cfg))
 
 
+# Cards whose saved names can outlive the model: the module that knows the successors.
+_MODELS_THAT_END = {"gemini": gemini_models, "openrouter": openrouter_names}
+
+
 def _provider_def(pid):
     return next((p for p in PROVIDER_DEFS if p["id"] == pid), None)
 
@@ -3262,8 +3267,8 @@ def _providers_view(cfg):
     out = []
     for p in PROVIDER_DEFS:
         models = cat.get(p["catalog_key"]) or p.get("default_models", [])
-        if p["id"] in ("gemini", "openrouter"):
-            models = gemini_models.current_list(models)   # a list saved before Google retired a model
+        if p["id"] in _MODELS_THAT_END:
+            models = _MODELS_THAT_END[p["id"]].current_list(models)   # a list saved before a model ended
         if p["kind"] == "oauth":
             configured = oauth_on
         elif p["id"] == "grok-cli":
@@ -12152,8 +12157,8 @@ async def provider_models_index(provider: str, refresh: bool = False) -> dict:
     # không bao giờ hiện ra thì không có đường nào chữa ngoài sửa tay settings.json.
     fallback = _gop_giu_thu_tu(d.get("default_models", []),
                                cat.get(d.get("catalog_key", "")) or [])
-    if provider in ("gemini", "openrouter"):
-        fallback = gemini_models.current_list(fallback)
+    if provider in _MODELS_THAT_END:
+        fallback = _MODELS_THAT_END[provider].current_list(fallback)
     now = time.time()
     # ChatGPT's list belongs to one plan account (2026-11-23), Antigravity's too (#2193): a list kept while another
     # account ran is not reused once the owner switches accounts or one rests out of quota. Others keep "" here.
@@ -33385,9 +33390,9 @@ def _ten_model_chinh(mcfg: dict) -> str:
     #      thể. Bỏ qua nó là lặng lẽ trả lời về một model khác với model được hỏi.
     #   3. `_chat_provider` - bộ giải mà chính đường chat dùng, hiểu cả cấu hình cũ (`engine`).
     #   4. các khoá cũ, chỉ khi ba bước trên đều câm.
-    # Bước 4 phải nằm SAU bước 3: `openrouter_model` có sẵn giá trị "openai/gpt-4o-mini" ngay
+    # Bước 4 phải nằm SAU bước 3: `openrouter_model` có sẵn giá trị (openrouter_models.DEFAULT_MODEL) ngay
     # trong cấu hình xuất xưởng, kể cả khi engine đang là anthropic-cli chạy Opus. Dò tay
-    # trước là lấy $0,15 thay cho $15 - lệch 100 lần, theo hướng khai thấp phần tiết kiệm.
+    # trước là lấy $0,10 thay cho $15 - lệch 150 lần, theo hướng khai thấp phần tiết kiệm.
     ten = ((m.get("main") or {}).get("model") or "").strip()
     if ten:
         return ten
