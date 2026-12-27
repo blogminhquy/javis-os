@@ -144,5 +144,32 @@ try {
   check("verified done card does not get viec-unverified", !m.classList.contains("viec-unverified") && m._bubble._html.includes(VI["viec.st_done"]));
 } finally { delete global.ic; }
 
+// ---- the error output of a failed scheduled job folds, its reason does not (#2784) ----
+{
+  const node = (tag) => ({
+    tag, kids: [], textContent: "",
+    append(...k) { k.forEach((x) => { x.parent = this; this.kids.push(x); }); },
+    replaceWith(x) { x.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this), 1, x); },
+  });
+  const card = (label, viec) => {
+    const m = msgGia(""), b = m._bubble, p = node("p"), code = node("div");
+    Object.assign(b, { kids: [], append: node("").append });
+    p.textContent = label;
+    b.append(p, code);
+    code.previousElementSibling = p;
+    b.querySelector = (sel) => (sel === ".code-wrap" ? code : null);
+    V.ve(m, { kind: "reminder", status: "failed", title: "Watch", id: "r1", ...viec });
+    return { first: b.kids[0], code };
+  };
+  global.document = { createElement: node };
+  const folded = card("Technical details:");
+  check("a failed job folds its error output behind the label", folded.first.tag === "details"
+    && folded.first.className === "viec-details" && folded.first.kids[0].tag === "summary"
+    && folded.first.kids[0].textContent === "Technical details" && folded.first.kids[1] === folded.code);
+  check("a code block with no label stays as it is", card("Try this").first.tag === "p");
+  check("a result with a code block is not folded", card("The query:", { kind: "task", status: "done" }).first.tag === "p");
+  delete global.document;
+}
+
 if (fails.length) { console.log("\n" + fails.length + " FAIL"); process.exit(1); }
 console.log("\nTất cả ok");
