@@ -17,6 +17,7 @@ import sys
 
 import httpx
 
+import gemini_models
 import stt_models
 
 # ---- Whisper bịa câu kêu gọi đăng ký kênh ----
@@ -605,7 +606,7 @@ async def _gemini_once(data, ten_file, api_key, mdl, ngon_ngu, hotwords):
         prompt += " Names that may come up, spell them like this: " + hw[:600]
     body = {"contents": [{"role": "user", "parts": [
                 {"text": prompt}, {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}],
-            "generationConfig": {"temperature": 0, "thinkingConfig": {"thinkingBudget": 0}}}
+            "generationConfig": {"temperature": 0, "thinkingConfig": gemini_models.least_thinking(mdl)}}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(STT_TIMEOUT)) as c:
             r = await c.post(GEMINI_STT_URL.format(model=mdl), headers={"x-goog-api-key": api_key}, json=body)

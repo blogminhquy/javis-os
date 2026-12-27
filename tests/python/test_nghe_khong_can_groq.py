@@ -154,7 +154,7 @@ try:
     check("the default model takes audio", stt.GEMINI_STT_MODEL in url)
     check("the audio rides inline with its type", part["mime_type"] == "audio/ogg"
           and base64.b64decode(part["data"]) == b"OggS-audio", part["mime_type"])
-    check("no thinking time spent on a transcript", body["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 0)
+    check("no thinking time spent on a transcript", body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"})
     check("the language hint is passed", "vi" in body["contents"][0]["parts"][0]["text"])
     r = run(stt.gemini_nghe(b"x", "voice.ogg", ""))
     check("no Gemini key -> thieu_key (so the chain moves on)", r.get("ly_do") == "thieu_key")

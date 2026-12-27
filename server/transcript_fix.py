@@ -71,6 +71,7 @@ import re
 import unicodedata
 
 import aux_engine
+import gemini_models
 import model_routing
 import nghe_sua
 import openai_responses
@@ -93,9 +94,9 @@ _DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
     "openai": openai_responses.DEFAULT_MODEL,
     # 2026-12-27: gpt-4o-mini was weak at exactly this, a Vietnamese sentence with English in it, and leaves OpenAI's API
-    # on 2027-01-14. Google ended gemini-2.5-flash on 2026-12-01.
+    # on 2027-01-14.
     "openrouter": "openai/" + openai_responses.DEFAULT_MODEL,
-    "gemini": "gemini-3.5-flash-lite",
+    "gemini": gemini_models.DEFAULT_MODEL,
     "deepseek": "deepseek-flash",
 }
 
@@ -125,7 +126,10 @@ def pick_model(cfg: dict):
 
 
 def _model_or_default(provider: str, model) -> str:
-    return openai_responses.current_model(model) if provider == "openai" else model or _DEFAULT_MODELS.get(provider, "")
+    default = _DEFAULT_MODELS.get(provider, "")
+    if provider == "openai":
+        return openai_responses.current_model(model)
+    return gemini_models.current_model(model, default) if provider in ("gemini", "openrouter") else model or default
 
 
 def is_safe_fix(original: str, fixed: str) -> bool:
@@ -458,7 +462,7 @@ def short_api_body(provider: str, model: str, system: str, prompt: str, answer: 
     elif provider == "gemini":
         if "2.5-flash" in m:
             body["reasoning_effort"] = "none"
-        elif "2.5" in m or "gemini-3" in m or "thinking" in m:
+        elif gemini_models.generation(m) >= (2, 5) or "thinking" in m or m.endswith("-latest"):
             body["reasoning_effort"] = "low"
             thinks = True
     elif provider == "deepseek":

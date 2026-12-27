@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 import httpx
 
 import fast_mode   # composer Fast mode bolt: per-provider parameters (0.164.0)
+import gemini_models   # the Gemini card's default and what a retired Gemini becomes
 import limit_learner
 import localefmt
 import openai_responses as oar   # OpenAI: the Responses API beside Chat Completions, and the card's default model
@@ -965,12 +966,23 @@ OPENAI_DEFAULT_MODEL = oar.DEFAULT_MODEL
 # next to "default"; the fallbacks in the engine functions below must stay equal to it (tests/python/test_model_mac_dinh.py).
 DEFAULT_MODELS = {
     "openai": OPENAI_DEFAULT_MODEL,
-    "gemini": "gemini-2.5-flash",
+    "gemini": gemini_models.DEFAULT_MODEL,
     "anthropic-api": "claude-sonnet-4-6",
     "openrouter": "openai/gpt-4o-mini",
     "groq": GROQ_DEFAULT_MODEL,
     "deepseek": DEEPSEEK_DEFAULT_MODEL,
 }
+
+
+def running_model(provider: str, model) -> str:
+    """The model a provider really runs for a saved name: the card's default when it is empty, the replacement of a model
+    its vendor has shut down. The engine functions below send this name, so usage and badges must carry it too."""
+    if provider == "openai":
+        return oar.current_model(model)
+    if provider in ("gemini", "openrouter"):
+        return gemini_models.current_model(model, DEFAULT_MODELS[provider])
+    return str(model or "")
+
 
 # Ollama - model chạy NGAY TRÊN MÁY người dùng. Khác mọi provider trên ở hai điểm, và cả hai
 # đều ăn vào cách viết mã chứ không chỉ là cấu hình:
@@ -1236,10 +1248,6 @@ def _thinking_rejected(status, body_text):
     return "reasoning_content" in low or "thinking" in low
 
 
-# "gemini-2.5-flash" -> ("2", "5"), "gemini-4-argon" -> ("4", None).
-_GEMINI_VERSION = re.compile(r"(?:^|/)gemini-(\d+)(?:\.(\d+))?(?![\d.])")
-
-
 def _gemini_is_reasoning(model):
     """True when a Gemini model takes `reasoning_effort` on the OpenAI-compatible endpoint.
 
@@ -1252,9 +1260,9 @@ def _gemini_is_reasoning(model):
     m = (model or "").lower()
     if "thinking" in m:
         return True
-    v = _GEMINI_VERSION.search(m)
-    if v:
-        return (int(v.group(1)), int(v.group(2) or 0)) >= (2, 5)
+    version = gemini_models.generation(m)
+    if version != (0, 0):
+        return version >= (2, 5)
     # Moving aliases such as "gemini-flash-latest" always point at a current, thinking model.
     return m.rsplit("/", 1)[-1].startswith("gemini-") and m.endswith("-latest")
 
@@ -1571,8 +1579,9 @@ async def ollama_local_chat_with_mcp(api_key, model, messages, reasoning, mcp_to
 
 async def gemini_stream(api_key, model, messages, reasoning="off"):
     """Google Gemini qua endpoint OpenAI-compatible (provider 'gemini') - chat thuần, cùng định dạng."""
+    model = running_model("gemini", model)
     async for ev in _fast_retry("gemini", fast_mode.current(), lambda fast: _openai_compat_stream(
-            GEMINI_URL, "Gemini", api_key, model or "gemini-2.5-flash", messages, reasoning,
+            GEMINI_URL, "Gemini", api_key, model, messages, reasoning,
             _gemini_is_reasoning(model), fast_extra=fast_mode.compat_params("gemini", fast))):
         yield ev
 
@@ -1780,8 +1789,8 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
         "openai": (OPENAI_URL, oar.current_model(model)),
         "groq": (GROQ_URL, model or GROQ_DEFAULT_MODEL),
         "deepseek": (DEEPSEEK_URL, model or DEEPSEEK_DEFAULT_MODEL),
-        "gemini": (GEMINI_URL, model or "gemini-2.5-flash"),
-        "openrouter": (OPENROUTER_URL, model or "openai/gpt-4o-mini"),
+        "gemini": (GEMINI_URL, running_model("gemini", model)),
+        "openrouter": (OPENROUTER_URL, running_model("openrouter", model)),
         "ollama": (OLLAMA_URL, model),
         "openai-compat": (openai_compat_url(), model),
     }
@@ -1807,7 +1816,7 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
         if provider == "openrouter":
             payload["reasoning"] = {"effort": api_effort(reasoning)}
         elif ((provider == "groq" and _groq_is_reasoning(model)) or
-              (provider == "gemini" and _gemini_is_reasoning(model))):
+              (provider == "gemini" and _gemini_is_reasoning(actual_model))):
             payload["reasoning_effort"] = api_effort(reasoning)
     switch = transport = None
     if provider == "openai":
@@ -1856,6 +1865,7 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
 
 async def openrouter_stream(api_key, model, messages, reasoning="off"):
     """OpenRouter without tools; Fast mode with one retry without it (0.164.0)."""
+    model = running_model("openrouter", model)
     async for ev in _fast_retry("openrouter", fast_mode.current(),
                                 lambda fast: _openrouter_stream_once(api_key, model, messages, reasoning, fast)):
         yield ev
@@ -1870,7 +1880,7 @@ async def _openrouter_stream_once(api_key, model, messages, reasoning="off", fas
     }
     if _is_claude_model(model):
         messages = _or_mark_system(messages)   # cache system ~26k cho model Claude qua OpenRouter
-    payload = {"model": model or "openai/gpt-4o-mini", "messages": messages, "stream": True,
+    payload = {"model": model, "messages": messages, "stream": True,
                "stream_options": {"include_usage": True}}   # → chunk cuối kèm usage token
     if reasoning not in (None, "", "off"):
         payload["reasoning"] = {"effort": api_effort(reasoning)}   # OpenRouter chuẩn hoá effort cho mọi model reasoning
@@ -3221,17 +3231,19 @@ async def ollama_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, m
 async def gemini_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, mcp_route):
     """Google Gemini (endpoint OpenAI-compat) + vòng tool-calling MCP - Gemini cũng thành
     agent dùng MCP của Javis, y như OpenAI. Non-stream từng vòng (dùng _cc_tool_loop chung)."""
+    model = running_model("gemini", model)
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     extra = {}
     if reasoning not in (None, "", "off") and _gemini_is_reasoning(model):
         extra["reasoning_effort"] = api_effort(reasoning)
     extra.update(fast_mode.compat_params("gemini", fast_mode.current()))   # Fast mode (0.164.0)
     yield {"type": "meta", "model": model}
-    async for ev in _cc_tool_loop(GEMINI_URL, headers, model or "gemini-2.5-flash", messages, mcp_tools, mcp_route, extra, "Gemini"):
+    async for ev in _cc_tool_loop(GEMINI_URL, headers, model, messages, mcp_tools, mcp_route, extra, "Gemini"):
         yield ev
 
 
 async def openrouter_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, mcp_route):
+    model = running_model("openrouter", model)
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
                "HTTP-Referer": "http://localhost:7777", "X-Title": "Javis OS"}
     extra = {}
@@ -3239,7 +3251,7 @@ async def openrouter_chat_with_mcp(api_key, model, messages, reasoning, mcp_tool
         extra["reasoning"] = {"effort": api_effort(reasoning)}
     extra.update(fast_mode.compat_params("openrouter", fast_mode.current()))   # Fast mode (0.164.0)
     yield {"type": "meta", "model": model}
-    async for ev in _cc_tool_loop(OPENROUTER_URL, headers, model or "openai/gpt-4o-mini", messages, mcp_tools, mcp_route, extra, "OpenRouter",
+    async for ev in _cc_tool_loop(OPENROUTER_URL, headers, model, messages, mcp_tools, mcp_route, extra, "OpenRouter",
                                   cache_system=_is_claude_model(model)):
         yield ev
 

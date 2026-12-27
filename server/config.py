@@ -5,6 +5,7 @@ Auth CHỈ bật khi đã đặt mật khẩu → bản local chưa đặt vẫn
 """
 import json
 import kept
+import gemini_models
 import os
 import re
 import threading
@@ -207,7 +208,7 @@ _DEFAULT = {
                               "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5",
                               "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"],
             "openai": ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"],              # OpenAI API
-            "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],  # Google Gemini API (picker load động)
+            "gemini": list(gemini_models.CATALOG),                                 # Google Gemini API (picker load động)
             "groq": ["openai/gpt-oss-120b", "qwen3-32b"],  # Groq (picker load động)
             "deepseek": ["deepseek-flash", "deepseek-v4-pro"],                     # DeepSeek (picker load động)
             "muse": ["muse-1"],                                                    # Muse Gateway serves one model
@@ -218,7 +219,7 @@ _DEFAULT = {
             "antigravity-cli": [],
             # Grok Build CLI: cung ly do, /provider/models hoi CLI roi nho lai.
             "grok-cli": [],
-            "openrouter": ["openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "google/gemini-2.0-flash-001", "deepseek/deepseek-chat"],
+            "openrouter": ["openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "google/" + gemini_models.DEFAULT_MODEL, "deepseek/deepseek-chat"],
         },
     },
     # Ảnh sinh bằng javis_generate_image.

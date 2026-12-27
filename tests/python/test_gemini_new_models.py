@@ -45,7 +45,8 @@ for mid in NO_THINK:
     check("no thinking, so no Effort (a 400 otherwise): %r" % (mid,), not engine._gemini_is_reasoning(mid))
 
 
-# 2. The real request: Gemini 4 carries the Effort level, Gemini 2.0 does not.
+# 2. The real request: Gemini 4 carries the Effort level, a model that cannot think does not (Gemini 2.0 was retired:
+#    test_gemini_retired_models.py).
 class _Resp:
     status_code = 200
     headers = {}
@@ -91,8 +92,8 @@ p = sent_payload("gemini-4-hydrogen", "low")
 check("Gemini 4 Hydrogen, Effort low: reasoning_effort=low is sent", p.get("reasoning_effort") == "low", p)
 p = sent_payload("gemini-4-argon", "high")
 check("Gemini 4 Argon, Effort high: reasoning_effort=high is sent", p.get("reasoning_effort") == "high", p)
-p = sent_payload("gemini-2.0-flash", "high")
-check("Gemini 2.0 Flash: no reasoning_effort even with Effort high", "reasoning_effort" not in p, p)
+p = sent_payload("gemma-3-27b-it", "high")
+check("a model that cannot think: no reasoning_effort even with Effort high", "reasoning_effort" not in p, p)
 p = sent_payload("gemini-4-argon", "off")
 check("Effort off: nothing is sent, as for every provider", "reasoning_effort" not in p, p)
 

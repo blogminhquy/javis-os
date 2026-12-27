@@ -37,7 +37,9 @@ import sys
 import time
 from pathlib import Path
 
-DEFAULTS = {"groq": "whisper-large-v3", "openai": "gpt-4o-transcribe", "gemini": "gemini-2.5-flash"}
+import gemini_models
+
+DEFAULTS = {"groq": "whisper-large-v3", "openai": "gpt-4o-transcribe", "gemini": gemini_models.DEFAULT_MODEL}
 VENDORS = tuple(DEFAULTS)
 TTL = 24 * 3600              # a vendor's model list is asked again after a day
 RETRY_AFTER_FAIL = 3600      # the list could not be read: try again in an hour, keep what we had
@@ -182,7 +184,8 @@ def _save() -> None:
 
 def accepted(vendor: str) -> str:
     """The model that last won (or needed no) scoring for `vendor`, "" when none yet."""
-    return str((_verdicts().get(vendor) or {}).get("accepted") or "")
+    model = str((_verdicts().get(vendor) or {}).get("accepted") or "")
+    return gemini_models.current_model(model, "") if vendor == "gemini" else model
 
 
 def _rejected(vendor: str, model: str) -> bool:
