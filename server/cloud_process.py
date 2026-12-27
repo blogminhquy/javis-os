@@ -10,6 +10,7 @@ import time
 import cloud_claude as claude
 import cloud_codex as codex
 import cloud_policy as policy
+import cloud_tasks
 from cloud_link import SendError
 from cloud_store import Conflict
 
@@ -330,8 +331,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         return state, text
 
     async def claude_chat(binary, env, cwd):
-        """Claude Code on a project that is linked to a task on claude.ai. The session reports back by itself."""
-        nonlocal error, detail, slot
+        """Claude Code on the web: read from its log (cloud_tasks), or reporting by itself (cloud_watch)."""
+        nonlocal error, detail, slot, refused
         import cloud_watch
 
         def sent(remote):
@@ -344,8 +345,13 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         async def send(remote):
             await cloud_watch.queue(process, binary, env, cwd, remote, prompt)
 
-        state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent,
-                                                            resumed=resumed)
+        if hooks:
+            state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent,
+                                                                resumed=resumed)
+        else:
+            state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, process,
+                                                                binary, env, cwd, resumed=resumed)
+            refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
         return state, await take_branch(db, rid, text)
 
     async def claude_turn(binary, env, cwd):
@@ -399,18 +405,21 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     submitted = ended = refused = slot = False
     reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
     claude_direct = direct and provider == "anthropic-cli"
+    hooks = False
     stop = Stop(claude_direct)
     if provider == "openai-oauth" or claude_direct:
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())
     try:
-        if resumed and not claude_direct:
+        hooks = claude_direct and await asyncio.to_thread(cloud_tasks.reports, db.store, pick["full_name"], reached,
+                                                          resumed)
+        if resumed and not hooks:
             try:
                 await asyncio.wait_for(stop.asked.wait(), RESUME_DELAY)
             except asyncio.TimeoutError:
                 pass
             stop.check()
-        if resumed and claude_direct:
+        if resumed and hooks:
             submitted = True
             status, answer = await claude_chat("", {}, "")
             await say()
@@ -446,7 +455,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             if not resumed:
                 await emit("status", {"status": "submitted"}, status="submitted")
             submitted = True
-            if resumed:
+            if resumed and not claude_direct:
                 status, answer = await answered(*await recover(binary, flag, env, cwd))
             elif provider == "openai-oauth":
                 status, answer = await codex_turn(binary, flag, env, cwd)
