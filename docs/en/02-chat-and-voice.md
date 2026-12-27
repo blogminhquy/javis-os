@@ -323,7 +323,7 @@ Hovering over a message (yours or Javis's) reveals a small button row underneath
 
 | Button | Tooltip | What it does |
 |---|---|---|
-| Timestamp | The full date, for example "Wednesday, 29/07/2026 14:05" | Display only |
+| Timestamp | The full date, for example "Wednesday, 29/07/2026 14:05" | Display only. A message from today shows the time (`14:05`); one from another day shows its date too (`14:05 · 29/07/2026`) |
 | ↺ | "Rewind to here" | Only on your messages. Asks first, then **deletes this message and everything below it** and puts the question back in the input to edit or resend; the conversation goes on from there as if the deleted turns never happened |
 | ⧉ | "Copy content" | Copies the whole message; the button briefly reads "✓ Copied" |
 | Pin | "Pin to contents" | Only on Javis's answers. Pins the answer into the conversation's **contents** (the marks rail on the right, or the ≡ button on phones): it sits in its place among your questions, with a pin instead of a number, and a click jumps to it. Click again to unpin. A pinned answer always shows its button row, with the pin in orange |
