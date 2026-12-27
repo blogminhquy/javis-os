@@ -7,8 +7,7 @@
    and that is what is shown or sent. These cases drive composer-dictate.js with a fake DOM and a fake dictate engine
    (the rewrite itself is dictate.js, see test_dictate_polish.js): on a computer the box follows the words while
    speaking, the final text replaces them on idle, send-while-recording sends the final text, X restores the box, a
-   phone sees nothing until the end, and no faded bubble is drawn. The team chat and Chatbot mics are checked on their
-   source. */
+   phone sees nothing until the end, and no faded bubble is drawn. The other chat boxes are checked on their source. */
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
 const fails = [];
@@ -25,10 +24,12 @@ function el(id) {
     dispatchEvent(e) { (listeners[e.type] || []).forEach(f => f.call(this, e)); return true; },
     click() { this.dispatchEvent({ type: "click", target: this }); },
     focus() {}, blur() {}, setSelectionRange() {},
+    // The card finds its mic, the bar its parts (composer-dictate.js).
+    querySelector(sel) { return els[sel[0] === "#" ? sel.slice(1) : sel.replace(/^\.dict-(.)/, (m, c) => "dict" + c.toUpperCase())] || null; },
   };
 }
 const els = {};
-["hudVoice", "dictBtn", "chatInput", "dictCancel", "dictStop", "dictBusy", "sendBtn", "voiceBtn", "dictTime", "dictWave"]
+["hudVoice", "dictBtn", "chatInput", "dictBar", "dictCancel", "dictStop", "dictBusy", "sendBtn", "voiceBtn", "dictTime", "dictWave"]
   .forEach(id => { els[id] = el(id); });
 let sent = 0;
 els.sendBtn.addEventListener("click", () => { sent++; });
@@ -117,6 +118,32 @@ check("send: still not sent while the sentence is rewritten", sent === 0);
 engine.opts.onState("idle");
 check("send: the REWRITTEN sentence is what is sent", sent === 1 && sentValue === "Gửi luôn nhé Javis.");
 
+// Another chat was opened after Send was pressed: one box for every chat, so the words wait there and do not go out.
+let open = "chat-1";
+global.window.JavisChatApi = { sid: () => open };
+const sendTap = () => els.hudVoice.dispatchEvent({ type: "click", target: { closest: () => els.sendBtn }, preventDefault() {}, stopPropagation() {} });
+[["chat-2", 0], ["chat-1", 1]].forEach(([then, times]) => {
+  inp.value = ""; sent = 0; open = "chat-1";
+  els.dictBtn.click();
+  engine.opts.onState("listening");
+  sendTap();
+  open = then;
+  engine.opts.onState("transcribing");
+  engine.opts.onText("Nói cho cuộc một.", true);
+  engine.opts.onState("idle");
+  check("send, then " + (times ? "still in the same chat: it goes out" : "another chat opened: it waits in the box"),
+    sent === times && inp.value === "Nói cho cuộc một.");
+});
+// The recording started in one chat and Send was pressed in the next one: it goes out where it was pressed.
+inp.value = ""; sent = 0; open = "chat-1";
+els.dictBtn.click();
+engine.opts.onState("listening");
+open = "chat-2";
+sendTap();
+engine.opts.onState("transcribing"); engine.opts.onText("Gửi ở đây.", true); engine.opts.onState("idle");
+check("another chat opened first, then send: it goes out there", sent === 1);
+delete global.window.JavisChatApi;
+
 // Phones keep the words for the end (owner, 2026-11-05).
 [["iPhone", IPHONE], ["Android phone", ANDROID]].forEach(([name, ua]) => {
   setUA(ua);
@@ -133,24 +160,21 @@ check("send: the REWRITTEN sentence is what is sent", sent === 1 && sentValue ==
 });
 check("no faded bubble on any device", bubble.length === 0);
 
-// The team chat and Chatbot mics follow the same rule.
+// The team chat, the customer reply box and the agent discussion are the same composer-dictate.js (its behaviour with
+// their kind of box: test_dictate_same_bar.js).
 const fs = require("fs");
-const TEAMS = fs.readFileSync(path.join(ROOT, "dashboard/teams.js"), "utf8");
-const CONV = fs.readFileSync(path.join(ROOT, "dashboard/conversations.js"), "utf8");
-const COMP = fs.readFileSync(path.join(ROOT, "dashboard/composer-dictate.js"), "utf8");
-[["team chat", TEAMS], ["Chatbot", CONV], ["main chat", COMP]].forEach(([name, src]) => {
+const read = f => fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
+const COMP = read("composer-dictate.js");
+[["team chat", read("teams.js")], ["Chatbot", read("conversations.js")], ["agent discussion", read("inbox-agent-chat.js")], ["main chat", COMP]].forEach(([name, src]) => {
   check(name + " mic: no faded bubble, no word-level live fix", !/createLiveFix|fixAfter|drawDictDraft|nhapGiong\(/.test(src));
-  check(name + " mic: gives the chat's recent messages as context", /context: (dictContext|chatContext)/.test(src)
-    && /recentMessages\(/.test(src));
-  check(name + " mic: writes the box live only on a computer, never the final text early",
-    /var live = !\(D\.isPhoneUA && D\.isPhoneUA\(\)\);/.test(src) && /!final && live|final \|\| !live/.test(src));
+  check(name + " mic: records through attach(), with the chat's recent messages as context", /\battach\(\{/.test(src)
+    && /context: function \(\) \{/.test(src) && /recentMessages\(/.test(src));
 });
-check("team chat mic: the final words land on idle, before Send-while-recording sends them",
-  TEAMS.indexOf("inp0.value = D.joinText(S.dictBase, heard)") !== -1
-  && TEAMS.indexOf("inp0.value = D.joinText(S.dictBase, heard)") < TEAMS.indexOf("if (sendNow) { send(); return; }"));
-const convIdle = CONV.indexOf("if (box && heard) {");
-check("Chatbot mic: the final words land on idle, before Send-while-recording sends them",
-  convIdle !== -1 && convIdle < CONV.indexOf("if (send) { gui(_conv); return; }"));
+check("the box is written live only on a computer, never with the final text early",
+  /var live = !\(D\.isPhoneUA && D\.isPhoneUA\(\)\);/.test(COMP) && /if \(!final && live && S\.state === "listening"\)/.test(COMP));
+const done = COMP.slice(COMP.indexOf("function finished()"), COMP.indexOf("function start()"));
+check("the final words land before Send-while-recording sends them",
+  done.indexOf("write(D.joinText(S.base, words))") !== -1 && done.indexOf("write(D.joinText(S.base, words))") < done.indexOf("o.send(S.key, S.sentFrom)"));
 
 if (fails.length) { console.log("\nFAIL - test_composer_dictate_in_box: " + fails.length); process.exit(1); }
 console.log("\nOK - test_composer_dictate_in_box: all pass");

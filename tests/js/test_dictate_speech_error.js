@@ -11,7 +11,8 @@
      text that went on past it as "not matching the draft", keeping the cut sentence instead (#2195);
    - a run with no error still sends its draft;
    - with no recorder (Web Speech only) the same error still ends the run with "failed";
-   - "not-allowed" still ends the run with "denied", even with a recorder. */
+   - "not-allowed" still ends the run with "denied", even with a recorder;
+   - a recognizer that ends at once, again and again, or whose service is off, leaves the recording alone (2026-12-27). */
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
 const fails = [];
@@ -55,7 +56,8 @@ global.fetch = (url, init) => {
 };
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 async function begin(kind) {
   runs = []; recorders = []; calls = []; drafts = []; ear = kind;
@@ -105,6 +107,37 @@ const last = a => a[a.length - 1];
   runs[0].fail("not-allowed"); await settle();
   check("not-allowed still shows denied", t.errors.indexOf("denied") !== -1);
   check("not-allowed still ends the run", !t.d.active() && recorders[0].state === "inactive" && last(t.states) !== "listening");
+
+  // 4. A recognizer that ends the moment it starts, every time and with no error (a browser without the speech service,
+  // another page using it): the recording goes on without live text instead of ending a third of a second later.
+  const endAtOnce = async () => { for (let i = 0; i < 400 && runs.length > i; i++) { runs[i].onend(); } await settle(); };
+  t = await begin("upload");
+  await endAtOnce();
+  check("a recognizer that keeps ending at once does not end the recording", t.d.active() && last(t.states) === "listening"
+    && recorders[0].state === "recording" && !t.errors.length && !calls.length, t);
+  check("it is not started over and over", runs.length <= 10, runs.length);
+  t.d.stop(); await settle();
+  check("the ear still writes it all down", last(t.texts)[0] === "Javis đã nghe hết rồi." && last(t.states) === "idle");
+  check("without a draft of what the recognizer missed", drafts.length === 1 && drafts[0] === "", drafts);
+
+  // ... and with nothing else to listen with, the note says the browser cannot do it, not "speak closer to the mic".
+  t = await begin("");
+  await endAtOnce();
+  check("no ear: the run ends and names the browser", t.errors.join() === "unsupported" && last(t.states) === "idle", t.errors);
+
+  // A recognizer that listened for a while and ended (a silence) starts again as before.
+  const realNow = Date.now;
+  t = await begin("upload");
+  for (let i = 0; i < 20; i++) { Date.now = () => realNow() + (i + 1) * 9000; runs[i].onend(); }
+  Date.now = realNow;
+  check("a long recording with pauses keeps its live text", runs.length === 21 && last(t.states) === "listening", runs.length);
+  t.d.cancel(); await settle();
+
+  // 5. The speech service is switched off on a computer whose recorder runs: the same, no error.
+  t = await begin("upload");
+  runs[0].fail("service-not-allowed"); await settle();
+  check("a speech service that is off does not end the recording either", t.d.active() && !t.errors.length && recorders[0].state === "recording");
+  t.d.cancel(); await settle();
 
   console.log(fails.length ? "\nFAILED (" + fails.length + ")" : "\nALL PASS");
   process.exit(fails.length ? 1 : 0);

@@ -154,9 +154,6 @@
     var k = ta && ta.getAttribute("data-box");
     if (k && ta.value) _boxText[k] = ta.value;
   }
-  // The mic of the reply box (owner, 2026-11-05: "thêm nút chép lời để nói bằng giọng nói rồi chép lại, khỏi phải gõ").
-  // dictate.js does the listening; the state lives here because the 5-second redraw rebuilds the box.
-  var _dict = null, _dictState = "idle", _dictBase = "", _dictHeard = "", _dictConv = 0, _dictSend = false;
   var _statusLoc = "", _typeLoc = "";   // bộ lọc (0.65.3), lưu ở trình duyệt qua JavisConvFilters
   // The quick row (owner, 2026-11-24): messages or comment threads ("" = both), chats with a phone number only, and the
   // server's numbers for them (quick_counts), null before the first answer.
@@ -2073,9 +2070,8 @@
       var ask = box.querySelector(".ib-ask");
       if (ask) ask.onclick = function () { aiReply(c, ta.value.trim(), "ask"); };
       var mic = box.querySelector(".ib-mic");
-      if (mic) mic.onclick = function () { toggleMic(c); };
-      // While the words arrive by themselves the box is read only: typing would be overwritten by the next result.
-      ta.readOnly = dictOn(c);
+      if (mic) mic.onclick = toggleMic;
+      if (_dict) _dict.redraw();
     }
     bindPins(box);
     paintInfo();
@@ -3068,132 +3064,37 @@
   }
 
   // ---------------------------------------------------------------- Mic: speak, the words land in the reply box
-  // Same engine as the team chat (dictate.js): live text while speaking, nothing is sent by itself. The owner reads
-  // the words, fixes them, then presses Send (or A.I. draft, where the words are the instruction).
-  function dictOn(c) { return !!(_dict && _dictState !== "idle" && c && c.id === _dictConv); }
-
-  // Enter while recording stops and sends in one press, like the main chat (owner 2026-11-05). Pressing the mic redraws
-  // it, so the focus falls back to the page and the reply box's own Enter never runs: listen on the document instead.
-  var _dictKeys = false;
-  function watchDictEnter() {
-    if (_dictKeys) return;
-    _dictKeys = true;
-    document.addEventListener("keydown", function (e) {
-      if (!_conv || !dictOn(_conv) || _chon !== _dictConv) return;
-      var A = window.JavisActs;
-      var send = A ? A.enterSends(e, false) : e.key === "Enter" && !e.shiftKey && !e.isComposing;
-      if (!send) return;
-      var tg = e.target, tag = String((tg && tg.tagName) || "").toUpperCase();
-      var ok = !tg || tag === "BODY" || tag === "HTML" || tg === replyBox()
-        || !!(tg.classList && tg.classList.contains("ib-mic"));
-      if (!ok) return;
-      e.preventDefault(); e.stopPropagation();
-      gui(_conv);
-    }, true);
-  }
-
-  function micHtml(c) {
-    var st = dictOn(c) ? _dictState : "idle";
-    var lab = window.t(st === "idle" ? "ib.mic" : st === "transcribing" ? "ib.mic_busy" : "ib.mic_stop");
-    return '<button type="button" class="s-btn-ghost ib-mic' + (st !== "idle" ? " is-rec" : "") + '" aria-pressed="' +
-      (st === "listening" ? "true" : "false") + '" title="' + esc(lab) + '" aria-label="' + esc(lab) + '"' +
-      (st === "transcribing" ? " disabled" : "") + '>' +
-      (st === "idle" ? ic("mic") : st === "transcribing" ? spin() : ic("square")) + '</button>';
-  }
-
+  // The same bar as the main chat (composer-dictate.js). Nothing is sent by itself: the owner reads the words, fixes
+  // them, then presses Send (or A.I. draft, where the words are the instruction). The words belong to the chat they
+  // were said in: `key` is that chat's id.
+  var _dict = null;
+  function dictOn(c) { return !!(_dict && c && _dict.on(c.id)); }
   function replyBox() { return _host && _host.querySelector(".ht-thread .ib-cin textarea"); }
-
-  function paintMic() {
-    var b = _host && _host.querySelector(".ht-thread .ib-mic");
-    if (b && _conv) b.outerHTML = micHtml(_conv);
-    var nb = _host && _host.querySelector(".ht-thread .ib-mic");
-    if (nb && _conv) { var c = _conv; nb.onclick = function () { toggleMic(c); }; }
-    var ta = replyBox();
-    if (ta) ta.readOnly = dictOn(_conv);
-  }
-
-  function touchOnly() {
-    try { return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches); } catch (e) { return false; }
-  }
-
-  // The last messages of the open chat, for the rewrite at the end of a dictation (dictate.js polish).
-  function dictContext() {
-    var D = window.JavisDictate;
-    var m = _host && _host.querySelector(".ht-thread .ht-msgs");
-    return D && D.recentMessages ? D.recentMessages(m, ".ht-msg:not(.ht-react) .ht-bubble", 4) : [];
-  }
-
-  function toggleMic(c) {
-    var D = window.JavisDictate;
-    if (!D) { setNote(window.t("dict.unsupported"), true); return; }
-    if (_dict && _dictState === "listening") { _dict.stop(); return; }
-    if (_dict && _dictState !== "idle") return;
-    var ta = replyBox();
-    // A phone would keep the keyboard up over the words; put it away while listening (see composer-dictate.js, 0.409.0).
-    if (ta && touchOnly() && document.activeElement === ta) { try { ta.blur(); } catch (e) { /* ignore */ } }
-    _dictBase = ta ? ta.value : "";
-    _dictHeard = "";
-    _dictConv = c.id;
-    _dictSend = false;
+  function toggleMic() {
+    var C = window.JavisComposerDictate;
+    if (!C) { setNote(window.t("dict.unsupported"), true); return; }
     if (_actNote) setNote("");
-    // A computer shows the words in the box while speaking (owner, 2026-11-06: in the chat box, not a bubble above); a
-    // phone keeps them for the end. When the recording ends the main brain rewrites the sentence in context and that is
-    // what lands, or is sent (see composer-dictate.js).
-    var forConv = c.id;
-    var live = !(D.isPhoneUA && D.isPhoneUA());
-    var dict = D.create({
-      context: dictContext,
-      onText: function (text, final) {
-        if (_dict !== dict) return;
-        _dictHeard = String(text || "");
-        if (final || !live || _dictState !== "listening" || _chon !== forConv) return;
-        var box = replyBox();
-        if (box) {
-          box.value = D.joinText(_dictBase, _dictHeard);
-          box.style.height = "auto"; box.style.height = box.scrollHeight + "px";
-          box.scrollTop = box.scrollHeight;
-        }
-      },
-      onState: function (st) {
-        if (_dict !== dict) return;
-        var was = _dictState;
-        _dictState = st;
-        if (st === "idle") _dict = null;
-        paintMic();
-        if (st !== "idle" || was === "idle") return;
-        var send = _dictSend, heard = _dictHeard;
-        _dictSend = false; _dictHeard = "";
-        if (_chon !== _dictConv || !_conv) return;
-        var box = replyBox();
-        if (box && heard) {
-          box.value = D.joinText(_dictBase, heard);
-          box.style.height = "auto"; box.style.height = box.scrollHeight + "px";
-          box.scrollTop = box.scrollHeight;
-        }
-        if (send) { gui(_conv); return; }
-        if (box && !touchOnly()) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) { /* ignore */ } }
-      },
-      onError: function (code) {
-        var ios = D.isIOS && D.isIOS();
-        setNote(window.t(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
-          : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "dict.unsupported"
-          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed"), true);
+    var box = function (key) { return _chon === key ? replyBox() : null; };
+    _dict = _dict || C.attach({
+      key: function () { return _chon; },
+      host: function (key) { var b = box(key); return b && b.parentNode; },
+      input: box,
+      sendBtn: ".ht-send", mic: ".ib-mic",
+      send: function () { gui(_conv); },
+      // The box still holds the message being sent: words added now would go out with it a second time.
+      busy: function () { return _dangGui ? "dict.sending" : ""; },
+      note: function (key) { setNote(window.t(key), true); },
+      // The last messages of the open chat, for the rewrite at the end of a dictation (dictate.js polish).
+      context: function () {
+        var D = window.JavisDictate, m = _host && _host.querySelector(".ht-thread .ht-msgs");
+        return D && D.recentMessages ? D.recentMessages(m, ".ht-msg:not(.ht-react) .ht-bubble", 4) : [];
       }
     });
-    _dict = dict;
-    _dictState = "listening";
-    watchDictEnter();
-    paintMic();
-    dict.start();
+    _dict.toggle();
   }
 
   // Another chat opened or the page closed: drop the recording, its words belong to the chat it started in.
-  function dropMic() {
-    if (!_dict) return;
-    var d = _dict;
-    _dict = null; _dictState = "idle"; _dictSend = false; _dictHeard = "";
-    try { d.cancel(); } catch (e) { /* ignore */ }
-  }
+  function dropMic() { if (_dict) _dict.drop(); }
 
   // Ô trả lời khách: Gửi (gửi nguyên văn) và A.I. trả lời (chữ trong ô là lệnh cho A.I.). Nói rõ trước khi bấm gửi: gửi từ đây
   // là TIẾP QUẢN (bot đang trực sẽ im ở cuộc này), và với kênh tài khoản cá nhân thì tin đi dưới tên chính bạn.
@@ -3313,7 +3214,7 @@
       filesHtml(c) +
       '<div class="ib-cin">' +
         '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '" data-box="' + esc(boxKeyOf(c)) + '"></textarea>' +
-        micHtml(c) +
+        '<button type="button" class="s-btn-ghost ib-mic" title="' + esc(t("dict.btn")) + '" aria-label="' + esc(t("dict.btn")) + '">' + ic("mic") + '</button>' +
         (fm ? '<button type="button" class="s-btn-ghost ib-plus" title="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) +
           '" aria-label="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) + '">' + ic("plus") + '</button>' +
           '<input type="file" class="ib-plus-in" hidden multiple' + (fm === "image" ? ' accept="image/*"' : "") + '>' : "") +
@@ -3431,7 +3332,7 @@
   }
 
   async function gui(c) {
-    if (dictOn(c)) { _dictSend = true; if (_dictState === "listening") _dict.stop(); return; }
+    if (dictOn(c)) { _dict.sendNow(); return; }
     var box = _host.querySelector(".ht-thread");
     var ta = box && box.querySelector(".ib-cin textarea");
     var nut = box && box.querySelector(".ht-send");

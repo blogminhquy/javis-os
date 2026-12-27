@@ -48,7 +48,8 @@ global.fetch = (url, init) => String(url).indexOf("/stt/fix") !== -1
   : (sttHangs ? new Promise(() => {}) : Promise.resolve({ json: () => Promise.resolve({ ok: true, text: "chữ Groq" }) }));
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 
 (async () => {
@@ -110,12 +111,12 @@ function fresh() {
   const startFn = comp.slice(comp.indexOf("function start()"), comp.indexOf("function stop()"));
   check("start lets go of the text box focus on a touch screen", /letGo\(inp\)/.test(startFn)
     && /function letGo\(inp\) \{\n    if \(inp && touch\(\) && document\.activeElement === inp\) \{ try \{ inp\.blur\(\); \}/.test(comp));
-  check("the box cannot take focus back while recording", /addEventListener\("focus", function \(\) \{ if \(S\.state !== "idle"\) letGo\(inp\); \}\)/.test(comp));
+  check("the box cannot take focus back while recording", /addEventListener\("focusin", function \(e\) \{ if \(current && current\.on\(\) && e\.target === current\.input\(\)\) letGo\(e\.target\); \}\)/.test(comp));
   const finishedFn = comp.slice(comp.indexOf("function finished()"), comp.indexOf("function start()"));
-  check("stop does not pop the keyboard on a touch screen", /if \(touch\(\)\) return;\n    try \{ inp\.focus\(\);/.test(finishedFn));
+  check("stop does not pop the keyboard on a touch screen", /if \(touch\(\) \|\| !newest\) return;\n      try \{ inp\.focus\(\);/.test(finishedFn));
   const css = fs.readFileSync(path.join(ROOT, "dashboard/style.css"), "utf8");
   check("CSS: on a touch screen the box ignores taps while recording",
-    /@media \(pointer: coarse\) \{\n  \.hud-voice\.dictating \.voice-input \{ pointer-events: none; \}/.test(css));
+    /@media \(pointer: coarse\) \{\n  \.dictating textarea \{ pointer-events: none; \}/.test(css));
   const mc = fs.readFileSync(path.join(ROOT, "dashboard/mobile-chat.js"), "utf8");
   check("mobile-chat.js slides the page back when the keyboard goes down with focus kept",
     /if \(mq\.matches && vuaMo && !mo && \(window\.scrollY \|\| document\.documentElement\.scrollTop\)\) window\.scrollTo\(0, 0\);/.test(mc)

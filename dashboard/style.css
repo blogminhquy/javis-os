@@ -1908,9 +1908,16 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 }
 @keyframes micpulse-hf { 50% { box-shadow: 0 0 0 7px rgba(255,107,43,0); } }
 /* Dictation (composer-dictate.js, 0.230.0): the mic records into the text box, the wave button is the voice chat.
-   While recording the row swaps to the dictation bar: X, live level meter, timer, stop square, then send. */
+   While recording the row swaps to the dictation bar: X, live level meter, timer, stop square, then send.
+   2026-12-27: one bar for every chat box (.dictating sits on the row that holds the box, the mic and Send): the text
+   takes the whole first line, the bar and Send the second, everything else in the row steps aside. */
 .dict-bar { display: none; flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; height: 34px; }
-.hud-voice.dictating .dict-bar { display: flex; }
+.dictating .dict-bar { display: flex; }
+.dictating textarea { caret-color: transparent; }
+.tm-row.dictating, .ib-cin.dictating { flex-wrap: wrap; align-items: center; }
+.tm-row.dictating > textarea, .ib-cin.dictating > textarea { order: -1; flex: 1 0 100%; }
+.tm-row.dictating > :not(textarea, .dict-hint, .dict-bar, .tm-send),
+.ib-cin.dictating > :not(textarea, .dict-hint, .dict-bar, .ht-send) { display: none; }
 .hud-voice.dictating .cp-plus, .hud-voice.dictating .cp-under,
 .hud-voice.dictating .dict-btn, .hud-voice.dictating #voiceBtn { display: none; }
 /* One-row card (21/11/2026): while recording the text takes the whole first line and the dictation bar the second. */
@@ -1937,9 +1944,16 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 .dict-wave { flex: 1 1 auto; min-width: 40px; height: 28px; display: block; color: var(--text2); }
 .dict-time { flex: none; font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
 .dict-busy { flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hud-voice.dict-busy-on .dict-wave, .hud-voice.dict-busy-on .dict-time { display: none; }
-.hud-voice.dict-busy-on .dict-stop { opacity: .45; cursor: default; }
-.hud-voice.dictating .voice-input { caret-color: transparent; }
+.dict-busy-on .dict-wave, .dict-busy-on .dict-time { display: none; }
+.dict-busy-on .dict-stop { opacity: .45; cursor: default; }
+/* 2026-12-27: until the mic is open there is no wave and no running timer (composer-dictate.js). */
+.dict-opening .dict-wave, .dict-opening .dict-time { visibility: hidden; }
+/* What the empty text box says while a mic records (dictate.js hint): laid over the box, out of the composer's grid,
+   with the box's own placeholder and the suggested next message out of the way. */
+.dict-hint { position: absolute; grid-column: auto; grid-row: auto; box-sizing: border-box; margin: 0; border: 0;
+  pointer-events: none; color: var(--text2); background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+textarea.dict-blank::placeholder { color: transparent !important; }
+.dict-blank ~ .sug-ghost { visibility: hidden; }
 @media (max-width: 860px) {
   .dict-cancel, .dict-stop { width: 40px; height: 40px; }
   .dict-bar { height: 40px; }
@@ -1947,7 +1961,7 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 /* 0.409.0: on a touch screen the box is only a display while recording; a tap on it must not focus it and bring the
    keyboard (and iOS's AutoFill bubble) back (composer-dictate.js). */
 @media (pointer: coarse) {
-  .hud-voice.dictating .voice-input { pointer-events: none; }
+  .dictating textarea { pointer-events: none; }
 }
 .voice-input {
   flex: none; background: transparent; border: none; border-radius: 0;

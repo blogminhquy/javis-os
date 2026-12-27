@@ -10,6 +10,12 @@ browser's draft, often itself incomplete, so they said it again. Pins:
   - an ear that heard nothing while the draft has words is asked again and then hands over;
   - one extra try per sentence at most, and never for a short draft or no draft (silence stays silence);
   - the offline Whisper, when installed, is the last ear of the chain, as for voice messages.
+
+2026-12-27, sentences that mix Vietnamese and English, and phones (no draft to compare with):
+  - a long sentence with its middle missing counts as missed too, not only one under half its length;
+  - with no draft, far too few words for the length of the recording is heard once more, on a cleaned-up copy;
+  - an ear that wrote English for a Vietnamese sentence is asked again in Vietnamese;
+  - two ears that agree outvote the browser; an ear set aside hands its text over as `other`.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -45,11 +51,13 @@ def ok(text):
 
 SILENT = {"ok": False, "ly_do": "khong_nghe_ro", "noi_voi_javis": "x"}
 DOWN = {"ok": False, "ly_do": "loi", "noi_voi_javis": "x"}
+LANGS = []
 
 
 def fake(name):
     async def run(*a, **k):
         CALLS.append(name)
+        LANGS.append(k.get("lang") or ("vi" if "vi" in a else ""))
         lst = ANSWERS.get(name) or [ok(FULL)]
         return lst.pop(0) if len(lst) > 1 else lst[0]
     return run
@@ -67,12 +75,13 @@ local_stt.transcribe = fake("local")
 CFG = {"model": {"openai_oauth": {"access_token": "tok"}, "groq_api_key": "g"}, "voice": {}}
 
 
-def hear(draft=DRAFT, fallbacks=(), **answers):
+def hear(draft=DRAFT, fallbacks=(), seconds=0.0, **answers):
     CALLS.clear()
+    LANGS.clear()
     ANSWERS.clear()
     ANSWERS.update({k: list(v) for k, v in answers.items()})
     return asyncio.run(voice_ear.transcribe_upload(CFG, b"x" * 3000, "voice.webm", "auto", draft,
-                                                   provider="chatgpt", fallbacks=fallbacks))
+                                                   provider="chatgpt", fallbacks=fallbacks, seconds=seconds))
 
 
 try:
@@ -131,6 +140,59 @@ try:
     local_stt.installed = lambda: False
     res = hear(chatgpt=[DOWN])
     check("not installed: never asked", CALLS == ["chatgpt"] and not res["ok"], CALLS)
+
+    # 7. The middle of a long sentence is gone: more than half the words are there, the point of the sentence is not.
+    long_draft = ("anh muốn em xem lại phần doanh thu tuần này của cửa hàng rồi so với tuần trước "
+                  "xong gửi báo cáo cho anh trước giờ họp chiều nay nhé")
+    holed = "Anh muốn em xem lại phần doanh thu tuần này của cửa hàng trước giờ họp chiều nay nhé."
+    whole = long_draft[0].upper() + long_draft[1:] + "."
+    res = hear(draft=long_draft, chatgpt=[ok(holed), ok(whole)])
+    check("a hole in the middle: heard again, the whole sentence wins",
+          res["ok"] and res["text"] == whole and CALLS == ["chatgpt", "chatgpt"], (CALLS, res))
+    res = hear(draft=long_draft, chatgpt=[ok(whole)])
+    check("no hole: one call", res["ok"] and CALLS == ["chatgpt"], CALLS)
+
+    # 8. A phone sends no draft, only the length of the recording.
+    res = hear(draft="", seconds=20, chatgpt=[ok(CUT), ok(FULL)])
+    check("no draft, 2 words in 20 seconds: heard again", res["text"] == FULL and len(CALLS) == 2, (CALLS, res))
+    res = hear(draft="", seconds=20, chatgpt=[SILENT, ok(FULL)])
+    check("no draft, 20 seconds with no words: heard again", res["ok"] and res["text"] == FULL, (CALLS, res))
+    res = hear(draft="", seconds=20, chatgpt=[SILENT])
+    check("... and real silence stays silence, two calls at most", not res["ok"] and len(CALLS) == 2, (CALLS, res))
+    res = hear(draft="", seconds=20, chatgpt=[SILENT, ok("Được rồi, các bạn hãy nhớ like và share video này để ủng hộ mình nhé.")])
+    check("... also when the louder copy makes the ear write a closing line", not res["ok"] and len(CALLS) == 2, (CALLS, res))
+    for line in ("Xin cảm ơn và hẹn gặp lại.", "Cảm ơn mọi người đã lắng nghe."):
+        check(f"... whoever it thanks: {line}", not hear(draft="", seconds=20, chatgpt=[SILENT, ok(line)])["ok"])
+    for short in ("Mở Facebook ads.", "Xem lịch hôm nay.", "Gọi cho mẹ.", "Cảm ơn em nhé.", "Đăng ký tên miền này.", "今日の予定を見せて"):
+        check(f"a short sentence heard on the louder copy is kept: {short}",
+              hear(draft="", seconds=9, chatgpt=[SILENT, ok(short)])["text"] == short)
+    res = hear(draft="", seconds=3, chatgpt=[ok(CUT)])
+    check("no draft, 2 words in 3 seconds: one call", res["ok"] and len(CALLS) == 1, CALLS)
+    res = hear(draft="", seconds=10, chatgpt=[ok(FULL)])
+    check("no draft, a normal pace: one call", res["ok"] and len(CALLS) == 1, CALLS)
+    check("the length the page sends", [voice_ear.seconds_of(x) for x in ("12", "0.5", "", None, "abc", "-3", "nan", "99999")]
+          == [12.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    # 9. A mixed sentence heard as English.
+    mixed = "em xem giúp anh cái cam bên này rồi báo cáo lại nhé"
+    res = hear(draft=mixed, chatgpt=[ok("Please look at this campaign for me and report back."),
+                                     ok("Em xem giúp anh cái campaign này rồi báo cáo lại nhé.")])
+    check("heard in the wrong language: asked again in Vietnamese",
+          res["ok"] and "campaign" in res["text"] and LANGS == ["", "vi"], (CALLS, LANGS, res))
+    res = hear(draft=mixed, chatgpt=[ok("Please look at this campaign for me and report back.")])
+    check("still English: the browser's words stay, the English text goes along as `other`",
+          not res["ok"] and res["other"].startswith("Please look"), res)
+
+    # 10. Two ears against one browser that only knows Vietnamese and wrote something else altogether.
+    garbled = "ừ thôi để mai mình tính sau vậy nha"
+    right = "Check inventory rồi sync sang Google Sheets."
+    res = hear(draft=garbled, fallbacks=["groq"], chatgpt=[ok(right)], groq=[ok("Check inventory rồi sync sang Google Sheet.")])
+    check("two ears that agree outvote the browser", res["ok"] and res["text"].startswith("Check inventory"), (CALLS, res))
+    res = hear(draft=garbled, chatgpt=[ok(right)])
+    outro = "Được rồi, các bạn hãy nhớ like và share video này để ủng hộ mình nhé."
+    two = hear(draft="ừ được rồi", fallbacks=["groq"], chatgpt=[ok(outro)], groq=[ok(outro)])
+    check("two ears that made up the same closing line do not", not two["ok"], two)
+    check("one ear alone does not, but its text is kept as `other`", not res["ok"] and res.get("other") == right, res)
 finally:
     stt.chatgpt_nghe, stt.groq_nghe, voice_ear.chatgpt_creds, local_stt.installed, local_stt.transcribe = _saved
 

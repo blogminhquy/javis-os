@@ -683,21 +683,24 @@ def _chatgpt_main_resting() -> bool:
         return False
 
 
-def _rest_chatgpt_main(ev: dict) -> None:
-    """The quick-reply brain hit the ChatGPT plan limit: account 1 rests (an hour, or the reset time the provider gave), the
-    same store chat and ChatGPT Live use, so the next call moves on instead of trying it again."""
+def _rest_chatgpt(ev: dict, access_token: str = "") -> None:
+    """The quick-reply brain hit the ChatGPT plan limit: the account of `access_token` (account 1 when unknown) rests, an
+    hour or until the reset time the provider gave, in the same store chat and ChatGPT Live use, so the next call moves on
+    instead of trying it again. A person's turn runs on that person's own account, and only that one rests."""
     try:
+        import ai_accounts
         import limit_learner
         import model_routing
+        account = ai_accounts.chatgpt_account_of(access_token)
         raw = " ".join(str(ev.get(k) or "") for k in ("raw", "content", "message"))
         lim = limit_learner.parse_subscription_limit(raw, "codex")
         if lim is None:
             return   # a context or rate limit, not the plan running out: nothing rests
         reset = float(getattr(lim, "reset_epoch", 0) or 0)
         if reset > time.time():
-            model_routing.mark_rest("openai-oauth", "main", until=reset, persist=True)
+            model_routing.mark_rest("openai-oauth", account, until=reset, persist=True)
         else:
-            model_routing.mark_rest("openai-oauth", "main", seconds=3600, persist=True)
+            model_routing.mark_rest("openai-oauth", account, seconds=3600, persist=True)
         _AUTO_CACHE["at"] = 0.0
     except Exception as e:   # noqa: BLE001 - resting an account must never break a voice turn
         print(f"[voice brain] rest chatgpt: {type(e).__name__}: {e}", file=sys.stderr)
@@ -734,11 +737,11 @@ class CodexVoiceBrain(VoiceBrain):
                 if t == "text" and ev.get("content"):
                     yield ev["content"]
                 elif t == "limit_exceeded":
-                    _rest_chatgpt_main(ev)
+                    _rest_chatgpt(ev, creds["access_token"])
                     raise RuntimeError(localefmt.chu("ChatGPT hết hạn mức gói cho lượt này.",
                                                       "ChatGPT plan limit reached for this turn."))
                 elif t == "error":
-                    _rest_chatgpt_main(ev)
+                    _rest_chatgpt(ev, creds["access_token"])
                     raise RuntimeError(str(ev.get("content") or localefmt.chu("lỗi ChatGPT", "ChatGPT error")))
 
 
