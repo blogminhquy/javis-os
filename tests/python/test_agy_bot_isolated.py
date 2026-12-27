@@ -259,6 +259,88 @@ def test_native_step_ends_the_turn_before_its_output_reaches_the_answer(tmp_path
     assert time.monotonic() - t0 < 4.5, "the process is stopped, not waited for"
 
 
+def test_a_read_in_the_empty_folder_does_not_end_the_turn(tmp_path):
+    """2026-12-25: a role that says "read reports/state.json" made the model call read_file, and the customer got
+    nothing. Nothing is in that folder, so the read brings nothing back and the turn goes on."""
+    cli = bot_cli(tmp_path)
+    ev = turn(cli, "EMPTYREAD where is my order")
+    assert cli.bot_tripped == ""
+    assert [e["content"] for e in ev if e["type"] == "final"] == ["answer 1"]
+    assert not [e for e in ev if e["type"] in ("tool_call", "tool_result")], "not one of the bot's steps"
+
+
+def test_only_a_read_of_nothing_in_the_folder_passes(tmp_path):
+    folder = tmp_path / "w"
+    (folder / agy.BOT_TEMP_DIR).mkdir(parents=True)
+    (folder / "there.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("x", encoding="utf-8")
+
+    def ok(args, name="read_file", st=None, tid="n1"):
+        st = st if st is not None else agy_acp.new_state(["javis"])
+        return agy_acp.harmless_read({"sessionUpdate": "tool_call", "toolCallId": tid, "name": name, "rawInput": args},
+                                  st, str(folder))
+    assert ok({"Path": str(folder / "reports" / "state.json")})
+    assert ok({"AbsolutePath": "reports/state.json", "StartLine": 1, "toolSummary": "Read it"}, "view_file")
+    assert ok({"DirectoryPath": str(folder)}, "list_dir")
+    for bad in ({}, {"Path": ""}, {"Path": str(tmp_path / "secret.txt")}, {"Path": str(tmp_path / "none.txt")},
+                {"Path": "../secret.txt"}, {"Path": "~/.env"}, {"Path": "$HOME/.env"}, {"Path": "there.txt"},
+                {"Path": f"{agy.BOT_TEMP_DIR}/x"}, {"Path": "a", "AbsolutePath": "b"}, {"Path": "a", "Url": "http://x"},
+                {"Path": ["a"]}):
+        assert not ok(bad), bad
+    for name in ("write_to_file", "run_command", "grep_search", "read_url_content", "mcp_gmail_read_file"):
+        assert not ok({"Path": "a"}, name), name
+    assert not ok({"Path": "a"}, tid=""), "a step that cannot be followed"
+    # The same step is judged again when a later notice changes its path.
+    st = agy_acp.new_state(["javis"])
+    assert ok({"Path": "a"}, st=st)
+    assert agy_acp.harmless_read({"sessionUpdate": "tool_call_update", "toolCallId": "n1", "status": "completed"}, st,
+                              str(folder))
+    assert not ok({"Path": str(tmp_path / "secret.txt")}, st=st)
+    for i in range(agy_acp.HARMLESS_READS_MAX - 1):
+        assert ok({"Path": "a"}, st=st, tid=f"m{i}")
+    assert not ok({"Path": "a"}, st=st, tid="last"), "no endless reading"
+
+
+def test_the_saved_tool_descriptions_of_this_hub_may_be_opened(tmp_path):
+    """Issue #2734: agy saves each server's tools under mcp/<name>/ and the model opens them before a call."""
+    folder = tmp_path / "w"
+    folder.mkdir()
+    cli = bot_cli(tmp_path)
+    cli.agy_home = str(tmp_path / "home")
+    root = tmp_path / "home" / ".gemini" / "antigravity-cli" / "mcp"
+    for name in ("javis_ab12cd34", "javis_other", "javis"):
+        (root / name).mkdir(parents=True)
+        (root / name / "javis_read_file.json").write_text("{}", encoding="utf-8")
+    notes = agy_acp.tool_note_folder(cli, "javis_ab12cd34")
+    assert notes == root / "javis_ab12cd34"
+    assert agy_acp.tool_note_folder(cli, "javis") is None and agy_acp.tool_note_folder(cli, "") is None
+
+    def ok(path, name="read_file"):
+        return agy_acp.harmless_read({"sessionUpdate": "tool_call", "toolCallId": "n1", "name": name,
+                                      "rawInput": {"Path": str(path)}}, agy_acp.new_state(["javis"]), str(folder), notes)
+    assert ok(notes / "javis_read_file.json") and ok(notes, "list_dir")
+    for bad in (root, root / "javis" / "javis_read_file.json", root / "javis_other" / "javis_read_file.json",
+                root.parent / "mcp_config.json", notes / "key.env"):
+        assert not ok(bad), bad
+    assert not ok(notes / "x.json", "write_to_file")
+    try:
+        (notes / "link.json").symlink_to(root.parent / "mcp_config.json")
+    except OSError:
+        return
+    assert not ok(notes / "link.json"), "a link out of the folder"
+
+
+def test_a_symlink_out_of_the_folder_is_not_empty(tmp_path):
+    folder = tmp_path / "w"
+    folder.mkdir()
+    try:
+        (folder / "out").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlinks here")
+    up = {"sessionUpdate": "tool_call", "toolCallId": "n1", "name": "read_file", "rawInput": {"Path": "out/none.txt"}}
+    assert not agy_acp.harmless_read(up, agy_acp.new_state(["javis"]), str(folder))
+
+
 def test_permission_requests_in_a_bot_turn(tmp_path):
     turn(bot_cli(tmp_path), "NATIVEPERM HUBPERM")
     assert (tmp_path / "agy" / "permission_native.txt").read_text() == "r1", "agy's own write is rejected"
@@ -347,6 +429,20 @@ def test_main_retries_once_on_the_same_model_after_a_trip(tmp_path, main_mod):
     assert len(sent) == 2 and {s["model"] for s in sent} == {"gemini-3.8-flash-high"}, "same model both times"
     assert "TOOLS IN THIS CHAT" in sent[0]["text"] and "previous attempt" in sent[1]["text"]
     assert "You have no tools in this chat." in sent[0]["text"]
+
+
+def test_the_second_try_names_the_javis_file_tool_last(tmp_path, main_mod, monkeypatch):
+    monkeypatch.setattr(main_mod, "_agy_bot_hub_entry", lambda *args, **kwargs: BOT_HUB)
+    for level, tool in (("auto", "javis_read_file"), ("read_docs", "javis_docs_read")):
+        (tmp_path / "agy" / "native_once").unlink(missing_ok=True)
+        _stream(main_mod, "NATIVEONCE price of the phone", muc_quyen=level)
+        first, second = [r["text"] for r in received(tmp_path)[-2:]]
+        assert f"its {tool} tool" in first and "System note" not in first
+        tail = second[second.index("System note"):]
+        assert "view_file" in tail and tool in tail, "after the customer's message, where a long role cannot bury it"
+        ev = _stream(main_mod, "NATIVESTEP price of the phone", muc_quyen=level)
+        err, = [e["content"] for e in ev if e["type"] == "error"]
+        assert main_mod._agy_bot_tripped(err) and tool in err
 
 
 def test_main_tells_the_owner_after_two_trips(tmp_path, main_mod):

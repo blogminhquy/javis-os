@@ -6500,21 +6500,19 @@ select.bp-parent { cursor: pointer; }
 .vc-scroll .ic { margin-left: 6px; color: var(--text2); }
 
 /* Where a GitHub chat runs: a button in the project tray, one line under the composer, one dialog (cloud-execution.js). */
-#executionProject, #executionPlace {
+#executionPlace {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   border: 0; border-radius: 12px; background: transparent; color: var(--text2);
   font: inherit; font-size: 14px; padding: 0 8px; min-height: 34px; cursor: pointer; white-space: nowrap;
 }
-#executionProject[hidden], #executionNote[hidden], #ghChip .cp-pin-x[hidden] { display: none; }
-#executionProject:hover, #executionPlace:hover { background: var(--bg3); color: var(--text); }
-#executionProject svg, #executionPlace svg, .execution-badge { flex: none; width: 16px; height: 16px; }
+#executionNote[hidden], #ghChip .cp-pin-x[hidden] { display: none; }
+#executionPlace:hover { background: var(--bg3); color: var(--text); }
+#executionPlace svg, .execution-badge { flex: none; width: 16px; height: 16px; }
 #executionPlace { color: var(--text); flex: none; }
 #executionNote { grid-row: 4; font-size: 16px; line-height: 1.5; color: var(--text2); padding: 6px 12px; overflow-wrap: anywhere; }
 #executionNote.is-warn { color: var(--text); }
 #executionNote a, #executionNote button { color: var(--link-ink); font: inherit; text-decoration: underline; }
 #executionNote button { background: transparent; border: 0; padding: 4px; cursor: pointer; }
-.cp-under:has(#executionProject:not([hidden])) .cp-chips { flex: 0 1 auto; overflow: hidden; }
-.cp-under:has(#executionProject:not([hidden])) .mb-chip { min-width: 0; flex-shrink: 1; }
 
 #executionDialog { box-sizing: border-box; margin: auto; width: min(440px, 92vw); max-height: 86dvh; overflow: auto;
   background: var(--bg2); color: var(--text); padding: 20px; border: 1px solid var(--border); border-radius: 24px;
@@ -6560,14 +6558,10 @@ select.bp-parent { cursor: pointer; }
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 480px) {
-  #ghChip:has(#executionPlace) .gh-chip-br { display: none; }
-  #executionProject { padding: 0 3px; font-size: 13px; }
-  #executionProject svg { display: none; }
-  .cp-under:has(#executionProject:not([hidden])) { gap: 2px; }
-  .cp-under:has(#executionProject:not([hidden])) .mb-chip { padding: 0 3px; }
+  #ghChip:has(#executionPlace) .gh-chip-br { max-width: 20vw; }
 }
 @media (pointer: coarse) {
   #executionNote a, #executionNote button { display: inline-flex; align-items: center; min-height: 44px; }
-  #executionPlace, #executionProject { min-height: 44px; }
-  .hud-voice:has(#executionProject) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
+  #executionPlace { min-height: 44px; }
+  .hud-voice:has(#executionNote) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
 }

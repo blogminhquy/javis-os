@@ -12,12 +12,8 @@
      3. Giá trị phải mang theo TÊN NHÀ, không chỉ tên model: cùng một tên model có ở hai nhà
         (gemini-2.5-pro ở Gemini CLI lẫn Gemini API), lưu mỗi tên là server phải đoán.
 
-   Bổ sung 21/09/2026 (0.62.3) - chủ repo: "phần lựa chọn về ui đang khác với chọn model nền
-   thực sự, như việc không có tìm kiếm, không khoá những model không chọn được".
-     4. Không còn <select> thuần: dùng CHUNG thân bảng chọn với thanh model dưới khung chat
-        (window.JavisModelList trong model-list.js), nên có ô tìm và có nhà bị khoá.
-     5. Nhà CHƯA cắm key không bị lọc mất nữa - nó hiện ra kèm ổ khoá, model-list.js lo phần
-        vẽ. Lọc `configured` như bản cũ là giấu mất lựa chọn người dùng cần biết. */
+     4. Dùng chung JavisModelList với thanh model dưới khung chat.
+     5. Giữ danh mục đầy đủ để đọc cấu hình cũ, chỉ lọc nhà đã kết nối khi hiển thị. */
 const fs = require("fs");
 const path = require("path");
 
@@ -58,7 +54,7 @@ check("CANARY: không còn gõ cứng riêng hai nhà Claude + ChatGPT",
 // ---- 2. Lọc agent_ok, nhưng KHÔNG lọc configured ----
 check("lọc theo agent_ok để không bày lựa chọn hứa suông",
   /filter\(p => p\.agent_ok\)/.test(CHAY));
-check("CANARY: không lọc `configured` nữa (nhà chưa cắm key phải hiện ra có ổ khoá)",
+check("giữ cả nhà chưa kết nối trong danh mục dùng để đọc cấu hình cũ",
   CHAY.indexOf("p.agent_ok && p.configured") === -1);
 check("vẫn biết đã kết nối nhà nào để chọn câu dẫn phù hợp",
   /const coKetNoi = provs\.some\(p => p\.configured\)/.test(CHAY));

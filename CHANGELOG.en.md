@@ -8,6 +8,25 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.10] - 2026-12-26
+### Fixed
+- **A cleaner chat box.** Open the + menu and select Choose project. The project, branch and run location appear above the message box once selected.
+
+## [0.795.9] - 2026-12-26
+### Fixed
+- **Switching from Cloud to local** before sending keeps the selected repository in a project with multiple repositories.
+- Send source code and UTF-8 text to Codex Cloud or linked Claude projects. Codex Cloud also accepts PNG, JPEG and WebP images.
+- The one-time Claude handoff appears above the connection instructions.
+
+## [0.795.8] - 2026-12-26
+### Fixed
+- **Choosing an assistant model on a phone** opens the keyboard only when you tap the search field. The list and search results show only connected providers.
+
+## [0.795.7] - 2026-12-25
+### Fixed
+- **Bots on Antigravity go silent less often over `read_file`.** When the role says to read a file, the bot is told which Javis tool to use. If the model opens a file in its own empty folder, or the description of the bot's own Javis tools, the turn goes on. The bot still cannot read any file beyond its access.
+- **The error notice points to the right fix** for a bot that has tools, instead of advising it to answer only from documents.
+
 ## [0.795.6] - 2026-12-25
 ### Fixed
 - **Background jobs on Antigravity no longer end empty.** When a step that is not allowed stops the turn, Javis asks once more so the job gets finished. If it still fails, you see which step was refused.

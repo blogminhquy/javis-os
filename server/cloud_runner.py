@@ -27,12 +27,15 @@ def execution_row(store, sid, requested):
     return None
 
 
-def dispatch(db, pick, revision, request_id, prompt, publish):
+def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None):
     run = db.accept(pick, revision, request_id, prompt=prompt)
     if run.get("duplicate"):
         return True
     if pick["effective_target"] == "local":
         return False
+    # Only the typed message goes to history and notifications. The extra input lives for one run.
+    if uploads:
+        run["upload_text"], run["upload_images"] = uploads
     start_remote(db, pick, run, prompt, publish)
     return True
 
@@ -176,7 +179,9 @@ def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None
         raise cs.Conflict("stale")
     if not pick["locked_at"] and coding_store.thu_muc_cua_phien(db.sid):
         raise cs.Conflict("folder")
-    if not pick["locked_at"] and set(inherited) - {pick["full_name"]}:
+    # The explicit binding already suppresses automatic seeding. A project can offer several
+    # repositories, but this turn only opens the selected one.
+    if not pick["locked_at"] and inherited and pick["full_name"].casefold() not in {n.casefold() for n in inherited}:
         raise cs.Conflict("scope")
     if pick["effective_target"] == "cloud":
         if any(payload.get(k) for k in ("attachments", "files", "origin_chat", "wf_run")):
@@ -275,7 +280,13 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
             raise cs.Conflict("unavailable")
         await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload, codex_model)
         original = await asyncio.to_thread(store.get_session, sid)
-        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish):
+        uploads = None
+        if "execution_uploads" in payload:
+            if pick["effective_target"] != "cloud":
+                raise cs.Conflict("context")
+            from cloud_uploads import prepare
+            uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick["provider"], payload["message"])
+        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish, uploads):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)
             except Exception:  # noqa: BLE001 - Git and filesystem errors must not escape over the socket

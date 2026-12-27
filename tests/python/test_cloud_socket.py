@@ -13,7 +13,14 @@ import main
 
 
 class SocketTests(unittest.TestCase):
+    def test_local_after_cloud_in_multi_repo_project(self):
+        with patch("main._inherited_repos", return_value=["org/demo", "org/other"]):
+            self.local_greeting(switch=True)
+
     def test_local_greeting_must_reach_the_selected_profile(self):
+        self.local_greeting()
+
+    def local_greeting(self, switch=False):
         import cloud_policy
         import cloud_store
         import fast_path_runtime
@@ -29,6 +36,9 @@ class SocketTests(unittest.TestCase):
                               full_name="org/demo", base_ref="main", target_preference="local",
                               effective_target="local", github_id=1, repo_id=2, base_sha="b"*40,
                               principal=cloud_policy.principal("openai-oauth", "profile-b")), 0)
+        if switch:
+            cloud = db.select(dict(pick, target_preference="cloud", effective_target="cloud"), pick["revision"])
+            pick = db.select(pick, cloud["revision"])
         gh = Mock()
         gh.branch_sha.return_value = "b"*40
         gh.repo.return_value = {"id":2}
@@ -63,7 +73,14 @@ class SocketTests(unittest.TestCase):
         self.codex_turns("direct", "'--env' not in sys.argv and sys.stdin.read().endswith('\\n\\none') "
                                    "and 'github.com/org/demo.git' in open('.git/config').read()")
 
-    def codex_turns(self, env, first):
+    def test_cloud_uploads(self):
+        staging = Path(main.STAGING)
+        staging.mkdir(exist_ok=True)
+        (staging / "demo.py").write_text("print(123)")
+        (staging / "screen.png").write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+        self.codex_turns("direct", "'print(123)' in sys.stdin.read() and '--image' in sys.argv", uploads=True)
+
+    def codex_turns(self, env, first, uploads=False):
         import cloud_store
         store = main.get_store()
         brain = main._brain_key("brain")
@@ -78,6 +95,8 @@ import json,sys
 uid='01234567-89ab-cdef-0123-456789abcdef'
 assert '--cloud' in sys.argv and '--json' in sys.argv
 if 'resume' in sys.argv:
+    if UPLOADS:
+        assert open(sys.argv[sys.argv.index('--image')+1], 'rb').read().endswith(b'fixture')
     assert uid in sys.argv and sys.stdin.read()=='two'
 else:
     assert FIRST
@@ -85,7 +104,7 @@ print(json.dumps(dict(type='thread.started', thread_id=uid)))
 print(json.dumps(dict(type='item.completed', item=dict(type='reasoning',text='hidden'))))
 print(json.dumps(dict(type='item.completed', item=dict(type='agent_message',text='fixture answer'))))
 print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
-""".replace("FIRST", first))
+""".replace("FIRST", first).replace("UPLOADS", str(uploads)))
         cli.chmod(0o700)
         api = TestClient(main.app, base_url="http://127.0.0.1")
         pick = dict(provider="openai-oauth", model_id="fixture", account_ref="main",
@@ -103,6 +122,11 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
             for msg in ("one", "two"):
                 packet = dict(session_id=sid,brain="brain",client_msg_id=msg,message=msg,
                               execution_text=msg,execution=selection)
+                if uploads:
+                    bad = dict(packet, execution_uploads=["../demo.py"])
+                    ws.send_json(bad)
+                    self.assertEqual(ws.receive_json().get("execution_error"), "context")
+                    packet["execution_uploads"] = ["demo.py", "screen.png"] if msg == "one" else ["screen.png"]
                 ws.send_json(packet)
                 frames = [ws.receive_json()]
                 self.assertEqual(frames[0]["type"],"chat_ack")
@@ -201,6 +225,12 @@ else:
                 self.assertEqual(fork.status_code, 200, fork.text)
                 self.assertIsNone(fork.json()["binding"]["locked_at"])
                 self.assertFalse(store.get_messages("another"))
+                with patch("cloud_policy.supports", return_value=True), patch("cloud_policy.local_principal", return_value="fixture"):
+                    local = api.put("/github/session/local_fork/execution", json=dict(
+                        data, fork_from=sid, target_preference="local"))
+                    self.assertEqual(local.status_code, 200, local.text)
+                    self.assertEqual(local.json()["binding"]["effective_target"], "local")
+                    self.assertEqual(api.get(url, params={"brain":"brain"}).json()["binding"]["effective_target"], "cloud")
                 self.assertEqual(api.put(url,json=dict(data,revision=1)).status_code,409)
                 with patch.dict(os.environ,JAVIS_CLOUD_PICKER="0"):
                     ws.send_json(dict(packet,client_msg_id="off"))

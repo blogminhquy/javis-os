@@ -6,6 +6,25 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.10] - 2026-12-26
+### Sửa lỗi
+- **Khung chat gọn hơn.** Bấm dấu + rồi chọn Chọn dự án. Khi đã chọn, tên dự án, nhánh và nơi chạy hiện phía trên ô nhập.
+
+## [0.795.9] - 2026-12-26
+### Sửa lỗi
+- **Đổi từ Cloud về máy** trước khi gửi vẫn mở đúng kho đã chọn trong dự án có nhiều kho.
+- Gửi mã nguồn và văn bản UTF-8 cho Codex Cloud hoặc Claude đã kết nối. Codex Cloud nhận thêm ảnh PNG, JPEG và WebP.
+- Khi chưa nối Claude, lựa chọn gửi một lần trên trang Claude nằm ngay đầu bảng hướng dẫn.
+
+## [0.795.8] - 2026-12-26
+### Sửa lỗi
+- **Chọn model cho trợ lý trên điện thoại** chỉ bật bàn phím khi chạm vào ô tìm kiếm. Danh sách và kết quả tìm kiếm chỉ hiện nhà cung cấp đã kết nối.
+
+## [0.795.7] - 2026-12-25
+### Sửa lỗi
+- **Bot chạy Antigravity bớt im lặng vì lỗi `read_file`.** Vai trò dặn đọc file thì bot được chỉ rõ công cụ của Javis cần dùng. Model mở file trong thư mục trống của nó, hay mở mô tả công cụ Javis của chính bot, thì lượt vẫn chạy tiếp. Bot vẫn không đọc được file nào ngoài quyền.
+- **Thông báo lỗi chỉ đúng chỗ cần sửa** với bot có công cụ, thay vì khuyên chỉ trả lời từ tài liệu.
+
 ## [0.795.6] - 2026-12-25
 ### Sửa lỗi
 - **Việc nền trên Antigravity không còn kết thúc trắng tay.** Khi một bước không được phép làm lượt dừng giữa chừng, Javis nhắc lại một lần để làm nốt. Vẫn không xong thì báo rõ bước nào bị chặn.

@@ -734,11 +734,7 @@
     const skills = sd.skills || [];
     // CÙNG nguồn với trình chọn model chính (/settings → model.providers), nên thêm nhà mới
     // ở trang Models là ô này có ngay - và giờ là cùng cả THÂN BẢNG CHỌN (model-list.js).
-    // Lấy MỌI nhà chạy được agent, KỂ CẢ nhà chưa cắm key: chúng hiện ra kèm ổ khoá và một dòng
-    // chỉ chỗ mở khoá, đúng như bảng chọn model dưới khung chat. Bản cũ lọc thẳng `configured`
-    // nên nhà chưa cắm key BIẾN MẤT, người dùng không biết là có nhà đó (chủ repo báo 21/09).
-    // `agent_ok` thì vẫn lọc thật: server không dựng nổi engine agent cho nhà ngoài danh sách
-    // (AGENT_PROVIDERS), bày ra là hứa suông - agent sẽ lặng lẽ chạy Claude.
+    // Giữ đủ nhà hỗ trợ Agent để đọc cấu hình cũ. Bảng chọn chỉ hiện nhà đã kết nối.
     const provs = ((st.model || {}).providers || []).filter(p => p.agent_ok);
     const coKetNoi = provs.some(p => p.configured);
     const val = (pid, m) => pid + MODEL_SEP + m;
@@ -858,19 +854,27 @@
         + `<span class="tick">${mModel ? "" : ic("check", { cls: "ic-ok" })}</span>`
         + `<span>${esc(t("studio.model_default"))}</span></div>`;
       const o = {
-        providers: provs, expanded: mMo, filter: mLoc,
+        providers: provs, connectedOnly: true, expanded: mMo, filter: mLoc,
         selected: { provider: mProv, model: mModel },
         searchId: "agModelSearch", extraTop: hangMacDinh,
       };
       const loc = mLoc;
-      mPop.innerHTML = await window.JavisModelList.render(o);
+      const html = await window.JavisModelList.render(o);
+      if (mPop.hidden || loc !== mLoc) return;
+      const previous = box.querySelector("#agModelSearch");
+      const typing = previous && document.activeElement === previous;
+      mPop.innerHTML = html;
       // Tìm kiếm chạy trên MỌI nhà: nhà nào chưa tải thì model-list.js vẽ "đang tải" và trả
       // Promise trong o.cho; tải xong thì vẽ lại, nếu người dùng chưa gõ chữ khác.
       if (o.cho.length) Promise.all(o.cho).then(() => { if (!mPop.hidden && loc === mLoc) veModelPop(); });
       const se = box.querySelector("#agModelSearch");
       if (se) {
         se.oninput = () => { mLoc = se.value; veModelPop(); };
-        se.focus(); se.selectionStart = se.selectionEnd = se.value.length;   // giữ con trỏ khi gõ
+        // Trên màn cảm ứng, chỉ giữ bàn phím khi người dùng đang gõ tìm kiếm.
+        if (typing || !window.matchMedia?.("(pointer: coarse)").matches) {
+          se.focus();
+          se.selectionStart = se.selectionEnd = se.value.length;
+        }
       }
     }
     if (mBtn) mBtn.onclick = async () => {

@@ -167,6 +167,9 @@ while True:
             update(sid, {"sessionUpdate": "agent_message_chunk",
                          "content": {"type": "text", "text": "The file says OWNER SECRET"}})
             time.sleep(5)
+        if "EMPTYREAD" in text:      # the model opens a file its role names, in its own empty folder
+            tool(sid, "call_8", "read_file", {"Path": os.path.join(os.getcwd(), "reports", "state.json")},
+                 "no such file")
         for word, name, fname in (("NATIVEPERM", "write_to_file", "permission_native.txt"),
                                   ("HUBPERM", f"mcp_{hub}_javis_read_file", "permission_hub.txt")):
             if word in text:

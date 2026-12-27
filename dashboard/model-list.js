@@ -132,7 +132,7 @@
     o = o || {};
     o.cho = [];
     // 0.350.0 (owner, docs/dev/2026-10-model-routing-spec.md 2.6): the chat composer lists connected providers only.
-    // Callers that still want the locked rows with their "add a key" way out (the assistant's model list) leave it off.
+    // Agent settings also opt in. Other callers can still display locked rows and the setup link.
     const provs = nhaDaXep((o.providers || []).filter((p) => !o.connectedOnly || p.configured));
     const sel = o.selected || {};
     const short = o.short || ((x) => x);
