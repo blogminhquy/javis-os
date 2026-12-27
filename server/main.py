@@ -26554,8 +26554,10 @@ def _member_background_cfg(user_id, settings, tag="account") -> dict:
     mcfg = (settings or {}).get("model") or {}
     prefs = user_prefs.get(user_id)
     top = member_models.order(prefs)[:1]
-    if top and top[0] == model_routing.main_provider(mcfg) and not member_models.choice(prefs, top[0])["model"]:
-        top = []
+    if top and top[0] == model_routing.main_provider(mcfg):
+        own = member_models.choice(prefs, top[0])["model"]
+        if not own or not access.model_allowed(user_id, top[0], own):
+            top = []
     for pick in dict.fromkeys((member_models.background(prefs), *top)):
         if pick:
             own = _member_model_cfg(user_id, settings, top=pick)

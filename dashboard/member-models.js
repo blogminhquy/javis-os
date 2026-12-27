@@ -167,46 +167,64 @@
       ${moreHtml(more, !n)}</div>${view.cards.map(panelHtml).join("")}`;
     bindAll();
     if (staff) {
+      // A plugin that throws on one card leaves the rest of the page, and the saves after it, working.
+      const paint = (el, pid) => { try { staff.card(el, pid, load); } catch (e) { console.error("[models] plugin", pid, e); } };
       page.querySelectorAll(".ord-panel").forEach((p) => {
         const s = p.querySelector('[data-sec="acc"]');
-        if (s) staff.card(s, p.dataset.panel, load);
+        if (s) paint(s, p.dataset.panel);
       });
-      page.querySelectorAll("[data-staff-add]").forEach((x) => staff.card(x, x.dataset.staffAdd, load));
+      page.querySelectorAll("[data-staff-add]").forEach((x) => paint(x, x.dataset.staffAdd));
     }
     MP.restore(page);
   }
 
   // ---- saving ----
   // One at a time, in the order they were made: each answer is the whole page after that save, and the last one is
-  // drawn. A refusal is always said, whatever was saved after it.
+  // drawn. A refusal is always said, whatever was saved after it. `body` may be a function: it is called when its turn
+  // comes, on the page as the saves before it left it; null = nothing to send.
   let line = Promise.resolve(), saving = 0;
   function save(body) {
     saving++;
     gen++;                     // a read under way is older than this
     const el = page;
     return (line = line.then(async () => {
-      let d = null;
+      let d = null, ask = null;
       try {
-        const r = await fetch("/me/models", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-                                              body: JSON.stringify(body) });
-        d = await r.json();
+        ask = typeof body === "function" ? body() : body;
+        const r = ask && await fetch("/me/models", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify(ask) });
+        d = r ? await r.json() : null;
       } catch (e) {}
       saving--;
       const ok = !!(d && d.ok);
-      if (!ok) K.toast((d && d.error) || t("aislot.err"), true);
+      if (ask && !ok) K.toast((d && d.error) || t("aislot.err"), true);
+      if (ok && el === page) view = d;
       if (saving) return;
-      if (ok && el === page) { view = d; draw(); } else await load();
-    }));
+      gen++;                   // a read started while saving is older than this answer
+      if ((ok || !ask) && el === page) draw(); else await load();
+    }).catch((e) => console.error("[models] save", e)));
   }
 
   // ---- behaviour ----
   function bindAll() {
     const S = MP.sheets(page);
-    const ids = (key) => key === "prov" ? movable().map((c) => c.id) : cardOf(key.slice(6)).accounts.map((a) => a.id);
-    const moveItem = (key, from, to) => {
-      if (saving) return draw();        // the order on the page is about to change: nothing is counted from it
-      const next = MO.move(ids(key), from, to);
-      return save(key === "prov" ? { order: next } : { accounts: { provider: key.slice(6), order: next } });
+    const ids = (key) => key === "prov" ? movable().map((c) => c.id) : ((cardOf(key.slice(6)) || {}).accounts || []).map((a) => a.id);
+    // Rows are named by id, never by the place they had on the page: a save on its way may change that place first.
+    const put = (key, order) => key === "prov" ? { order } : { accounts: { provider: key.slice(6), order } };
+    const step = (key, id, d) => save(() => {
+      const now = ids(key), i = now.indexOf(id);
+      return i < 0 || i + d < 0 || i + d >= now.length ? null : put(key, MO.move(now, i, i + d));
+    });
+    const seen = {};
+    ["prov"].concat(view.cards.map((c) => "pacct:" + c.id)).forEach((key) => { seen[key] = ids(key); });
+    const drop = (key, from, to) => {
+      const id = seen[key][from], after = MO.move(seen[key], from, to)[to - 1];
+      return save(() => {
+        const now = ids(key), rest = now.filter((x) => x !== id);
+        if (rest.length === now.length) return null;
+        rest.splice(rest.indexOf(after) + 1, 0, id);
+        return put(key, rest);
+      });
     };
     page.querySelectorAll("[data-mv]").forEach((b) => b.onclick = () => {
       const key = b.dataset.mv, d = Number(b.dataset.d), i = ids(key).indexOf(b.dataset.mvId);
@@ -214,9 +232,9 @@
       // Every arrow waits for the redraw: a second press would count from the old order.
       page.querySelectorAll("[data-mv]").forEach((x) => { x.disabled = true; });
       page._ordUi.refocus = `[data-mv="${key}"][data-mv-id="${b.dataset.mvId}"][data-d="${d}"]`;
-      moveItem(key, i, i + d);
+      step(key, b.dataset.mvId, d);
     });
-    MO.bindDrag(page, { onDrop: moveItem });
+    MO.bindDrag(page, { onDrop: drop });
     page.querySelectorAll("[data-bgsw]").forEach((x) => x.onchange = () => save({ background: x.checked ? x.dataset.bgsw : "" }));
     page.querySelectorAll("[data-check]").forEach((b) => b.onclick = async () => {
       b.disabled = true;
@@ -231,15 +249,15 @@
       more.setAttribute("aria-expanded", String(!off.hidden));
       if (!off.hidden) more.scrollIntoView({ block: "start", behavior: "smooth" });
     };
-    page.querySelectorAll(".ord-panel").forEach((p) => bindPanel(p, cardOf(p.dataset.panel), S, moveItem));
+    page.querySelectorAll(".ord-panel").forEach((p) => bindPanel(p, cardOf(p.dataset.panel), S, step));
   }
-  function bindPanel(p, c, S, moveItem) {
+  function bindPanel(p, c, S, step) {
     p.querySelectorAll("li[data-id]").forEach((li, i) => {
       const r = c.accounts[i], b = li.querySelector("[data-acct-menu]"), n = c.accounts.length, ring = li.querySelector(".ord-ring");
       const name = nameOf(c, r, i);
       if (b) b.onclick = () => S.menuSheet(b, name, [[
-        i > 0 && { ic: "arrow-up", label: t("models.move_up"), run: () => moveItem("pacct:" + c.id, i, i - 1) },
-        i < n - 1 && { ic: "arrow-down", label: t("models.move_down"), run: () => moveItem("pacct:" + c.id, i, i + 1) }], li._shareMenu],
+        i > 0 && { ic: "arrow-up", label: t("models.move_up"), run: () => step("pacct:" + c.id, r.id, -1) },
+        i < n - 1 && { ic: "arrow-down", label: t("models.move_down"), run: () => step("pacct:" + c.id, r.id, 1) }], li._shareMenu],
         r.token_until ? tokenLine(r) : MP.cardName(c));
       if (!ring) return;
       const m = r.meter && (r.meter.five_hour || r.meter.seven_day) ? r.meter : null;

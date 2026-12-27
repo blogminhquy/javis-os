@@ -161,8 +161,8 @@ const part = (html, a, b) => { const i = html.indexOf(a); return html.slice(i, b
     const again = (o) => Object.assign({}, view, o);
     let gate = null, pageEl = null;
     const el = () => ({ className: "", innerHTML: "", isConnected: true, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
-      querySelectorAll: (q) => (q === "[data-bgsw]" && pageEl ? [pageEl.sw] : []), querySelector: () => null, appendChild(k) { this.kid = k; }, addEventListener() {}, setAttribute() {} });
-    const win = { t: (k) => k, ic: () => "", addEventListener() {}, innerWidth: 390, JavisModelsOrder: { bindDrag() {}, move: (l) => l },
+      querySelectorAll: (q) => (q === "[data-bgsw]" && pageEl ? [pageEl.sw] : q === "[data-mv]" && pageEl ? [pageEl.mv] : []), querySelector: () => null, appendChild(k) { this.kid = k; }, addEventListener() {}, setAttribute() {} });
+    const win = { t: (k) => k, ic: () => "", addEventListener() {}, innerWidth: 390, JavisModelsOrder: { bindDrag() {}, move: require(path.join(ROOT, "dashboard", "models-order.js")).move },
       JavisConsoleKit: { esc: String, infoBtn: () => "", infoBody: String, X_ICON: "", LOC: () => "vi-VN", toast: (m, bad) => said.push([m, !!bad]) } };
     const doc = { createElement: el, addEventListener() {}, body: el(), querySelector: () => null };
     const answers = [{ ok: false, error: "no" }, again({ background: { may: true, card: "x", picked: "x" } })];
@@ -171,13 +171,25 @@ const part = (html, a, b) => { const i = html.indexOf(a); return html.slice(i, b
         sent.push(JSON.parse(o.body)); const a = answers.shift(); await new Promise((r) => { gate = r; }); return { json: async () => a }; } };
     vm.createContext(ctx);
     vm.runInContext(read("models-panel.js"), ctx); vm.runInContext(read("member-models.js"), ctx);
-    host.appendChild = (k) => { host.kid = k; pageEl = k; k.sw = { dataset: { bgsw: "openrouter" }, checked: true }; };
+    host.appendChild = (k) => { host.kid = k; pageEl = k; k.sw = { dataset: { bgsw: "openrouter" }, checked: true };
+      k.mv = { dataset: { mv: "prov", mvId: view.cards[0].id, d: "1" } }; };
     await win.JavisMemberModels.render(host);
     const tick = () => new Promise((r) => setTimeout(r, 5));
     pageEl.sw.onchange(); pageEl.sw.checked = false; pageEl.sw.onchange(); await tick();
     assert.equal(sent.length, 1, "the second waits for the first");
     gate(); await tick(); assert.deepEqual(said, [["no", true]]); assert.equal(sent.length, 2);
     gate(); await tick(); assert.deepEqual(sent, [{ background: "openrouter" }, { background: "" }]); assert.equal(said.length, 1);
+    // An arrow pressed during a save waits for it and moves that card from where the save left it. A plugin that throws
+    // while the page is drawn stops neither the page nor the next save.
+    const [a, b, c] = ["a", "b", "c"].map((id) => Object.assign({}, view.cards[0], { id, move: true }));
+    answers.push(again({ cards: [b, a, c] }), again({ cards: [b, c, a] }));
+    win.JavisAiSlot = { staff: async () => ({ may: [], card: () => { throw new Error("plugin"); } }) };
+    pageEl.mv.dataset.mvId = "a"; sent.length = 0;
+    const was = view.cards; view.cards = [a, b, c]; await win.JavisMemberModels.render(host);
+    pageEl.mv.dataset.mvId = "a";
+    pageEl.sw.onchange(); pageEl.mv.onclick(); await tick(); assert.equal(sent.length, 1);
+    gate(); await tick(); assert.deepEqual(sent[1], { order: ["b", "c", "a"] });
+    gate(); await tick(); view.cards = was; assert.equal(said.length, 1);
   });
   await check("every word is in vi.json and en.json, with the same blanks", () => {
     const src = read("member-models.js"), keys = new Set([...src.matchAll(/"((?:mmod|models|eff|lim|aislot|common)\.[a-z0-9_.]+)"/g)].map((m) => m[1]));

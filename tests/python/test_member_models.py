@@ -261,6 +261,10 @@ check("5. the owner's background model stays when their order still starts with 
 lan.post("/me/models", json={"card": {"provider": "openrouter", "model": "b/two"}})
 check("5. ... a main model of their own takes it along", runs("lan", background=True)[:2] == ("openrouter", "b/two"),
       runs("lan", background=True))
+took, MODELS["lan"] = MODELS["lan"], set(MODELS["lan"]) - {"openrouter"}
+check("5. ... and once that model is taken back, the owner's background model again", runs("lan", background=True)[0]
+      == "groq", runs("lan", background=True))
+MODELS["lan"] = took
 lan.post("/me/models", json={"card": {"provider": "openrouter", "model": ""}})
 with cfgmod._SETTINGS_LOCK:
     cfg = cfgmod.read_settings()
