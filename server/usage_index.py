@@ -151,7 +151,82 @@ def _connect() -> sqlite3.Connection:
     conn.execute("CREATE TABLE IF NOT EXISTS usage_projection_gaps("
                  "path TEXT, day TEXT, project TEXT, reason TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS usage_daily_events(event_key TEXT PRIMARY KEY, payload TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS conversation_daily("
+                 "conversation TEXT, day TEXT, provider TEXT, input INTEGER, output INTEGER, turns INTEGER,"
+                 "PRIMARY KEY(conversation, day, provider))")
     return conn
+
+
+# ---- Which chat used the tokens ----------------------------------------------------------------------------------------
+# usage-events.jsonl names the conversation of a turn since 2026-12-15 (usage_store.who). The raw logs of Claude and Codex
+# do not know it, so this table is filled from the events alone and `_dedup_events_vs_raw` leaves it as it is.
+_CONVERSATIONS_MARK = "__conversations_v1__"
+
+
+def _conversation_of(event) -> str:
+    """The owner's chat this turn belongs to. A customer's turn (no user) and another account's are not in the table: a busy
+    bot has hundreds of chats, and they would push the owner's own out of the first ones read."""
+    who = event.get("who")
+    return str(who.get("conversation") or "") if isinstance(who, dict) and who.get("user") == "owner" else ""
+
+
+def _lane(prov: str) -> str:
+    """The provider filter of the page this event provider belongs to ("" = not mapped, see _ingest_events)."""
+    for lane, names in (("api", _API_PROVIDERS), ("claude", _EVENT_CLAUDE), ("codex", _EVENT_CODEX),
+                        ("grok-cli", _EVENT_GROK_CLI), ("antigravity-cli", _EVENT_ANTIGRAVITY), ("local", _EVENT_LOCAL)):
+        if prov in names:
+            return lane
+    return ""
+
+
+def _add_conversations(conn, rows) -> None:
+    """`rows`: (conversation, day, lane, input, output, turns)."""
+    total = {}
+    for conversation, day, lane, *numbers in rows:
+        t = total.setdefault((conversation, day, lane), [0, 0, 0])
+        for i, n in enumerate(numbers):
+            t[i] += n
+    conn.executemany(
+        "INSERT INTO conversation_daily(conversation,day,provider,input,output,turns) VALUES(?,?,?,?,?,?) "
+        "ON CONFLICT(conversation,day,provider) DO UPDATE SET input=input+excluded.input,output=output+excluded.output,"
+        "turns=turns+excluded.turns", [k + tuple(t) for k, t in total.items()])
+
+
+def _backfill_conversations(conn, lines) -> None:
+    """Once: the lines an earlier version read before this table existed."""
+    if conn.execute("SELECT 1 FROM files_seen WHERE path=?", (_CONVERSATIONS_MARK,)).fetchone():
+        return
+    rows = []
+    for ln in lines:
+        if '"conversation"' not in ln:
+            continue
+        try:
+            e = json.loads(ln)
+            name, lane = _conversation_of(e), _lane(str(e.get("provider") or "").lower())
+            tin, tout = int(e.get("in") or 0), int(e.get("out") or 0)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        # An event with an id can be sent again with corrected numbers: those are counted from now on only.
+        if name and lane and tin + tout > 0 and not e.get("event_id"):
+            rows.append((name, e.get("day") or "", lane, tin, tout, 1))
+    conn.execute("DELETE FROM conversation_daily")
+    _add_conversations(conn, rows)
+    conn.execute("INSERT INTO files_seen(path,size,mtime,offset) VALUES(?,0,0,1)", (_CONVERSATIONS_MARK,))
+
+
+def top_conversations(period: str = "this_month", provider: str = None, limit: int = 200, today: date = None) -> list:
+    """The conversations that used the most tokens in the period: [{key, tokens, input, output, turns}], most first."""
+    (start, end), _prev = resolve_period(period, today)
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT conversation, SUM(input), SUM(output), SUM(turns) FROM conversation_daily WHERE day BETWEEN ? AND ?"
+            + (" AND provider=?" if provider else "") +
+            " GROUP BY conversation ORDER BY SUM(input)+SUM(output) DESC, conversation LIMIT ?",
+            (start.isoformat(), end.isoformat(), *([provider] if provider else []), int(limit))).fetchall()
+    finally:
+        conn.close()
+    return [{"key": k, "tokens": (i or 0) + (o or 0), "input": i or 0, "output": o or 0, "turns": t or 0} for k, i, o, t in rows]
 
 
 def _project_observation(conn, event) -> None:
@@ -325,6 +400,7 @@ def _clear_file(conn, path) -> None:
     conn.execute("DELETE FROM usage_cli_requests WHERE path=?", (path,))
     if path == str(_EVENTS_PATH):
         conn.execute("DELETE FROM usage_daily_events")
+        conn.execute("DELETE FROM conversation_daily")
 
 
 def _gio(ev) -> str:
@@ -536,8 +612,9 @@ def _ingest_events(conn) -> int:
         # khong co gi xoa chung nua.
         _clear_file(conn, path)
         start = 0
+    _backfill_conversations(conn, lines[:start])
 
-    events = []
+    events, by_chat = [], []
     unknown = set()
     for ln in lines[start:complete]:
         ln = ln.strip()
@@ -576,6 +653,9 @@ def _ingest_events(conn) -> int:
                 chung["turns"] = 0
             conn.execute("INSERT INTO usage_daily_events(event_key,payload) VALUES(?,?) "
                          "ON CONFLICT(event_key) DO UPDATE SET payload=excluded.payload", (event_key, json.dumps(e)))
+        chat, lane = _conversation_of(e), _lane(prov)
+        if chat and lane:
+            by_chat.append((chat, chung["day"], lane, chung["input"], chung["output"], chung["turns"]))
         if prov in _API_PROVIDERS:
             events.append({**chung, "provider": "api", "source": "javis", "activity": "chat",
                            "project": "(api)"})
@@ -603,6 +683,7 @@ def _ingest_events(conn) -> int:
               file=sys.stderr)
     if events:
         _insert_events(conn, path, events)
+    _add_conversations(conn, by_chat)
     conn.execute("INSERT INTO files_seen(path,size,mtime,offset) VALUES(?,?,?,?) "
                  "ON CONFLICT(path) DO UPDATE SET offset=excluded.offset",
                  (path, 0, 0, complete))

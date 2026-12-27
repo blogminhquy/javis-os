@@ -178,6 +178,9 @@
       + ".tk-tbl td{padding:7px 8px;border-bottom:1px solid var(--surface-2);font-variant-numeric:tabular-nums}"
       + ".tk-tbl td.num{text-align:right;color:var(--link-ink)}"
       + ".tk-tbl td.act{text-align:right;width:1%;white-space:nowrap}"
+      + ".tk-chats td:first-child{width:100%;max-width:0;padding:0 8px 0 0}"
+      + ".tk-chat{display:block;width:100%;min-height:44px;padding:0 8px;border:0;background:transparent;color:var(--text);font:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}"
+      + ".tk-chat:hover{color:var(--accent)}"
       + ".tk-go{padding:3px 10px;border-radius:7px;border:1px solid var(--glass-brd);background:transparent;color:var(--text2);font-size:11.5px;cursor:pointer}"
       + ".tk-go:hover{color:var(--text);border-color:var(--accent)}"
       + ".tk-go.on{color:var(--green);border-color:var(--green)}"
@@ -848,6 +851,31 @@
       + '<th style="text-align:right">' + window.t("usage.th.phien") + "</th></tr></thead><tbody>" + rows + "</tbody></table>";
   }
 
+  // Where a chat opens. An assistant's or a workflow's chat never opens in the main chat: what is typed there next would go
+  // to that assistant (the same rule as notifications.js moThuTiep). "telegram@<slug>" and "inbox@<slug>" are chats with the
+  // assistant <slug> too. A Coding chat runs in its own folder, so its page opens and the chat is in the list there.
+  function openChat(id, channel) {
+    var ch = String(channel || ""), at = /@([^:@]+)$/.exec(ch);
+    var partner = /^(agent|workflow):[^:]+$/.test(ch) ? ch : at ? "agent:" + at[1] : "";
+    if (partner && window.JavisOpenCongSu) { window.JavisOpenCongSu(partner + ":" + id); return; }
+    var coding = /^coding:/.test(ch);
+    try { Alpine.store("nav").go(coding ? "coding" : "home"); } catch (e) { /* the page is not ready */ }
+    if (!coding && !partner && window.JavisSessions) window.JavisSessions.open(id);
+  }
+
+  // The chats that used the most tokens; a tap opens the chat, where /compact or a new chat brings the number down.
+  function tableChats(items) {
+    if (!items || !items.length) return "";
+    var rows = items.map(function (x) {
+      return '<tr><td><button type="button" class="tk-chat" data-chat="' + esc(x.key) + '" data-ch="' + esc(x.channel) + '" data-brain="' + esc(x.brain_ui) + '">' + esc(x.title || window.t("usage.chat.untitled"))
+        + '</button></td><td class="num">' + fTok(x.tokens) + '</td><td class="num">' + (x.turns || 0).toLocaleString(LOC()) + "</td></tr>";
+    }).join("");
+    return '<div class="tk-sec">' + window.t("usage.sec.chat_ngon") + infoBtn() + "</div>" + infoBody(esc(window.t("usage.chat.hint")))
+      + '<table class="tk-tbl tk-chats"><thead><tr><th>' + window.t("usage.th.chat") + "</th>"
+      + '<th style="text-align:right">Token</th>'
+      + '<th style="text-align:right">' + window.t("usage.th.luot") + "</th></tr></thead><tbody>" + rows + "</tbody></table>";
+  }
+
   // Loop đang bật, kèm nút tắt ngay tại chỗ. Đây là hành động DUY NHẤT trên trang này vừa
   // đáng làm vừa làm được một cách rõ ràng: việc nền là phần tiêu token lúc không ai ngồi
   // nhìn, và tắt một loop là quyết định đảo ngược được trong một cú bấm.
@@ -1034,7 +1062,7 @@
       quy_doi: "<b>" + window.t("usage.note_quy_doi") + "</b>",
     }));
 
-    el.innerHTML = '<div class="tk-wrap">' + mucHtml(state.muc) + bar1 + heroHtml() + act + gioHtml() + cards + note + chart + wasteHtml(s.waste) + grid + tables + loopHtml() + engineHtml() + insHtml + "</div>";
+    el.innerHTML = '<div class="tk-wrap">' + mucHtml(state.muc) + bar1 + heroHtml() + act + gioHtml() + cards + note + chart + wasteHtml(s.waste) + grid + tables + tableChats(s.by_conversation) + loopHtml() + engineHtml() + insHtml + "</div>";
     // Thông báo đã hiện xong thì thôi. Không xoá ở đây thì câu "Đã chuyển sang mức Tối ưu"
     // bám vào trang qua mọi lần đổi chip kỳ, mọi lần Làm mới, cho tới khi người dùng F5 -
     // và một thông báo nói về việc xảy ra mười phút trước thì chỉ gây hiểu nhầm.
@@ -1054,6 +1082,12 @@
     el.querySelectorAll("[data-goto]").forEach(function (b) {
       b.onclick = function () {
         try { Alpine.store("nav").go(b.getAttribute("data-goto")); } catch (e) { /* trang chưa sẵn sàng */ }
+      };
+    });
+    el.querySelectorAll("[data-chat]").forEach(function (b) {
+      b.onclick = function () {
+        var go = function () { openChat(b.getAttribute("data-chat"), b.getAttribute("data-ch")); };
+        if (window.JavisInbox) window.JavisInbox.inBrain(b.getAttribute("data-brain"), go); else go();
       };
     });
     var nsBtns = el.querySelectorAll('[data-act="ns"]');

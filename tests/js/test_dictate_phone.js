@@ -79,7 +79,8 @@ function reset(nav, earKind) {
 // dictate.js caches the ear answer for a minute; every case below asks again by waiting it out in a fresh module.
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 
 (async () => {

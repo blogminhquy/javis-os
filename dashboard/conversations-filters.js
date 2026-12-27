@@ -248,7 +248,8 @@
   }
 
   // The "Tags" view of the menu: a back row, then one checkbox row per tag (the owner's order), then "New tag".
-  function tagMenuHtml(tags, onTags, icon) {
+  // `note`: a line under the tags (a Zalo chat carries one).
+  function tagMenuHtml(tags, onTags, icon, note) {
     var I = icon || function () { return ""; }, on = {};
     (onTags || []).forEach(function (g) { on[g.id] = true; });
     var rows = (tags || []).map(function (g) {
@@ -261,6 +262,7 @@
         '<span class="ht-rm-ic">' + I("chevron-left") + '</span><span class="ht-rm-t"><span>' + esc(tt("ht.rm_back")) + '</span></span></button>' +
       '<div class="ht-rm-sep" role="separator"></div>' +
       (rows || '<div class="ht-rm-none">' + esc(tt("ht.rm_tags_none")) + '</div>') +
+      (rows && note ? '<div class="ht-rm-none">' + esc(note) + '</div>' : "") +
       '<div class="ht-rm-sep" role="separator"></div>' +
       '<button type="button" class="ht-rm-it" role="menuitem" data-act="tag_new"><span class="ht-rm-ic">' + I("plus") + '</span>' +
         '<span class="ht-rm-t"><span>' + esc(tt("ht.rm_tag_new")) + '</span></span></button>';

@@ -49,6 +49,7 @@ log = logging.getLogger("javis.team_runner")
 LEASE_REQUEUE_MAX = 2   # số lần một bước được chạy lại vì mất quyền giữ trợ lý trước khi chặn việc
 
 DIRECTIVE_RE = re.compile(r"<!--\s*JAVIS_TEAM:\s*(.*?)-->", re.S)
+DIRECTIVE_OPEN_RE = re.compile(r"<!--\s*JAVIS_TEAM:")
 UNCLOSED_DIRECTIVE_RE = re.compile(r"<!--\s*JAVIS_TEAM:[\s\S]*$", re.S)
 # Op được phép theo vai của lượt (spec 15.2, Quyền giới hạn). Lượt trò chuyện không mở việc, không nhờ ai.
 OPS_BY_ROLE = {
@@ -220,6 +221,15 @@ TEXT_ONLY_NOTE = ("# LƯỢT NHÓM CHỈ CHỮ\nLượt này trong nhóm chat kh
                   "nối (MCP), không chạy lệnh, dù phần trên có nhắc tới bộ công cụ. Chỉ trả lời bằng chữ; gọi công cụ sẽ làm "
                   "hỏng lượt. Việc cần đọc, sửa file hay gọi kết nối thì đề nghị chủ nhóm giao thành việc của nhóm: lượt Làm "
                   "của việc có đủ công cụ. Đừng bảo chủ nhóm chuyển sang chat riêng.")
+# Issue #2761: the note above tells every chat turn to ask the owner for a job, also a turn that may open one itself, so
+# "ok, go on" got the same request back and nothing ran. Added after it for a turn that holds `open_job`.
+MAY_OPEN_JOB_NOTE = (
+    "# THIS TURN MAY OPEN A JOB\nYou hold the open_job order this turn, so do not ask the owner to hand the work over again. When "
+    "they ask for work that needs tools, or tell you to go on with work that is not finished, put one open_job block in this "
+    "answer. For work that ended with parts missing, the brief names only the missing parts, what is already done, and to check "
+    "first so nothing outside is done twice. When the same work is waiting or running, or is complete, say so and open nothing. "
+    "A question about status or an explanation opens nothing. Never say work was opened, is running or was sent unless this "
+    "answer holds the block or the context above shows it.")
 # Lượt Làm/Hỗ trợ của việc nhóm (TOOL_ROLES, 0.194.0) dùng đoạn này THAY TEXT_ONLY_NOTE: thành viên có bộ công cụ như chat
 # riêng và phải tự làm tới kết quả thật, không đẩy chủ sang chat riêng (pilot 17/10: "Dev - Huy" bảo chủ sang chat riêng
 # vì lượt nhóm không đụng được file).
@@ -328,21 +338,40 @@ def _parse_directives(text: str) -> tuple[str, list, list, int]:
     notes: list = []
     malformed = 0
 
+    def add(op: dict) -> None:
+        if op not in ops:       # the same order written twice (once without its mark, then again) is one order
+            ops.append(op)
+
     def take(m: re.Match) -> str:
         nonlocal malformed
         raw = m.group(1).strip()
-        try:
-            obj = json.loads(raw)
-        except Exception:
+        between = ""
+        # Issue #2758: a block without its --> swallowed the next one, and both orders were lost. A whole JSON order with
+        # another opener behind it lacks nothing but the closing mark, so it counts, the words in between go back to the
+        # chat and the reading goes on from that opener. An opener inside an order's own words (a quoted example) is part
+        # of its JSON; one inside JSON that cannot be read may be such a quote, so nothing after it is run.
+        while True:
+            try:
+                obj, end = json.JSONDecoder().raw_decode(raw)
+            except (ValueError, RecursionError):
+                obj, end = None, 0
+            rest = raw[end:].strip()
+            nxt = DIRECTIVE_OPEN_RE.search(rest) if isinstance(obj, dict) and isinstance(obj.get("op"), str) else None
+            if not nxt or (nxt.start() and not raw[end].isspace()):     # something glued to the JSON: it is broken
+                break
+            add(obj)
+            between += rest[:nxt.start()]
+            raw = rest[nxt.end():].strip()
+        if not end or rest:
             malformed += 1
             notes.append("Khối JAVIS_TEAM hỏng (không đọc được JSON), đã bỏ")
-            return ""
+            return between
         if not isinstance(obj, dict) or not isinstance(obj.get("op"), str):
             malformed += 1
             notes.append("Khối JAVIS_TEAM thiếu op, đã bỏ")
-            return ""
-        ops.append(obj)
-        return ""
+            return between
+        add(obj)
+        return between
 
     clean = DIRECTIVE_RE.sub(take, text or "")
     if UNCLOSED_DIRECTIVE_RE.search(clean):
@@ -3092,6 +3121,8 @@ class TeamRunner:
         # a private chat); every other team turn stays text only (`tools: []`).
         tool_turn = role in TOOL_ROLES and task is not None
         note = WORK_TOOLS_NOTE if tool_turn else TEXT_ONLY_NOTE
+        if role in REPLY_ROLES and (AUTO_JOB_HINT in body or self._leader_with_authority(team_id, agent_key, role)):
+            note += "\n\n" + MAY_OPEN_JOB_NOTE
         work_mode = team.get("work_mode") or team_gate.GATED
         if tool_turn and work_mode != team_gate.FULL:
             note += "\n\n" + GATED_NOTE
@@ -4766,7 +4797,7 @@ class TeamRunner:
             a = json.dumps(args, ensure_ascii=False, sort_keys=True)
         except (TypeError, ValueError):
             a = str(args)
-        return f"{name} {a}"[:1500] if kind == "hub" else f"{name}: {a}"[:1500]
+        return team_gate.shown(f"{name} {a}" if kind == "hub" else f"{name}: {a}")
 
     def _approval_need(self, team: dict, task: dict, step: dict, out: dict) -> Optional[dict]:
         """What this applied step asks the owner, or None. Host-observed refusals and the structured request are the
@@ -4777,7 +4808,8 @@ class TeamRunner:
         req = (out.get("extra") or {}).get("approval_request")
         text = str(out.get("text") or "")
         # Issue 1950: a plain read (team_gate.job_wide_read) is marked so its approval holds for the whole job.
-        fps = [{"fp": b["fp"], "label": b.get("label") or b.get("name"),
+        who = self._name(team, step["agent_key"])
+        fps = [{"fp": b["fp"], "label": b.get("label") or b.get("name"), "who": who,
                 "call": self._call_text(b.get("kind") or "hub", b.get("name") or "", b.get("args")),
                 "job_wide": team_gate.job_wide_read(b.get("kind") or "hub", b.get("name") or "", b.get("args"))}
                for b in blocked]
@@ -4797,16 +4829,19 @@ class TeamRunner:
                 fp = team_approval.fingerprint(kind, tool, args)
                 if not any(f["fp"] == fp for f in fps):
                     label = team_gate.native_label(tool, a.get("args") or {}) if kind == "native" else tool
-                    fps.append({"fp": fp, "label": label, "call": self._call_text(kind, tool, args),
+                    fps.append({"fp": fp, "label": label, "who": who, "call": self._call_text(kind, tool, args),
                                 "job_wide": team_gate.job_wide_read(kind, tool, args)})
             return {"kind": "action" if fps else "plan", "title": req["title"], "action": req["action"],
                     "scope": req.get("scope", ""), "impact": req.get("impact", ""), "evidence": req.get("evidence", []),
                     "deadline_at": req.get("deadline_at"), "fingerprints": fps[:team_gate.MAX_BLOCKED]}
         if fps:
-            labels = "; ".join(f["label"] for f in fps)
-            return {"kind": "action", "title": f"{self._name(team, step['agent_key'])} cần làm {len(fps)} hành động ra "
-                                               f"ngoài phạm vi",
-                    "action": f"Javis đã chặn trước khi chạy: {labels}", "scope": task.get("title") or "",
+            # Issue #2764: joined by "; " on one line, two commands read as three and one quoting a coworker's name read
+            # as theirs. One numbered line each, all of them asked by the coworker the title names.
+            lines = "\n".join(f"{i}. {' '.join(str(f['label']).split())}" for i, f in enumerate(fps, 1))
+            return {"kind": "action", "title": f"{who} cần làm {len(fps)} hành động ra ngoài phạm vi",
+                    "action": localefmt.chu("Javis đã chặn trước khi chạy. Duyệt là cho {ten} chạy đúng các lệnh này:",
+                                            "Javis stopped these before they ran. Approving lets {ten} run exactly these:",
+                                            ten=who) + "\n" + lines, "scope": task.get("title") or "",
                     "impact": "", "evidence": [team_approval.excerpt(text, 600)] if text.strip() else [],
                     "deadline_at": None, "fingerprints": fps}
         # The prose net: only in a gated team, and never on the step the owner just approved (its rerun may repeat the

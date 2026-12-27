@@ -357,6 +357,14 @@
     return '<span class="tm-ava tm-ava-img" aria-hidden="true"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
   }
 
+  // The signed-in person's own row (issue #2762): the photo of the Account page, or the first letter of "You".
+  function youFaceHtml() {
+    var A = typeof window !== "undefined" && window.JavisAccount;
+    var url = A && A.avatar && A.avatarUrl ? A.avatarUrl(A.avatar()) : "";
+    return '<span class="tmp-face tmp-initial tmp-you' + (url ? " tm-ava-img" : "") + '" aria-hidden="true">' +
+      (url ? '<img src="' + esc(url) + '" alt="">' : esc(tw("teams.pick.you").charAt(0))) + "</span>";
+  }
+
   // Ảnh trợ lý: ĐÚNG ảnh trợ lý đang dùng (bộ vẽ JavisAvatar của trang Cộng sự, theo slug và `avatar` trong file trợ
   // lý; trợ lý chưa chọn ảnh thì bộ vẽ tự suy từ slug, giống mọi trang khác). Chưa có bộ vẽ (test dưới node) thì về chữ
   // đầu trên nền màu.
@@ -1738,7 +1746,7 @@
     var cr = (team && team.creator) || {};
     var youName = tw("teams.pick.you") + (cr.name ? " (" + cr.name + ")" : "");
     var you = '<div class="tm-mrow tm-mrow-you"><div class="tm-mhead tm-mhead-static">' +
-      '<span class="tmp-face tmp-initial tmp-you" aria-hidden="true">' + esc(tw("teams.pick.you").charAt(0)) + "</span>" +
+      youFaceHtml() +
       '<span class="tm-mtext"><span class="tm-mname">' + esc(youName) + '</span><span class="tm-mrole">' +
       esc(tw("teams.pick.you_role")) + '</span></span><span class="tmp-badge">' + esc(tw("teams.pick.owner_badge")) +
       "</span></div></div>";
@@ -2254,7 +2262,8 @@
           esc(tw("teams.ap.quote_row")) + '" title="' + esc(tw("teams.ap.quote_row")) + '">' + ic("quote") + "</button>" : "") + "</div>";
     }).join("") + "</div>" : "";
     body += apFoldHtml("list-todo", "teams.ap.calls", (ap.actions || []).map(function (a) {
-      return "<li><code>" + esc(a.call || a.label) + "</code>" +
+      // #2764: one card can hold the calls of several coworkers, so each call says whose it is.
+      return "<li>" + (a.who ? '<b class="tm-ap-who">' + esc(a.who) + "</b> " : "") + "<code>" + esc(a.call || a.label) + "</code>" +
         (a.job_wide ? " · " + esc(tw("teams.ap.job_wide")) : "") +
         (a.used ? " · " + esc(tw("teams.ap.used")) : "") + "</li>";
     }));
@@ -2402,7 +2411,7 @@
       focusPicker: false, focusBack: null, searchOpen: false, searchResults: null, searchQuery: "", jumped: null,
       openMember: null, advOpen: false, turns: [], sideOpener: null, rowMenu: null, focusRowMenu: false, swallowClick: false,
       picked: [], retrying: {}, pickSt: null, pickOpener: null, pickHost: null, roster: [],
-      renaming: "", renamingHead: false, replyTo: null, plusOpen: false, dict: null, dictBase: "", dictState: "idle", dictSend: false,
+      renaming: "", renamingHead: false, replyTo: null, plusOpen: false,
       atts: [], folder: null, repos: [], ghIcon: null, skills: null, skillsBrain: "", info: null, typing: [], pinned: [], pinsOpen: false, tagFilter: readTagFilter(),
       autoOpened: false, unclamped: {}, outbox: [],
       jobFold: {}, finPage: 0, archPage: 0, archQuery: "", jobDetails: {}, fullReport: {},
@@ -2929,15 +2938,14 @@
       (off ? " disabled" : "") + ">" + ic("plus") + "</button>" +
       '<textarea class="tm-input" rows="1" aria-autocomplete="list" aria-controls="tm-sug" placeholder="' + esc(tw(S.asJob ? "teams.placeholder_job" : "teams.placeholder")) + '"' +
       (off ? " disabled" : "") + ">" + esc(draft) + "</textarea>" +
-      '<button type="button" class="tm-mic' + (S.dictState !== "idle" ? " is-rec" : "") + '" aria-pressed="' +
-      (S.dictState === "listening" ? "true" : "false") + '" aria-label="' + esc(tw(S.dictState === "idle" ? "teams.mic" : "teams.mic_stop")) +
-      '" title="' + esc(tw(S.dictState === "idle" ? "teams.mic" : "teams.mic_stop")) + '"' + (off ? " disabled" : "") + ">" +
-      ic(S.dictState === "idle" ? "mic" : "square") + "</button>" +
+      '<button type="button" class="tm-mic" aria-pressed="false" aria-label="' + esc(tw("dict.btn")) + '" title="' + esc(tw("dict.btn")) + '"' +
+      (off ? " disabled" : "") + ">" + ic("mic") + "</button>" +
       '<button type="button" class="tm-send" aria-label="' + esc(tw("teams.send")) + '" title="' + esc(tw("teams.send")) + '">' +
       ic("send") + "</button></div>";
     grow(box.querySelector(".tm-input"));
     drawHint();
     drawTyping();
+    if (dict) dict.redraw();
     if (S.plusOpen) placePlusMenu(box);
     if (teamSuggest) teamSuggest.refresh();
     if (S.focusComposer && !off) {
@@ -3016,75 +3024,31 @@
     }
   }
 
-  // ───────────── mic: speak, the words land in the input (dictate.js) ─────────────
+  // ───────────── mic: speak, the words land in the input (composer-dictate.js, the same bar as the main chat) ─────────────
 
-  // The last messages of the open team, for the rewrite at the end of a dictation (dictate.js polish).
-  function dictContext() {
-    var D = typeof window !== "undefined" && window.JavisDictate;
-    var box = S.el && S.el.querySelector(".tm-msgs");
-    return D && D.recentMessages ? D.recentMessages(box, ".tm-msg .tm-text", 4) : [];
-  }
-
+  // One recorder for the page. The words belong to the team they were said in: `key` is that team's id.
+  var dict = null;
+  function dictInput(key) { return S && S.el && S.activeId === key ? S.el.querySelector(".tm-composer:not([hidden]) .tm-input") : null; }
   function toggleMic() {
-    var D = typeof window !== "undefined" && window.JavisDictate;
-    if (!D) { setNote(tw("teams.mic_unsupported")); return; }
-    if (S.dict && S.dict.active()) { S.dict.stop(); return; }
-    if (S.dictState === "transcribing") return;
-    var input = S.el.querySelector(".tm-input");
-    S.dictBase = input ? input.value : "";
-    S.dictSend = false;
-    var forTeam = S.activeId, heard = "";
-    // A computer shows the words in the box while speaking (owner, 2026-11-06: in the chat box, not a bubble above); a
-    // phone keeps them for the end. When the recording ends the main brain rewrites the sentence in context and that is
-    // what lands, or is sent (see composer-dictate.js).
-    var live = !(D.isPhoneUA && D.isPhoneUA());
-    S.dict = D.create({
-      context: dictContext,
-      onText: function (text, final) {
-        heard = String(text || "");
-        if (final || !live || S.dictState !== "listening" || S.activeId !== forTeam) return;
-        var box = S.el.querySelector(".tm-input");
-        if (box) { box.value = D.joinText(S.dictBase, heard); grow(box); box.scrollTop = box.scrollHeight; }
-      },
-      onState: function (st) {
-        var was = S.dictState;
-        S.dictState = st;
-        // Send pressed while recording (button or Enter): it waited for the rewritten words, now it goes.
-        var sendNow = st === "idle" && was !== "idle" && S.dictSend;
-        if (st === "idle") S.dictSend = false;
-        if (S.activeId !== forTeam) return;
-        var inp0 = st === "idle" && heard ? S.el.querySelector(".tm-input") : null;
-        if (inp0) {
-          inp0.value = D.joinText(S.dictBase, heard);
-          heard = "";
-          S.pending = null;
-          grow(inp0);
-          drawHint();
-        }
-        var btn = S.el.querySelector(".tm-mic");
-        if (!btn) return;
-        btn.classList.toggle("is-rec", st !== "idle");
-        btn.setAttribute("aria-pressed", st === "listening" ? "true" : "false");
-        var lab = tw(st === "idle" ? "teams.mic" : st === "transcribing" ? "teams.mic_busy" : "teams.mic_stop");
-        btn.setAttribute("aria-label", lab); btn.title = lab;
-        btn.innerHTML = ic(st === "idle" ? "mic" : st === "transcribing" ? "loader" : "square");
-        if (sendNow) { send(); return; }
-        if (st === "idle") { var inp = S.el.querySelector(".tm-input"); if (inp) inp.focus(); }
-      },
-      onError: function (code) {
-        // 0.419.0: the phone's own speech service switched off (iOS Dictation) gets the note that says where to turn it on.
-        var ios = D.isIOS && D.isIOS();
-        setNote(tw(code === "denied" ? (ios ? "dict.denied_ios" : "teams.mic_denied")
-          : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "teams.mic_unsupported"
-          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "teams.mic_failed"));
+    var C = typeof window !== "undefined" && window.JavisComposerDictate;
+    if (!C) { setNote(tw("dict.unsupported")); return; }
+    dict = dict || C.attach({
+      key: function () { return S.activeId; },
+      host: function (key) { var i = dictInput(key); return i && i.closest(".tm-row"); },
+      input: dictInput,
+      sendBtn: ".tm-send", mic: ".tm-mic",
+      send: function () { send(); },
+      note: function (key) { setNote(tw(key)); },
+      // The last messages of the open team, for the rewrite at the end of a dictation (dictate.js polish).
+      context: function () {
+        var D = window.JavisDictate, box = S.el && S.el.querySelector(".tm-msgs");
+        return D && D.recentMessages ? D.recentMessages(box, ".tm-msg .tm-text", 4) : [];
       }
     });
-    S.dict.start();
+    dict.toggle();
   }
 
-  function stopMic() {
-    if (S && S.dict && S.dict.active()) S.dict.stop();
-  }
+  function dropMic() { if (dict) dict.drop(); }
 
   // ───────────── reply to a message ─────────────
 
@@ -3832,7 +3796,7 @@
     S.typing = []; S.typingOpen = false; S.pinned = []; S.pinsOpen = false; S.unclamped = {}; S.listCache = null; S.outbox = []; stopReveal();
     closeFolderPanel();
     closeGithubPanel();
-    stopMic();
+    dropMic();
     var input = S.el.querySelector(".tm-input");
     if (input) input.value = "";
     setNote("");
@@ -4873,18 +4837,13 @@
     var input = S.el.querySelector(".tm-input");
     if (!input || !S.team) return;
     // Recording: stop, wait for the final words, then send them (owner 2026-11-05: Enter sends, no stop press first).
-    if (S.dict && S.dictState !== "idle") {
-      S.dictSend = true;
-      if (S.dict.active()) S.dict.stop();
-      return;
-    }
+    if (dict && dict.on()) { dict.sendNow(); return; }
     var typed = input.value.trim();
     if (S.atts.some(function (a) { return a.busy; })) { setNote(tw("teams.attach_wait")); return; }
     // A file that failed to upload is not dropped silently: remove it or send it again first (main chat wording).
     if (S.atts.some(function (a) { return a.err; })) { setNote(tw("app.att_failed_send")); return; }
     var atts = S.atts.filter(function (a) { return a.path && !a.err; });
     if (!typed && !atts.length) return;
-    stopMic();
     dropNextSug();
     var scan = mentionScan(typed, S.team.members, S.picked);
     if (scan.ambiguous.length) { drawHint(); return; }
@@ -6284,7 +6243,7 @@
         input: function () { return S && S.el ? S.el.querySelector(".tm-input") : null; },
         composing: function () { return !!(S && S.composing && S.composing()); },
         maxHeight: function () { return INPUT_MAX_PX; },
-        quiet: function () { return !!(S && S.dictState && S.dictState !== "idle"); },
+        quiet: function () { return !!(dict && dict.on()); },
       });
     }
     return teamSuggest;
@@ -6387,9 +6346,7 @@
     // Same Enter rules as the main chat (chat-acts.js): never while an IME is composing, and a touch screen keeps Enter
     // as a new line (the Send button sends).
     var A = actsApi();
-    // While recording the focus usually sits on the mic just pressed: Enter there sends too, instead of only stopping.
-    var onMic = S.dictState !== "idle" && e.target.classList && e.target.classList.contains("tm-mic");
-    if (e.target.classList && (onMic || e.target.classList.contains("tm-input")) && A && A.enterSends(e, S.composing && S.composing())) {
+    if (e.target.classList && e.target.classList.contains("tm-input") && A && A.enterSends(e, S.composing && S.composing())) {
       e.preventDefault();
       send();
     }
@@ -6486,7 +6443,7 @@
     clearTimeout(refreshTimer);
     if (colResize()) colResize().miniTip.hide();
     if (S && S.pickSt) closePicker();
-    if (S) { S.side = false; S.picker = null; stopMic(); stopReveal(); if (S.unpress) { S.unpress(); S.unpress = null; }
+    if (S) { S.side = false; S.picker = null; dropMic(); stopReveal(); if (S.unpress) { S.unpress(); S.unpress = null; }
       if (S.unswipe) { S.unswipe(); S.unswipe = null; }
       if (S.uncard) { S.uncard(); S.uncard = null; } }
   }

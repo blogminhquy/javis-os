@@ -6,6 +6,96 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.799.0] - 2026-12-27
+### Thêm mới
+- **Dấu trang cho trang Trình duyệt.** Bấm ngôi sao để lưu trang, xếp vào thư mục, mở lại từ thanh dấu trang hoặc tab mới. Nhập được dấu trang từ Chrome, Edge, Cốc Cốc, Firefox.
+- **Cài tiện ích Chrome vào trang Trình duyệt.** Mở trang tiện ích trên Chrome Web Store rồi bấm "Cài vào trình duyệt Javis", hoặc cài từ file .crx, .zip. Javis ghi rõ tiện ích được quyền làm gì trước khi cài. Cần Chromium bản đầy đủ, chưa có thì có nút tải ngay tại đó.
+### Cải thiện
+- **Trang Trình duyệt mượt hơn hẳn, nhất là khi Javis nằm trên VPS.** Hình đi theo tay khoảng 30 khung mỗi giây thay vì 4 tới 10, và dừng cuộn là trang dừng thay vì trôi thêm vài giây.
+- **Linh vật không còn che nút** khi một bảng đang mở trên trang Trình duyệt.
+
+## [0.798.1] - 2026-12-27
+### Sửa lỗi
+- **Nói xen tiếng Anh ít bị chép sai hơn.** Bản nghe đúng không còn bị bỏ chỉ vì trình duyệt nghe tiếng Anh ra chữ khác. Những chữ thường như "hạn chót", "quá dài" cũng không còn bị đổi thành tên sản phẩm.
+- **Lời vừa nói không còn biến mất.** Bản ghi âm không bị cắt theo khi bộ nghe của trình duyệt tự tắt, và được gửi lại khi máy chép lời không trả lời. Vẫn không được thì có dòng báo rõ.
+### Cải thiện
+- **Mọi khung chat ghi âm giống nhau:** trò chuyện, cộng sự, nhóm, trả lời khách và bàn luận với agent cùng có nút X để bỏ, sóng âm, đồng hồ, nút dừng và Gửi. Ô chat báo đang mở micro, đang nghe hay đang chép.
+- **Câu được viết lại từ hai bản nghe** (của máy chép lời và của trình duyệt), giữ đủ con số và chữ "không", "đừng", "chưa". Máy chỉ đăng nhập gói ChatGPT, không có API key, nay cũng có bước này ngay sau khi chép.
+
+## [0.798.0] - 2026-12-27
+### Thêm mới
+- **Tag trong Hộp thư và nhãn trong app Zalo giờ là một.** Tạo, đổi tên, đổi màu, xoá, gắn hay gỡ ở bên nào thì bên kia đổi theo. Áp dụng cho Zalo cá nhân, không cần bật gì.
+- **Lần đầu đồng bộ không mất gì.** Nhãn đang có trên Zalo hiện thành tag trong Javis, tag đã gắn trong Javis hiện thành nhãn trên Zalo.
+- **Bot vẫn im đúng chỗ.** Đổi tên nhãn thì danh sách nhãn mà bot được dặn đừng trả lời cũng đổi theo.
+### Cải thiện
+- **Chat Zalo mang một tag.** Zalo chỉ cho một nhãn mỗi cuộc chat, nên chọn tag mới là thay tag cũ. Các kênh khác vẫn gắn nhiều tag.
+- **Tối đa 200 tag** (trước là 60).
+### Sửa lỗi
+- **Chuông báo ngay cả khi thông báo thuộc cuộc trò chuyện vừa mở.** Trước đây con số trên chuông có lúc đứng yên tới lần tải lại.
+- **Thông báo chỉ tự tính là đã đọc khi bạn đang nhìn đúng khung chat đó.** Đang ở trang khác hay tab ẩn thì chấm đỏ vẫn còn.
+
+## [0.797.6] - 2026-12-27
+### Cải thiện
+- **Script theo lịch bị lỗi giờ nói nguyên nhân trước:** tin báo mở đầu bằng lý do, ví dụ "Script canh-don.py chạy lỗi: khóa shop hết hạn", và nói rõ lỗi nằm ở script chứ không phải Javis hỏng. Phần chi tiết kỹ thuật gấp lại bên dưới, bấm vào mới mở.
+- **Lỗi lặp lại chỉ còn một thẻ trong chuông:** trước đây script chạy mỗi 10 phút mà lỗi thì cứ 10 phút lại thêm một tin. Giờ thẻ cũ tự ghi "8 lần, gần nhất 11:20". Khung chat và Telegram được báo một lần, rồi nhắc lại sau gần một ngày nếu vẫn lỗi. Lỗi đổi nguyên nhân, bạn vừa sửa script hoặc tự bấm chạy thì Javis báo ngay.
+- Khi script chạy lại được, thẻ lỗi tự đổi thành "đã chạy lại được" và thôi nhắc.
+
+## [0.797.5] - 2026-12-27
+### Sửa lỗi
+- **Bấm đọc là thông báo biến mất ngay.** Mạng chậm cũng không còn cảnh thông báo vừa đọc hiện lại kèm chấm đỏ.
+- **Số đỏ trên chuông luôn khớp danh sách.** Thông báo cũ chưa đọc giờ cũng hiện ra để bấm, không còn số đỏ mà mở ra lại trống.
+- **Nhiều thông báo về cùng một khách:** mở một cái là các cái còn lại của khách đó cũng tính là đã đọc.
+- **Nhân viên phụ trách kênh:** bấm thông báo về một khách là mở đúng cuộc chat của khách đó.
+
+## [0.797.4] - 2026-12-27
+### Cải thiện
+- **Trên điện thoại đọc được tên đoạn chat.** Đầu khung chat chia hai hàng: hàng trên là các nút, hàng dưới là tên và nút mục lục. Trang Trò chuyện, Coding và Cộng sự giờ cùng một kiểu, nút cách nhau rộng hơn nên khó bấm nhầm.
+- **Nút mục lục có ngay từ câu hỏi đầu tiên** trên điện thoại, để quay lại đầu một câu trả lời dài.
+
+## [0.797.3] - 2026-12-27
+### Sửa lỗi
+- **Sửa trợ lý xong là có tác dụng ngay:** trước đây khách đang nhắn dở với bot **Toàn quyền** (chạy bằng Claude Code hoặc Antigravity) vẫn được trả lời theo luật cũ cho tới khi khởi động lại Javis. Giờ tin kế tiếp theo ngay luật mới, và bot vẫn nhớ cuộc trò chuyện. Khung chat của bạn với trợ lý cũng vậy.
+- **Báo cho nhiều trợ lý cùng lúc:** "Gửi trực tiếp cho Mai và Lan: mai họp 9 giờ" giờ báo được cả hai. Trước đây người thứ hai luôn bị từ chối.
+- Nói "nhắn trực tiếp Mai", "nói với Mai", hay chỉ gọi "Mai" khi trợ lý tên "Mai - Kế toán" đều được. Nội dung là câu hỏi cũng gửi được: "Nhắn cho Mai: đơn này xong chưa?"
+
+## [0.797.2] - 2026-12-27
+### Sửa lỗi
+- Chat trong dự án gửi được tin đầu tiên khi bạn chọn riêng một kho GitHub ngoài danh sách mặc định của dự án.
+
+## [0.797.1] - 2026-12-27
+### Cải thiện
+- Trang Mức dùng có thêm bảng "Đoạn chat ngốn nhất", bấm vào tên là mở đúng đoạn đó. Không có nút bật tắt nào phải chỉnh (#2659).
+- Script chạy theo lịch mà mở dữ liệu của bộ não khác giờ báo rõ là do các bộ não đóng với nhau và phải làm gì, thay vì chỉ hiện lỗi SQLite khó hiểu (#2743).
+### Sửa lỗi
+- Xoá một kết nối (ví dụ Zalo tên "shop") không còn xoá nhầm phiên đăng nhập của kết nối có tên gần giống ("shop 2").
+
+## [0.797.0] - 2026-12-27
+### Thêm mới
+- **Trợ lý ghi cả thư mục tài liệu, bot đọc được hết file bên trong.** Khách hỏi ngắn kiểu "loại đó giá sao" thì bot dò tiếp theo món vừa nói. File có tên nội bộ như "giá vốn", "nội bộ" thì bot bỏ qua.
+- **Mở file video trong brain là xem được ngay.** File .mp4, .webm, .mov, .m4v phát luôn trong khung xem file, ở trang Tệp tin và khi bấm link trong chat cũng vậy.
+### Sửa lỗi
+- **Model Gemini chạy được với mọi kết nối.** Trước đây chỉ một công cụ khai thiếu thông tin là Gemini từ chối cả câu trả lời.
+- **Máy quá tải không còn làm Javis đứng hình cả phút, bộ nghe offline (Whisper) nghe được trở lại.** Cập nhật là xong, không phải cài lại gì.
+
+## [0.796.0] - 2026-12-27
+### Cải thiện
+- **Thẻ OpenAI (API) để mặc định nay chạy `gpt-6-luna`**, vì ngày 14/1/2027 OpenAI tắt `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` và `gpt-4.1-mini`. Thẻ đang lưu một trong bốn model này thì Javis tự chuyển từ đúng ngày đó, bạn không phải làm gì.
+### Sửa lỗi
+- **Model OpenAI đời mới dùng được tool khi bật mức suy nghĩ.** Trước đây GPT-6 trên thẻ OpenAI (API) báo lỗi 400 ở mọi tin cần tool.
+- **Sửa câu đọc và gợi ý tin tiếp theo chạy được với model OpenAI biết suy nghĩ**, trước đây bị từ chối hoặc trả về câu cụt.
+
+## [0.795.15] - 2026-12-27
+### Sửa lỗi
+- **Thêm kênh dễ nhìn hơn trên điện thoại và máy tính.** Chọn kênh nào thì danh sách gọn lại còn kênh đó, phần điền hiện ngay bên dưới thay vì nằm tận cuối danh sách. Bấm Chọn kênh khác để quay lại.
+- **Thẻ Zalo cá nhân không còn bị bóp chữ thành cột hẹp.** Thẻ này giờ giống các kênh khác, bấm vào thì hiện nút Mở Ứng dụng.
+
+## [0.795.14] - 2026-12-27
+### Sửa lỗi
+- **Trợ lý trưởng giao nhiều phần trong một câu không còn bị rơi mất phần nào** khi viết thiếu dấu đóng ở giữa.
+- **Nhắn "làm tiếp" trong nhóm là trợ lý mở việc luôn**, thay vì lặp lại câu xin giao việc. Phần đã xong không bị làm lại.
+- **Thẻ xin duyệt ghi rõ từng lệnh là của trợ lý nào**, mỗi lệnh một dòng, và xem được trọn lệnh dài.
+- **Tài khoản được mời gửi được ảnh và file trong khung chat**, Javis nhìn được ảnh như khi chủ máy gửi. Danh sách thành viên nhóm hiện đúng ảnh đại diện của bạn.
+
 ## [0.795.13] - 2026-12-27
 ### Thêm mới
 - **Bot mức Đọc tài liệu cộng tiền chính xác.** Báo giá nhiều món do Javis cộng, kèm số tiền bằng chữ, bot không còn tự nhẩm.

@@ -71,6 +71,7 @@ Right after you sign Zalo in to Javis, the Inbox only holds messages from the mo
 | `zalo_list_threads` | List the chats currently in the buffer | Read |
 | `zalo_search_threads` | Find a group or person by name. Each hit says how it matched (`exact` the whole name, `words` whole words, `partial` only part of a word) and `best` is the one chat safe to message; with no `best` Javis asks back (javis-zalo 1.15.0 and later) | Read |
 | `zalo_get_labels` | The tags (labels) the owner set on chats in the Zalo app, for one chat or all (javis-zalo 1.6.0 and later) | Read |
+| `zalo_edit_labels` | Create, rename, recolour, delete labels and put them on or take them off chats, in Zalo itself (javis-zalo 1.18.0 and later) | Dangerous |
 | `zalo_view_media` | Download/open an image, audio or video on the server (the brain does not see it, see `zalo_read_images` below) | Read |
 | `zalo_mark_read` | Mark as handled up to a cursor | Write |
 | `zalo_send_message` | Send a message to a person or group | Dangerous |
@@ -217,6 +218,26 @@ connection:
 The command-line `javis-zalo msg send-file` fails at once when no live connection is open.
 `--listen` makes it open one for that send, but only use it on a machine NOT running the Zalo
 MCP, since the new connection evicts it.
+
+## Inbox tags and the labels in the Zalo app are the same
+
+For every personal Zalo account the Inbox follows, the tags in Javis and the labels in the Zalo app are kept the same both
+ways. Create, rename, recolour, delete, put on or take off on one side and the other follows. There is nothing to turn on.
+
+- **From Javis to Zalo:** a few seconds after the edit.
+- **From Zalo to Javis:** about a minute while the Chatbot page is open, five minutes when nobody has it open.
+- **One label per chat.** Zalo allows one label on a chat, so on a Zalo chat a new tag replaces the old one. Messenger,
+  Telegram and the other channels still take several tags.
+- **The first sync loses nothing:** a chat with a label in Zalo gets that tag added, a chat with a tag in Javis and no
+  label gets the label. The same name on both sides becomes one.
+  So does a chat that is new in the Inbox later on.
+- **Both sides changed the same thing** before a sync: Javis wins. A label deleted on one side is gone on both.
+- **Several Zalo accounts** share one tag list. An edit in Javis reaches every account that has the label. An edit in one
+  account's app changes that account's chats only. A tag no Zalo chat carries does not show in the app yet.
+- **Deleting a tag in Javis deletes the label in Zalo**, also when it sits on chats the Inbox does not have.
+
+It stops when the Zalo connection is set to Draft or Read only, or when the tool `zalo_edit_labels` is blocked on the Apps
+page, because it changes labels on the real account.
 
 ## Tagging people, notes, reminders and polls
 

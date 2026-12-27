@@ -165,7 +165,10 @@ check("words in both dictionaries; 17px text, 48px button; owner-only widgets hi
   const css = read("console.css");
   assert.ok(/\.owner-only \{[^}]*font-size: 17px;/.test(css));
   assert.ok(/\.owner-only-back \{[^}]*min-height: 48px;[^}]*font-size: 17px;/.test(css));
-  ["#plusBtn", ".mb-chip", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
+  // #2763: + stays for a member and opens the file picker directly; the owner's menu behind it does not.
+  assert.ok(!css.includes(".is-member #plusBtn") && /classList\.contains\("is-member"\)\) \{ if \(window\.JavisAttach\) window\.JavisAttach\.pick\(\); return; \}/
+    .test(read("composer-plus.js")));
+  ["#plusMenu", ".mb-chip", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
     assert.ok(css.includes(".is-member " + s), s));
   // Member essentials (2026-12-17): the bell, the history column with its New chat, the drawer button and the reset
   // button are a member's too.

@@ -121,9 +121,9 @@ const grabFn = (src, sig) => {
   return i < 0 ? "" : src.slice(i, src.indexOf("\n  }\n", i) + 4);
 };
 const lineRe = (/\n  const LINE_SUFFIX_RE = [^\n]+/.exec(CONSOLE) || [""])[0];
-const exts = ["VT_IMG_EXTS", "VT_TEXT_EXTS"].map((n) => (new RegExp("\\n  const " + n + " = \\[[^\\]]*\\];").exec(CONSOLE) || [""])[0]);
+const exts = ["VT_IMG_EXTS", "VT_TEXT_EXTS", "VT_VIDEO_EXTS"].map((n) => (new RegExp("\\n  const " + n + " = \\[[^\\]]*\\];").exec(CONSOLE) || [""])[0]);
 const ovp = grabFn(CONSOLE, "  function openVaultPath(fullPath) {");
-check("console.js has LINE_SUFFIX_RE, the editor extension lists and openVaultPath", !!(lineRe && exts[0] && exts[1] && ovp));
+check("console.js has LINE_SUFFIX_RE, the editor extension lists and openVaultPath", !!(lineRe && exts.every(Boolean) && ovp));
 const opened = [];
 const vctx = {
   window: { JavisOpenNote: (p) => opened.push("note:" + p), JavisEditFile: (p) => opened.push("edit:" + p) },
@@ -142,6 +142,10 @@ check("a folder with a stray suffix opens the folder on the Files page", opened[
 opened.length = 0;
 vctx.openVaultPath("wiki/a.md#lien-he");
 check("openVaultPath leaves a heading anchor alone", /#lien-he$/.test(opened[0] || ""), opened);
+
+opened.length = 0;
+vctx.openVaultPath("attachments/clip.mp4");
+check("a video opens where it plays, not the Files page", opened[0] === "note:attachments/clip.mp4", opened);
 
 // Saving a note from the editor's rendered view (turndown): the link is written back with its suffix.
 const ruleSrc = (/_td\.addRule\("wikilink", (\{[\s\S]*?\n {8}\} \})\);/.exec(CONSOLE) || [])[1];

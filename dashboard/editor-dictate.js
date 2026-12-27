@@ -143,14 +143,6 @@
       if (o.onChange) { try { o.onChange(); } catch (e) { /* ignore */ } }
     }
 
-    function errorText(code) {
-      var ios = D && D.isIOS && D.isIOS();
-      return tw(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
-        : code === "service" ? (ios ? "dict.service_ios" : "dict.service")
-        : code === "unsupported" ? "dict.unsupported"
-        : code === "nothing" ? (D && D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed");
-    }
-
     function start() {
       if (!D) { note(tw("dict.unsupported"), true); return; }
       spot = markSpot();
@@ -177,7 +169,7 @@
           if (was !== "idle") commit(heard);
           heard = "";
         },
-        onError: function (code) { note(errorText(code), true); },
+        onError: function (code) { note(tw(D.errorKey(code)), true); },
       });
       dict = run;
       clearTimeout(limit);

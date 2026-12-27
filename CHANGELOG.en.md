@@ -8,6 +8,96 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.799.0] - 2026-12-27
+### Added
+- **Bookmarks on the Browser page.** Press the star to save a page, put it in a folder, open it again from the bookmarks bar or a new tab. Bookmarks import from Chrome, Edge and Firefox.
+- **Chrome extensions on the Browser page.** Open an extension on the Chrome Web Store and press "Install in Javis's browser", or install from a .crx or .zip file. Javis says what the extension may do before it is installed. This needs the full Chromium, with a download button right there when it is missing.
+### Improved
+- **The Browser page is much smoother, above all with Javis on a VPS.** The picture follows your hand at about 30 frames a second instead of 4 to 10, and the page stops when you stop scrolling instead of drifting on for seconds.
+- **The pet no longer covers buttons** while a panel is open on the Browser page.
+
+## [0.798.1] - 2026-12-27
+### Fixed
+- **Speech that mixes Vietnamese and English comes out right more often.** A correct transcript is no longer thrown away because the browser heard the English words as something else, and ordinary Vietnamese words are no longer turned into product names.
+- **What you said no longer disappears.** A recording is no longer cut short when the browser's own recognizer gives up, and it is sent again when the transcriber does not answer. If that fails too, a note says so.
+### Improved
+- **Every chat box records the same way:** the main chat, partners, teams, customer replies and the talk with an agent all have the X to drop it, the sound wave, the timer, stop and Send. The box says whether the microphone is opening, listening or writing.
+- **The sentence is rewritten from two transcripts** (the transcriber's and the browser's), and numbers and negations are kept. A machine that only has the ChatGPT plan and no API key now gets this step right after transcribing too.
+
+## [0.798.0] - 2026-12-27
+### Added
+- **A tag in the Inbox and a label in the Zalo app are now one thing.** Create, rename, recolour, delete, put on or take off on one side and the other follows. For personal Zalo accounts, nothing to turn on.
+- **The first sync loses nothing.** Labels you have in Zalo show up as tags in Javis, tags you set in Javis show up as labels in Zalo.
+- **Bots stay quiet where you told them to.** When a label is renamed, the list of labels a bot must not answer in follows.
+### Improved
+- **A Zalo chat carries one tag.** Zalo allows one label per chat, so a new tag replaces the old one. Other channels still take several.
+- **Up to 200 tags** (60 before).
+### Fixed
+- **The bell shows a new notice at once, also for the chat you opened last.** Its number could stand still until the next reload.
+- **A notice counts as read by itself only while you are looking at that chat.** On another page or in a hidden tab the red dot stays.
+
+## [0.797.6] - 2026-12-27
+### Improved
+- **A scheduled script that fails says why first:** the message opens with the reason, for example "Script watch.py failed: the shop key expired", and says the error is in the script, not in Javis. The technical details fold away underneath; press to open them.
+- **A failure that repeats is one card in the bell:** a script running every 10 minutes used to add a message every 10 minutes. Now the card counts, "8 times, last at 11:20". The chat and Telegram hear it once, then again after almost a day if it still fails. A new reason, an edited script or a run you start yourself is told at once.
+- When the script works again its card says so and stops asking.
+
+## [0.797.5] - 2026-12-27
+### Fixed
+- **A notice you open leaves the list right away.** On a slow connection it no longer comes back with its red dot.
+- **The red number on the bell always matches the list.** Older unread notices are listed too, so the badge is never on with an empty panel.
+- **Several notices about one customer:** opening one marks the others of that customer read.
+- **Staff who look after a channel:** pressing a notice about a customer opens that customer's chat.
+
+## [0.797.4] - 2026-12-27
+### Improved
+- **On a phone you can read the chat's name.** The top of a chat has two rows: the buttons, then the name with the outline button. The Chat, Coding and Partners pages now look the same, and the buttons are further apart so they are harder to mix up.
+- **The outline button is there from the first question** on a phone, to get back to the top of a long answer.
+
+## [0.797.3] - 2026-12-27
+### Fixed
+- **An edited assistant is followed at once:** a customer already chatting with a **Full access** bot (on Claude Code or Antigravity) kept getting answers by the old rules until Javis restarted. Now the next message follows the new rules, and the bot still remembers the conversation. Your own chats with an assistant do the same.
+- **Notify several assistants at once:** "Tell Mai and Lan: we meet at 9" now reaches both. Before, the second one was always refused.
+- Just "Mai" is enough for an assistant named "Mai - Accountant". The message can be a question: "Tell Mai: is this order done?"
+
+## [0.797.2] - 2026-12-27
+### Fixed
+- Project chats accept the first message when you select a GitHub repository outside the project's default list.
+
+## [0.797.1] - 2026-12-27
+### Improved
+- The Usage page has a new table, "Hungriest chats"; tap a name to open that chat. There is no switch to set (#2659).
+- A scheduled script that opens the data of another brain now says that brains are closed to each other and what to do, instead of only an unclear SQLite error (#2743).
+### Fixed
+- Deleting a connection (a Zalo account named "shop", say) no longer deletes the sign-in of one with a similar name ("shop 2").
+
+## [0.797.0] - 2026-12-27
+### Added
+- **List a whole folder in an assistant and its bot reads every document inside.** When a customer asks something short like "how much is that one", the bot also searches for the item it just talked about. Files with an internal name, such as "cost prices" or "internal", are left out.
+- **A video in the brain plays when you open it.** .mp4, .webm, .mov and .m4v files play right in the file viewer, from the Files page and from a link in a chat too.
+### Fixed
+- **Gemini models work with every connection.** Before, one tool with an incomplete description made Gemini refuse the whole answer.
+- **A busy machine no longer freezes Javis for a minute, and the offline ear (Whisper) hears again.** Updating is enough, nothing to reinstall.
+
+## [0.796.0] - 2026-12-27
+### Improved
+- **The OpenAI (API) card on "default" now runs `gpt-6-luna`**, because OpenAI shuts down `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on January 14, 2027. A card that has one of the four saved switches by itself on that day; you do not have to do anything.
+### Fixed
+- **Newer OpenAI models can use tools with thinking on.** GPT-6 on the OpenAI (API) card used to answer error 400 to every message that needed a tool.
+- **Dictation cleanup and next message suggestions work with OpenAI models that think.** They used to be refused or cut short.
+
+## [0.795.15] - 2026-12-27
+### Fixed
+- **Adding a channel is easier to follow on phone and computer.** Picking a channel leaves only that one, with its form right below instead of at the end of the list. Pick another channel goes back.
+- **The personal Zalo card no longer squeezes its text into a narrow column.** It now looks like the other channels, and picking it shows the Open Apps button.
+
+## [0.795.14] - 2026-12-27
+### Fixed
+- **A lead assistant that hands out several parts in one answer no longer loses any** when a closing mark is missing in between.
+- **Saying "go on" in a team now opens the job**, instead of getting the same request to assign it again. Finished parts are not done twice.
+- **Approval cards say which assistant each command belongs to**, one command per line, and long commands can be read in full.
+- **Invited accounts can send pictures and files in the chat**, and Javis sees the pictures as it does for the owner. The team member list shows your own photo.
+
 ## [0.795.13] - 2026-12-27
 ### Added
 - **Bots that read documents add up prices exactly.** Javis does the sum for a quote with several items, with the amount in words, instead of the bot adding in its head.

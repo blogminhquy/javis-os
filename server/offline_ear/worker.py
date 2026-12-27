@@ -20,8 +20,28 @@ def say(**kw):
     print(json.dumps(kw, ensure_ascii=False), flush=True)
 
 
+def fit_new_pyav():
+    """PyAV 15 dropped the `metadata_errors` argument that faster-whisper (1.2.1, the newest) still passes, and pip takes
+    the newest PyAV: every voice message failed with a TypeError. The argument only says how to read broken tags, so it
+    is left out here. A pin would need a build from source where the old PyAV has no wheel (Python 3.14), and would not
+    reach an ear that is already installed."""
+    try:
+        import av
+        if int(str(av.__version__).split(".")[0]) < 15:
+            return
+    except (ImportError, AttributeError, ValueError):
+        return
+    real = av.open
+
+    def open_media(*args, **kw):
+        kw.pop("metadata_errors", None)
+        return real(*args, **kw)
+    av.open = open_media
+
+
 def load(lib, model, model_dir, threads=0):
     sys.path.insert(0, lib)
+    fit_new_pyav()
     from faster_whisper import WhisperModel
     return WhisperModel(model, device="cpu", compute_type="int8", download_root=model_dir, cpu_threads=threads or 0)
 

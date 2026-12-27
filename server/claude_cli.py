@@ -310,6 +310,28 @@ def _binary_da_nho(ten: str) -> Optional[str]:
     return p
 
 
+# In-memory answers of `find_binary`, keyed by (name, PATH, home).
+#
+# Why: `shutil.which` stats every PATH folder times every PATHEXT suffix, twice (real PATH, then the
+# widened one), so a lookup is hundreds of filesystem calls. `_providers_view` asks for several binaries
+# on hot paths (every GET /settings, every background turn's engine swap), all on the event loop. On
+# 2026-12-06 a machine thrashing under memory pressure stalled one such lookup of `grok` for 92.9 s
+# and the whole server froze with it. A found path is kept 5 minutes and dropped as soon as the file is
+# gone; a miss is kept 30 seconds, so a binary installed meanwhile shows up on the next Re-check.
+_BIN_CACHE: dict = {}
+_BIN_CACHE_HIT_TTL = 300.0
+_BIN_CACHE_MISS_TTL = 30.0
+_BIN_CACHE_LOCK = threading.Lock()
+
+
+def forget_binaries(misses_only: bool = False) -> None:
+    """Drop the cached binary lookups (after an install, or from a test). `misses_only`: only the "not installed"
+    answers, for the status of a card, which a person reads right after installing the program."""
+    with _BIN_CACHE_LOCK:
+        for key in [k for k, (_ts, path) in _BIN_CACHE.items() if path is None or not misses_only]:
+            del _BIN_CACHE[key]
+
+
 def tim_binary(ten: str) -> Optional[str]:
     """`shutil.which` nhưng soi thêm thư mục cài quen thuộc, và nhớ chỗ đã từng thấy."""
     p = shutil.which(ten) or shutil.which(ten, path=_duong_dan_tim_binary())
@@ -317,6 +339,35 @@ def tim_binary(ten: str) -> Optional[str]:
         _nho_binary(ten, p)
         return p
     return _binary_da_nho(ten)
+
+
+def find_binary(ten: str) -> Optional[str]:
+    """`tim_binary` with its answers cached in memory (see `_BIN_CACHE`): a hit for 5 minutes while the file
+    still exists, a miss for 30 seconds. For callers on hot paths. `tim_binary` itself stays as it is: the
+    improvement trials check its source by hash (improvement_trial_selection._DISCOVERY_CODE)."""
+    try:
+        home = str(_home_dir())
+    except Exception:
+        home = ""
+    key = (ten, os.environ.get("PATH", ""), home)
+    now = time.monotonic()
+    with _BIN_CACHE_LOCK:
+        hit = _BIN_CACHE.get(key)
+    if hit is not None:
+        ts, path = hit
+        if path is None:
+            if now - ts < _BIN_CACHE_MISS_TTL:
+                return None
+        elif now - ts < _BIN_CACHE_HIT_TTL:
+            try:
+                if os.path.isfile(path):
+                    return path
+            except Exception:
+                pass
+    path = tim_binary(ten)
+    with _BIN_CACHE_LOCK:
+        _BIN_CACHE[key] = (time.monotonic(), path)
+    return path
 
 
 def _sdk_bundled_claude() -> Optional[str]:
@@ -430,9 +481,27 @@ def use_native_claude_for_sdk() -> None:
         print(f"[claude] the SDK refuses batch scripts, using {want} instead of {base}", file=sys.stderr)
 
 
+_NATIVE_EXE_CACHE: dict = {}
+
+
 def find_claude_cli() -> Optional[str]:
-    """Find the claude CLI. On Windows a native claude.exe wins over npm's claude.cmd shim."""
-    return native_claude_exe(_find_claude_cli_raw())
+    """Find the claude CLI. On Windows a native claude.exe wins over npm's claude.cmd shim.
+
+    The shim-to-exe step (two more `shutil.which` scans) is cached like `find_binary`, for the same reason."""
+    raw = _find_claude_cli_raw()
+    if not raw or not _is_windows() or not is_batch_script(raw):
+        return native_claude_exe(raw)
+    now = time.monotonic()
+    hit = _NATIVE_EXE_CACHE.get(raw)
+    if hit and now - hit[0] < _BIN_CACHE_HIT_TTL:
+        try:
+            if os.path.isfile(hit[1]):
+                return hit[1]
+        except Exception:
+            pass
+    exe = native_claude_exe(raw)
+    _NATIVE_EXE_CACHE[raw] = (now, exe)
+    return exe
 
 
 def _find_claude_cli_raw() -> Optional[str]:
@@ -448,7 +517,7 @@ def _find_claude_cli_raw() -> Optional[str]:
                 return envp
         except Exception:
             pass
-    cli = tim_binary("claude")
+    cli = find_binary("claude")
     if cli:
         return cli
     if os.name == "nt":
@@ -806,28 +875,87 @@ def list_models() -> Optional[list]:
 _CO_CACHE = {"sig": None, "help": ""}
 
 
-def _help_text() -> str:
-    """`claude --help`, nhớ theo (đường dẫn, cỡ file, mtime) nên cập nhật CLI là dò lại."""
+_HELP_TIMEOUT = 20.0
+_HELP_RETRY_S = 120.0     # a probe that got no answer (busy machine, broken binary) is asked again after this long
+_HELP_WARMING = {"thread": None}
+_HELP_LOCK = threading.Lock()
+
+
+def _on_event_loop() -> bool:
+    """True when the caller runs on a thread with a running asyncio loop (the server's loop)."""
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:
+        return False
+
+
+def _help_sig():
     cli = find_claude_cli()
     if not cli:
-        return ""
+        return None
     try:
         st = Path(cli).stat()
-        sig = (cli, st.st_size, st.st_mtime_ns)
+        return (cli, st.st_size, st.st_mtime_ns)
     except OSError:
-        sig = (cli, 0, 0)
-    if _CO_CACHE["sig"] == sig:
-        return _CO_CACHE["help"]
-    txt = ""
+        return (cli, 0, 0)
+
+
+def _probe_help(sig) -> str:
+    """Run `claude --help` (bounded, whole tree killed on timeout) and cache it under `sig`."""
+    import winproc
     try:
-        r = subprocess.run([cli, "--help"], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=20, creationflags=_no_window(),
-                           stdin=subprocess.DEVNULL)
-        txt = (r.stdout or "") + (r.stderr or "")
+        rc, txt = winproc.run_capture([sig[0], "--help"], timeout=_HELP_TIMEOUT)
+        if rc is None:
+            txt = ""        # cut off: half a help text would say a flag is missing for good
     except Exception:
         txt = ""
-    _CO_CACHE.update(sig=sig, help=txt)
+    _CO_CACHE.update(sig=sig, help=txt, ts=time.monotonic())
     return txt
+
+
+def _help_known(sig) -> bool:
+    """The cached text still answers for this binary. An empty one only for a while, so a start on a busy machine does
+    not switch every newer flag off until the next restart."""
+    return _CO_CACHE["sig"] == sig and bool(
+        _CO_CACHE["help"] or time.monotonic() - (_CO_CACHE.get("ts") or 0.0) < _HELP_RETRY_S)
+
+
+def warm_help() -> None:
+    """Fill the `--help` cache now. Blocking: call it from a worker thread (server start-up does)."""
+    sig = _help_sig()
+    if sig and not _help_known(sig):
+        _probe_help(sig)
+
+
+def _warm_help_in_background() -> None:
+    with _HELP_LOCK:
+        t = _HELP_WARMING["thread"]
+        if t is not None and t.is_alive():
+            return
+        t = threading.Thread(target=warm_help, name="claude-help-warm", daemon=True)
+        _HELP_WARMING["thread"] = t
+        t.start()
+
+
+def _help_text() -> str:
+    """`claude --help`, nhớ theo (đường dẫn, cỡ file, mtime) nên cập nhật CLI là dò lại.
+
+    Never runs the probe on the event loop: `co_co` is asked from turn code (`main._cli_do_sau`), and on
+    2026-12-06 a cold cache there froze the server for 61 s. On the loop with a cold cache it starts the
+    probe in a thread and answers "" now (the flag is not passed, the old-CLI fallback is used); the
+    server warms the cache at start-up so a turn normally never sees it cold."""
+    sig = _help_sig()
+    if not sig:
+        return ""
+    if _help_known(sig):
+        return _CO_CACHE["help"]
+    if _on_event_loop():
+        _warm_help_in_background()
+        # The CLI just updated itself: the text of the version before knows nearly every flag, so the turns until the
+        # probe is done keep their thinking level instead of losing `--effort`.
+        return _CO_CACHE["help"] if _CO_CACHE["sig"] and _CO_CACHE["sig"][0] == sig[0] else ""
+    return _probe_help(sig)
 
 
 def co_co(co: str) -> bool:
@@ -1961,7 +2089,7 @@ def find_codex_cli() -> Optional[str]:
     # Windows Store có thể đặt app-execution alias ``codex.exe`` lên PATH nhưng service/tiến trình nền không được
     # quyền chạy alias đó (WinError 5), nên alias đó chỉ là đường lui cuối. Since PR 1608 the PATH binary on
     # Mac/Linux no longer wins outright either: it joins the candidates below and the newest one is asked.
-    cli = tim_binary("codex")
+    cli = find_binary("codex")
     co = []
     if cli and "windowsapps" not in cli.lower():
         co.append(cli)
