@@ -195,7 +195,7 @@ check("an older private message written into the thread is one line that opens t
 
 // ---- sending more while the agent answers (2026-12-06, the main chat's rule) ----
 check("words or a file in the box turn Stop back into Send while the agent answers; an empty box brings Stop back",
-  /var more = !!s\.busy && !s\.stopping && hasDraft\(id\);/.test(ps) && /var stop = !!s\.busy && !more/.test(ps) &&
+  /var more = !!s\.busy && !s\.stopping && \(hasDraft\(id\) \|\| dictOn\(id\)\);/.test(ps) && /var stop = !!s\.busy && !more/.test(ps) &&
   /"ib\.ag_steer_send"/.test(ps) && /if \(s\.busy\) paintSend\(c\.id\);/.test(AG) && /paintSend\(id\);\n  \}/.test(fn(AG, "  function paintAtts(id) {")));
 const sd = fn(AG, "  async function send(c, text, follow, spoken) {");
 check("Send while the agent answers goes to the work in progress, not a second turn",

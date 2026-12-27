@@ -134,7 +134,8 @@ function reset(nav) { runs = []; mics = []; recorders = []; fixes = []; setNav(n
   D = fresh();
   D.warm();
   check("the nothing note goes through nothingKey", D.errorKey("nothing") === D.nothingKey());
-  for (const f of ["composer-dictate.js", "teams.js", "conversations.js", "editor-dictate.js"]) {
+  // Every chat box records through composer-dictate.js (test_dictate_same_bar.js).
+  for (const f of ["composer-dictate.js", "editor-dictate.js"]) {
     const src = fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
     check(f + ": every error note goes through the shared errorKey", /D\.errorKey\(code\)/.test(src));
   }

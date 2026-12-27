@@ -90,7 +90,7 @@ seen = []
 
 async def echo(prompt):
     seen.append(prompt)
-    return prompt.split("<cau_may_chep>\n", 1)[1].split("\n</cau_may_chep>", 1)[0]
+    return prompt.split("<transcript>\n", 1)[1].split("\n</transcript>", 1)[0]
 
 
 real_ask, real_quick = transcript_fix._ASK, transcript_fix._ask_quick_api
@@ -98,7 +98,7 @@ transcript_fix._ASK = echo
 transcript_fix._ask_quick_api = None
 transcript_fix._rewrite_cache.clear()
 res = asyncio.run(transcript_fix.rewrite_transcript({}, "anh cần và em làm trang này", []))
-check("rules: an MCP name does not rewrite everyday words", "<cau_may_chep>\nanh cần và em làm trang này\n" in seen[-1])
+check("rules: an MCP name does not rewrite everyday words", "<transcript>\nanh cần và em làm trang này\n" in seen[-1])
 check("prompt: the MCP names are there for the model", "Canva" in seen[-1] and "Webcake MCP" in seen[-1])
 voice_ear._mcp_labels = real_labels
 

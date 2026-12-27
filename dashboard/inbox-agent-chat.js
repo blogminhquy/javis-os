@@ -68,7 +68,7 @@
       '<div class="call-bar ag-callbar" hidden></div><div class="ag-call-heard" hidden></div>' +
       '<div class="ag-compose"><div class="ib-cbox"><div class="ib-files ag-files" hidden></div><div class="ib-cin">' +
         '<textarea rows="1" placeholder="' + D.esc(t("ib.ag_ph")) + '" aria-label="' + D.esc(t("ib.ag_ph")) + '"></textarea>' +
-        '<button type="button" class="s-btn-ghost ib-mic ag-mic" title="' + D.esc(t("ib.mic")) + '" aria-label="' + D.esc(t("ib.mic")) + '">' + D.ic("mic") + '</button>' +
+        '<button type="button" class="s-btn-ghost ib-mic ag-mic" title="' + D.esc(t("dict.btn")) + '" aria-label="' + D.esc(t("dict.btn")) + '">' + D.ic("mic") + '</button>' +
         // + as in the customer reply box: left of the box on a computer, left of the second row on a phone (CSS order).
         '<button type="button" class="s-btn-ghost ib-plus ag-plus" title="' + D.esc(t("ht.file_add")) + '" aria-label="' + D.esc(t("ht.file_add")) + '">' + D.ic("plus") + '</button>' +
         // In the page, not created on the fly: iOS drops a detached picker while it prepares several photos.
@@ -466,7 +466,7 @@
     var p = pane(id), s = st(id);
     var b = p && p.querySelector(".ag-send");
     if (!b) return;
-    var more = !!s.busy && !s.stopping && hasDraft(id);
+    var more = !!s.busy && !s.stopping && (hasDraft(id) || dictOn(id));   // while recording it is "stop and send"
     var stop = !!s.busy && !more, k = stop ? (s.stopping ? "ib.ag_stopping" : "ib.ag_stop") : more ? "ib.ag_steer_send" : "ht.gui";
     var sig = (stop ? "stop" : more ? "more" : "send") + (s.stopping ? "1" : "");
     if (b._sig !== sig) {
@@ -1093,7 +1093,8 @@
       addFiles(c, items);
     };
     box.querySelector(".ag-send").onclick = function () {
-      if (st(c.id).busy && !hasDraft(c.id)) stop(c); else send(c, ta.value);
+      if (dictOn(c.id)) dict.sendNow();
+      else if (st(c.id).busy && !hasDraft(c.id)) stop(c); else send(c, ta.value);
     };
     var plus = box.querySelector(".ag-plus"), plusIn = box.querySelector(".ag-plus-in");
     plus.onclick = function () { plusIn.value = ""; plusIn.click(); };
@@ -1102,7 +1103,7 @@
       var x = e.target && e.target.closest && e.target.closest(".ib-file-x");
       if (x) dropAtt(c, Number(x.getAttribute("data-i")) || 0);
     };
-    box.querySelector(".ag-mic").onclick = function () { mic(c, ta, box.querySelector(".ag-mic")); };
+    box.querySelector(".ag-mic").onclick = function () { mic(c); };
     box.querySelector(".ag-mmodel").onclick = function () { openModel(c); };
     box.querySelector(".ag-meff").onclick = function () { openEffort(c); };
     box.querySelector(".ag-call").onclick = function () { if (CALL && CALL.id === c.id) callEnd(); else callStart(c); };
@@ -1211,7 +1212,7 @@
     var main = mainCallBtn(), set = {};
     if (main) { try { main.click(); } catch (e) { /* ignore */ } }
     try { set = (window.JavisVoiceMode && window.JavisVoiceMode.voice) || {}; } catch (e) { set = {}; }
-    if (dict) { try { dict.cancel(); } catch (e) { /* ignore */ } }
+    if (dict) dict.drop();
     var me = { id: c.id, state: "listening", muted: false, start: Date.now(), heard: "" };
     var v = new Voice({
       lang: set.lang || "vi-VN",
@@ -1382,36 +1383,31 @@
     if (CALL && e.target && e.target.closest && e.target.closest("#voiceBtn")) callEnd();
   }, true);
 
-  var dict = null;
-  function mic(c, ta, btn) {
-    if (CALL) { D.toast(t("ib.ag_call_busy_mic")); return; }
-    var Dc = window.JavisDictate;
-    if (!Dc) { D.toast(t("dict.unsupported")); return; }
-    if (dict) { try { dict.stop(); } catch (e) { /* ignore */ } return; }
-    var base = ta.value, heard = "";
-    var live = !(Dc.isPhoneUA && Dc.isPhoneUA());
-    var d = Dc.create({
-      box: function () { return ta; },
+  // The mic: the same bar as the main chat (composer-dictate.js). The words belong to the discussion they were said in
+  // (`key` is its chat's id): with its panel closed or another chat open they wait in that discussion's draft.
+  var dict = null, dictFor = 0;
+  function dictOn(id) { return !!(dict && dict.on(id)); }
+  function mic(c) {
+    var C = window.JavisComposerDictate;
+    if (!C) { D.toast(t("dict.unsupported")); return; }
+    var row = function (id) { var p = pane(id); return p && p.querySelector(".ib-cin"); };
+    var box = function (id) { var r = row(id); return r && r.querySelector("textarea"); };
+    dict = dict || C.attach({
+      key: function () { return dictFor; },
+      host: row, input: box,
+      sendBtn: ".ag-send", mic: ".ag-mic",
+      send: function (id) { var cv = D.conv(id), b = box(id); if (!cv || !b) return false; send(cv, b.value); },
+      note: function (key) { D.toast(t(key)); },
+      busy: function () { return CALL ? "ib.ag_call_busy_mic" : ""; },
       context: function () {
-        var m = pane(c.id);
-        return Dc.recentMessages && m ? Dc.recentMessages(m.querySelector(".ag-msgs"), ".ag-bub, .ag-text", 4) : [];
+        var W = window.JavisDictate, p = pane(dictFor), m = p && p.querySelector(".ag-msgs");
+        return W && W.recentMessages && m ? W.recentMessages(m, ".ag-bub, .ag-text", 4) : [];
       },
-      onText: function (text, final) {
-        heard = String(text || "");
-        if (live && !final) { ta.value = Dc.joinText(base, heard); growTyping(ta); }
-      },
-      onState: function (state) {
-        btn.classList.toggle("is-rec", state !== "idle");
-        btn.innerHTML = D.ic(state === "idle" ? "mic" : "square");
-        if (state !== "idle") return;
-        dict = null;
-        if (heard) { ta.value = Dc.joinText(base, heard); st(c.id).typed = ta.value; growTyping(ta); }
-        try { ta.focus(); } catch (e) { /* ignore */ }
-      },
-      onError: function (code) { D.toast(t(Dc.errorKey(code))); }
+      keep: function (text, id) { st(id).typed = text; },
+      changed: function (id) { paintSend(id); }
     });
-    dict = d;
-    d.start();
+    if (!dict.on()) dictFor = c.id;
+    dict.toggle();
   }
 
   function startTick() {

@@ -123,8 +123,8 @@ function fresh() {
   runs[runs.length - 1].onerror({ error: "service-not-allowed" });
   runs[runs.length - 1].onend(); await tick();
   check("service-not-allowed is reported as 'service', not as a blocked mic", errs.join(",") === "service", errs.join(","));
-  check("the composer and the team chat both map 'service' to the Dictation note",
-    D.errorKey("service") === "dict.service_ios" && [CD, TM].every((src) => /D\.errorKey\(code\)/.test(src)));
+  check("the composer, and the team chat through it, map 'service' to the Dictation note",
+    D.errorKey("service") === "dict.service_ios" && /D\.errorKey\(code\)/.test(CD) && /note: function \(key\) \{ setNote\(tw\(key\)\); \}/.test(TM));
   check("that note says where Dictation is turned on, in both languages",
     /Đọc chính tả/.test(VI["dict.service_ios"] || "") && /Dictation/.test(EN["dict.service_ios"] || ""));
   check("no dictation note sends an ordinary user to a Groq key any more",

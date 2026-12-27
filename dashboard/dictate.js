@@ -1,42 +1,31 @@
-/* dictate.js - the mic button of a text composer: speak, the words land in the input (0.176.0).
-
-   NOT the voice call of the main chat (voice.js): no turn taking, no reading aloud, nothing is sent by itself. Every
-   screen with a mic uses it: composer-dictate.js, teams.js, conversations.js, inbox-agent-chat.js, editor-dictate.js.
+/* dictate.js - the ear of every mic that turns speech into text (0.176.0). composer-dictate.js draws it on the chat
+   boxes, editor-dictate.js in the note editor. NOT the voice call (voice.js): no turn taking, nothing read aloud.
 
    Engines, picked per press (plan):
    - Web Speech (Chrome, Edge, Safari): live text while speaking, one language only.
    - An ear (GET /voice/ear says "upload"): the recording goes to POST /stt on stop, where a speech model hears it. Its
      text is better, above all for Vietnamese with English in it, so it wins over the browser's.
-   - A computer runs both side by side. A PHONE lets only ONE thing capture the mic (0.339.0): both together left both
-     deaf. With an ear it only records, without one it only runs Web Speech (no level meter).
+   - A computer runs both side by side. A PHONE lets only ONE thing capture the mic (0.339.0): with an ear it only
+     records, without one it only runs Web Speech (no level meter).
+   Then POST /stt/fix rewrites the sentence in context (server/transcript_fix.py), `quick` when an ear heard it. It gets
+   both hearings: what one dropped or garbled is often whole in the other. Any trouble keeps the words as heard.
 
    What browsers do, learned on real devices:
    - iOS opens a mic only during a tap (0.419.0): the ear is asked in the background and remembered (localStorage), so
      a press never waits for the network first. iOS also gets one utterance per run; restarts string them together.
-   - Chrome on some Android phones hands every result back as the WHOLE sentence so far (2026-11-05). The text is
-     rebuilt from the whole result list on every event (buildRun); on Android a neighbour entry that repeats or grows
-     the one before it replaces it. Known limit: "có" then "có lẽ tôi đi" is read as one sentence grown.
+   - Chrome on some Android phones hands every result back as the WHOLE sentence so far (2026-11-05): the text is
+     rebuilt from the whole result list on every event (buildRun).
    - rec.stop() may never answer, onstop may never fire, /stt may hang: every wait has a limit (0.409.0). A second
      stop forces the end, X closes the bar at once.
    - In the background (2026-11-08) a recognizer run the browser cuts is parked and starts again when the page is
      back; a recorder the phone stops keeps its audio as a segment and a new one opens on return.
-   - A recognizer switched off on the device ("service-not-allowed") is reported as "service", not as a blocked mic.
-
-   On stop (2026-11-13) the screen turns to "transcribing" at once and the recording is on its way while the recognizer
-   still closes. Then POST /stt/fix rewrites the sentence in context (2026-11-06, server/transcript_fix.py), `quick`
-   when an ear heard it (2026-11-22). Any trouble keeps the words as heard. localStorage "javis.debug.dictate" = "1"
-   prints the results and how long each step took.
-
-   2026-12-27, no words lost, and mixed Vietnamese and English:
-   - Both hearings go to the rewrite: what one recognizer dropped or garbled is often whole in the other.
+   - A recognizer may die, or end the moment it starts, again and again: a live recording goes on without it.
    - An ear that does not answer is asked again (RETRY_MS). Still nothing: the browser's words land, or the note says
-     the words were not written down ("ear", "ear_part"), never "nothing was heard". A phone then runs the browser's
-     recognizer for a few minutes, so the next press does write.
+     the words were not written down ("ear", "ear_part"). A phone then runs the browser's recognizer for a while.
    - The recorder runs TAIL_MS longer than the press on stop: the end of the last word used to be cut.
-   - opts.box: the empty text box says what is going on (hint): the mic is opening, listening, writing. The mic counts
-     as open only when it is.
 
-   joinText and buildRun are pure so node tests can run them. */
+   localStorage "javis.debug.dictate" = "1" prints the results and how long each step took. joinText and buildRun are
+   pure so node tests can run them. */
 (function () {
   "use strict";
 
@@ -55,9 +44,9 @@
     return String(s == null ? "" : s).toLowerCase().replace(/[.,!?;:\u2026"\u201c\u201d]/g, " ").replace(/\s+/g, " ").trim();
   }
 
-  // The run's text from its whole result list (2026-11-06, see the note at the top). `results` is list-like:
-  // results[i][0].transcript and results[i].isFinal, as SpeechRecognitionResultList gives them. With `android`, a
-  // neighbour that repeats the entry before it is skipped, and one that grows it replaces it.
+  // The run's text from its whole result list (`results[i][0].transcript`, `results[i].isFinal`). With `android`, a
+  // neighbour that repeats the entry before it is skipped, and one that grows it replaces it. Known limit: "có" then
+  // "có lẽ tôi đi" is read as one sentence grown.
   function buildRun(results, android) {
     var out = [];
     var n = results && results.length ? results.length : 0;
@@ -97,6 +86,7 @@
   // Restarts of a run the browser ended by itself. iOS ends a run after every utterance, so the cap is generous; the
   // composer stops the whole recording after five minutes anyway.
   var MAX_RESTARTS = 200;
+  var MAX_RUSHED = 5;   // runs in a row that ended at once: this browser's recognizer is not going to listen
 
   // How long a run waits for the browser before it ends by itself (0.409.0): onend after rec.stop(), onstop after
   // MediaRecorder.stop(), and the answer of POST /stt.
@@ -217,7 +207,7 @@
   // nobody wrote it down, "ear_part" when a piece of it is missing (the caller must not send that text by itself);
   // onStream(stream | null) when given also opens the mic for a level meter
   // even without an upload ear (0.230.0); onHeard("sound" | "silence" | "result") the recognizer's own events
-  // (2026-11-22), for a wave when there is no mic stream to measure. Returns { start, stop, cancel, active, busy }.
+  // (2026-11-22), for a wave when there is no mic stream to measure. Returns { start, stop, cancel, active, busy, hint }.
   function create(opts) {
     opts = opts || {};
     var rec = null, media = null, stream = null, chunks = [], on = false, spoken = "", cancelled = false;
@@ -229,10 +219,14 @@
     // Background (2026-11-08): recorder audio cut off by the phone, a recognizer run parked until the page is visible.
     var segments = [], parked = false, SRnow = null, planNow = null, mime = "audio/webm";
     var opened = false, recAt = 0, dataAt = 0;   // the mic is really open; when the recorder started and gave its audio
-    var show = function (s) { try { if (opts.box) hint(opts.box(), s); } catch (e) { /* only a hint */ } };
+    var said = "idle";
+    var show = function (s) { said = s; try { if (opts.box) hint(opts.box(), s); } catch (e) { /* only a hint */ } };
     var state = function (s) { opened = s === "listening"; if (opts.onState) opts.onState(s); show(s); };
     var reported = false;   // an error was already shown for this press: "nothing" would only hide it
     var deaf = false;   // recognizer died, recorder on: a partial draft is not sent (#2195)
+    var rushed = 0;     // recognizer runs in a row that ended at once
+    // The recorder hears everything by itself: it goes on whatever happens to the recognizer.
+    var recording = function () { return !!(planNow && planNow.record && media); };
     var err = function (c) {
       if (c === "nothing" && reported) return;
       reported = true;
@@ -442,13 +436,13 @@
       r.onsoundend = r.onspeechend = function () { if (rec === r && !cancelled) heard("silence"); };
       r.onerror = function (e) {
         // The page is in the background: the browser cut the run, the owner did nothing wrong (2026-11-08).
-        if (pageHidden() && !(e && e.error === "service-not-allowed")) { interrupted = true; return; }
-        if (e && e.error === "service-not-allowed") { fatal = true; err("service"); }
-        else if (e && e.error === "not-allowed") { fatal = true; err("denied"); }
-        else if (e && e.error !== "no-speech" && e.error !== "aborted") {
-          // A live recorder hears it all: record on, no live text (#2127), no draft (#2195).
-          fatal = true; quiet = deaf = !!(planNow && planNow.record && media); if (!quiet) err("failed");
-        }
+        var why = e && e.error;
+        if (pageHidden() && why !== "service-not-allowed") { interrupted = true; return; }
+        if (!why || why === "no-speech" || why === "aborted") return;
+        fatal = true;
+        // A live recorder hears it all: record on, no live text (#2127), no draft (#2195).
+        if (recording() && why !== "not-allowed") quiet = deaf = true;
+        else err(why === "service-not-allowed" ? "service" : why === "not-allowed" ? "denied" : "failed");
       };
       r.onend = function () {
         if (rec !== r) return;
@@ -457,10 +451,15 @@
         if (on && !cancelled && !fatal) {
           // Cut off in the background, or ended at once: wait for the page to come back instead of looping.
           if (pageHidden() && (interrupted || Date.now() - startedAt < 1000)) { parked = true; return; }
-          if (restarts < MAX_RESTARTS) {
+          rushed = Date.now() - startedAt < 500 ? rushed + 1 : 0;
+          if (restarts < MAX_RESTARTS && !(rushed >= MAX_RUSHED && recording())) {
             try { runRecognizer(SR, spoken, restarts + 1); return; }
             catch (x) { rec = null; if (pageHidden()) { parked = true; return; } }
           }
+          // 2026-12-27: one that ends the moment it starts, again and again (no speech service in this browser,
+          // another page using it), took the healthy recording down with it a third of a second after the press.
+          if (recording()) { deaf = true; return; }
+          if (rushed >= MAX_RUSHED && !spoken) err("unsupported");   // not "speak closer to the mic"
         }
         finish();
       };
@@ -469,7 +468,7 @@
 
     function start() {
       if (on || finishing || closing) return;
-      on = true; spoken = ""; cancelled = false; reported = false; deaf = false;
+      on = true; spoken = ""; cancelled = false; reported = false; deaf = false; rushed = 0;
       segments = []; parked = false; planNow = null;
       early = null; busyShown = false; stopAt = 0; closing = false; opened = false;
       var SR = recognizer();
@@ -589,7 +588,9 @@
     }
 
     return { start: start, stop: stop, cancel: cancel, active: function () { return on; },
-      busy: function () { return finishing || closing; } };
+      busy: function () { return finishing || closing; },
+      // The text box was drawn anew: say it again on the new one.
+      hint: function () { show(said); } };
   }
 
   // A phone, not a tablet: iPhone, iPod or an Android phone. Only computers and tablets show the words in the box while

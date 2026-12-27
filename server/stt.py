@@ -296,8 +296,6 @@ async def groq_nghe(data, ten_file, api_key, model="", ngon_ngu=None, hotwords="
 # in Vietnamese sounds the way Whisper does. Same endpoint shape as Groq (OpenAI-compatible), same `prompt` hint.
 OPENAI_STT_URL = "https://api.openai.com/v1/audio/transcriptions"
 OPENAI_STT_MODEL = stt_models.DEFAULTS["openai"]     # starting point; stt_models follows OpenAI's newest transcribe
-# Its prompt may be a sentence, not only a list of names (Whisper would copy a sentence into the transcript).
-MIXED_SPEECH_NOTE = "Tiếng Việt xen tiếng Anh, từ tiếng Anh giữ đúng chính tả tiếng Anh. "
 
 
 async def openai_nghe(data, ten_file, api_key, model="", ngon_ngu=None, hotwords=""):
@@ -378,8 +376,6 @@ async def _api_transcribe(url, ten, data, ten_file, api_key, mdl, ngon_ngu, hotw
         form["language"] = goi_y
     if hw := str(hotwords or "").strip():
         form["prompt"] = hw[-600:]     # Whisper keeps only ~224 tokens at the END: cut the front
-        if ten == "openai" and "whisper" not in str(mdl):
-            form["prompt"] = MIXED_SPEECH_NOTE + form["prompt"]
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(STT_TIMEOUT)) as c:
             r = await c.post(url,
@@ -496,11 +492,11 @@ GEMINI_STT_MODEL = stt_models.DEFAULTS["gemini"]   # starting point; stt_models 
 GEMINI_MAX_MB = 18                        # inline audio rides in a request capped at 20MB
 _GEMINI_MIME = {".mp3": "audio/mp3", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg",
                 ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".aiff": "audio/aiff"}
-_GEMINI_PROMPT = ("Chép lại NGUYÊN VĂN lời nói trong đoạn âm thanh này thành chữ, đúng ngôn ngữ người nói dùng. "
-                  "Người nói có thể xen tiếng Anh vào câu tiếng Việt: từ tiếng Anh viết đúng chính tả tiếng Anh, "
-                  "không phiên âm, không dịch. "
-                  "Chỉ trả về phần chữ chép lại: không chào, không giải thích, không tóm tắt, không dịch. "
-                  "Không có lời nói nào nghe được thì trả về đúng một chuỗi rỗng.")
+_GEMINI_PROMPT = ("Write down the speech in this recording WORD FOR WORD, in the language it is spoken in. "
+                  "The speaker may put English words into a sentence in another language: spell those the English way, "
+                  "do not write them out by sound and do not translate them. Vietnamese keeps its accents. "
+                  "Return only the transcript: no greeting, no explanation, no summary, no translation. "
+                  "If no speech can be heard, return an empty string.")
 
 # A failure that another ear may well fix (no key, the vendor down, quota, a file one ear cannot take).
 # "khong_nghe_ro" is not one: silence stays silence whoever listens.
@@ -585,9 +581,9 @@ async def _gemini_once(data, ten_file, api_key, mdl, ngon_ngu, hotwords):
     goi_y = STT_MAC_DINH if ngon_ngu is None else ngon_ngu
     prompt = _GEMINI_PROMPT
     if goi_y:
-        prompt += f" Ngôn ngữ nhiều khả năng là: {goi_y}."
+        prompt += f" The language is most likely: {goi_y}."
     if hw := str(hotwords or "").strip():
-        prompt += " Các tên riêng có thể xuất hiện, hãy viết đúng chính tả: " + hw[:600]
+        prompt += " Names that may come up, spell them like this: " + hw[:600]
     body = {"contents": [{"role": "user", "parts": [
                 {"text": prompt}, {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]}],
             "generationConfig": {"temperature": 0, "thinkingConfig": {"thinkingBudget": 0}}}

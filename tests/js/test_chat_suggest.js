@@ -471,7 +471,7 @@ const pause = () => new Promise((r) => setTimeout(r, WAIT * 4));   // longer tha
   check("main chat: the suggestion is told AFTER the box is sized to its text",
     inp.indexOf("chatInput.style.height = Math.min") < inp.indexOf("chatSuggest.onInput()"));
   check("Teams: the same limit and dictation rule", /maxHeight: function \(\) \{ return INPUT_MAX_PX; \}/.test(teams) &&
-    /quiet: function \(\) \{ return !!\(S && S\.dictState && S\.dictState !== "idle"\); \}/.test(teams));
+    /quiet: function \(\) \{ return !!\(dict && dict\.on\(\)\); \}/.test(teams));
   check("Teams: the suggestion is told AFTER the box is sized to its text",
     /grow\(e\.target\);[\s\S]{0,120}teamSuggest\.onInput\(\)/.test(teams));
   const css = fs.readFileSync(path.join(D, "style.css"), "utf8");
@@ -487,7 +487,7 @@ const pause = () => new Promise((r) => setTimeout(r, WAIT * 4));   // longer tha
     teams.indexOf("sugKey(e)) return;") < teams.indexOf("teamSuggest.onKeydown(e)"));
   check("Teams: asked after an assistant message", /author_kind === "agent"\) queueNextSug\(/.test(teams));
   check("Teams: sending and switching team drop it",
-    /stopMic\(\);\s*dropNextSug\(\);/.test(teams) && /keepTeam\(\);\s*dropNextSug\(\);/.test(teams));
+    /if \(!typed && !atts\.length\) return;\s*dropNextSug\(\);/.test(teams) && /keepTeam\(\);\s*dropNextSug\(\);/.test(teams));
   check("Teams: a composer redraw puts it back", teams.includes("if (teamSuggest) teamSuggest.refresh();"));
   const vi = JSON.parse(fs.readFileSync(path.join(D, "i18n", "vi.json"), "utf8"));
   const en = JSON.parse(fs.readFileSync(path.join(D, "i18n", "en.json"), "utf8"));

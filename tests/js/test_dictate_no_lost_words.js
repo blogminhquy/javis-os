@@ -220,12 +220,11 @@ async function press(nav, more, keep) {
     const dict = JSON.parse(read("i18n/" + lang + ".json"));
     check(lang + ".json has the new texts", ["ear", "ear_part", "hint_opening", "hint_listening", "hint_transcribing"].every(k => dict["dict." + k]));
   }
-  for (const [f, guard] of [["composer-dictate.js", /ear_part"\) S\.sendAfter = false/], ["teams.js", /ear_part"\) S\.dictSend = false/],
-    ["conversations.js", /ear_part"\) _dictSend = false/], ["inbox-agent-chat.js", null]]) {
-    const src = read(f);
-    check(f + ": the shared notes and the hint in the box", /\.errorKey\(code\)/.test(src) && /box: function \(\)/.test(src));
-    if (guard) check(f + ": a text with a piece missing is not sent by itself", guard.test(src));
-  }
+  // The one recorder of every chat box (test_dictate_same_bar.js runs it).
+  const bar = read("composer-dictate.js");
+  check("composer-dictate.js: the shared notes and the hint in the box", /\.errorKey\(code\)/.test(bar) && /box: function \(\)/.test(bar));
+  check("composer-dictate.js: a text with a piece missing is not sent by itself", /ear_part"\) S\.sendAfter = false/.test(bar));
+  for (const f of ["teams.js", "conversations.js", "inbox-agent-chat.js"]) check(f + ": records through it", /\bC\.attach\(\{/.test(read(f)));
   check("composer: opening is its own state, the clock starts at listening",
     /drawState\("opening"\)/.test(read("composer-dictate.js")) && /if \(st === "listening" && !S\.clock\)/.test(read("composer-dictate.js")));
 

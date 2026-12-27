@@ -183,7 +183,7 @@ try:
     out = asyncio.run(stt.openai_nghe(b"x" * 4000, "v.webm", "sk-test", "", "", hotwords="Javis, ChatGPT."))
     check("openai_nghe posts to OpenAI transcriptions with gpt-4o-transcribe, the key and the prompt",
           sent.get("url") == stt.OPENAI_STT_URL and sent["form"].get("model") == "gpt-4o-transcribe"
-          and sent.get("auth") == "Bearer sk-test" and sent["form"].get("prompt") == stt.MIXED_SPEECH_NOTE + "Javis, ChatGPT."
+          and sent.get("auth") == "Bearer sk-test" and sent["form"].get("prompt") == "Javis, ChatGPT."
           and "language" not in sent["form"])
     check("openai_nghe returns the text in the shared shape", out == {"ok": True, "text": "Javis ơi mở Claude Code",
                                                                       "model": "gpt-4o-transcribe"})

@@ -117,12 +117,12 @@ def rewrite(cfg, text, says, quick=True, other=""):
 try:
     res = rewrite(KEY, EAR, EAR, other=BROWSER)
     check("both hearings reach the model, the first is the one to follow",
-          len(prompts) == 1 and f"<ban_2>\n{BROWSER}\n</ban_2>" in prompts[0][1]
-          and prompts[0][1].index("<ban_2>\n") < prompts[0][1].index("<cau_may_chep>\n"), prompts)
+          len(prompts) == 1 and f"<transcript_2>\n{BROWSER}\n</transcript_2>" in prompts[0][1]
+          and prompts[0][1].index("<transcript_2>\n") < prompts[0][1].index("<transcript>\n"), prompts)
     rewrite(KEY, EAR, EAR, other=EAR.lower().replace(",", ""))
-    check("the same words twice are not sent twice", "<ban_2>\n" not in prompts[0][1])
+    check("the same words twice are not sent twice", "<transcript_2>\n" not in prompts[0][1])
     rewrite(KEY, EAR, EAR, other="x " * 3000)
-    check("a second text of a whole other size is left out", "<ban_2>\n" not in prompts[0][1])
+    check("a second text of a whole other size is left out", "<transcript_2>\n" not in prompts[0][1])
     rewrite(KEY, "please check the budget of this campaign", "Please check the budget of this campaign.")
     check("an English sentence gets no list of mixed words", "remarketing" not in prompts[0][1])
 
