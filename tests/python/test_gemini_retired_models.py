@@ -22,6 +22,7 @@ import aux_engine  # noqa: E402
 import engine  # noqa: E402
 import gemini_models as gm  # noqa: E402
 import config as cfgmod  # noqa: E402
+import agent_model_pick  # noqa: E402
 import main  # noqa: E402
 import stt  # noqa: E402
 import stt_models  # noqa: E402
@@ -194,6 +195,38 @@ note = main._model_identity_note("Google Gemini", engine.running_model("gemini",
 chat = (SERVER / "main.py").read_text(encoding="utf-8")
 check("the web chat tells the model the name that is sent, the same as the badge", "'gemini-3.8-flash'" in note
       and re.search(r"actual_model = engine\.running_model\(prov, api_model\) or .*\n\s+_head = .*_model_identity_note\(label, actual_model\)", chat))
+sent = []
+
+
+async def _heads(prov, key, model, messages, *rest, **kw):
+    sent.append(messages[0]["content"])
+
+    async def gen():
+        yield {"type": "text", "content": "ok"}
+    return gen()
+
+
+_real_stream, main._api_stream_mcp = main._api_stream_mcp, _heads
+try:
+    for prov, name in (("gemini", "gemini-2.5-pro"), ("gemini", "gemini-4-argon"), ("openrouter", "google/gemini-2.5-flash"),
+                       ("openrouter", "google/gemini-4-argon"), ("groq", "")):
+        asyncio.run(main._tg_answer_engine(
+            "hi", {"chat_id": "c1", "chat_type": "private", "message_id": name, "user_id": "u1", "user_name": "An"}, None,
+            chat_id="c1", sess={"last": None, "sent": set(), "or": None}, brain="brain", mcfg={}, prov=prov, kind="api", api_key="k",
+            api_model=name))
+finally:
+    main._api_stream_mcp = _real_stream
+named = [re.search(r"model '([^']*)'", head).group(1) for head in sent]
+check("Telegram and Zalo tell the model the name that is sent too",
+      named == ["gemini-3.8-flash", "gemini-4-carbon", "google/gemini-3.5-flash-lite", "google/gemini-4-argon",
+                engine.DEFAULT_MODELS["groq"]], named)
+picks = {"model": {"main": {"provider": "gemini", "model": "gemini-2.5-pro"}, "gemini_api_key": "k",
+                   "catalog": {"gemini": ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"]},
+                   "auto_background": {"gemini": {"light": "gemini-2.0-flash", "mid": "gemini-2.5-flash", "at": 1}}}}
+card = next(c for c in main._agent_model_cards(picks) if c["provider"] == "gemini")
+check("a new light assistant still gets the light pick when the picks were saved under retired names",
+      card["model"] == "gemini-3.8-flash" and set(card["picks"].values()) == {"gemini-3.5-flash-lite"}
+      and agent_model_pick.pick("light", [card])["model"] == "gemini-3.5-flash-lite", card)
 OLD = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
 cfg = {"model": {"openrouter_model": "google/gemini-2.5-flash",
                  "catalog": {"gemini": OLD, "openrouter": ["openai/gpt-4o-mini", "google/gemini-2.0-flash-001"]}}}

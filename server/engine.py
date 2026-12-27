@@ -976,12 +976,13 @@ DEFAULT_MODELS = {
 
 def running_model(provider: str, model) -> str:
     """The model a provider really runs for a saved name: the card's default when it is empty, the replacement of a model
-    its vendor has shut down. The engine functions below send this name, so usage and badges must carry it too."""
+    its vendor has shut down. The engine functions below send this name, so usage and badges must carry it too. "" for an
+    empty name on a card with no default here (Muse, Ollama, an own endpoint)."""
     if provider == "openai":
         return oar.current_model(model)
     if provider in ("gemini", "openrouter"):
         return gemini_models.current_model(model, DEFAULT_MODELS[provider])
-    return str(model or "")
+    return str(model or DEFAULT_MODELS.get(provider, ""))
 
 
 # Ollama - model chạy NGAY TRÊN MÁY người dùng. Khác mọi provider trên ở hai điểm, và cả hai

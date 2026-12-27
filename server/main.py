@@ -4649,8 +4649,12 @@ def _agent_model_cards(cfg=None) -> list:
         model = str(model or "").strip() or _default_model_name(mcfg, prov)
         if prov == "openrouter":
             model = model or str(mcfg.get("openrouter_model") or "").strip()
-        out.append({"provider": prov, "model": model or "", "models": list(view[prov].get("models") or []),
-                    "picks": dict(model_routing.background_picks(mcfg, prov))})
+        # The list names only models that still run (_providers_view), so the card's model and picks must too: a pick
+        # under a retired name would count as "no longer in the list" and a light assistant would get the heavy model.
+        saved = model_routing.background_picks(mcfg, prov)
+        picks = {tier: engine.running_model(prov, saved[tier]) for tier in ("light", "mid") if saved.get(tier)}
+        out.append({"provider": prov, "model": engine.running_model(prov, model) if model else "",
+                    "models": list(view[prov].get("models") or []), "picks": picks})
     return out
 
 
@@ -36144,7 +36148,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         return _tg_buttons(_tg_ket(clean_out, files, canh_bao, loi, khach=_bot_full), out, bot)
     if (kind == "api" and api_key) or kind == "oauth":
         label = _api_label(prov)
-        ident = (f"\n\n[Sự thật hệ thống: bạn chạy qua {label}, model '{api_model}'. "
+        # The name that is really sent (engine.running_model), as in the web chat and in the usage row.
+        sent_model = engine.running_model(prov, api_model) or "?"
+        ident = (f"\n\n[Sự thật hệ thống: bạn chạy qua {label}, model '{sent_model}'. "
                  f"Hỏi model nào thì khai đúng tên này, KHÔNG nhận là model khác.]")
         if sess["or"] and sess["or"][0].get("role") == "system":
             # Refresh the head every turn, as the CLI engines get `sysprompt` every turn. Built once
@@ -36171,7 +36177,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         sess["or"].append(_u_msg)
         t0 = time.time()
         out = ""
-        actual_model = api_model or "?"
+        actual_model = sent_model
         loi = []
         _bot_notices = []   # issue #2481: engine notices of a full-access bot's turn
         _api_steps = False   # issue #2490: the turn called a tool
