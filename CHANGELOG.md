@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.804.0] - 2026-12-28
+### Cải thiện
+- **Bot Fanpage gửi nhiều ảnh thành một album.** Khách nhắn riêng cho Trang nhận các ảnh liền nhau trong một tin, thay vì mỗi ảnh một tin. Chú thích của các ảnh gom vào một tin ngay dưới album.
+- Bot viết chữ xen giữa các ảnh (tên, giá từng mẫu) thì vẫn giữ đúng thứ tự như trước. Bình luận Fanpage và Instagram vẫn gửi từng ảnh.
+### Sửa lỗi
+- **Album gửi tay từ trang Hội thoại** được tải lên đúng cách Facebook yêu cầu. Facebook không nhận album thì Javis tự gửi từng ảnh.
+
 ## [0.803.0] - 2026-12-27
 ### Thêm mới
 - **Gửi ảnh cho Claude trên cloud.** Dán hoặc đính kèm ảnh ở tin đầu và các tin sau, Claude xem được ngay trong phiên. Mỗi tin khoảng 3 MB ảnh, Javis tự thu nhỏ khi ảnh nặng.
