@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.797.0] - 2026-12-27
+### Added
+- **List a whole folder in an assistant and its bot reads every document inside.** When a customer asks something short like "how much is that one", the bot also searches for the item it just talked about. Files with an internal name, such as "cost prices" or "internal", are left out.
+- **A video in the brain plays when you open it.** .mp4, .webm, .mov and .m4v files play right in the file viewer, from the Files page and from a link in a chat too.
+### Fixed
+- **Gemini models work with every connection.** Before, one tool with an incomplete description made Gemini refuse the whole answer.
+- **A busy machine no longer freezes Javis for a minute, and the offline ear (Whisper) hears again.** Updating is enough, nothing to reinstall.
+
 ## [0.796.0] - 2026-12-27
 ### Improved
 - **The OpenAI (API) card on "default" now runs `gpt-6-luna`**, because OpenAI shuts down `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on January 14, 2027. A card that has one of the four saved switches by itself on that day; you do not have to do anything.

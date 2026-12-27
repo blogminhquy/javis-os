@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.797.0] - 2026-12-27
+### Thêm mới
+- **Trợ lý ghi cả thư mục tài liệu, bot đọc được hết file bên trong.** Khách hỏi ngắn kiểu "loại đó giá sao" thì bot dò tiếp theo món vừa nói. File có tên nội bộ như "giá vốn", "nội bộ" thì bot bỏ qua.
+- **Mở file video trong brain là xem được ngay.** File .mp4, .webm, .mov, .m4v phát luôn trong khung xem file, ở trang Tệp tin và khi bấm link trong chat cũng vậy.
+### Sửa lỗi
+- **Model Gemini chạy được với mọi kết nối.** Trước đây chỉ một công cụ khai thiếu thông tin là Gemini từ chối cả câu trả lời.
+- **Máy quá tải không còn làm Javis đứng hình cả phút, bộ nghe offline (Whisper) nghe được trở lại.** Cập nhật là xong, không phải cài lại gì.
+
 ## [0.796.0] - 2026-12-27
 ### Cải thiện
 - **Thẻ OpenAI (API) để mặc định nay chạy `gpt-6-luna`**, vì ngày 14/1/2027 OpenAI tắt `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` và `gpt-4.1-mini`. Thẻ đang lưu một trong bốn model này thì Javis tự chuyển từ đúng ngày đó, bạn không phải làm gì.
