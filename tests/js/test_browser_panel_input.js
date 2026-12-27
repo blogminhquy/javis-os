@@ -124,8 +124,24 @@ check("a box already being typed in keeps its caret and text", /if \(document\.a
 const sv = R("server/browser_panel.py");
 check("the server marks the tabs Javis opened, in the tab list and in every nav",
   /"own": self\.own/.test(sv) && /"own": tab\.own\}/.test(sv) && /tab\.own = True/.test(sv) && /live\.own = True/.test(sv)
-  && /own=bool\(self\._opening or self\._waking\) and not info\.get\("openerId"\)/.test(sv));
+  && /own=bool\(self\._opening or self\._waking\) and opener == \(run\.ext\.anchor if run\.ext else ""\)/.test(sv));
 check("a blank tab is called New tab, not about:blank", /t\.title !== "about:blank" && t\.title\) \|\| hostOf\(t\.url\) \|\| tw\("brw\.new_tab"\)/.test(bp));
+// ---- moves and scroll steps wait for the next screen refresh
+const M = B.mergeSoft;
+const wheel = (dy, o) => Object.assign({ type: "wheel", x: 5, y: 6, dx: 0, dy }, o);
+check("scroll steps of one refresh add up, at the latest position",
+  eq(M(M([], wheel(20)), wheel(30, { x: 9 })), [{ type: "wheel", x: 9, y: 6, dx: 0, dy: 50 }]));
+check("of the moves only the latest goes", M(M([], { type: "mouse", kind: "move", x: 1, y: 1 }), { type: "mouse", kind: "move", x: 8, y: 1 }).length === 1);
+check("a scroll and a move between scrolls stay two packets",
+  M(M(M([], wheel(20)), { type: "mouse", kind: "move", x: 1, y: 1 }), wheel(20)).length === 2);
+check("the page and an extension's popup never share a packet", M(M([], wheel(20)), wheel(20, { to: "popup" })).length === 2);
+check("a drag is not merged into a hover, nor two fingers into one",
+  M(M([], { type: "mouse", kind: "move", pressed: true }), { type: "mouse", kind: "move" }).length === 2
+  && M(M([], { type: "touch", kind: "move", points: [1] }), { type: "touch", kind: "move", points: [1, 2] }).length === 2);
+check("a click sends what waits first, an answer to the server does not wait",
+  /if \(obj\.type !== "ack" && obj\.type !== "pong"\) flushSoft\(\);/.test(bp));
+check("the server's ping is answered (it paces the pictures by the round trip)", /case "ping": send\(\{ type: "pong", id: m\.id \}\); break;/.test(bp));
+
 check("a hidden part stays hidden whatever display it sets (the key on a blank tab)", /\.brw \[hidden\] \{ display: none !important; \}/.test(D("browser-panel.css")));
 check("its text is 17px, so a phone does not zoom in", /\.bw-home-box input \{[^}]*font-size: 17px/.test(D("browser-panel.css")));
 
@@ -136,7 +152,7 @@ check("the page has no page header: its height goes to the web page",
   /cv\.classList\.toggle\("cview-brw", id === "browser"\)/.test(cs) && !/class="cview-head"/.test(D("index.html")));
 check("the page sits under Capabilities, after Coding", /"terminal", "coding", "browser"/.test(cs));
 check("every page list knows it", /"coding", "browser"/.test(D("ui-actions.js")) && /"coding", "browser"/.test(R("server/ui_targets.py")));
-check("index.html lazy-loads the script and its CSS", /"browser": \[\s*"\/static\/browser-panel\.css\?v=\d+",\s*"\/static\/browser-panel\.js\?v=\d+"\s*\]/.test(D("index.html")));
+check("index.html lazy-loads the script and its CSS", /"browser": \[\s*"\/static\/browser-panel\.css\?v=\d+",\s*"\/static\/browser-marks\.js\?v=\d+",\s*"\/static\/browser-exts\.js\?v=\d+",\s*"\/static\/browser-panel\.js\?v=\d+"\s*\]/.test(D("index.html")));
 check("leaving the page closes the connection", /JavisBrowser\.leave\(\)/.test(cs));
 check("classes do not collide with the brain picker", !/class="bp-|\.bp-/.test(D("browser-panel.js") + D("browser-panel.css")));
 const lvs = D("login-vault.js");
@@ -169,7 +185,7 @@ check("and every English one in Vietnamese", Object.keys(EN).filter((x) => x.sta
 check("no long dashes", keys.every((x) => !/[–—]/.test(VI[x] + EN[x])));
 check("the Vietnamese text says bạn, not anh", keys.every((x) => !/\banh\b/i.test(VI[x])));
 check("no Vietnamese in the running code", !/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệịỉĩọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(
-  D("browser-panel.js").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map((l) => l.replace(/\/\/.*$/, "")).join("\n")));
+  (D("browser-panel.js") + D("browser-marks.js") + D("browser-exts.js")).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map((l) => l.replace(/\/\/.*$/, "")).join("\n")));
 
 if (fails.length) { console.log("\nFAIL - test_browser_panel_input: " + fails.length); process.exit(1); }
 console.log("\nOK - test_browser_panel_input");

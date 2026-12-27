@@ -119,11 +119,11 @@ class FakeConn:
     def __init__(self):
         self.calls = []
 
-    async def call_quiet(self, method, params=None, session=""):
+    async def call_quiet(self, method, params=None, session="", timeout=None):
         self.calls.append((method, (params or {}).get("sessionId"), session))
         return {}
 
-    async def call(self, method, params=None, session=""):
+    async def call(self, method, params=None, session="", timeout=None):
         return await self.call_quiet(method, params, session)
 
     def acks(self):
@@ -155,24 +155,45 @@ def _drain(viewer):
     return out
 
 
-def test_one_frame_in_flight_newest_waits_and_every_frame_is_acked(tmp_path):
+async def _settled(panel):
+    """Let the acks to Chromium, which run on their own, finish."""
+    while panel._tasks:
+        await asyncio.gather(*list(panel._tasks))
+
+
+def test_the_newest_frame_waits_for_the_link_and_every_frame_is_acked(tmp_path):
     async def run():
         panel, conn, tab, viewer = _panel_with_fake(tmp_path)
-        assert panel._on_frame(tab, _frame(1)) is None                  # goes straight out
-        sent = _drain(viewer)
-        assert len(sent) == 1 and _parse(sent[0])[0]["seq"] == 1 and _parse(sent[0])[1] == b"jpg1"
-        assert panel._on_frame(tab, _frame(2)) is None                  # held: one frame travels at a time
-        res = panel._on_frame(tab, _frame(3))                           # replaces 2, which is acked at once
-        await res
-        assert conn.acks() == [2] and not _drain(viewer)
-        await panel._ack(1)                                             # dashboard drew 1: ack it, send 3
-        assert conn.acks() == [2, 1]
+        panel._on_frame(tab, _frame(1))                                 # goes straight out, with a ping before it
+        ping, sent = _drain(viewer)
+        assert ping["type"] == "ping" and _parse(sent)[0]["seq"] == 1 and _parse(sent)[1] == b"jpg1"
+        panel._on_frame(tab, _frame(2))                                 # the link is not measured yet: held
+        panel._on_frame(tab, _frame(3))                                 # replaces 2, which Chromium must hear about
+        await _settled(panel)
+        assert conn.acks() == [1, 2] and not _drain(viewer)
+        await panel.handle(viewer, {"type": "ack", "seq": 99})          # a stale or forged ack does nothing
+        assert viewer.pacer.in_flight == 1 and not _drain(viewer)
+        viewer.pacer._last_sent = 0                                     # (no wait for the next frame's turn)
+        await panel.handle(viewer, {"type": "ack", "seq": 1})           # drawn: the newest one goes out
+        await _settled(panel)
         sent = _drain(viewer)
         assert len(sent) == 1 and _parse(sent[0])[1] == b"jpg3" and _parse(sent[0])[0]["seq"] == 2
-        await panel._ack(99)                                            # a stale or forged seq does nothing
-        assert conn.acks() == [2, 1]
-        await panel._ack(2)
-        assert conn.acks() == [2, 1, 3] and panel._cast.pending is None and panel._cast.held is None
+        assert conn.acks() == [1, 2, 3] and panel._cast.held is None and panel._cast.owed is None
+        panel._cast.cancel()
+    asyncio.run(run())
+
+
+def test_once_the_link_is_known_frames_do_not_wait_for_each_other(tmp_path):
+    async def run():
+        panel, _, tab, viewer = _panel_with_fake(tmp_path)
+        panel._on_frame(tab, _frame(1))
+        await panel.handle(viewer, {"type": "pong", "id": _drain(viewer)[0]["id"]})
+        for i in (2, 3):
+            viewer.pacer._last_sent = 0
+            panel._on_frame(tab, _frame(i))
+        assert [_parse(x)[1] for x in _drain(viewer)] == [b"jpg2", b"jpg3"] and viewer.pacer.in_flight == 3
+        panel._cast.cancel()
+        await _settled(panel)
     asyncio.run(run())
 
 
@@ -183,8 +204,10 @@ def test_held_frame_of_a_tab_no_longer_shown_is_acked_not_sent(tmp_path):
         panel._on_frame(tab, _frame(2))
         _drain(viewer)
         panel._active = "t2"                                            # the owner switched tabs meanwhile
-        await panel._ack(1)
+        await panel.handle(viewer, {"type": "ack", "seq": 1})
+        await _settled(panel)
         assert conn.acks() == [1, 2] and not _drain(viewer)
+        panel._cast.cancel()
     asyncio.run(run())
 
 
@@ -201,6 +224,113 @@ def test_frames_nobody_wants_are_acked_and_the_stream_stops(tmp_path):
     asyncio.run(run())
 
 
+def test_a_tab_left_while_its_picture_restarts_does_not_stop_the_next_tabs(tmp_path):
+    """A lighter picture restarts the stream on its own, next to the owner's packets. Finishing after a switch it used
+    to start the old tab again, and stopping that one threw away the ack the new tab's stream was waiting for."""
+    async def run():
+        panel, conn, a, viewer = _panel_with_fake(tmp_path)
+        b = bp.Tab(id="t2", session="S2")
+        panel._tabs["t2"] = b
+        panel._run.agents = {"desktop": ("ua", {})}
+        gate, real = asyncio.Event(), conn.call_quiet
+
+        async def slow(method, params=None, session="", timeout=None):
+            if method == "Page.stopScreencast" and session == "S1" and not gate.is_set():
+                await gate.wait()
+            return await real(method, params, session)
+        conn.call_quiet = slow
+        panel._set_level(a, bp.browser_stream.LEVELS[-1])
+        await asyncio.sleep(0)
+        switch = asyncio.create_task(panel._activate("t2"))
+        await asyncio.sleep(0)
+        gate.set()
+        await switch
+        await _settled(panel)
+        assert b.casting and not a.casting
+        assert ("Page.startScreencast", None, "S1") not in conn.calls
+        panel._on_frame(b, _frame(1))
+        panel._on_frame(b, _frame(2))                                   # held: the link is not measured yet
+        await panel._on_frame(a, _frame(9))                             # one last frame of the old tab
+        a.casting = True
+        await panel._on_frame(a, _frame(10))
+        assert panel._cast.held and panel._cast.owed == ("S2", 2) and not a.casting
+        panel._cast.cancel()
+        await _settled(panel)
+    asyncio.run(run())
+
+
+def test_a_tab_that_closes_while_it_is_being_shown_leaves_the_owner_where_they_were(tmp_path):
+    async def run():
+        panel, conn, a, viewer = _panel_with_fake(tmp_path)
+        panel._run.agents = {"desktop": ("ua", {})}
+        panel._tabs["t2"] = bp.Tab(id="t2", session="S2")               # the tab a download link opened
+        real = conn.call_quiet
+
+        async def closing(method, params=None, session="", timeout=None):
+            if method == "Page.stopScreencast":
+                panel._drop_tab("t2")
+            return await real(method, params, session)
+        conn.call_quiet = closing
+        await panel._activate("t2")
+        assert panel._active == "t1" and a.casting
+        assert {m["tab"] for m in _drain(viewer) if m["type"] == "nav"} == {"t1"}
+    asyncio.run(run())
+
+
+def test_a_download_whose_tab_closed_is_followed_on_disk(tmp_path, monkeypatch):
+    """With extensions on, only the tab reports on its download, and a link that opens a new tab closes it at once."""
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(bp.asyncio, "sleep", lambda s: real_sleep(0.01))
+
+    async def run():
+        panel, conn, tab, viewer = _panel_with_fake(tmp_path)
+        viewer.brain_root = str(tmp_path / "brain")
+        panel._run.ext = type("Ext", (), {"popup": None})()
+
+        def begin(guid, name):
+            panel._on_event("Page.downloadWillBegin", {"guid": guid, "suggestedFilename": name}, "S9")
+            panel._on_event("Target.detachedFromTarget", {"sessionId": "S9"}, "")
+        part, whole = tmp_path / "g1.crdownload", tmp_path / "g1"
+        part.write_bytes(b"x" * 10)
+        begin("g1", "bao-cao.pdf")
+        await real_sleep(0.1)
+        assert not _drain(viewer), "not done yet"
+        part.write_bytes(b"x" * 20)
+        part.rename(whole)
+        await _settled(panel)
+        done = _drain(viewer)
+        assert [(m["name"], m["size"], m["state"]) for m in done] == [("bao-cao.pdf", 20, "done")]
+        assert (tmp_path / "brain" / done[0]["path"]).read_bytes() == b"x" * 20
+        begin("g2", "never.pdf")                                        # no file ever came
+        await _settled(panel)
+        assert [m["state"] for m in _drain(viewer)] == ["cancelled"] and not panel._downloads
+        monkeypatch.setattr(bp, "max_download_bytes", lambda: 5)
+        (tmp_path / "g3").write_bytes(b"x" * 20)
+        begin("g3", "big.pdf")
+        await _settled(panel)
+        assert [m["state"] for m in _drain(viewer)] == ["too_big"] and not (tmp_path / "g3").exists()
+    asyncio.run(run())
+
+
+def test_a_command_to_a_page_that_closes_does_not_wait_for_its_time_limit():
+    class Pipe:
+        async def send(self, text):
+            sent.append(json.loads(text))
+    sent: list = []
+
+    async def run():
+        pipe = Pipe()
+        conn = bp.cdp_client.CdpConnection(pipe)
+        lost, kept = [asyncio.ensure_future(conn.call("Network.getAllCookies", session=s)) for s in ("S1", "S2")]
+        await asyncio.sleep(0)
+        pipe.on_message(json.dumps({"method": "Target.detachedFromTarget", "params": {"sessionId": "S1"}}).encode())
+        with pytest.raises(bp.CdpError):
+            await asyncio.wait_for(lost, 1)
+        pipe.on_message(json.dumps({"id": sent[1]["id"], "result": {"cookies": []}}).encode())
+        assert await kept == {"cookies": []} and not conn._wait
+    asyncio.run(run())
+
+
 def test_a_viewer_that_stops_reading_is_dropped():
     v = bp.Viewer()
     for i in range(400):
@@ -212,12 +342,23 @@ def test_a_viewer_that_stops_reading_is_dropped():
 
 
 def test_user_agent_does_not_say_headless():
-    ua = bp.user_agents("Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/131.0.6778.33 Safari/537.36",
-                        "HeadlessChrome/131.0.6778.33", "linux")
-    assert "Headless" not in ua["desktop"][0] and "Chrome/131" in ua["desktop"][0]
+    ua = bp.user_agents("HeadlessChrome/131.0.6778.33", "linux")
+    assert ua["desktop"][0] == ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                "Chrome/131.0.0.0 Safari/537.36")
+    assert "(Windows NT 10.0; Win64; x64)" in bp.user_agents("Chrome/131.0.6778.33", "windows")["desktop"][0]
+    assert "(Macintosh; Intel Mac OS X 10_15_7)" in bp.user_agents("Chrome/131.0.6778.33", "darwin")["desktop"][0]
     assert "Android" in ua["mobile"][0] and ua["mobile"][1]["mobile"] is True
     assert bp.accept_language("vi") == "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"
     assert bp.accept_language("en") == "en-US,en;q=0.9"
+
+
+def test_the_version_is_read_from_the_folder_on_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(bp, "_windows", lambda: True)
+    exe = tmp_path / "chrome.exe"
+    assert bp._version_of(str(exe)) == ""
+    for name in ("9.0.1.2.manifest", "161.0.8219.4", "chrome.dll"):
+        (tmp_path / name).write_text("")
+    assert bp._version_of(str(exe)) == "161.0.8219.4"
 
 
 # ---------------------------------------------------------------- cookies <-> vault
@@ -356,6 +497,52 @@ def test_each_site_gets_only_its_own_sign_in_and_saving_back_keeps_the_other_sit
     v.store.close()
 
 
+def test_a_restart_that_lost_the_cookies_starts_from_the_vault_again(tmp_path, monkeypatch):
+    """An extension closed every tab, and the sign-ins went with them. The sites must not count as signed in: saving
+    back would put the signed-out session over the one the AI uses."""
+    v = _vault(tmp_path)
+    shop = v.create_from_cookies("Shop", lv.from_browser([_ck("sid", "GOOD", ".shopee.vn")]))
+    panel = bp.BrowserPanel(bp.PanelDeps(state_dir=lambda: tmp_path, javis_port=lambda: 8765, vault=lambda: v))
+    conns = []
+
+    async def launch(*a, **k):
+        conns.append(JarConn())
+        return bp._Run(proc=type("P", (), {"pid": 1})(), conn=conns[-1], context="ctx", profile=tmp_path,
+                       download_dir=tmp_path, kind="test", agents={})
+
+    async def nothing(*a, **k):
+        return None
+
+    async def end(run):
+        panel._run = None
+        panel._site_login, panel._site_state, panel._relogin = {}, {}, {}
+
+    async def gone():
+        raise bp.CdpError("the page is gone")
+    for name, fake in (("_launch_with_extensions", nothing), ("_launch", launch), ("_watch", nothing),
+                       ("_restore_tabs", nothing), ("_end", end)):
+        monkeypatch.setattr(panel, name, fake)
+    monkeypatch.setattr(bp, "find_executable", lambda full=False: ("/x", "test"))
+    monkeypatch.setattr(bp, "mem_available_mb", lambda: None)
+
+    async def run():
+        await panel.ensure_started()
+        panel._site_state = {"shopee.vn": "in"}
+        await panel._restart()                                          # the cookies are there: carried over
+        assert panel._site_state == {"shopee.vn": "in"} and len(conns[1].jar) == 1
+        real, panel._context_cookies = panel._context_cookies, gone
+        await panel._restart()
+        panel._context_cookies = real
+        assert [c["value"] for c in conns[2].jar] == ["GOOD"], "signed in again from the vault"
+        assert panel._site_state == {} and panel._site_login["shopee.vn"]["id"] == shop["id"]
+        conns[2].jar = [{**conns[2].jar[0], "value": "ANONYMOUS"}]
+        assert await panel._save_back() == 0
+        panel._idle_task.cancel()
+    asyncio.run(run())
+    assert _stored(v, shop["id"]) == {("sid", ".shopee.vn"): "GOOD"}
+    v.store.close()
+
+
 def test_a_merge_over_the_cookie_limit_never_drops_another_sites_cookies(tmp_path):
     """A sign-in close to the limit: Update refuses with a clear reason, and the save on stop keeps the stored copy,
     rather than cutting cookies of a site the owner did not choose."""
@@ -475,7 +662,7 @@ class SlowNavConn(FakeConn):
         super().__init__()
         self.release = asyncio.Event()
 
-    async def call(self, method, params=None, session=""):
+    async def call(self, method, params=None, session="", timeout=None):
         if method == "Page.navigate":
             await self.release.wait()
             return {"errorText": "net::ERR_NAME_NOT_RESOLVED"}
@@ -491,7 +678,7 @@ def test_a_slow_page_load_does_not_hold_up_the_next_packets(tmp_path):
         await asyncio.wait_for(panel.handle(viewer, {"type": "stop"}), 1)      # Stop gets through at once
         assert "Page.stopLoading" in [m for m, _, _ in conn.calls]
         conn.release.set()
-        await asyncio.gather(*panel._nav_tasks)
+        await _settled(panel)
         return [m for m in _drain(viewer) if isinstance(m, dict) and m.get("type") == "notice"]
     notices = asyncio.run(run())
     assert len(notices) == 1 and "net::ERR_NAME_NOT_RESOLVED" in notices[0]["message"]
@@ -606,9 +793,17 @@ def test_every_endpoint_needs_a_dashboard_sign_in(tmp_path):
     for method, url, body in (("get", "/browser/status", None), ("post", "/browser/close", {}),
                               ("get", "/browser/save-login/preview", None), ("post", "/browser/save-login", {}),
                               ("get", "/browser/downloads", None), ("post", "/browser/downloads/delete", {"paths": ["a"]}),
-                              ("post", "/browser/downloads/cleanup", {}), ("post", "/browser/downloads/auto-clean", {})):
+                              ("post", "/browser/downloads/cleanup", {}), ("post", "/browser/downloads/auto-clean", {}),
+                              ("get", "/browser/bookmarks", None), ("post", "/browser/bookmarks", {"url": "https://a.vn"}),
+                              ("post", "/browser/bookmarks/update", {}), ("post", "/browser/bookmarks/delete", {}),
+                              ("post", "/browser/bookmarks/move", {}), ("get", "/browser/extensions", None),
+                              ("post", "/browser/extensions/prepare", {}), ("post", "/browser/extensions/install", {}),
+                              ("post", "/browser/extensions/update", {}), ("post", "/browser/extensions/enable", {}),
+                              ("post", "/browser/extensions/remove", {}), ("post", "/browser/extensions/options", {})):
         r = client.request(method.upper(), url, json=body)
         assert r.status_code == 401, url
+    for url in ("/browser/bookmarks/import", "/browser/extensions/prepare-file"):
+        assert client.post(url, files={"file": ("a", b"x")}).status_code == 401, url
     with pytest.raises(WebSocketDisconnect) as e:
         with client.websocket_connect("/ws/browser") as ws:
             ws.receive_text()
@@ -642,7 +837,7 @@ def test_pipe_launch_uses_a_trampoline_not_preexec(tmp_path):
     import cdp_client
     argv, cr, cw, pr, pw = cdp_client.pipe_launch_args("/bin/true", ["--headless"])
     try:
-        assert argv[1:3] == ["-I", "-S"] and argv[-2:] == ["/bin/true", "--headless"]
+        assert argv[1:3] == ["-I", "-S"] and argv[-3:] == ["0", "/bin/true", "--headless"]
     finally:
         for fd in (cr, cw, pr, pw):
             os.close(fd)

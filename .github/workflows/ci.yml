@@ -211,6 +211,15 @@ jobs:
           python -m pytest -q -rs tests/python/test_browser_panel_smoke.py 2>&1 | tee "$RUNNER_TEMP/smoke.txt"
           grep -q "1 passed" "$RUNNER_TEMP/smoke.txt"
 
+      # The same page with an extension: that is another browser start (its own profile), and on Windows DevTools reaches
+      # the extensions over a port instead of a pipe. A skip fails here too.
+      - name: The Browser page runs an extension in a real Chrome on Windows
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -m pytest -q -rs tests/python/test_browser_extensions_smoke.py 2>&1 | tee "$RUNNER_TEMP/ext-smoke.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/ext-smoke.txt"
+
       - name: Start the server and wait for /health
         env:
           PYTHONIOENCODING: utf-8

@@ -127,6 +127,8 @@
 .brw.bw-phone .bw-home { padding: 16px 14px 18vh; }
 
 /* popovers, sheets, dialogs */
+/* The pet steps aside while something is open here: it would sit on the switches at the right edge. */
+body:has(.brw :is(.bw-pop, .bw-sheet, .bw-extbox)) #javisPet { visibility: hidden; }
 .brw .bw-scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 20; }
 .brw .bw-scrim.bw-clear { background: transparent; }
 .brw .bw-pop { position: absolute; z-index: 30; background: var(--panel-solid); border: 1px solid var(--border); border-radius: 16px;
@@ -258,3 +260,72 @@
 .brw.bw-phone .bw-segrow { padding-left: 4px; padding-right: 0; }
 .brw.bw-phone .bw-toast { bottom: 14px; }
 .brw.bw-phone .bw-confirm { margin-left: 0; }
+
+/* ---- bookmarks (browser-marks.js) ---- */
+.brw .bw-star { width: 34px; height: 34px; }
+.brw .bw-star:hover { background: var(--btn-fill-hover); }
+.brw .bw-star.bw-on { background: none; }
+.brw .bw-star.bw-on .ic, .brw .bw-mrow.bw-starred .ic { color: var(--accent); fill: currentColor; }
+.brw .bw-marks { display: flex; align-items: center; gap: 4px; padding: 4px 12px; background: var(--bg2);
+  border-bottom: 1px solid var(--hairline); flex: none; }
+.brw .bw-marks .bw-ib { width: 32px; height: 32px; }
+.brw .bw-mbar { flex: 1; min-width: 0; height: 32px; display: flex; flex-wrap: wrap; gap: 2px; overflow: hidden; }
+.brw .bw-mk { height: 32px; max-width: 180px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 6px;
+  border-radius: 8px; font-size: 14px; color: var(--text2); flex: none; }
+.brw .bw-mk:hover { background: var(--btn-fill-hover); color: var(--text); }
+.brw .bw-mk > span:not(.bw-letter), .brw .bw-tile > span:not(.bw-letter) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brw .bw-mk .ic { width: 16px; height: 16px; }
+.brw .bw-mk .ic:last-child { width: 14px; height: 14px; color: var(--text3); }
+.brw .bw-mk.bw-drop { box-shadow: inset 3px 0 0 var(--accent); }
+.brw .bw-letter { width: 20px; height: 20px; border-radius: 6px; flex: none; display: inline-flex; align-items: center;
+  justify-content: center; font-size: 13px; font-weight: 700; line-height: 1; background: var(--accent-wash-2); color: var(--accent-ink); }
+.brw .bw-tiles { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+.brw .bw-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 6px; border-radius: 12px;
+  font-size: 14px; color: var(--text2); min-width: 0; }
+.brw .bw-tile > span:not(.bw-letter) { max-width: 100%; }
+.brw .bw-tile:hover { background: var(--surface-2); color: var(--text); }
+.brw .bw-tile .bw-letter { width: 44px; height: 44px; border-radius: 13px; font-size: 19px; }
+.brw .bw-mlink { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 12px; text-align: left; }
+.brw .bw-mlink[disabled] { cursor: default; }
+.brw .bw-mlink .bw-letter { width: 32px; height: 32px; border-radius: 9px; font-size: 15px; }
+.brw .bw-mlink .bw-grow > span { display: block; }
+.brw .bw-mrowx { gap: 2px; }
+
+/* ---- extensions (browser-exts.js) ---- */
+.brw .bw-exts { display: contents; }
+.brw .bw-btn.bw-pri .bw-spin { color: inherit; }
+.brw .bw-exic { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text2); }
+.brw .bw-exic img { width: 28px; height: 28px; object-fit: contain; }
+.brw .bw-pin img { width: 20px; height: 20px; object-fit: contain; }
+.brw .bw-mrowx .bw-sw { margin: 0 4px; }
+.brw .bw-bad { font-size: 14px; color: var(--danger-ink); }
+.brw .bw-unfold .ic { transition: transform .15s; }
+.brw .bw-unfold.bw-open .ic { transform: rotate(180deg); }
+.brw .bw-exmore { padding: 0 8px 4px 52px; }
+.brw .bw-exmore .bw-note { padding: 0 0 8px; }
+.brw .bw-exmore .bw-confirm { margin-left: 0; }
+.brw .bw-powers { list-style: none; margin: 4px 0 12px; padding: 0; font-size: 15px; color: var(--text2); }
+.brw .bw-powers li { display: flex; gap: 8px; padding: 4px 0; }
+.brw .bw-powers .ic { width: 17px; height: 17px; margin-top: 3px; color: var(--text3); }
+.brw .bw-powers .bw-heavy { color: var(--text); }
+.brw .bw-powers .bw-heavy .ic { color: var(--warn-ink); }
+.brw .bw-sum .bw-btn { margin-top: 10px; }
+.brw .bw-wide { width: 100%; margin: 8px 0 4px; }
+.brw .bw-exadd { display: flex; gap: 8px; margin: 0 0 8px; }
+.brw .bw-exadd .bw-field { flex: 1; min-width: 0; margin: 0; }
+.brw .bw-exadd .bw-btn { min-height: 44px; }
+.brw .bw-foot .bw-chips { margin-bottom: 0; }
+.brw .bw-waitline { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.brw .bw-offer { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5; box-shadow: var(--shadow-2); }
+.brw .bw-offer ~ .bw-toast { bottom: 76px; }
+/* an extension's popup: the picture of a page of its own, under the toolbar on a computer, in a sheet on a phone */
+.brw .bw-extbox { position: absolute; z-index: 30; top: 58px; right: 12px; background: var(--panel-solid); border: 1px solid var(--border);
+  border-radius: 14px; box-shadow: var(--shadow-3); overflow: hidden; min-width: 220px; max-width: calc(100% - 24px); }
+.brw .bw-exthead { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--hairline); }
+.brw .bw-exthead b { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brw .bw-exthead .bw-exic img { width: 20px; height: 20px; }
+.brw .bw-extbox canvas { display: block; margin: 0 auto; background: #ffffff; touch-action: none; }
+.brw .bw-extbox .bw-waitline { padding: 0 14px; }
+.brw.bw-phone .bw-extbox { left: 0; right: 0; top: auto; bottom: 0; max-width: none; border-radius: 22px 22px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px); }
+.brw.bw-phone .bw-exmore { padding-left: 8px; }
