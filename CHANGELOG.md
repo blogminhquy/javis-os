@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.798.1] - 2026-12-27
+### Sửa lỗi
+- **Nói xen tiếng Anh ít bị chép sai hơn.** Bản nghe đúng không còn bị bỏ chỉ vì trình duyệt nghe tiếng Anh ra chữ khác. Những chữ thường như "hạn chót", "quá dài" cũng không còn bị đổi thành tên sản phẩm.
+- **Lời vừa nói không còn biến mất.** Bản ghi âm không bị cắt theo khi bộ nghe của trình duyệt tự tắt, và được gửi lại khi máy chép lời không trả lời. Vẫn không được thì có dòng báo rõ.
+### Cải thiện
+- **Mọi khung chat ghi âm giống nhau:** trò chuyện, cộng sự, nhóm, trả lời khách và bàn luận với agent cùng có nút X để bỏ, sóng âm, đồng hồ, nút dừng và Gửi. Ô chat báo đang mở micro, đang nghe hay đang chép.
+- **Câu được viết lại từ hai bản nghe** (của máy chép lời và của trình duyệt), giữ đủ con số và chữ "không", "đừng", "chưa". Máy chỉ đăng nhập gói ChatGPT, không có API key, nay cũng có bước này ngay sau khi chép.
+
 ## [0.798.0] - 2026-12-27
 ### Thêm mới
 - **Tag trong Hộp thư và nhãn trong app Zalo giờ là một.** Tạo, đổi tên, đổi màu, xoá, gắn hay gỡ ở bên nào thì bên kia đổi theo. Áp dụng cho Zalo cá nhân, không cần bật gì.
