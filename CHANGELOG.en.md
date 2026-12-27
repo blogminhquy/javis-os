@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.14] - 2026-12-27
+### Fixed
+- **A lead assistant that hands out several parts in one answer no longer loses any** when a closing mark is missing in between.
+- **Saying "go on" in a team now opens the job**, instead of getting the same request to assign it again. Finished parts are not done twice.
+- **Approval cards say which assistant each command belongs to**, one command per line, and long commands can be read in full.
+- **Invited accounts can send pictures and files in the chat**, and Javis sees the pictures as it does for the owner. The team member list shows your own photo.
+
 ## [0.795.13] - 2026-12-27
 ### Added
 - **Bots that read documents add up prices exactly.** Javis does the sum for a quote with several items, with the amount in words, instead of the bot adding in its head.
