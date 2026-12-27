@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.800.0] - 2026-12-27
+### Added
+- **Pick Claude Code, pick Cloud, send.** Javis opens the session on claude.ai with the Claude plan you are signed in to. The four linking steps are gone.
+- **Follow it in the chat.** Each step, the full answer, follow-up messages and Stop all work. A restart of Javis does not lose the session.
+### Improved
+- **Linking the hook file is now optional.** Projects that are already linked work as before.
+- **Errors say how to fix them.** When Claude may not open a project, a button leads to the right permission page.
+
 ## [0.799.0] - 2026-12-27
 ### Added
 - **Bookmarks on the Browser page.** Press the star to save a page, put it in a folder, open it again from the bookmarks bar or a new tab. Bookmarks import from Chrome, Edge and Firefox.
