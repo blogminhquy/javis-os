@@ -263,6 +263,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Nút nguy hiểm** (ngắt, xoá, chạy lại) đứng riêng, ở cuối, màu đỏ, không đặt sát nút hay bấm như nút Chép.
 - **Gợi ý nhỏ thì làm nhỏ:** mũi tên gợi ý chỉ là ">" nhỏ ngay sau chữ, không làm thành nút tròn (13/11).
 - **Thao tác trên tin nhắn** nằm thành một hàng dưới bong bóng. Thả cảm xúc kiểu Zalo ở góc bong bóng.
+- **Giờ của tin nhắn** (27/12): tin hôm nay chỉ ghi giờ (`16:31`), tin ngày khác ghi thêm ngày tháng năm ngay cạnh
+  (`22:58 · 22/12/2026`), trên một dòng. Ngày không được chỉ nằm ở chữ rê chuột: điện thoại không rê chuột được. Dùng
+  `JavisActs.timeHtml` (`chat-acts.js`), nó tự thêm ngày cho trang mở qua nửa đêm.
 - **Cảm xúc người khác thả hiện như Zalo** (chủ repo chốt 30/11): một viên nhỏ nằm trên mép dưới bong bóng, gần góc
   phải: các emoji đã thả (nhiều nhất đứng đầu, tối đa 3) rồi tổng số. Không in tên lên viên. Rê chuột (điện thoại: chạm)
   mở một thẻ trơn: mỗi dòng một emoji rồi tên. Bong bóng có nút Thích của chủ ở góc thì viên đứng ngay bên trái nút đó.

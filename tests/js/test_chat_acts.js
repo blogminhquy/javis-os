@@ -31,7 +31,7 @@ check("không có ts: vẫn còn các nút", has(A.actsHtml("user", 0), 'data-ac
 // ---- 3. Tin của người dùng: giờ + tua lại + trích dẫn + copy ----
 // 0.349.0: "Gửi lại" và "Sửa lại" gộp thành một nút Tua lại (chủ repo 27/10/2026).
 let h = A.actsHtml("user", TS);
-check("tin user: có ô giờ", has(h, '<span class="msg-time"') && has(h, ">06:38</span>"));
+check("tin user: có ô giờ", has(h, '<span class="msg-time"') && has(h, ">06:38 · 27/07/2026</span>"));
 check("tin user: giờ đầy đủ nằm ở title", has(h, "27/07/2026 06:38"));
 check("tin user: có nút tua lại", has(h, 'data-act="rewind"'));
 check("tin user: KHÔNG còn nút gửi lại riêng", !has(h, 'data-act="retry"'));
@@ -108,6 +108,59 @@ h = A.actsHtml("user", TS);
 // 0.171.0: thêm nút Trích dẫn nên tin người dùng có chữ là 4 nút (gửi lại, sửa, trích dẫn, copy).
 check("không truyền canResend: vẫn đủ 3 nút", (h.match(/class="msg-act"/g) || []).length === 3);
 check("canResend=true: vẫn đủ 3 nút", (A.actsHtml("user", TS, true).match(/class="msg-act"/g) || []).length === 3);
+
+// ---- 7b. The label carries the date unless the message is from today (2026-12-27) ----
+// A phone has no hover, so a date only in `title` could not be read there.
+const NOW = new Date(2026, 6, 27, 16, 33, 0).getTime();
+check("today: the hour only, from the first minute of the day", A.fmtWhen(TS, NOW) === "06:38"
+  && A.fmtWhen(new Date(2026, 6, 27, 0, 0, 0).getTime(), NOW) === "00:00");
+check("yesterday, even a few hours ago: hour and full date",
+  A.fmtWhen(new Date(2026, 6, 26, 23, 59, 59).getTime(), NOW) === "23:59 · 26/07/2026");
+check("the same day and month of another year is not today", A.fmtWhen(new Date(2025, 6, 27, 6, 38, 0).getTime(), NOW) === "06:38 · 27/07/2025");
+check("no time or a broken one: no label", A.fmtWhen(0, NOW) === "" && A.fmtWhen("x", NOW) === "" && A.timeHtml(0, "msg-time") === "");
+check("a message sent just now shows no date", />\d\d:\d\d<\/span>/.test(A.actsHtml("user", Date.now())));
+check("the label keeps its moment and the full time for a mouse", has(A.timeHtml(TS, "tm-time", NOW),
+  '<span class="tm-time" data-when="' + TS + '" title="' + THU[new Date(TS).getDay()] + ', 27/07/2026 06:38">06:38</span>'));
+
+// A page left open past midnight: yesterday's labels get their date, today's stay.
+function label(ts, text) {
+  return { textContent: text, getAttribute: function (k) { return k === "data-when" ? String(ts) : null; } };
+}
+const kept = [label(TS, "06:38"), label(NOW, "16:33")];
+const page = { querySelectorAll: function (s) { return s === "[data-when]" ? kept : []; } };
+A.refreshTimes(page, NOW);
+check("same day: labels stay", kept[0].textContent === "06:38" && kept[1].textContent === "16:33");
+A.refreshTimes(page, new Date(2026, 6, 28, 0, 0, 1).getTime());
+check("next day: labels gain the date", kept[0].textContent === "06:38 · 27/07/2026" && kept[1].textContent === "16:33 · 27/07/2026");
+// The real wiring, run in a small fake page whose clock the test moves.
+(function () {
+  const vm = require("vm"), fs = require("fs"), path = require("path");
+  let clock = NOW;
+  const timers = [], listeners = {};
+  class FakeDate extends Date { constructor(...a) { if (a.length) super(...a); else super(clock); } }
+  const lab = label(TS, "06:38");
+  const doc = { hidden: false, addEventListener: (n, f) => (listeners[n] = listeners[n] || []).push(f),
+    querySelectorAll: (s) => (s === "[data-when]" ? [lab] : []) };
+  const win = { addEventListener() {}, t: (k) => k };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "chat-acts.js"), "utf8"),
+    { window: win, document: doc, Date: FakeDate, setTimeout: (f, ms) => { timers.push({ f, ms }); return 1; } });
+  const midnight = new Date(2026, 6, 28, 0, 0, 1).getTime();
+  check("one timer waits for just after the next local midnight", timers.length === 1 && NOW + timers[0].ms === midnight);
+  listeners.visibilitychange.forEach((f) => f());
+  check("coming back on the same day changes nothing", lab.textContent === "06:38");
+  clock = midnight;
+  timers[0].f();
+  check("at midnight the label gains its date and the next night is armed", lab.textContent === "06:38 · 27/07/2026"
+    && timers.length === 2 && midnight + timers[1].ms === new Date(2026, 6, 29, 0, 0, 1).getTime());
+  lab.textContent = "06:38";
+  doc.hidden = true; listeners.visibilitychange.forEach((f) => f());
+  const whileHidden = lab.textContent;
+  doc.hidden = false; listeners.visibilitychange.forEach((f) => f());
+  check("a phone that slept past midnight catches up when the page is shown again",
+    whileHidden === "06:38" && lab.textContent === "06:38 · 27/07/2026");
+})();
+const chatCss = require("fs").readFileSync(require("path").join(__dirname, "..", "..", "dashboard", "style.css"), "utf8");
+check("time and date never wrap onto two lines", /\.msg-time \{[^}]*white-space: nowrap;/.test(chatCss));
 
 // ---- 8. Escape: nhãn/giờ nhét vào HTML không được mở thẻ ----
 check("hàng nút không chứa thẻ lạ", !has(A.actsHtml("user", TS), "<script"));

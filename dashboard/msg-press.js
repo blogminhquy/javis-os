@@ -68,14 +68,16 @@
     return { top: 8, height: Math.round(room), scroll: Math.round(Math.max(0, Math.min(8 - top, height - room))) };
   }
 
-  function layerHtml(emoji, cur, actions) {
+  // `when`: when the message was sent, one quiet line on top of the actions ("" or missing: no line).
+  function layerHtml(emoji, cur, actions, when) {
     var bar = emoji && emoji.length ? '<div class="mp-bar" role="toolbar" aria-label="' + esc(tw("teams.react")) + '">' +
       emoji.map(function (r) {
         return '<button type="button" class="mp-pick' + (cur === r.value ? " is-on" : "") + '" data-mp-react="' + r.value +
           '" aria-label="' + esc(tw(r.key)) + '"><span class="mp-tip">' + esc(tw(r.key)) + '</span><span class="mp-emoji">' +
           r.emoji + "</span></button>";
       }).join("") + "</div>" : "";
-    var sheet = (actions || []).length ? '<div class="mp-sheet" role="menu">' + actions.map(function (a, i) {
+    var time = when ? '<div class="mp-when" role="presentation">' + esc(when) + "</div>" : "";
+    var sheet = (actions || []).length ? '<div class="mp-sheet" role="menu">' + time + actions.map(function (a, i) {
       return '<button type="button" class="mp-act' + (a.danger ? " is-danger" : "") + '" role="menuitem" data-mp-act="' + i + '">' +
         '<span class="mp-act-ic">' + ic(a.icon) + "</span><span>" + esc(a.label) + "</span></button>";
     }).join("") + "</div>" : "";
@@ -132,7 +134,8 @@
       cur = { el: el, actions: actions };
       layer = document.createElement("div");
       layer.className = "mp-layer";
-      layer.innerHTML = layerHtml(react ? opts.emoji : null, react && opts.current ? opts.current(el) : "", actions);
+      layer.innerHTML = layerHtml(react ? opts.emoji : null, react && opts.current ? opts.current(el) : "", actions,
+        opts.when ? opts.when(el) : "");
       document.body.appendChild(layer);
       el.classList.add("mp-target");
       lift(el);
@@ -220,13 +223,10 @@
 
     function point(e) { var p = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]); return p || null; }
 
-    // Any new touch while the card is open means the first finger is off the screen (touchend may not come on iOS
-    // when its own gesture cancelled the stream).
-    // 28/11/2026 (owner, Teams on a phone: "ấn ra bên ngoài thì nó không tắt", the screen felt frozen): nor does it come
-    // when the page redraws the list under the finger (Teams does on every new message or job update): the held message
-    // leaves the page and its touchend never bubbles to the document. `sliding` then stayed on, so the next tap on the
-    // dim area was taken for "lift after sliding", its touchend was refused and no click closed the card. A new touch
-    // ends the slide; a tap that starts and ends on the dim area closes the card at once, click or not.
+    // Any new touch while the card is open means the first finger is off the screen: touchend may not come on iOS (its
+    // own gesture cancelled the stream), nor when Teams redraws the list under the finger and the held message leaves
+    // the page. `sliding` would stay on and the next tap on the dim area would count as "lift after sliding" and not
+    // close the card. So a new touch ends the slide, and a tap that starts and ends on the dim area closes at once.
     var scrimTap = false;
     function onAnyStart(e) {
       if (!layer || timer || Date.now() - openedAt <= 50) return;
@@ -243,9 +243,9 @@
       var t = e.target;
       var el = t && t.closest && t.closest(opts.selector);
       if (!el || !root.contains(el)) return;
-      // Buttons keep their own tap, except the ones listed in `holdOn` (the reaction button at the bubble's corner, owner
-      // 16/10/2026: "ấn giữ vào icon mép phải bên dưới cũng phải hiện emoji"). Holding one opens the same menu; the tap it
-      // would have made is swallowed by onEnd (preventDefault), so the hold does not also toggle a like.
+      // Buttons keep their own tap, except the ones listed in `holdOn` (the reaction button at the bubble's corner):
+      // holding one opens the same menu; the tap it would have made is swallowed by onEnd (preventDefault), so the hold
+      // does not also toggle a like.
       var onBtn = opts.holdOn && t.closest(opts.holdOn);
       if (opts.holdOnly && !onBtn) return;
       if (!onBtn && t.closest("button, a, input, textarea, select, label, summary, .mp-layer")) return;
