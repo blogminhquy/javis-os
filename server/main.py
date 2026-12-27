@@ -6625,7 +6625,8 @@ def _coding_ctx_luot(row, brain=None, sid="", chat_id=""):
 
 
 async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=None,
-                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat="", for_bot=False):
+                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat="", for_bot=False,
+                          preview=False):
     """Model API/OAuth dùng MCP của Javis qua HUB: đa tài khoản + quyền + audit + builtin tools
     (file vault, use_skill) → engine API cũng là agent thực thụ. anthropic-api giờ CÓ tool loop.
     ChatGPT OAuth ở các kênh tương tác đi qua Codex CLI native MCP, không dùng fallback này.
@@ -6636,7 +6637,9 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
     gì (bot của khách, việc nền) giữ nguyên hộp công cụ cũ.
 
     `for_bot` (2026-12-13, Bàn với Agent): a customer's words ride in the owner's turn, so the hub drops
-    OWNER_ONLY_TOOLS as for a customer bot, and with the hub off no connection is offered at all."""
+    OWNER_ONLY_TOOLS as for a customer bot, and with the hub off no connection is offered at all.
+
+    `preview`: the caller shows the `delta` pieces as they come, see `engine.thu_lai_khi_tam_thoi`."""
     tools, route = [], {}
     inventory_tools, inventory_route = [], {}
     _cctx = (_coding_ctx_luot(coding_row, brain, owner_sid, owner_chat)
@@ -6728,7 +6731,8 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
             return _boc(engine.ollama_local_chat_with_mcp(key, model, messages, reasoning, tools, route))
 
         if prov in ("openrouter", "openai", "anthropic-api", "anthropic-compat", "gemini", "groq", "deepseek", "ollama", "openai-compat") or prov == "muse":
-            return _boc(engine.thu_lai_khi_tam_thoi(_vong_tool, nhan=f"{prov}/{model or 'mặc định'}+tool"))
+            return _boc(engine.thu_lai_khi_tam_thoi(_vong_tool, nhan=f"{prov}/{model or 'mặc định'}+tool",
+                                                    preview=preview))
     return _api_stream(prov, key, model, messages, reasoning)
 
 
@@ -26300,7 +26304,7 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
                                                turn_key=turn_context.issue_key(), mode=mode)
         return _grok_member_stream(api_model, messages, reasoning, tag=tag)
     return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
-                               muc_quyen=mode)
+                               muc_quyen=mode, preview=True)
 
 
 async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None):
@@ -28755,6 +28759,7 @@ async def _chat_socket(ws):
                                 mode=_muc_quyen_luot_chat(_row0, user_message),
                                 coding_row=_row0, owner_sid=conv_sid,
                                 for_bot=_inbox_discussion(_row0),   # the inbox panel's discussion keeps its limits
+                                preview=True,
                             )
                             async for ev in gen:
                                 if ev["type"] == "meta":
@@ -35143,7 +35148,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
 # Bot ở mức Được ghi / Toàn quyền - CÓ tool
 # ============================================================
 def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
-                        *, brain=None, tag_bot="bot", muc_quyen="full"):
+                        *, brain=None, tag_bot="bot", muc_quyen="full", preview=False):
     """Vòng gọi tool cho một lượt bot, đủ CẢ TÁM bộ não.
 
     Vẫn giữ nguyên lời hứa gốc: đổi bộ não thì trải nghiệm không đổi. Nên hai gói thuê bao
@@ -35199,7 +35204,8 @@ def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
 
     # Nhà cung cấp gãy tạm thời thì thử lại - nhưng dừng ngay khi tool đầu tiên đã chạy, vì từ
     # đó lượt này đã chạm vào thế giới thật.
-    return engine.thu_lai_khi_tam_thoi(_vong, nhan=f"bot {prov}/{model or 'mặc định'}")
+    # `preview`: another account's chat shows the `delta` pieces, a customer bot does not.
+    return engine.thu_lai_khi_tam_thoi(_vong, nhan=f"bot {prov}/{model or 'mặc định'}", preview=preview)
 
 
 class _BoQua(Exception):

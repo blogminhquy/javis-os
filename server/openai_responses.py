@@ -66,9 +66,10 @@ _RESPONSES_ONLY_HINTS = ("-pro", "codex", "deep-research", "computer-use")
 _NOT_CHAT_HINTS = ("embedding", "whisper", "tts", "dall-e", "gpt-image", "moderation", "transcribe",
                    "realtime", "sora", "davinci", "babbage")
 
-# Upstream statuses worth one more try inside the transport, and only once a tool ran in this turn (`_tool_ran`):
-# before that `engine.thu_lai_khi_tam_thoi` runs the whole turn again, and two layers would make nine calls out of
-# three. A dropped connection is never retried here, for the same reason: `engine._vong_stream` and `_gui_vong` do it.
+# Upstream statuses worth one more try inside the transport, and only once a tool ran in this turn (`_tool_ran`).
+# Before that a 429, 502, 503 or 504 has `engine.thu_lai_khi_tam_thoi` run the whole turn again (a 500 is reported at
+# once, as on Chat Completions), and two layers would make nine calls out of three. A dropped connection is sent again
+# by `engine._vong_stream` and `_gui_vong`, inside the same count of calls per round (`ResponsesTransport._send`).
 # 429 is NOT here: limit_learner reads it and waits for the window itself.
 _RETRY_5XX = (500, 502, 503, 504)
 _TRANSPORT_TRIES = 3
@@ -550,7 +551,8 @@ def _error_of(obj: dict) -> dict:
     code = err.get("code")
     kind = str(err.get("type") or "")
     if kind in ("", "error") or code in _ERROR_TYPES:      # an `error` event's own type is just "error"
-        kind = _ERROR_TYPES.get(code, "server_error")
+        bad = str(code or "").startswith("invalid_") or "image" in str(code or "")     # invalid_image, image_too_large...
+        kind = _ERROR_TYPES.get(code) or ("invalid_request_error" if bad else "server_error")
     return {"message": err.get("message") or "Responses API error", "type": kind, "code": code}
 
 
@@ -678,6 +680,7 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
         self.model = model
         self.upstream = upstream
         self.memory = RoundMemory()
+        self._round, self._used, self._dropped = 0, 0, None
 
     def _headers(self, request: httpx.Request, stream: bool) -> dict:
         h = {k: v for k, v in request.headers.items() if k.lower() in _FORWARD}
@@ -686,12 +689,21 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
         return h
 
     async def _send(self, client, body, headers, stream, tries):
-        """Send, up to `tries` times when the provider answers 5xx."""
+        """Send, up to `tries` times when the provider answers 5xx. `engine._vong_stream` calls again after a dropped
+        connection: those calls share the round's `_TRANSPORT_TRIES`, so one round never makes 3 x 3 requests."""
         attempt = 0
         while True:
+            if self._dropped is not None and self._used >= _TRANSPORT_TRIES:
+                raise self._dropped
             attempt += 1
-            r = await client.send(client.build_request("POST", self.url, headers=headers, json=body), stream=stream)
-            if r.status_code not in _RETRY_5XX or attempt >= tries:
+            self._used += 1
+            try:
+                r = await client.send(client.build_request("POST", self.url, headers=headers, json=body), stream=stream)
+            except httpx.TransportError as e:
+                self._dropped = e
+                raise
+            self._dropped = None
+            if r.status_code not in _RETRY_5XX or attempt >= tries or self._used >= _TRANSPORT_TRIES:
                 return r
             txt = (await r.aread()).decode("utf-8", "replace")
             await r.aclose()
@@ -705,6 +717,9 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
         except ValueError:
             payload = {}
         stream = bool(payload.get("stream"))
+        size = len(payload.get("messages") or [])
+        if size != self._round:         # a new round of the turn: the last one's calls no longer count
+            self._round, self._used, self._dropped = size, 0, None
         body = to_responses_request(payload, self.memory)
         headers = self._headers(request, stream)
         client = httpx.AsyncClient(timeout=_caller_timeout(request), transport=self.upstream)

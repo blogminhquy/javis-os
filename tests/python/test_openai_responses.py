@@ -361,9 +361,9 @@ def drop(h, p, b):
     h.connection.close()
 
 
-def turn(make):
-    """A turn as the chat runs it: with the retry of a whole turn around it."""
-    return run(engine.thu_lai_khi_tam_thoi(make))
+def turn(make, preview=True):
+    """A turn as the web chat runs it: with the retry of a whole turn around it, the pieces shown as they come."""
+    return run(engine.thu_lai_khi_tam_thoi(make, preview=preview))
 
 
 LOOP = lambda: engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE)
@@ -403,6 +403,22 @@ for name, make in (("tool turn", LOOP), ("plain turn", CODEX)):
     ev = turn(make)
     check(f"{name}: 'too long' inside the stream is a size limit, not a hiccup", by_type(ev, "limit_exceeded")
           and len(SEEN) == 1, [len(SEEN), ev])
+# A customer bot, Telegram or a background job never showed the pieces: a hiccup after them still gets its next try.
+reset()
+PLAN += [failing("server_error", "boom", "Nửa câu"), lambda h, p, b: sse(h, stream_of(resp_text("Đủ câu."), ["Đủ câu."]))]
+ev = turn(LOOP, preview=False)
+check("bot turn: a failure after hidden pieces is tried again", len(SEEN) == 2 and not by_type(ev, "error")
+      and [e["content"] for e in by_type(ev, "text")] == ["Đủ câu."], [len(SEEN), ev])
+# After a tool ran, a round whose tries mix 503 and dropped connections shares one count.
+reset()
+PLAN += [lambda h, p, b: sse(h, stream_of(resp_call()))] + [busy, busy, drop] * 4
+ev = turn(LOOP)
+check("503, 503, dropped, over and over: 3 requests for that round, not 9", len(SEEN) == 4 and by_type(ev, "error"), len(SEEN))
+for code in ("invalid_image", "image_too_large", "unsupported_image_media_type"):
+    reset()
+    PLAN += [failing(code, "The image could not be read.")] * 4
+    ev = turn(LOOP)
+    check(f"{code}: a bad picture is not sent again", len(SEEN) == 1 and by_type(ev, "error"), len(SEEN))
 reset()
 os.environ["JAVIS_API_STREAM_TOOLS"] = "0"
 PLAN += [lambda h, p, b: js(h, 200, {"id": "r", "status": "failed", "output": [],

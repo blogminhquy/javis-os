@@ -710,7 +710,7 @@ async def _vong_stream(client_or_none, url, headers, payload, kieu, transport=No
             await asyncio.sleep(cho)
 
 
-async def thu_lai_khi_tam_thoi(tao_stream, *, so_lan=3, nhan=""):
+async def thu_lai_khi_tam_thoi(tao_stream, *, so_lan=3, nhan="", preview=False):
     """Chạy lại một lượt gọi model khi nó gãy vì lỗi TẠM THỜI (429, 5xx, mạng chớp tắt).
 
     Vì sao nằm ở TẦNG SỰ KIỆN chứ không nhét vào từng hàm stream: có tám đường gọi model và
@@ -724,6 +724,8 @@ async def thu_lai_khi_tam_thoi(tao_stream, *, so_lan=3, nhan=""):
 
     1. **Chưa nhả chữ nào ra ngoài.** Người ta đã đọc được nửa câu rồi thì chạy lại nghĩa là
        câu trả lời hiện ra hai lần.
+       `preview`: the caller shows the `delta` pieces as they come (the owner's web chat), so they count too. A bot,
+       Telegram and background work show only the finished text: nobody saw a `delta`, and the turn may run again.
     2. **Chưa chạy tool nào.** Vòng tool có thể đã gửi tin, đã ghi file, đã đặt lịch. Chạy
        lại cả vòng là làm lại từ đầu những việc đó. Thà báo lỗi còn hơn làm hai lần.
 
@@ -743,8 +745,8 @@ async def thu_lai_khi_tam_thoi(tao_stream, *, so_lan=3, nhan=""):
                     if da_meta:
                         continue        # lần chạy lại không phát lại meta cũ
                     da_meta = True
-                elif t == "tool_call" or (t in ("text", "delta") and ev.get("content")):
-                    chan = True      # a `delta` is on the reader's screen too: running again would write it twice
+                elif t == "tool_call" or (t == "text" or (preview and t == "delta")) and ev.get("content"):
+                    chan = True
                 elif t == "error" and ev.get("tam_thoi") and not chan:
                     loi_hoan = ev
                     break
@@ -1723,8 +1725,8 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
     đưa nội dung lỗi provider vào kết quả trả về.
 
     Provider 'openai' (2026-12-13) is the one exception to "no retry": the request may move between Chat
-    Completions and the Responses API (`openai_responses.Switch`, at most 3 moves), the transport retries a 5xx or
-    a dropped connection up to 3 times, and `openai_responses.log` writes a redacted provider error excerpt to
+    Completions and the Responses API (`openai_responses.Switch`, at most 3 moves). Nothing is sent again after a 5xx
+    or a dropped connection. `openai_responses.log` writes a redacted provider error excerpt to
     stderr. The returned result still carries only error codes.
     """
     fn = str(((tool_spec or {}).get("function") or {}).get("name") or "")
