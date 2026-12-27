@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.796.0] - 2026-12-27
+### Improved
+- **The OpenAI (API) card on "default" now runs `gpt-6-luna`**, because OpenAI shuts down `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on January 14, 2027. A card that has one of the four saved switches by itself on that day; you do not have to do anything.
+### Fixed
+- **Newer OpenAI models can use tools with thinking on.** GPT-6 on the OpenAI (API) card used to answer error 400 to every message that needed a tool.
+- **Dictation cleanup and next message suggestions work with OpenAI models that think.** They used to be refused or cut short.
+
 ## [0.795.15] - 2026-12-27
 ### Fixed
 - **Adding a channel is easier to follow on phone and computer.** Picking a channel leaves only that one, with its form right below instead of at the end of the list. Pick another channel goes back.
