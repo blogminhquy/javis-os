@@ -31,7 +31,8 @@ FILES = {
     # What runs before DevTools holds it, outside the tabs' profile, or inside a web page, and WebSockets, all slipped
     # past a block that was set target by target.
     "reach.js": """
-const reach = who => { for (const base of [LOCAL, LOCAL.replace('127.0.0.1', 'localhost')]) {
+const reach = who => { for (const host of ['127.0.0.1', 'localhost', 'localhost.', 'a.localhost.', '0.0.0.0']) {
+  const base = LOCAL.replace('127.0.0.1', host);
   fetch(base + '/reach/' + who, {mode: 'no-cors'}).catch(() => {});
   try { new WebSocket(base.replace('http', 'ws') + '/reach/' + who + '-socket'); } catch (e) {} } };""",
     "bg.js": """

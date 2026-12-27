@@ -217,11 +217,15 @@ def machine_rules(javis_port: int, proxies: dict) -> str:
     block_patterns() cannot do this for an extension, which reads any address without the site's leave: the profile
     starts its background script before DevTools is connected, a second copy of it runs outside the tabs, and
     Fetch.enable never sees a WebSocket. So the block sits under all of them, and the tabs lose localhost too. The LAN
-    stays open. One way is left: a public name that points to 127.0.0.1, on a port other than Javis's.
+    stays open. One way is left: another name that points to 127.0.0.1, public or from the hosts file, on a port other
+    than Javis's. (Behind a proxy on this machine also on Javis's port, for a WebSocket: the proxy looks the name up.
+    Javis turns that one away itself, web_security.ws_decision.)
 
     `proxies`: the system's (urllib.request.getproxies()). One on this machine stays reachable, or no page opens."""
     rules = [f"MAP *:{int(javis_port)} ~NOTFOUND"] if javis_port and int(javis_port) not in (80, 443) else []
-    for value in proxies.values():
+    for kind, value in proxies.items():
+        if kind == "no":        # NO_PROXY lists what to reach without a proxy
+            continue
         url = str(value) if "://" in str(value) else f"http://{value}"
         if not on_this_machine(url):
             continue
@@ -233,8 +237,11 @@ def machine_rules(javis_port: int, proxies: dict) -> str:
             host = urlparse(url).hostname
             at = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
             rules.append(f"MAP {at} {at}")
-    hosts = ("localhost", "*.localhost", "127.*", "0.*", "::1", "::", "::ffff:*", "169.254.169.254",
-             "metadata.google.internal", "100.100.100.200", "fd00:ec2::254")
+    # A pattern is matched against names too, so the addresses are written narrowly: 0.gravatar.com is a real site.
+    # A name with a dot at its end is the same name to the browser, not to a pattern.
+    hosts = ("localhost", "localhost.", "*.localhost", "*.localhost.", "127.*.*.*", "0.0.0.0", "::1", "::", "::ffff:*",
+             "169.254.169.254", "metadata.google.internal", "metadata.google.internal.", "100.100.100.200",
+             "fd00:ec2::254")
     return ", ".join(dict.fromkeys(rules + [f"MAP {h} ~NOTFOUND" for h in hosts]))      # the first match counts
 
 
