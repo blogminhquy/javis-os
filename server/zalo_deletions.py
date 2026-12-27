@@ -14,7 +14,7 @@ _RECALL = {"chat.undo", "chat.recall", "chat.revoke", "undo", "recall", "revoke"
 
 def recall_ids(msg: dict) -> list:
     """The ids of the message a recall event takes back: Zalo's own (`globalMsgId`) and the sender's client id, written
-    `cli:<id>`. javis-zalo 1.17.0 hands them over in `recall`; older copies leave them in the payload (#2686)."""
+    `cli:<id>`. javis-zalo 1.19.0 hands them over in `recall`; older copies leave them in the payload (#2686)."""
     named = msg.get("recall") if isinstance(msg.get("recall"), dict) else {}
     data = _payload(msg)
     data = data if isinstance(data, dict) else {}
