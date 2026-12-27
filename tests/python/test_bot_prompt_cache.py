@@ -266,6 +266,46 @@ check("6 the next one only what came since", len(seen_by) == 2 and seen_by[1].co
 group_sess["cli"].session_id = "another"
 group_turn(35, group_sess)
 check("6 a new thread gets everything again", seen_by[2].count("An: line") == 30)
+check("6 a cut context says where the older lines are", "previous answer" in seen_by[1] and "previous answer" not in seen_by[0])
+
+
+class LostThreadCLI(ThreadCLI):
+    """The saved thread is gone: the first try fails, the retry on a new thread answers."""
+    async def query(self, prompt):
+        seen_by.append(prompt)
+        if self.session_id == "t1":
+            yield {"type": "error", "content": "No conversation found", "resume_failed": True}
+            return
+        self.session_id = "t2"
+        yield {"type": "final", "content": "Dạ còn ạ."}
+
+
+lost_sess = {**new_session(), "cli": LostThreadCLI(cwd=main._brain_root("b")), "key": "g"}
+lost_sess["cli"].session_id, lost_sess["group_seen"] = "t1", ("cli", "t1", view(30))
+del seen_by[:]
+group_turn(32, lost_sess)
+check("6 the thread lost during the turn: the new one gets the whole context", len(seen_by) == 2
+      and seen_by[0].count("An: line") == 2 and seen_by[1].count("An: line") == 30, [p.count("An: line") for p in seen_by])
+group_turn(33, lost_sess)
+check("6 and the turn after only what came since", len(seen_by) == 3 and seen_by[2].count("An: line") == 1,
+      [p.count("An: line") for p in seen_by])
+
+
+class SilentSwapCLI(ThreadCLI):
+    """An engine that ends on another thread without telling (an account change inside it)."""
+    async def query(self, prompt):
+        seen_by.append(prompt)
+        self.session_id = "swapped"
+        yield {"type": "final", "content": "Dạ còn ạ."}
+
+
+swap_sess = {**new_session(), "cli": SilentSwapCLI(cwd=main._brain_root("b")), "key": "g"}
+swap_sess["cli"].session_id, swap_sess["group_seen"] = "t1", ("cli", "t1", view(30))
+del seen_by[:]
+group_turn(31, swap_sess)
+group_turn(32, swap_sess)
+check("6 a thread changed behind our back: the next turn sends everything", seen_by[1].count("An: line") == 30,
+      [p.count("An: line") for p in seen_by])
 check("6 contexts that do not join go whole", chatbot_runtime.unseen_group_lines("c\nd", "a\nb") == "c\nd"
       and chatbot_runtime.unseen_group_lines("a\nb", "a\nb") == "")
 
@@ -295,6 +335,11 @@ out = asyncio.run(main._tg_answer("Còn hàng không?", meta(CUSTOMER, "c-echo")
 check("7 only the notes repeated: a failed turn, nothing of them shown", isinstance(out, str) and out.startswith("⚠")
       and "notes" not in out.replace("internal notes", ""), out)
 main._tg_answer_engine = real_engine
+
+for history, name in (([{"role": "user", "content": "q"}], "only the notes: no empty answer and no lone question"),
+                      ([], "an empty history stays empty")):
+    main._bot_history_answer(history, opening + "\nnotes of the owner")
+    check("7 " + name, history == [], history)
 
 # ---- 5. photo labels and Antigravity's guard
 words = own + "[Tin nhắn của khách]\nMẫu này giá sao?"

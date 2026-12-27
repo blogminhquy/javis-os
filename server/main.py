@@ -34520,10 +34520,13 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         if bot and isinstance(out, dict) and out.get("text"):
             _said = out["text"]
             out["text"] = bot_owner_identity.strip_echo(_said, bot)   # a model may repeat the line above the message
-            _slot, _group = sess.pop("group_sending", None) or ("", "")
+            _slot, _group, _cut_for = sess.pop("group_sending", None) or ("", "", "")
             if _slot:
-                sess["group_seen"] = (_slot, str(getattr(sess.get(_slot), "session_id", None) or ""), _group)
-            if str(_said).strip() and not out["text"].strip() and not out.get("files"):
+                # `_cut_for`: the thread that got only the newer group lines. When the turn ended on another thread
+                # (the old one lost or full, another account), that one does not hold the rest: the next turn sends all.
+                _sid = str(getattr(sess.get(_slot), "session_id", None) or "")
+                sess["group_seen"] = (_slot, _sid, _group) if not _cut_for or _cut_for == _sid else None
+            if str(_said).strip() and not out["text"].strip() and not out.get("files") and not out.get("need_human"):
                 # Nothing but the notes came back: a failed turn the owner can see, not a silent one.
                 out = "⚠ " + localefmt.chu("Model chỉ lặp lại ghi chú nội bộ, không có câu trả lời.",
                                            "The model only repeated its internal notes, with no answer.")
@@ -34847,9 +34850,19 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     return out, loi
 
 
+def _bot_history_answer(history, out) -> None:
+    """The bot's answer for the next turn's history, without a repeated turn block. An answer that was nothing else is
+    a failed turn: its question goes too, because Anthropic refuses a request holding an empty message for good."""
+    said = bot_owner_identity.strip_echo(out)
+    if said.strip():
+        history.append({"role": "assistant", "content": said})
+    elif history and history[-1].get("role") == "user":
+        history.pop()
+
+
 def _bot_ket(out, lich_su):
     """Đóng gói câu trả lời của một lượt bot đã chạy được."""
-    lich_su.append({"role": "assistant", "content": bot_owner_identity.strip_echo(out)})   # never a repeated block
+    _bot_history_answer(lich_su, out)
     _trim_bot_history(lich_su)   # cắt SAU khi thêm, không thì trần bị vượt đúng một lượt mỗi vòng
     return _bot_need_human({"text": channel_context.strip_control_blocks(out), "files": []}, out)
 
@@ -35443,7 +35456,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     # Bot chuyên trách KHÔNG dùng system prompt của Javis: prompt đó dạy cách điều phối, ghi
     # vault, giao việc - toàn thứ bot trả lời người ngoài không được làm. Nó dùng prompt của
     # chính Agent nó trỏ tới. Xem chatbot_runtime.build_bot_prompt.
-    _turn_block = ""
+    _turn_block = _turn_block_whole = ""
     _bot_full = False   # bot mức Toàn quyền: chạy ĐÚNG đường engine của kênh admin (0.85.3)
     if bot:
         import chatbot_runtime
@@ -35461,7 +35474,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _live = str(getattr(sess.get(_slot), "session_id", None) or "") if _slot else ""
         _seen = _had[2] if _live and _had[:2] == (_slot, _live) else ""
         _turn_block = chatbot_runtime.build_turn_block(bot, meta, group_seen=_seen)
-        sess["group_sending"] = (_slot, str(bot.get("_ngu_canh_nhom") or ""))
+        _turn_block_whole = chatbot_runtime.build_turn_block(bot, meta) if _seen else _turn_block
+        sess["group_sending"] = (_slot, str(bot.get("_ngu_canh_nhom") or ""), _live if _seen else "")
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
@@ -35626,6 +35640,14 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     _text_engine = (_ch_sk + "\n\n" + text) if _ch_sk else text
     if _bot_full:
         _text_engine = _turn_block + text
+
+    def _on_new_thread(prompt):
+        """`prompt` for an engine thread that starts now, also in the middle of a turn (the old thread lost or full,
+        another account): with the whole group context, not only the lines the old thread had not seen."""
+        if _turn_block_whole == _turn_block or _turn_block not in str(prompt):
+            return prompt
+        sess["group_sending"] = sess["group_sending"][:2] + ("",)
+        return prompt.replace(_turn_block, _turn_block_whole, 1)
     if agent and not _bot_full:
         # 2026-11-27: the passages of the assistant's own memory that match this message (agent_recall.py).
         _text_engine = await asyncio.to_thread(
@@ -35701,7 +35723,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
             _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
-            _hoi = compaction.bootstrap_prompt(_raw_cu, _hoi, summary=_tom_cu)
+            _hoi = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_hoi), summary=_tom_cu)
         out, loi = "", []
         _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
         t0, written = time.time(), []   # #2220: files the turn made go out with the reply, as for Codex and Claude
@@ -35759,7 +35781,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                     "Rồi gõ `agy` một lần để đăng nhập Google.")
         def bootstrap():
             raw, summary = _tg_lich_su_kho(store, conv_sid, text)
-            return compaction.bootstrap_prompt(raw, _text_engine, summary=summary)
+            return compaction.bootstrap_prompt(raw, _on_new_thread(_text_engine), summary=summary)
 
         out, loi = "", []
         _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
@@ -35928,7 +35950,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Chưa có thread (phiên mới, hoặc vừa bị xoá liên kết vì provider khác chen vào) thì
         # seed transcript đúng một lượt; có thread rồi thì resume native, khỏi gửi lại lịch sử.
         _resume_hong = await _nuot_codex(
-            _hien_tai if thread_cu else compaction.codex_bootstrap_prompt(_raw, _hien_tai),
+            _hien_tai if thread_cu else compaction.codex_bootstrap_prompt(_raw, _on_new_thread(_hien_tai)),
             bo_qua_loi_resume=bool(thread_cu))
         if thread_cu and _resume_hong and not out:
             # Rollout local có thể bị dọn/mất sau nâng cấp máy. Trước đây Telegram bỏ luôn lượt
@@ -35937,7 +35959,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             await _p("Phiên Codex cũ không còn trên máy - đang khôi phục ngữ cảnh từ lịch sử đã lưu.")
             ccli.session_id = None
             loi.clear()
-            await _nuot_codex(compaction.codex_bootstrap_prompt(_raw, _hien_tai))
+            await _nuot_codex(compaction.codex_bootstrap_prompt(_raw, _on_new_thread(_hien_tai)))
         if _bot_full and out:
             for error in loi:
                 hit, reset = _step_limit_hit(prov, error)
@@ -36039,7 +36061,10 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         if _bot_full and _api_steps:
             # An API engine sends only its last round's text; the wrap-up that may open it stays out (issue #2490).
             out = turn_lead_in.drop_wrap_up(out)
-        sess["or"].append({"role": "assistant", "content": bot_owner_identity.strip_echo(out) if bot else out})
+        if bot:
+            _bot_history_answer(sess["or"], out)
+        else:
+            sess["or"].append({"role": "assistant", "content": out})
         # Nén (KHÔNG cắt câm) phần cũ rơi khỏi cửa sổ, chạy NỀN. Phiên Telegram giữ lịch sử
         # in-memory nên dùng compact_mem - bản in-memory của cơ chế nén dashboard: phần cũ vào
         # tóm tắt thay vì bị trim cứng bỏ mất. Chạy nền vì đây là một request LLM nữa; await
@@ -36090,7 +36115,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
             _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
-            _cli_prompt = compaction.bootstrap_prompt(_raw_cu, _cli_prompt, summary=_tom_cu)
+            _cli_prompt = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_cli_prompt), summary=_tom_cu)
         _CONTEXT_RUNTIME.observe_payload(
             runtime_trace,
             [{"role": "system", "content": sysprompt},
@@ -36154,7 +36179,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 "↻ The old Claude session cannot go on (lost or full) - restoring the context from saved history…"))
             cli.session_id = None
             _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
-            await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _cli_prompt, summary=_tom_cu2))
+            await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _on_new_thread(_cli_prompt), summary=_tom_cu2))
         # Claude Code's `final` holds its last message only; the streamed fallback holds every text of the turn.
         out = _turn.answer(out or None) if _bot_full else (out or _streamed)
         if not out:
