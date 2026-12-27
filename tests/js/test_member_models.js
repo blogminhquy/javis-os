@@ -162,7 +162,7 @@ const part = (html, a, b) => { const i = html.indexOf(a); return html.slice(i, b
     let gate = null, pageEl = null;
     const el = () => ({ className: "", innerHTML: "", isConnected: true, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
       querySelectorAll: (q) => (q === "[data-bgsw]" && pageEl ? [pageEl.sw] : q === "[data-mv]" && pageEl ? [pageEl.mv] : []), querySelector: () => null, appendChild(k) { this.kid = k; }, addEventListener() {}, setAttribute() {} });
-    const win = { t: (k) => k, ic: () => "", addEventListener() {}, innerWidth: 390, JavisModelsOrder: { bindDrag() {}, move: require(path.join(ROOT, "dashboard", "models-order.js")).move },
+    const win = { t: (k) => k, ic: () => "", addEventListener() {}, innerWidth: 390, JavisModelsOrder: { bindDrag() {}, move: require(require("path").join(__dirname, "..", "..", "dashboard", "models-order.js")).move },
       JavisConsoleKit: { esc: String, infoBtn: () => "", infoBody: String, X_ICON: "", LOC: () => "vi-VN", toast: (m, bad) => said.push([m, !!bad]) } };
     const doc = { createElement: el, addEventListener() {}, body: el(), querySelector: () => null };
     const answers = [{ ok: false, error: "no" }, again({ background: { may: true, card: "x", picked: "x" } })];
