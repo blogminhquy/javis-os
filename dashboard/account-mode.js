@@ -39,7 +39,7 @@
     "POST /me/avatar", "POST /me/avatar/remove", "GET /accounts/{user_id}/avatar",
     "POST /me/password", "GET /me/background", "POST /me/background/cancel", "POST /me/background/switch",
     "GET /me/customer-inbox", "GET /me/customer-inbox/{conv_id}/messages", "POST /me/customer-inbox/{conv_id}/reply",
-    "GET /me/ai-accounts", "GET /plan-accounts/login-poll", "POST /plan-accounts/login-cancel",
+    "GET /me/ai-accounts", "GET /me/models", "POST /me/models", "GET /plan-accounts/login-poll", "POST /plan-accounts/login-cancel",
     "POST /plan-accounts/login-code", "POST /plan-accounts/login-start",
     "GET /me/agents", "POST /me/agents/delete", "GET /me/channel-bots", "POST /me/channel-bots/{bot_id}",
     // public, used by the page

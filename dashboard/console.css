@@ -231,7 +231,7 @@ body.ord-is-dragging, body.ord-is-dragging * { cursor: grabbing !important; user
 .ord-pstep { display: flex; flex-direction: column; gap: 8px; font-size: 16px; }
 /* Pickers (0.352.0 phone, 05/11/2026 every screen): a bottom sheet with a title and a close button. */
 .ord-sheet-back { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, .5); }
-.ord-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 901; display: flex; flex-direction: column;
+.ord-sheet { position: fixed; left: 0; right: 0; bottom: 0; width: auto; z-index: 901; display: flex; flex-direction: column;
   max-height: min(78vh, 680px); background: var(--bg2); border: 1px solid var(--border); border-bottom: 0;
   border-radius: 18px 18px 0 0; box-shadow: var(--shadow-3); padding: 6px 16px calc(16px + env(safe-area-inset-bottom)); }
 .ord-sheet-grab { width: 40px; height: 4px; border-radius: 4px; background: var(--border); margin: 4px auto 8px; }
@@ -1029,7 +1029,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    the member's own routes (/me/sessions, /me/inbox); the bell's filter menu and push row are the owner's. */
 .is-member #engineBanner, .is-member #statusLine, .is-member #studioOpenBtn, .is-member #settingsBtn,
 .is-member #modelBar, .is-member #voiceBtn, .is-member #dictBtn, .is-member #javisPet, .is-member .rf-star,
-.is-member .sn-wrap, .is-member .mb-chip, .is-member #effBtn, .is-member #limitBtn,
+.is-member .sn-wrap, .is-member .mb-chip:not(.ord-mchip), .is-member #effBtn, .is-member #limitBtn,
 .is-member #plusMenu, .is-member #notiFilterBtn, .is-member #notiFilterMenu, .is-member #notificationPush { display: none !important; }
 /* A member's history column is the compact one (no tab row): New chat leaves room for the corner fold button. */
 .chatpage-side.cside-gon .cside-new { margin-right: 42px; }

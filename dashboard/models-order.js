@@ -86,7 +86,8 @@
     document.body.classList.remove("ord-is-dragging");
     line.hidden = true; st.drag = null; forget(st);
     st.swallow = true; setTimeout(() => { st.swallow = false; }, 0);
-    if (d.to != null && d.to !== d.from && st.opt.onDrop) st.opt.onDrop(d.key, d.from, d.to);
+    // A list redrawn in mid-drag (a save landed): the positions are of rows that are gone, so nothing is moved.
+    if (d.item.isConnected !== false && d.to != null && d.to !== d.from && st.opt.onDrop) st.opt.onDrop(d.key, d.from, d.to);
   }
   function bindDocument() {
     if (docBound) return;

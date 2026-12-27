@@ -476,11 +476,12 @@ async def run():
           and got["main"]["model"] == "grok-4", got.get("main"))
     real_own = main._member_model_cfg
     main.user_prefs.update("minh", {"main_model": {"provider": "openrouter", "model": "x/y"}})
-    main._member_model_cfg = lambda uid, settings: {"main": {"provider": "openrouter", "model": "x/y"}}
+    main._member_model_cfg = lambda uid, settings, top="": {"main": {"provider": "openrouter", "model": "x/y"},
+                                                                   "openrouter_key": "k"}
     try:
         got = main._member_background_cfg("minh", st, "reminder")
         check("11. its own granted model first", got["main"] == {"provider": "openrouter", "model": "x/y"}, got)
-        main._member_model_cfg = lambda uid, settings: settings["model"]     # its pick cannot run: refused
+        main._member_model_cfg = lambda uid, settings, top="": settings["model"]     # its pick cannot run: refused
         got = main._member_background_cfg("minh", st, "reminder")
         check("11. its pick refused: the background model again", got["main"]["provider"] == "grok-cli", got)
     finally:

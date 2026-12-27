@@ -1,0 +1,24 @@
+/* member-models.css - what the Models page of an account that is not the owner adds to models-panel.css (2026-12-27). */
+.mmod .mtab { font-size: 16px; }
+/* On a phone the state line stays on one line beside the arrows. */
+@media (max-width: 430px) {
+  .mmod .ord-card .ord-head { gap: 10px; }
+  .mmod .ord-card .ord-ars { gap: 4px; }
+  .mmod .ord-card .ord-ar { width: 36px; }
+  .mmod .ord-card .ord-st::before { margin-right: 6px; }
+}
+.mmod-sh.prov-badge { border-color: color-mix(in srgb, var(--green) 40%, transparent); background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
+.mmod .ord-sec:last-child { border-bottom: 0; padding-bottom: 0; }
+.mmod-note { margin: 10px 0 0; color: var(--text2); font-size: 16px; line-height: 1.4; }
+.mmod-none { max-width: 760px; margin-top: 14px; padding: 18px 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); }
+.mmod-none p { margin: 0; font-size: 17px; line-height: 1.5; }
+.mmod .ord-chips button:disabled { opacity: .75; cursor: default; }
+.mmod-add { padding: 14px; border-radius: 18px; }
+.mmod-add b { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.mmod-add .ord-act { width: 100%; justify-content: center; gap: 8px; min-height: 48px; margin-top: 12px; border: 1px solid var(--btn-line);
+  border-radius: 12px; font-size: 16px; }
+.mmod-add [data-share-form]:not(:empty) { margin-top: 12px; }
+.mmod .ord-accts[hidden] { display: none; }     /* an older pack draws its own list (ai-share-slot.js) */
+/* The sheets of this page hang on <body> and are the owner's too; these words are 16px for a person of the team. */
+.is-member .ord-sheet-head small, .is-member .ord-sheet .ord-ms, .is-member .ord-sheet .mb-prov, .is-member .ord-sheet .mb-empty,
+.is-member .ord-sheet .eff-ends { font-size: 16px; }

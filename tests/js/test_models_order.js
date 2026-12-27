@@ -15,6 +15,8 @@ const MO = require(path.join(ROOT, "dashboard", "models-order.js"));
 const JS = D("console-models.js");
 const MP = require(path.join(ROOT, "dashboard", "models-panel.js"));
 const MPS = D("models-panel.js");
+// The sheets and the markup of a row are shared with a person's own Models page since 2026-12-27 (member-models.js).
+const SHEETS = MPS.slice(MPS.indexOf("function sheets(el)"));
 const PCSS = D("models-panel.css");
 const HTML = D("index.html");
 const VI = JSON.parse(D(path.join("i18n", "vi.json")));
@@ -49,9 +51,9 @@ check("a fallback chat runs on right now is marked in use", /R\.chat_in_use === 
 check("each card has a model chip and an Effort chip", /data-ordpop="model"/.test(CL) && /data-ordpop="eff"/.test(CL));
 // 2026-12-27: two small arrows on each card and on each row of accounts, in place of the Swap button and the grip.
 check("a card has an up and a down arrow, off at the ends, none when it stands alone",
-  /const arrows = \(key, id, name, i, n\) => n < 2 \? ""/.test(CL) && /const off = d < 0 \? i === 0 : i === n - 1;/.test(CL)
+  /const arrows = \(key, id, name, i, n\) => n < 2 \? ""/.test(MPS) && /const off = d < 0 \? i === 0 : i === n - 1;/.test(MPS)
   && /\$\{arrows\("prov", p\.id, cardName\(p\), ord\.idx, connList\.length\)\}/.test(CL) && !/swapRow|ord-grip/.test(JS));
-check("an arrow names what it moves for a screen reader", /models\.mv_up/.test(CL) && /models\.mv_down/.test(CL)
+check("an arrow names what it moves for a screen reader", /models\.mv_up/.test(MPS) && /models\.mv_down/.test(MPS)
   && /\{ten\}/.test(VI["models.mv_up"]) && /\{ten\}/.test(EN["models.mv_down"]));
 check("API cards with several keys get the key list", /isKey \? acctList\(p\)/.test(CL) && /isKey = multiKey\.indexOf\(p\.id\) >= 0/.test(CL));
 check("unconnected providers hide behind one button", /id="ordMore"/.test(CL) && /id="ordOff" \$\{showOff \? "" : "hidden"\}/.test(CL));
@@ -89,18 +91,18 @@ check("removing the last key warns that the provider leaves the order", /models\
 check("the background picker lists signed-in providers only", /openModelPicker\(c\.connList,/.test(B) && /connectedOnly: true/.test(B));
 check("the background picker is the composer-style list in a sheet on every screen",
   /if \(!window\.JavisModelList\) \{/.test(B) && /JavisModelList\.render\(o\)/.test(B) && !/matchMedia\("\(max-width: 600px\)"\)\.matches \|\| !window\.JavisModelList/.test(B));
-check("Escape and a tap outside close the popover", /e\.key === "Escape"/.test(B) && /closest\("\.ord-chips"\)/.test(B));
+check("Escape and a tap outside close the popover", /e\.key === "Escape"/.test(SHEETS) && /closest\("\.ord-chips"\)/.test(B));
 
 // ---- 2b. pickers (0.352.0 on a phone; owner 05/11/2026: "pull up, not drop down" on every screen) ----
-const SH = B.slice(B.indexOf("const shell = "), B.indexOf("el._ordClose = closePop;"));
+const SH = SHEETS.slice(SHEETS.indexOf("const shell = "), SHEETS.indexOf("el._ordClose = closePop;"));
 check("every picker is a pull-up sheet, on a computer too: no popover branch left",
   /ord-sheet-back/.test(SH) && /ord-sheet-x/.test(SH) && !/phone\(\)/.test(SH) && !/MO\.place/.test(B) && !/sh\.sheet \?/.test(B));
-check("the keyboard waits until the search box is tapped on a phone", /if \(!phone\(\)\) inp\.focus\(\);/.test(B) && !/\n\s*inp\.focus\(\);\n\s*\}\);/.test(B));
+check("the keyboard waits until the search box is tapped on a phone", /if \(!phone\(\)\) inp\.focus\(\);/.test(SHEETS) && !/\n\s*inp\.focus\(\);\n\s*\}\);/.test(SHEETS));
 check("the sheet closes on its own button, the backdrop and Escape",
-  /\.ord-sheet-x"\)\.onclick = \(\) => closePop\(\)/.test(B) && /back\.onclick = \(\) => closePop\(\)/.test(B)
-  && /closest\("\.ord-chips, \.ord-pop, \.ord-sheet-back"\)/.test(B));
+  /\.ord-sheet-x"\)\.onclick = \(\) => closePop\(\)/.test(SHEETS) && /back\.onclick = \(\) => closePop\(\)/.test(SHEETS)
+  && /closest\("\.ord-chips, \.ord-pop, \.ord-sheet-back"\)/.test(SHEETS));
 check("model list: Default first, the model in use next, the rest A-Z",
-  /\[""\]\.concat\(now \? \[now\] : \[\]\)/.test(B) && /sort\(\(a, b\) => a\.localeCompare\(b\)\)/.test(B));
+  /\[""\]\.concat\(now \? \[now\] : \[\]\)/.test(SHEETS) && /sort\(\(a, b\) => a\.localeCompare\(b\)\)/.test(SHEETS));
 // 2026-12-27 (approved design, 21/12): the badges are the second line of the short card on every screen.
 check("MAIN / Fallback / IN USE / BACKGROUND badges sit under the card's name", /const ordCard = [\s\S]*?\$\{ordBadges\(p, ord\)\}/.test(CL)
   && /class="ord-badges-m"/.test(CL) && /models\.badge_bg/.test(CL) && !/\.ord-badges-m \{ display: none; \}/.test(D("console.css") + PCSS));
@@ -113,7 +115,7 @@ check("a key's or an account's ⋯ opens a sheet, nothing unfolds inside the car
 check("a new key, a new name and a replacement key are typed inside a sheet",
   /const addKeySheet = /.test(B) && /models\.acct_rename/.test(B) && /formSheet\(btn,\s*t\("models\.acct_rekey"\)/.test(B));
 check("remove and Disconnect ask in a sheet, not the browser's confirm box",
-  /const confirmSheet = /.test(B) && !/window\.confirm/.test(B.slice(0, B.indexOf("async function disconnectCard"))) && /disconnectCard\(el, pid, btn, p\.label, true\)/.test(B));
+  /const confirmSheet = /.test(SHEETS) && !/window\.confirm/.test(B.slice(0, B.indexOf("async function disconnectCard"))) && /disconnectCard\(el, pid, btn, p\.label, true\)/.test(B));
 // ---- 2e. approved design (owner 05/11/2026): logos, the button row, background work, Fast mode, the connect sheet ----
 check("each card shows its provider's own logo (provider-logos.js, loaded before console.js)",
   /const logoTile = /.test(CL) && /JavisProviderLogos/.test(CL)
@@ -130,8 +132,8 @@ check("the popup holds the rest: background work, model, accounts or keys, sign-
   && /data-addacc=/.test(PANEL) && /data-addkey=/.test(PANEL) && /PANEL_CHECK\[p\.id\]/.test(PANEL));
 check("the popup is a labelled dialog with its own close button", /role="dialog" aria-modal="true" aria-label=/.test(PANEL) && /ord-panel-x" aria-label=/.test(PANEL));
 check("the popup stays open through a redraw", /MP\.remember\(el\);[\s\S]*?el\.innerHTML = /.test(CL) && /MP\.restore\(el\);/.test(CL));
-check("Escape closes a sheet before the popup under it", /JavisModelsPanel\.bind\(el, \{ close: closePop \}\)/.test(B)
-  && /o\._ordClose\(\)\) e\.preventDefault\(\)/.test(B) && /defaultPrevented/.test(MPS));
+check("Escape closes a sheet before the popup under it", /JavisModelsPanel\.sheets\(el\)/.test(B) && /bind\(el, \{ close: closePop \}\)/.test(SHEETS)
+  && /o\._ordClose\(\)\) e\.preventDefault\(\)/.test(SHEETS) && /defaultPrevented/.test(MPS));
 check("the phone's Back button closes the popup", /popstate/.test(MPS) && /pushState/.test(MPS));
 check("a phone gets a sheet, a computer a 600px window", /\.ord-panel-box \{ position: absolute; left: 0; right: 0; top: 56px; bottom: 0;/.test(PCSS)
   && /@media \(min-width: 700px\) \{\s*\.ord-panel-box \{ position: relative;[^}]*width: 600px/.test(PCSS));
@@ -220,7 +222,7 @@ check("account 1 can be turned off but not removed or re-signed here",
 // 2026-12-22: an account a person on the team signed in (`held`) is theirs: no name, rename, sign-in or removal here.
 check("a team member's account shows no label and offers no rename, sign-in or removal",
   /a\.held \? t\("models\.pacct_held"\)/.test(JS) && /if \(!a\.held\) rows\.push\(\{ ic: "pencil"/.test(B));
-check("plan accounts reorder by drag, by the arrows and by Move up / Move down in the sheet", /arrows\(o\.dnd, o\.id, o\.name, o\.i, o\.n\)/.test(CL)
+check("plan accounts reorder by drag, by the arrows and by Move up / Move down in the sheet", /arrows\(o\.dnd, o\.id, o\.name, o\.i, o\.n\)/.test(MPS)
   && /saveAcc\(pid, MO\.move\(items\(pid\), idx\(\), idx\(\) - 1\)\)/.test(B));
 check("cancel stops a sign-in that never finished", /\/plan-accounts\/login-cancel/.test(B));
 const warn = (VI["models.pacct_warn"] || "") + " " + (VI["models.pacct_warn2"] || "");

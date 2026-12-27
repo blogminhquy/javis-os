@@ -189,10 +189,13 @@ check("...and the Plus list is kept for the Plus account", r3.get("models") == P
 
 # ---- 10. the Models page picker asks again on every open ----
 # 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+# 2026-12-27: the list is drawn by models-panel.js (`modelSheet`), shared with the Models page of other accounts.
 console = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
-picker = console[console.index("const ML = window.JavisModelList;"):console.index("Background model: the composer-style")]
+panel = (ROOT / "dashboard" / "models-panel.js").read_text(encoding="utf-8")
+picker = panel[panel.index("const modelSheet = (btn, o) =>"):panel.index("return { closePop, phone, shell")]
 check("the Models page picker asks the server on every open (refresh), not only when nothing is cached",
-      "ML.refresh(pid)" in picker and "ids == null && ML" not in picker)
+      "refresh: () => window.JavisModelList.refresh(pid)" in console and "if (src) src.refresh()" in picker
+      and "ids == null && src" not in picker)
 check("...and says it is loading while it asks", "loading ? wait" in picker)
 
 print()

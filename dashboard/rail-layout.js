@@ -138,8 +138,8 @@
   // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
   var MEMBER_PAGES = ["chat", "account"];
   // Only once the server says so: C6 the member holds an inbox; "workspace" (Partners) it may use a partner or workflow;
-  // "tasks" it may make background work, or has some.
-  var MEMBER_OPTIONAL = ["conversations", "workspace", "tasks"];
+  // "tasks" it may make background work, or has some; "models" a plugin runs AI accounts for staff.
+  var MEMBER_OPTIONAL = ["conversations", "workspace", "tasks", "models"];
   var memberExtra = [];
   function setMemberExtra(ids) {
     memberExtra = (ids || []).filter(function (x) { return MEMBER_OPTIONAL.indexOf(x) >= 0; });
