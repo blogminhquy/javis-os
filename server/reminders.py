@@ -45,7 +45,6 @@ import kept
 import os
 import re
 import unicodedata
-import shutil
 import sys
 import winproc         # lệnh con câm lặng trên Windows
 import time
@@ -82,6 +81,8 @@ import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import job_recipes   # a recurring job replays its own read chain before the model starts
 import job_scorecard
 import notice_text      # a short headline for the bell (owner, 2026-11-19)
+import run_failures     # one failure of a script told once, its reason first (#2784)
+import inbox
 
 # Múi giờ để tính giờ nhắc hẹn. Đọc từ cấu hình, KHÔNG còn ghim Việt Nam.
 #
@@ -143,6 +144,7 @@ LIVE_STATUSES = ("pending", "paused")
 MAX_KEEP = 500                 # trần số bản ghi giữ lại mỗi brain
 SCRIPT_TIMEOUT_S = 120         # trần thời gian chạy 1 job script
 SCRIPT_OUT_CAP = 3500          # trần ký tự stdout đẩy về Telegram
+SCRIPT_ERR_CAP = 1500        # of what a failed script printed
 # Pictures a `task` run made, sent to the asking chat on channels that need the file itself (#1285).
 RUN_IMAGES_MAX = 4
 RUN_IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -865,7 +867,7 @@ class RemindersFeature:
             return {"ok": False, "error": localefmt.chu("không thấy nhắc hẹn đang chờ", "no live reminder with that id")}
         if rid in self._dang_chay:
             return {"ok": False, "error": localefmt.chu("nhắc này đang chạy", "this reminder is already running")}
-        rem = dict(cur, due_at=_now())
+        rem = dict(cur, due_at=_now(), by_hand=True)
         rem.pop("retry_of", None)
         rem.pop("retry_count", None)
         if rem.get("mode") in ("task", "script"):
@@ -1037,7 +1039,8 @@ class RemindersFeature:
         meta = {}
         # What the bell shows for this firing (owner, 2026-11-19): set per outcome below, see `_bell_notice`.
         notice = {}
-        name = notice_text.short_name(rem.get("label") or text)
+        cause = details = kind = ""     # why a script failed, what it printed, which failure it is (run_failures.py)
+        name = notice_text.short_name(rem.get("label") or (rem.get("script") if mode == "script" else text))
         if mode == "task":
             previous = ""
             if rem.get("remember_last") and rem.get("result") and float(rem.get("fired_at") or 0) > 0:
@@ -1170,11 +1173,16 @@ class RemindersFeature:
             body = out
             run_failed = code != 0
             if code != 0:
-                err = (serr or out or "").strip()
-                tail = err[-1500:]
-                notice = _bell_notice("failed", notice_text.short_name(rem.get("label") or rem.get("script")), tail, {})
-                msg = localefmt.chu(f"⚠ Job script '{rem.get('script')}' lỗi (exit {code})",
-                                    f"⚠ Script job '{rem.get('script')}' failed (exit {code})") + (":\n" + tail if tail else "")
+                import brain_wall
+                msg, cause, details, kind = run_failures.script_message(
+                    str(rem.get("script") or ""), out or "", serr or "", code,
+                    brain_wall.script_hint("Permission denied", self.deps.brain_root(brain)))   # `_run_script` may open with it
+                err = cause
+                try:
+                    kind = f"{kind}@{self._resolve_script(brain, rem.get('script', '')).stat().st_mtime_ns}"
+                except (OSError, ValueError):
+                    pass
+                notice = _bell_notice("failed", name, cause, {})
             else:
                 clean = (out or "").strip()
                 if clean == "" or "[SILENT]" in out:
@@ -1182,7 +1190,7 @@ class RemindersFeature:
                 else:
                     msg = clean[:SCRIPT_OUT_CAP]
                     msg, meta = notice_text.split_block(msg)
-                    notice = _bell_notice("done", notice_text.short_name(rem.get("label") or rem.get("script")), msg, meta)
+                    notice = _bell_notice("done", name, msg, meta)
         else:   # notify
             msg = localefmt.chu("⏰ Nhắc bạn: ", "⏰ Reminder: ") + text
             notice = {"title": notice_text.clean_line(msg)[:notice_text.TITLE_MAX], "group": "reminder"}
@@ -1191,6 +1199,17 @@ class RemindersFeature:
         voice_rel = ""
         if stopped:
             deliver = False
+        # The key of this firing, so a send repeated after a crash is filed once. A network retry is a new message about
+        # the same firing: its own key, or the inbox would drop the answer as a duplicate of the error posted before it.
+        dedup = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
+        failing = rem.get("failing")
+        if cause and deliver:
+            failing, deliver, again = await asyncio.to_thread(
+                run_failures.failed, failing, cause, kind, dedup, VN_TZ(), bool(rem.get("by_hand")))
+            msg = "\n\n".join(part for part in (msg, again, details) if part)
+        elif failing and not run_failed and not stopped:
+            await asyncio.to_thread(run_failures.worked, failing, name, VN_TZ())
+            failing = None
         if deliver and rem.get("speak") and msg and not msg.startswith("⚠") and self.deps.make_voice and not account:
             # 0.202.0: "read it to me": the same text as a voice note, linked under the message (a player on the web)
             # and sent as an audio file where the channel needs the file itself (Telegram).
@@ -1225,9 +1244,7 @@ class RemindersFeature:
                     # 0.186.0: the reminder's own brain (an empty chat_id lands in its Javis Core) and one key per
                     # firing, so a send repeated after a crash is filed once.
                     kw["brain"] = brain
-                    # A network retry is a new message about the same firing: its own key, or the
-                    # inbox would drop the answer as a duplicate of the error posted before it.
-                    kw["dedup"] = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
+                    kw["dedup"] = dedup
                 if notice and _nhan_kw(self.deps.send_telegram, "notice"):
                     kw["notice"] = notice
                 if account and _nhan_kw(self.deps.send_telegram, "user_id"):
@@ -1247,6 +1264,8 @@ class RemindersFeature:
                     rem.get("chat_id", ""), channel_context.strip_control_blocks(msg), **kw)
             except Exception as e:
                 ok, send_err = False, f"{type(e).__name__}: {e}"
+            if cause and not ok and not await asyncio.to_thread(inbox.restate, dedup):
+                failing = {**failing, "told": 0}        # not even the bell has it: the next run says it again
             if voice_rel and self.deps.send_file:
                 try:
                     await self.deps.send_file(rem.get("chat_id", ""),
@@ -1263,6 +1282,10 @@ class RemindersFeature:
         async with self._io:
             data = self._load(brain)
             cur = next((r for r in data.get("reminders", []) if r.get("id") == rem.get("id")), None)
+            if cur is not None:         # a paused one too, "run now" fires it
+                cur.pop("failing", None)
+                if failing:
+                    cur["failing"] = failing
             if cur is not None and cur.get("status") != "pending":
                 # Người dùng đã HUỶ/tạm dừng nhắc này trong lúc nó đang chạy (mode task chạy
                 # tới cả giờ): chỉ ghi kết quả, KHÔNG dựng lại lịch cron/repeat - bản trước ghi
@@ -1376,8 +1399,9 @@ class RemindersFeature:
             return "", str(e), -1
         runner = list(_SCRIPT_RUNNERS.get(rp.suffix.lower(), []))
         if runner:
-            exe = shutil.which(runner[0]) or runner[0]
-            if not (shutil.which(runner[0]) or Path(runner[0]).exists()):
+            found = winproc.which_cached(runner[0])   # cached: this runs on the event loop
+            exe = found or runner[0]
+            if not (found or Path(runner[0]).exists()):
                 return "", localefmt.chu(f"thiếu trình chạy '{runner[0]}' cho {rp.suffix}",
                                          f"missing runner '{runner[0]}' for {rp.suffix}"), -1
             argv = [exe] + runner[1:] + [str(rp)]
@@ -1387,6 +1411,7 @@ class RemindersFeature:
         env["JAVIS_BRAIN_ROOT"] = str(self.deps.brain_root(brain))
         import brain_wall                # a script of one brain is that brain's work, whoever scheduled it
         root = str(self.deps.brain_root(brain))
+        plain = argv
         with brain_wall.coworker(root):
             argv = await asyncio.to_thread(brain_wall.command, argv, root, root)
         try:
@@ -1413,6 +1438,12 @@ class RemindersFeature:
                                      f"script exceeded {SCRIPT_TIMEOUT_S}s → killed"), -1
         out = (out_b or b"").decode("utf-8", "replace")
         err = (err_b or b"").decode("utf-8", "replace")
+        if proc.returncode:
+            # Only the end of a long traceback, and last: the bell shows the last line. What may explain it, that the
+            # script ran behind the wall between brains, comes first and is never cut.
+            hint = brain_wall.script_hint(err or out, root) if argv != plain else ""
+            err = (err.strip() or out.strip())[-SCRIPT_ERR_CAP:]
+            err = f"{hint}\n\n{err}" if hint else err
         return out, err, (proc.returncode if proc.returncode is not None else -1)
 
     async def _send_run_images(self, brain: str, rem: dict, body: str, t0: float) -> int:

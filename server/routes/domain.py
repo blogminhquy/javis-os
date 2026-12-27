@@ -218,13 +218,18 @@ async def _auto_link() -> str:
     return url
 
 
-def public_base_url() -> str:
+def public_base_url(temporary: bool = False) -> str:
     """This Javis's public https address with no request at hand, or "" when unknown. Order: the domain set in
-    Settings, DOMAIN_NAME, the link `_auto_link` last found answering as this Javis (cached, never fetched here).
-    Used where a link must leave the dashboard: the Javis Sync install command, an OAuth sign-in link sent in chat."""
+    Settings, DOMAIN_NAME, the link `_auto_link` last found answering as this Javis (cached, never fetched here), the
+    named Cloudflare tunnel Javis runs itself (Settings, remote access) while it is up. Used where a link must leave
+    the dashboard: the Javis Sync install command, an OAuth sign-in link sent in chat, an invite link.
+    `temporary=True` also takes a quick tunnel, whose address changes at every restart: for a link used soon."""
     d = _norm_domain((cfgmod.read_settings().get("domain") or {}).get("custom") or "") \
         or _norm_domain(os.getenv("DOMAIN_NAME", ""))
-    return f"https://{d}" if d else str(_AUTO.get("url") or "")
+    if d:
+        return f"https://{d}"
+    import remote_tunnel
+    return str(_AUTO.get("url") or remote_tunnel.MANAGER.public_url(temporary) or "")
 
 
 def _req_is_secure(request: Request) -> bool:

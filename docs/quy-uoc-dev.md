@@ -446,7 +446,10 @@ Người không phải chủ vào máy bằng một trong hai đường, lõi gi
 
 - **Link mời** (`server/invites.py`): `ctx.create_invite(id, reset=False)` trả `{url_path, expires, reset}`, dạng
   `/invite#<token>`. Token nằm sau dấu `#` nên trình duyệt không bao giờ gửi nó lên máy chủ (không vào nhật ký truy cập,
-  proxy hay Referer); trang đọc nó, xoá khỏi thanh địa chỉ rồi gửi trong thân `POST /invite/redeem`. Nhật ký truy cập
+  proxy hay Referer); trang gửi nó trong thân `POST /invite/redeem`. Từ 2026-12-27 token ở lại thanh địa chỉ tới khi
+  link được dùng: trước đó trang xoá ngay lúc mở, nên tải lại trang hay "mở bằng trình duyệt" từ app chat là mất link.
+  Mở link khác trong cùng tab chỉ đổi phần sau dấu `#`, trang nghe `hashchange` để đọc lại. Đặt xong mật khẩu thì trang
+  xoá token khỏi địa chỉ và hiện tên đăng nhập một lần (`redeem` trả `user`). Nhật ký truy cập
   vẫn che mọi `/invite/<gì đó>` thành `/invite/-` (`voice_privacy.masked_target`). Kho `.invites.json` chỉ giữ SHA-256,
   dùng một lần, hết hạn 7 ngày, gắn với id và `created` của bản ghi tài khoản (id bị xoá rồi tạo lại không dùng được
   link cũ), chỉ đặt mật khẩu cho tài khoản chưa có mật khẩu lúc đổi. `reset=True` xoá mật khẩu và mọi phiên ngay khi

@@ -703,8 +703,11 @@ class _ApiAuxEngine:
         Best-effort: hỏng thì nuốt, một cái sổ đếm không được phép làm chết việc nền.
         """
         try:
+            import openai_responses
             import usage_store
-            usage_store.record(self.provider, self.model,
+            # A saved OpenAI model that was shut down runs the card's default: write down the one that was billed.
+            model = openai_responses.current_model(self.model) if self.provider == "openai" else self.model
+            usage_store.record(self.provider, model,
                                ev.get("input"), ev.get("output"), ev.get("cost"),
                                request_id=ev.get("request_id"), event_id=ev.get("event_id"),
                                cache_read=ev.get("cache_read"), cache_create=ev.get("cache_create"))

@@ -1,19 +1,9 @@
-/* chat-viec.js - the viec nen (viec ngam) trong khung chat Javis (0.64.48).
+/* chat-viec.js - the cards of background work inside the chat (0.64.48).
 
-   Van de (chu repo bao 2026-09-24: "man hinh hien thi cua tao viec ngam trong luc chat trong
-   rat chan va tho ket"): ket qua viec nen quay ve khung chat chi la mot bong bong chu tron,
-   dau dong la emoji server dan cung, cuoi dong la cau "Xem chi tiet o trang Viec." khong bam
-   duoc. Luc giao viec bang giong thi chi co mot dong chu nghieng mo, F5 la mat.
-
-   Server nay gan kem mot khoi an o dau noi dung:
+   The server puts one hidden block at the start of a stored message, so the card survives a reload:
        <!-- JAVIS_VIEC: {"kind":"task","status":"done","title":"...","id":"..."} -->
-   (cung khuon voi JAVIS_ASK). File nay boc khoi do ra va ve:
-     - the KET QUA: dong dau co icon trang thai, nhan ("Viec nen xong", "bi chan"...), ten viec
-       va nut mo trang Viec; than la markdown nhu moi cau tra loi.
-     - dong DA GIAO (status "giao"): mot dong gon duoi cau xac nhan cua giong noi.
-   Khoi nam ngay trong noi dung da luu nen F5, mo lai hoi thoai, localStorage deu ve lai dung.
-
-   Ham `tach` THUAN de test bang node. Ghi chu: KHONG dung ky tu em dash o bat ky dau.
+   `tach` takes it out (pure, tested under node) and `ve` draws it: a RESULT gets a head line (icon, kind, name, a button
+   to its page) over the ordinary markdown; work just HANDED OVER ("giao") is one line under the spoken confirmation.
 
    2026-12-02 (owner): with 3-4 schedules a day, each result card 5-10 lines long, the conversation kept growing.
    A reminder or loop that ran fine now folds to one line (icon, name, run time, Show button); Show opens the result.
@@ -220,6 +210,17 @@
     }
   }
 
+  // #2784: the error output of a failed script folds behind its label; the reason above it stays in sight.
+  function foldDetails(bubble) {
+    var code = bubble && bubble.querySelector(".code-wrap"), label = code && code.previousElementSibling;
+    if (!label || !/:\s*$/.test(label.textContent)) return;
+    var box = document.createElement("details"), head = document.createElement("summary");
+    box.className = "viec-details";
+    head.textContent = label.textContent.replace(/:\s*$/, "");
+    label.replaceWith(box);
+    box.append(head, code);
+  }
+
   /* Trang tri mot bong bong .msg-javis da ve xong theo khoi viec. */
   function ve(msgEl, viec) {
     if (!msgEl || !viec) return msgEl;
@@ -241,6 +242,7 @@
       ganTraLoi(msgEl);
     }
     if (viec.status === "kiem" && viec.id) checkCard(msgEl, viec);
+    if (viec.status === "failed" && viec.kind === "reminder") foldDetails(bubble);
     var nut = msgEl.querySelector(".viec-mo");
     if (nut && nut.addEventListener) {
       var trang = trangCua(viec.kind);

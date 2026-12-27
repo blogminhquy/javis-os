@@ -182,6 +182,12 @@ def list_connections():
     return [_public(c) for c in _load()["connections"]]
 
 
+def home_dirs() -> dict:
+    """{connection id: the home folder its own config names, "" when it names none}. For the code that deletes folders
+    (purge.py): `_public` leaves the config out, and this never goes to the page."""
+    return {c.get("id"): str((c.get("config") or {}).get("home_dir") or "").strip() for c in _load()["connections"]}
+
+
 def get_connection(cid):
     c = _find(_load(), cid)
     return _public(c) if c else None

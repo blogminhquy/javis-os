@@ -148,7 +148,7 @@ class CdpConnection:
     def __init__(self, transport, on_event: Optional[EventHandler] = None):
         self._t = transport
         self._ids = itertools.count(1)
-        self._wait: dict = {}
+        self._wait: dict = {}       # message id -> (future, session)
         self._on_event = on_event
         self.closed = asyncio.Event()
         self._tasks: set = set()
@@ -165,11 +165,13 @@ class CdpConnection:
             return
         mid = msg.get("id")
         if mid is not None:
-            fut = self._wait.pop(mid, None)
+            fut, _ = self._wait.pop(mid, (None, ""))
             if fut is not None and not fut.done():
                 fut.set_result(msg)
             return
         method = msg.get("method")
+        if method == "Target.detachedFromTarget":
+            self._fail("the page closed", (msg.get("params") or {}).get("sessionId") or "")
         if not method or self._on_event is None:
             return
         try:
@@ -193,10 +195,13 @@ class CdpConnection:
         if self.closed.is_set():
             return
         self.closed.set()
-        for fut in self._wait.values():
-            if not fut.done():
-                fut.set_exception(CdpError("connection closed"))
-        self._wait.clear()
+        self._fail("connection closed")
+
+    def _fail(self, why: str, session: Optional[str] = None) -> None:
+        """Nobody will answer what still waits (on one session, or at all): Chromium drops a command whose page closes."""
+        for fut, at in list(self._wait.values()):
+            if (session is None or at == session) and not fut.done():
+                fut.set_exception(CdpError(why))
 
     async def call(self, method: str, params: Optional[dict] = None, session: str = "",
                    timeout: float = DEFAULT_TIMEOUT) -> dict:
@@ -207,7 +212,7 @@ class CdpConnection:
         if session:
             msg["sessionId"] = session
         fut = asyncio.get_running_loop().create_future()
-        self._wait[mid] = fut
+        self._wait[mid] = (fut, session)
         try:
             await self._t.send(json.dumps(msg, ensure_ascii=False))
             reply = await asyncio.wait_for(fut, timeout)
@@ -237,19 +242,24 @@ class CdpConnection:
 
 # Run in a fresh interpreter between fork and Chromium: move the two pipe ends onto fd 3 and fd 4, close the
 # originals, then exec the browser. Raised above 10 first so neither end is overwritten on its way to 3 or 4.
+# argv[3] caps the size of any one file the browser writes, 0 for no cap. Python ignores SIGXFSZ and the browser
+# inherits that, so a write past the cap is an error to it, not a signal that kills it.
 _TRAMPOLINE = (
     "import fcntl, os, sys\n"
-    "r, w = int(sys.argv[1]), int(sys.argv[2])\n"
+    "r, w, cap = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])\n"
+    "if cap:\n"
+    "    import resource\n"
+    "    resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))\n"
     "r2, w2 = fcntl.fcntl(r, fcntl.F_DUPFD, 10), fcntl.fcntl(w, fcntl.F_DUPFD, 10)\n"
     "os.dup2(r2, 3)\n"
     "os.dup2(w2, 4)\n"
     "for fd in {r, w, r2, w2} - {3, 4}:\n"
     "    os.close(fd)\n"
-    "os.execv(sys.argv[3], sys.argv[3:])\n"
+    "os.execv(sys.argv[4], sys.argv[4:])\n"
 )
 
 
-def pipe_launch_args(executable: str, flags: list) -> tuple[list, int, int, int, int]:
+def pipe_launch_args(executable: str, flags: list, max_file: int = 0) -> tuple[list, int, int, int, int]:
     """argv plus the four pipe ends for a --remote-debugging-pipe launch without preexec_fn.
 
     Chromium wants the pipes exactly on fd 3 and fd 4. Python cannot map fds onto fixed numbers in the child except
@@ -263,5 +273,6 @@ def pipe_launch_args(executable: str, flags: list) -> tuple[list, int, int, int,
     """
     cmd_r, cmd_w = os.pipe()     # parent writes commands -> child reads on fd 3
     res_r, res_w = os.pipe()     # child writes replies on fd 4 -> parent reads
-    argv = [sys.executable, "-I", "-S", "-c", _TRAMPOLINE, str(cmd_r), str(res_w), executable, *flags]
+    argv = [sys.executable, "-I", "-S", "-c", _TRAMPOLINE, str(cmd_r), str(res_w), str(int(max_file)),
+            executable, *flags]
     return argv, cmd_r, res_w, res_r, cmd_w

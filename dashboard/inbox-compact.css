@@ -202,13 +202,11 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
 /* Javis draft and Send: icons only, square, the name in the tooltip (owner, 2026-11-27). */
 .ib-v5 .ib-cin .ib-icon-btn { width: 38px; padding: 0; justify-content: center; }
 .ib-v5 .ib-cin .ib-icon-btn svg { width: 18px; height: 18px; }
-/* The mic (speak, the words land in the box): an icon only, red and breathing while it listens. */
+/* The mic (speak, the words land in the box): an icon only. While recording style.css .dict-bar takes the row. */
 .ib-v5 .ib-cin .ib-mic { width: 38px; padding: 0; justify-content: center; color: var(--text2); border: 1px solid transparent; background: none; }
 .ib-v5 .ib-cin .ib-mic:hover { color: var(--text); border-color: var(--border); }
-.ib-v5 .ib-cin .ib-mic.is-rec { background: var(--red, #d64545); color: #fff; border-color: transparent; animation: ib-mic-rec 1.4s ease-in-out infinite; }
+.ib-v5 .ib-cin .ib-mic svg { width: 18px; height: 18px; }
 .ib-v5 .ib-cin .ib-mic:disabled { opacity: .7; cursor: default; }
-@keyframes ib-mic-rec { 0%, 100% { box-shadow: 0 0 0 0 rgba(214, 69, 69, .45); } 50% { box-shadow: 0 0 0 6px rgba(214, 69, 69, 0); } }
-@media (prefers-reduced-motion: reduce) { .ib-v5 .ib-cin .ib-mic.is-rec { animation: none; } }
 /* + button and the files picked with it, waiting above the box (2026-11-24). + sits left of the box on a computer, at
    the left of the second row on a phone (the box takes the first row there). */
 .ib-v5 .ib-cin .ib-plus { order: -1; width: 38px; padding: 0; justify-content: center; color: var(--text2); border: 1px solid transparent; background: none; }

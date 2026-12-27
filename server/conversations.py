@@ -166,6 +166,25 @@ CREATE TABLE IF NOT EXISTS conversation_tags(
     PRIMARY KEY(conversation_id, tag_id)
 );
 CREATE INDEX IF NOT EXISTS ix_conv_tag ON conversation_tags(tag_id, conversation_id);
+-- Zalo label sync (zalo_label_sync.py): what both sides had after the last sync. `name`/`color` as Zalo had them,
+-- `tag_name`/`tag_color` as Javis had them; per chat the tag of its Zalo label (0 = none) and all its tags ("3,7").
+CREATE TABLE IF NOT EXISTS zalo_label_links(
+    account_id TEXT NOT NULL,
+    label_id INTEGER NOT NULL,
+    tag_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    tag_name TEXT NOT NULL,
+    tag_color TEXT NOT NULL,
+    made INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(account_id, label_id)
+);
+CREATE TABLE IF NOT EXISTS zalo_label_chats(
+    conversation_id INTEGER PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    tag_id INTEGER NOT NULL DEFAULT 0,
+    tags TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS deleted_chats(
     channel_account_id TEXT NOT NULL,
     external_chat_id TEXT NOT NULL,
@@ -2672,8 +2691,28 @@ def set_message_pin(conversation_id: int, message_id: int, action: str) -> tuple
 # free-text tags the CRM store pack (javis.crm) writes on a CUSTOMER: neither touches the other.
 # ============================================================
 TAG_COLORS = ("gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink")
-MAX_INBOX_TAGS = 60
+MAX_INBOX_TAGS = 200     # 60 until 2026-12-27: the labels of several Zalo accounts live in this list too
 MAX_TAG_NAME = 40
+
+
+# Called after the owner changed a tag or put one on or took one off a chat (never by the Zalo label sync itself).
+TAG_LISTENERS: List[Any] = []
+
+
+def _tags_edited() -> None:
+    for fn in list(TAG_LISTENERS):
+        try:
+            fn()
+        except Exception as e:      # noqa: BLE001 - the edit is saved; a listener must not turn it into an error
+            print(f"[conversations] tag listener: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def one_tag_accounts() -> List[str]:
+    """Channel account ids whose chats carry one tag at most: personal Zalo accounts whose labels are synced with the
+    tags (zalo_label_sync.py), because Zalo gives a chat one label."""
+    with _lock:
+        rows = _conn().execute("SELECT key FROM sync_state WHERE key LIKE 'zalo_labels:%'").fetchall()
+    return ["zalo_personal:" + str(r[0]).split(":", 1)[1] for r in rows]
 
 
 def _tag_name(name: Any) -> str:
@@ -2686,13 +2725,15 @@ def _tag_color(color: Any) -> str:
 
 
 def list_tags() -> List[dict]:
-    """Every inbox tag in the owner's order, with how many conversations carry it: `[{id, name, color, count}]`."""
+    """Every inbox tag in the owner's order, with how many conversations carry it: `[{id, name, color, count}]`, plus
+    `zalo: True` on a tag that is a label in a Zalo app too (deleting it deletes that label)."""
     with _lock:
         rows = _conn().execute(
-            "SELECT t.id, t.name, t.color, (SELECT COUNT(*) FROM conversation_tags ct WHERE ct.tag_id=t.id) AS count"
+            "SELECT t.id, t.name, t.color, (SELECT COUNT(*) FROM conversation_tags ct WHERE ct.tag_id=t.id) AS count,"
+            " EXISTS(SELECT 1 FROM zalo_label_links l WHERE l.tag_id=t.id) AS zalo"
             " FROM inbox_tags t ORDER BY t.position, t.id").fetchall()
-    return [{"id": int(r["id"]), "name": r["name"], "color": _tag_color(r["color"]), "count": int(r["count"] or 0)}
-            for r in rows]
+    return [dict({"id": int(r["id"]), "name": r["name"], "color": _tag_color(r["color"]), "count": int(r["count"] or 0)},
+                 **({"zalo": True} if r["zalo"] else {})) for r in rows]
 
 
 def _tag_clash(db, name: str, skip_id: int = 0) -> bool:
@@ -2737,6 +2778,7 @@ def update_tag(tag_id: int, name: Any = None, color: Any = None) -> tuple:
         if color is not None:
             db.execute("UPDATE inbox_tags SET color=? WHERE id=?", (_tag_color(color), int(tag_id)))
         db.commit()
+    _tags_edited()
     return True, ""
 
 
@@ -2747,24 +2789,28 @@ def delete_tag(tag_id: int) -> bool:
         cur = db.execute("DELETE FROM inbox_tags WHERE id=?", (int(tag_id),))
         db.execute("DELETE FROM conversation_tags WHERE tag_id=?", (int(tag_id),))
         db.commit()
+    _tags_edited()
     return cur.rowcount > 0
 
 
 def set_conversation_tag(conversation_id: int, tag_id: int, on: bool = True) -> Optional[List[dict]]:
     """Put a tag on a conversation (`on`) or take it off. Returns the conversation's tags after the change, or None when
-    the conversation or the tag does not exist."""
+    the conversation or the tag does not exist. On an account of `one_tag_accounts` a new tag replaces the old one."""
     cid, tid = int(conversation_id), int(tag_id)
     with _lock:
         db = _conn()
-        if not db.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone() or \
-                not db.execute("SELECT 1 FROM inbox_tags WHERE id=?", (tid,)).fetchone():
+        row = db.execute("SELECT channel_account_id FROM conversations WHERE id=?", (cid,)).fetchone()
+        if not row or not db.execute("SELECT 1 FROM inbox_tags WHERE id=?", (tid,)).fetchone():
             return None
+        if on and row[0] in one_tag_accounts():
+            db.execute("DELETE FROM conversation_tags WHERE conversation_id=? AND tag_id!=?", (cid, tid))
         if on:
             db.execute("INSERT OR IGNORE INTO conversation_tags(conversation_id, tag_id, created_at) VALUES(?,?,?)",
                        (cid, tid, _now()))
         else:
             db.execute("DELETE FROM conversation_tags WHERE conversation_id=? AND tag_id=?", (cid, tid))
         db.commit()
+    _tags_edited()
     return conversation_tags([cid]).get(cid, [])
 
 

@@ -108,6 +108,7 @@ server/bin_paths.json
 server/claude-update.json
 server/agy-update.json
 server/antigravity-duong-prompt.json
+server/thread_rules.json
 server/usage-marks.jsonl*
 server/conversations.db
 server/conversations.db.bak-*
