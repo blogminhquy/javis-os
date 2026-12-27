@@ -657,13 +657,12 @@ async def _account_add(args: dict, ctx, who: str, f) -> str:
         out = out.replace(_paused(muc=muc), chu("Việc chạy nền trong bộ não riêng của bạn, kết quả tự về khung "
                                                 "chat này.", "The job runs in your own sub brain; the result "
                                                 "comes back to this chat."))
-        note = chu("Việc của bạn nằm ở mục Việc nền của tôi trong trang Tài khoản.",
-                   "Your jobs are under My background work on the Account page.")
+        note = chu("Việc của bạn nằm ở mục Nhiệm vụ trong menu.", "Your jobs are under Tasks in your menu.")
     else:
-        note = chu("Tài khoản này không mở trang Nhiệm vụ: việc của bạn nằm ở mục Việc nền của tôi trong trang Tài "
-                   "khoản. Nếu điều phối của bộ não này đang tắt, nhờ chủ máy bật AI tự vận hành.",
-                   "This account has no Tasks page: its jobs are under My background work on the Account page. If "
-                   "orchestration of this brain is off, ask the owner to turn it on.")
+        note = chu("Việc của bạn nằm ở mục Nhiệm vụ trong menu. Nếu điều phối của bộ não này đang tắt, nhờ chủ máy "
+                   "bật AI tự vận hành.",
+                   "Your jobs are under Tasks in your menu. If orchestration of this brain is off, ask the owner to "
+                   "turn it on.")
     return out + "\n" + note
 
 

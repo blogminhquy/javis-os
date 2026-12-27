@@ -1024,12 +1024,12 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .plugin-gone { padding: 24px 16px; font-size: 16px; color: var(--text2); }
 /* Member dashboard (2026-12-17): an account that is not the owner (html.is-member, account-mode.js) does not get the
    widgets that read owner routes: engine banner, status line, cockpit buttons, model bar and model, effort and limit
-   chips (the member's brain is set by the owner), voice call and dictation (the member chat takes typed messages only,
-   so no + menu either), mascot and star. The history column, its drawer button, New chat and the bell stay: they read
+   chips (the member's brain is set by the owner), voice call and dictation, mascot and star. The + button stays and
+   opens the file picker directly (composer-plus.js); its menu is the owner's. The history column, its drawer button, New chat and the bell stay: they read
    the member's own routes (/me/sessions, /me/inbox); the bell's filter menu and push row are the owner's. */
 .is-member #engineBanner, .is-member #statusLine, .is-member #studioOpenBtn, .is-member #settingsBtn,
 .is-member #modelBar, .is-member #voiceBtn, .is-member #dictBtn, .is-member #javisPet, .is-member .rf-star,
-.is-member .sn-wrap, .is-member .mb-chip, .is-member #effBtn, .is-member #limitBtn, .is-member #plusBtn,
+.is-member .sn-wrap, .is-member .mb-chip, .is-member #effBtn, .is-member #limitBtn,
 .is-member #plusMenu, .is-member #notiFilterBtn, .is-member #notiFilterMenu, .is-member #notificationPush { display: none !important; }
 /* A member's history column is the compact one (no tab row): New chat leaves room for the corner fold button. */
 .chatpage-side.cside-gon .cside-new { margin-right: 42px; }
@@ -3210,16 +3210,6 @@ body.aa-crop-open { overflow:hidden; }
 .ht-form h3 { margin: 0 0 8px; color: var(--text); }
 .ht-form h4 { margin: 16px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); }
 .ht-intro { margin: 0 0 8px; font-size: 13.5px; color: var(--text2); line-height: 1.55; }
-.ht-src { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--border);
-  border-radius: 10px; margin-bottom: 6px; background: var(--surface-1); }
-.ht-src-ic { flex: none; display: inline-flex; }
-.ht-src-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ht-src-text strong { font-size: 14px; color: var(--text); }
-.ht-src-text small { font-size: 12.5px; color: var(--text3); display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-/* Nút ở cuối hàng kênh giữ nguyên bề ngang của nó. Không có flex:none thì nó bị bóp cho vừa
-   chỗ còn thừa và chữ gãy làm hai dòng ("Mở / Kết nối"), trong khi cột chữ bên cạnh mới là
-   cái đáng co lại. */
-.ht-src > button { flex: none; white-space: nowrap; }
 .ht-warn { color: var(--warn-ink); }
 .ht-switch { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); cursor: pointer; }
 .ht-form-acts { display: flex; justify-content: flex-end; margin-top: 14px; }
@@ -3228,7 +3218,15 @@ body.aa-crop-open { overflow:hidden; }
 /* The token row is a flex `.cb-row`, so its [hidden] needs its own rule: without it a channel with a declared form or a
    generated key still showed an empty Telegram-style token box and Check button under its own fields. */
 #htTokenRow[hidden] { display: none; }
-.ht-card-hint .ht-mo-the { margin-left: 4px; }
+/* A channel connected on the Apps page: one sentence, then its button on a line of its own. */
+.ht-card-hint { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--text2); }
+.ht-card-hint .s-btn { display: flex; align-items: center; width: fit-content; min-height: 44px; margin-top: 12px; }
+/* Add channel: "Channel type" and "Pick another channel" on one row; a pick hides the other cards. */
+.ht-pick-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.ht-form .ht-pick-h label { margin: 0; }
+.ht-pick-back { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ht-pick-back[hidden], .ht-form .cb-kenh-o[hidden] { display: none; }
+.ht-form .cb-kenh-o:disabled { opacity: .6; cursor: default; }
 .ht-zo-oauth { margin-top: 12px; line-height: 1.5; }
 .ht-zo-oauth code { word-break: break-all; }
 .ht-zo-oauth .s-btn, .ht-zo-oauth .s-btn-ghost { margin: 8px 0 4px; }
@@ -3258,8 +3256,8 @@ body.aa-crop-open { overflow:hidden; }
   .ht-wrap.thread-on .ht-list { display: none; }
   .ht-wrap.thread-on .ht-thread { display: flex; min-height: 70vh; }
   .ht-back { display: inline-flex; }
-  .ht-item-top strong, .ht-bubble, .ht-src-text strong { font-size: 16px; }
-  .ht-item-sub small, .ht-head-text small, .ht-foot, .ht-intro, .ht-src-text small, .ht-switch, .ht-count { font-size: 14px; }
+  .ht-item-top strong, .ht-bubble { font-size: 16px; }
+  .ht-item-sub small, .ht-head-text small, .ht-foot, .ht-intro, .ht-switch, .ht-count { font-size: 14px; }
   .ht-msg { max-width: 88%; }
 }
 
@@ -3317,7 +3315,6 @@ body.aa-crop-open { overflow:hidden; }
 .ht-acc-loi span { min-width: 0; overflow-wrap: anywhere; }
 .ht-acc-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: auto; padding-top: 4px; }
 .ht-acc-acts .ht-switch { margin-right: auto; }
-.ht-kenh-khac { margin-top: 8px; }
 /* Tab Bot (0.65.9): danh sách bot ở trên, mục "Kênh chưa có bot" ngay dưới, gập lại được. */
 .ht-tab-bot { display: flex; flex-direction: column; gap: 18px; }
 .ht-kenh-sec { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--hairline); padding-top: 14px; }

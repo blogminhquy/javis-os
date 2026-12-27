@@ -126,10 +126,10 @@ check("index.html: account-mode.js runs right after fetch-gop.js, before every f
 });
 
 check("console.js: a page a member cannot use shows the owner-only line, by link, voice or saved page", () => {
-  assert.ok(consoleSrc.includes("if (!pageOpen(id)) { id = OWNER_ONLY_PAGE; tab = null; }"), "navigateTo, the one door of every page change");
+  assert.ok(/if \(!pageOpen\(id\)\) \{\s+_refusedPage = id;\s+if \(MEMBER_VIEWS\[id\]\) loadMemberPages\(\);[^\n]*\s+id = OWNER_ONLY_PAGE; tab = null;/.test(consoleSrc), "navigateTo, the one door of every page change");
   assert.ok(consoleSrc.includes("if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);"), "renderPage, also on a redraw");
   assert.ok(consoleSrc.includes('let id = isMember() ? "chat" : "home";'), "a member lands on Chat");
-  assert.ok(/data-i18n="rail\.owner_only"/.test(consoleSrc) && /data-i18n="rail\.back_to_chat"/.test(consoleSrc));
+  assert.ok(consoleSrc.includes('<p data-i18n="\' + k + \'">') && consoleSrc.includes('? "rail.owner_only" : "common.loading"') && /data-i18n="rail\.back_to_chat"/.test(consoleSrc));
   assert.ok(consoleSrc.includes('if (b) b.onclick = () => Alpine.store("nav").go("chat");'), "the way back to Chat");
   assert.ok(consoleSrc.includes("const top = RAIL_TOP.filter(pageOpen)") && consoleSrc.includes(".filter(i => pageOpen(i.id));"));
 });
@@ -165,7 +165,10 @@ check("words in both dictionaries; 17px text, 48px button; owner-only widgets hi
   const css = read("console.css");
   assert.ok(/\.owner-only \{[^}]*font-size: 17px;/.test(css));
   assert.ok(/\.owner-only-back \{[^}]*min-height: 48px;[^}]*font-size: 17px;/.test(css));
-  ["#plusBtn", ".mb-chip", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
+  // #2763: + stays for a member and opens the file picker directly; the owner's menu behind it does not.
+  assert.ok(!css.includes(".is-member #plusBtn") && /classList\.contains\("is-member"\)\) \{ if \(window\.JavisAttach\) window\.JavisAttach\.pick\(\); return; \}/
+    .test(read("composer-plus.js")));
+  ["#plusMenu", ".mb-chip", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
     assert.ok(css.includes(".is-member " + s), s));
   // Member essentials (2026-12-17): the bell, the history column with its New chat, the drawer button and the reset
   // button are a member's too.
