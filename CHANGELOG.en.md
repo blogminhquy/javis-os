@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.800.5] - 2026-12-27
+### Fixed
+- Staff who may set reminders and background jobs now have a **Tasks** item in the left menu, instead of a card at the bottom of the Account page.
+- The page lists that person's own work: switch it on or off, cancel it, and one button to ask Javis for something new in chat.
+
 ## [0.800.4] - 2026-12-27
 ### Improved
 - **Fixes reach you sooner.** New code finishes its checks faster before a release, with every test still run. Nothing in the app itself changes in this version.

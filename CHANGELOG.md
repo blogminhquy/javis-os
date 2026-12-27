@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.800.5] - 2026-12-27
+### Sửa lỗi
+- Nhân viên được phép đặt nhắc hẹn, việc chạy nền nay thấy mục **Nhiệm vụ** ngay trong menu bên trái, không phải tìm ở cuối trang Tài khoản nữa.
+- Trang này liệt kê việc của chính nhân viên đó: bật, tắt, huỷ, và một nút sang chat để nhờ Javis việc mới.
+
 ## [0.800.4] - 2026-12-27
 ### Cải thiện
 - **Bản sửa lỗi tới tay bạn nhanh hơn.** Mã mới được kiểm tra xong nhanh hơn trước khi phát hành, vẫn đủ mọi bài kiểm tra. Bản này không đổi gì trong ứng dụng.
