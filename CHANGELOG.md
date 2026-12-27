@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.799.0] - 2026-12-27
+### Thêm mới
+- **Dấu trang cho trang Trình duyệt.** Bấm ngôi sao để lưu trang, xếp vào thư mục, mở lại từ thanh dấu trang hoặc tab mới. Nhập được dấu trang từ Chrome, Edge, Cốc Cốc, Firefox.
+- **Cài tiện ích Chrome vào trang Trình duyệt.** Mở trang tiện ích trên Chrome Web Store rồi bấm "Cài vào trình duyệt Javis", hoặc cài từ file .crx, .zip. Javis ghi rõ tiện ích được quyền làm gì trước khi cài. Cần Chromium bản đầy đủ, chưa có thì có nút tải ngay tại đó.
+### Cải thiện
+- **Trang Trình duyệt mượt hơn hẳn, nhất là khi Javis nằm trên VPS.** Hình đi theo tay khoảng 30 khung mỗi giây thay vì 4 tới 10, và dừng cuộn là trang dừng thay vì trôi thêm vài giây.
+- **Linh vật không còn che nút** khi một bảng đang mở trên trang Trình duyệt.
+
 ## [0.798.1] - 2026-12-27
 ### Sửa lỗi
 - **Nói xen tiếng Anh ít bị chép sai hơn.** Bản nghe đúng không còn bị bỏ chỉ vì trình duyệt nghe tiếng Anh ra chữ khác. Những chữ thường như "hạn chót", "quá dài" cũng không còn bị đổi thành tên sản phẩm.
