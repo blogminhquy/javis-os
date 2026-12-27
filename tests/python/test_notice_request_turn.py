@@ -11,6 +11,7 @@ import sys
 import pytest
 
 import agent_notices
+import notice_names
 import nghe_sua
 from turn_origin import SELF_STARTED_TURN
 
@@ -35,7 +36,7 @@ def notice_request(user_message, user_text):
 
 def test_the_message_is_the_request_when_no_text_is_passed():
     got = notice_request(ASK, None)
-    assert agent_notices.request_text(got, update=True) and agent_notices._names_recipient(got, "DỰNG VIDEO")
+    assert agent_notices.request_text(got, update=True) and notice_names.recipients(got, [("video", "DỰNG VIDEO")])
     assert notice_request("host note\n\n" + ASK, ASK) == got
 
 
