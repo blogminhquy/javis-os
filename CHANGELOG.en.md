@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.797.5] - 2026-12-27
+### Fixed
+- **A notice you open leaves the list right away.** On a slow connection it no longer comes back with its red dot.
+- **The red number on the bell always matches the list.** Older unread notices are listed too, so the badge is never on with an empty panel.
+- **Several notices about one customer:** opening one marks the others of that customer read.
+- **Staff who look after a channel:** pressing a notice about a customer opens that customer's chat.
+
 ## [0.797.4] - 2026-12-27
 ### Improved
 - **On a phone you can read the chat's name.** The top of a chat has two rows: the buttons, then the name with the outline button. The Chat, Coding and Partners pages now look the same, and the buttons are further apart so they are harder to mix up.

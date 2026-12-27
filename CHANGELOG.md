@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.797.5] - 2026-12-27
+### Sửa lỗi
+- **Bấm đọc là thông báo biến mất ngay.** Mạng chậm cũng không còn cảnh thông báo vừa đọc hiện lại kèm chấm đỏ.
+- **Số đỏ trên chuông luôn khớp danh sách.** Thông báo cũ chưa đọc giờ cũng hiện ra để bấm, không còn số đỏ mà mở ra lại trống.
+- **Nhiều thông báo về cùng một khách:** mở một cái là các cái còn lại của khách đó cũng tính là đã đọc.
+- **Nhân viên phụ trách kênh:** bấm thông báo về một khách là mở đúng cuộc chat của khách đó.
+
 ## [0.797.4] - 2026-12-27
 ### Cải thiện
 - **Trên điện thoại đọc được tên đoạn chat.** Đầu khung chat chia hai hàng: hàng trên là các nút, hàng dưới là tên và nút mục lục. Trang Trò chuyện, Coding và Cộng sự giờ cùng một kiểu, nút cách nhau rộng hơn nên khó bấm nhầm.
