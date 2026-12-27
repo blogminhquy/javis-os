@@ -360,7 +360,8 @@ def _version_of(path: str) -> str:
             return ""
         return max(found, key=lambda v: [int(n) for n in v.split(".")], default="")
     try:
-        out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10,
+                             **winproc.kwargs_no_window()).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     m = re.search(r"\d+\.\d+\.\d+\.\d+", out or "")

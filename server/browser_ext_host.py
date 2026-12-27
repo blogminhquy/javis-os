@@ -278,7 +278,7 @@ class ExtensionHost:
             if now and now["on"]:
                 await self._switch(page, row["id"], False)
             return
-        folder = self.store.folder(row["id"])
+        folder = await asyncio.to_thread(self.store.folder, row["id"])
         if not now:
             await self._first_load(page, row, folder)
         elif not _same_path(now["path"], folder):
