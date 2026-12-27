@@ -61,10 +61,10 @@ check("CANARY: câu mời khi khung rỗng vẫn còn trong CSS",
   /\.transcript:empty::after/.test(CSS));
 check("CANARY: có đường THÁO node ra khi không đủ mốc", /function thaoRa\(/.test(JS));
 check("dưới ngưỡng thì tháo, không để lại node rỗng",
-  /moc\.length < \(hep \? TOI_THIEU_HEP : TOI_THIEU\)\) \{ thaoRa\(\); return; \}/.test(JS));
+  /moc\.length < \(hep \? MIN_ON_PHONE : TOI_THIEU\)\) \{ thaoRa\(\); return; \}/.test(JS));
 check("1 câu hỏi thì chưa bày thanh ra", /TOI_THIEU = 2/.test(JS));
 // 2026-12-27: on a phone the button ends the row of the chat's name and covers nothing, so it is there from the first question.
-check("điện thoại: có nút từ câu hỏi đầu tiên", /TOI_THIEU_HEP = 1;/.test(JS));
+check("điện thoại: có nút từ câu hỏi đầu tiên", /MIN_ON_PHONE = 1;/.test(JS));
 
 // ============================================================
 // 3. Nhảy tới đúng chỗ ở CẢ HAI trang
