@@ -91,7 +91,9 @@ check("chat key: the admin key saved on the page", main._provider_key({"muse_on"
 check("chat key: empty when not connected", main._provider_key({"muse_key": "k1"}, _d) == "")
 
 check("dashboard: no 'no tools' banner for Muse", '"anthropic-compat", "muse"];' in CONSOLE_JS)
-check("dashboard: the Muse card is drawn", 'if (p.id === "muse") return museCard(p, ord);' in CONSOLE_JS)
+check("dashboard: the Muse card is drawn, to connect and in the order",
+      'if (p.id === "muse") return museCard(p);' in CONSOLE_JS and "muse ? museRows(p)" in CONSOLE_JS
+      and 'data-museadd="1"' in CONSOLE_JS and 'data-musegw="1"' in CONSOLE_JS)
 check("dashboard: Muse has no Effort chip", 'p.id === "muse" ? "" : effChip(' in CONSOLE_JS)
 check("dashboard: the card's routes", all(r in CONSOLE_JS for r in ("/provider/muse/connect", "/provider/muse/account",
                                                                      "/provider/muse/gateway", "/provider/muse/status")))

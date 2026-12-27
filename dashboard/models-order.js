@@ -1,8 +1,8 @@
 /* models-order.js - the Models page usage order (0.351.0, docs/dev/2026-10-model-routing-spec.md 2.1-2.3).
- * Pure parts (moving an item, the swap button) are tested with node; drag and popover placement run only in the browser.
+ * Pure parts (moving an item, an arrow, a drop) are tested with node; drag and popover placement run only in the browser.
  *
- * Drag: a mouse drags a card from anywhere on its head (or an account row); a finger needs the 6-dot grip or a long
- * press (~350ms), so scrolling the page with a thumb never moves a card by accident.
+ * Drag: a mouse drags a card from anywhere on its head (or an account row); a finger needs a long press (~350ms), so
+ * scrolling the page with a thumb never moves a card by accident.
  */
 (function () {
   "use strict";
@@ -15,15 +15,8 @@
     out.splice(Math.max(0, Math.min(to, out.length)), 0, x);
     return out;
   }
-  /** The "Swap" button between card i-1 and card i. */
-  function swapAt(list, i) {
-    const out = list.slice();
-    if (i < 1 || i >= out.length) return out;
-    const x = out[i - 1]; out[i - 1] = out[i]; out[i] = x;
-    return out;
-  }
 
-  const api = { move: move, swapAt: swapAt };
+  const api = { move: move };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -125,17 +118,16 @@
     bindDocument();
     root.addEventListener("pointerdown", (ev) => {
       if (ev.button > 0) return;
-      const grip = ev.target.closest(".ord-grip");
-      const zone = grip || ev.target.closest(".ord-head, .ord-acct");
+      const zone = ev.target.closest(".ord-head, .ord-acct");
       if (!zone) return;
-      if (!grip && ev.target.closest("button, input, select, textarea, a, label, .ord-menu, .ord-chips, .info-body")) return;
+      const on = ev.target.closest("button, input, select, textarea, a, label, .ord-menu, .ord-chips, .info-body");
+      if (on && !on.classList.contains("ord-open")) return;      // the card's name opens its popup, and drags the card too
       const item = zone.closest("[data-dnd]");
       if (!item || !root.contains(item)) return;
       if (item.parentElement.querySelectorAll('[data-dnd="' + item.dataset.dnd + '"]').length < 2) return;
       if (cur && cur !== st) { if (cur.drag) end(); else forget(cur); }   // a press left open on another root
       cur = st;
       st.pend = { item: item, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, touch: ev.pointerType !== "mouse", timer: null };
-      if (grip) { ev.preventDefault(); begin(st, null); return; }
       if (st.pend.touch) {
         item.classList.add("ord-pressing");
         st.pend.timer = setTimeout(() => { if (st.pend) begin(st, null); }, 350);

@@ -11,7 +11,9 @@ Contract:
 3. POST /plan-limits/use: the chosen account runs next (first on its card, switched on, its rest lifted); an id the
    card does not hold, a signed-out or provider-locked sign-in, or a card without accounts is refused and nothing
    changes. Choosing another account of a card paused by a lock switches the locked accounts off.
-4. Both routes are the owner's.
+4. GET /plan-limits/accounts gives every plan account's own meter (the rings of the Models page), without the accounts
+   people on the team signed in.
+5. All these routes are the owner's.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -154,6 +156,29 @@ check("switch sign-in: answered", u.get("ok") is True, u)
 check("switch sign-in: it goes first", [a["id"] for a in P.accounts(m3, "openai-oauth")][0] == "acc_b")
 check("switch sign-in: chosen on purpose, so its rest is lifted and it runs next",
       not R.resting_until("openai-oauth", "acc_b") and P.current(m3, "openai-oauth") == "acc_b")
+# GET /plan-limits/accounts (2026-12-27): the ring of every account row on the Models page.
+import plan_limits  # noqa: E402
+import time as _time  # noqa: E402
+_now = int(_time.time())
+_day = P.home("openai-oauth", "acc_b") / "sessions" / "2026" / "12" / "27"
+_day.mkdir(parents=True, exist_ok=True)
+(_day / "rollout-b.jsonl").write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+    "primary": {"used_percent": 62.0, "window_minutes": 300, "resets_at": _now + 9000},
+    "secondary": {"used_percent": 9.0, "window_minutes": 10080, "resets_at": _now + 90000}}}}) + "\n", encoding="utf-8")
+cfg = cfgmod.read_settings(); P.add(cfg["model"], "anthropic-cli", "acc_c", "Max 2"); cfgmod.write_settings(cfg)
+plan_limits.ghi("claude", {"five_hour": {"pct": 12, "resets_at": _now + 9000}}, _now, acc="acc_c")
+rr = c.get("/plan-limits/accounts").json()
+got = rr.get("accounts") or {}
+check("rings: each account carries its own numbers", rr.get("ok") and got["openai-oauth"].get("acc_b", {}).get("max") == 62
+      and got["anthropic-cli"].get("acc_c", {}).get("max") == 12, rr)
+check("rings: an account that has not run yet is absent", "main" not in got["openai-oauth"] and "main" not in got["anthropic-cli"], got)
+check("rings: the thresholds come along", rr.get("nguong") == {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT})
+import ai_accounts  # noqa: E402
+_holder = ai_accounts.holder
+ai_accounts.holder = lambda mm, pid, aid: "tam" if aid == "acc_b" else _holder(mm, pid, aid)
+check("rings: an account a person on the team signed in is left out",
+      "acc_b" not in c.get("/plan-limits/accounts").json()["accounts"]["openai-oauth"])
+ai_accounts.holder = _holder
 # A provider lock (plan_ban): the locked account cannot be chosen; choosing another one switches the locked one off
 # (its lock goes with it, the card runs again) and never erases the lock while leaving that account on.
 import plan_ban  # noqa: E402

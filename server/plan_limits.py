@@ -31,6 +31,7 @@ import glob
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -43,6 +44,7 @@ TUAN = "seven_day"
 CANH_BAO = 50     # % from which the ring turns amber
 SAT = 80          # % from which it turns red: close to the 5-hour or the weekly limit
 
+MAX_ACCOUNTS = 40       # accounts of one plan whose last meter is kept (the Models page's rings)
 HET_MAC_DINH_S = 3600   # how long "ran out" stays red when the CLI gave no reset time
 # Claude Code limit windows that bind ONE model family (or its usage credits), not the whole plan: a rejection on one
 # of them leaves every other model usable, so it never paints the plan red.
@@ -191,7 +193,59 @@ def ghi(brain: str, snap: dict, now: float = None, acc: str = ""):
         if isinstance(h, dict) and int(now) > int(h.get("at") or 0) and _usable_again(snap, moi, now):
             moi.pop("het", None)
         d[brain] = moi
+        if acc:
+            _keep_account(d, brain, acc, moi)
         _ghi_file(d)
+
+
+def _forgotten_at(d: dict, brain: str, acc: str) -> int:
+    """When this account's sign-in last changed (`forget_account`), 0 when it never did."""
+    f = d.get("forgotten") if isinstance(d.get("forgotten"), dict) else {}
+    f = f.get(brain) if isinstance(f.get(brain), dict) else {}
+    try:
+        return int(f.get(acc) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def forget_account(provider: str, acc: str, now: float = None) -> None:
+    """An account of a plan card was signed out, signed in again or removed: another login may stand behind the same id
+    ("main"), so its old meter goes. The moment is kept too, because Codex's old session files stay on disk
+    (`by_account` leaves out what was written before it). Never raises."""
+    brain, acc = BRAIN_THEO_PROVIDER.get(str(provider or ""), ""), str(acc or "")
+    if brain not in ("claude", "codex") or not acc:
+        return
+    try:
+        with _lock:
+            d = _doc_file()
+            kept = d.get("accounts") if isinstance(d.get("accounts"), dict) else {}
+            if isinstance(kept.get(brain), dict):
+                kept[brain].pop(acc, None)
+            b = d.get(brain)
+            if isinstance(b, dict) and b.get("acc") == acc:
+                d.pop(brain)
+            f = d.get("forgotten") if isinstance(d.get("forgotten"), dict) else {}
+            f = {k: v for k, v in f.items() if isinstance(v, dict)}
+            rows = dict(f.get(brain) or {}, **{acc: int(time.time() if now is None else now)})
+            f[brain] = dict(sorted(rows.items(), key=lambda kv: kv[1], reverse=True)[:MAX_ACCOUNTS])
+            d["forgotten"] = f
+            _ghi_file(d)
+    except Exception as e:  # noqa: BLE001 - a meter must never stop a sign-in or a sign-out
+        print(f"[plan limits] forget {provider}|{acc}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _keep_account(d: dict, brain: str, acc: str, snap: dict) -> None:
+    """2026-12-27: the last meter of EACH account, for the ring on every account row of the Models page. The brain's own
+    entry (`d[brain]`) stays the running account's, as the composer ring needs. A window this report leaves out keeps the
+    account's own last value, also after another account ran in between. The newest MAX_ACCOUNTS are kept."""
+    if not isinstance(d.get("accounts"), dict):
+        d["accounts"] = {}
+    kept = d["accounts"].get(brain)
+    kept = {k: v for k, v in kept.items() if isinstance(v, dict)} if isinstance(kept, dict) else {}
+    kept[acc] = dict(kept.get(acc) or {}, **{k: snap[k] for k in (NAM_GIO, TUAN, "at", "goi") if k in snap})
+    if len(kept) > MAX_ACCOUNTS:
+        kept = dict(sorted(kept.items(), key=lambda kv: kv[1].get("at") or 0, reverse=True)[:MAX_ACCOUNTS])
+    d["accounts"][brain] = kept
 
 
 def la_het_han_muc(loi: str) -> bool:
@@ -293,8 +347,37 @@ def lift_het(name: str, model: str = "", since: float = 0.0) -> str:
     return out
 
 
-def ghi_claude(info: dict, now: float = None):
-    ghi("claude", tu_claude(info), now, acc=claude_account_now())
+def claude_account_of(session_id: str) -> str:
+    """The Claude account a turn RAN on, told by which account's folder keeps its thread (plan_accounts), "" when no
+    folder has it. The account that should run now may be another one: the order changed or the account began to rest
+    while the turn was still answering."""
+    try:
+        import plan_accounts
+        if not plan_accounts.in_use("anthropic-cli"):
+            return ""
+        f = plan_accounts.claude_thread_owner(session_id)
+        if not f:
+            return ""
+        return plan_accounts.MAIN if f == plan_accounts.default_home("anthropic-cli") else f.parent.name
+    except Exception:  # noqa: BLE001 - unknown: the caller goes by the account that should run now
+        return ""
+
+
+def ghi_claude(info: dict, now: float = None, session_id: str = ""):
+    """A meter Claude Code reported during the turn of `session_id`. One from an account that is no longer the running
+    one is kept for that account's own ring and leaves the running account's meter alone."""
+    snap, cur = tu_claude(info), claude_account_now()
+    ran = claude_account_of(session_id) if session_id and cur else ""
+    if not ran or ran == cur:
+        ghi("claude", snap, now, acc=cur)
+        return
+    if not any(k in snap for k in (NAM_GIO, TUAN)):
+        return
+    with _lock:
+        d = _doc_file()
+        _keep_account(d, "claude", ran, dict({k: v for k, v in snap.items() if v not in (None, "")},
+                                             at=int(time.time() if now is None else now)))
+        _ghi_file(d)
 
 
 def cai_vao_claude_sdk() -> bool:
@@ -315,7 +398,7 @@ def cai_vao_claude_sdk() -> bool:
     def map_message(msg):
         if type(msg).__name__ == "RateLimitEvent":
             try:
-                ghi_claude(getattr(msg.rate_limit_info, "raw", None) or {})
+                ghi_claude(getattr(msg.rate_limit_info, "raw", None) or {}, session_id=str(getattr(msg, "session_id", "") or ""))
             except Exception:  # noqa: BLE001 - a meter must never break a turn
                 pass
         return goc(msg)
@@ -379,10 +462,23 @@ def _doc_rollout(path: str) -> Optional[dict]:
 def quet_codex(now: float = None) -> Optional[dict]:
     """Newest Codex rollout files (Codex used inside or outside Javis) -> the latest snapshot, if newer
     than what is stored. Only the 3 newest files are opened, and an unchanged file is not reread."""
-    now = time.time() if now is None else now
+    hit = _newest_rollout(_codex_dir())
+    if not hit:
+        return None
+    mt, snap = hit
+    if mt > ((_doc_file().get("codex") or {}).get("at") or 0):
+        ghi("codex", snap, mt)
+    return snap
+
+
+def _newest_rollout(goc: str) -> Optional[tuple]:
+    """(written at, snapshot) of the newest rollout file under `goc` that carries a meter. Only the 3 newest files are
+    opened, and an unchanged file is not reread."""
+    if not goc:
+        return None
     try:
         files = []
-        for ngay in _ngay_moi_nhat(_codex_dir(), 2):   # YYYY/MM/DD folders: only the newest two days
+        for ngay in _ngay_moi_nhat(goc, 2):   # YYYY/MM/DD folders: only the newest two days
             files += glob.glob(os.path.join(ngay, "rollout-*.jsonl"))
         files = sorted(files, key=os.path.getmtime, reverse=True)[:3]
     except OSError:
@@ -396,10 +492,7 @@ def quet_codex(now: float = None) -> Optional[dict]:
         snap = hit[1] if hit and hit[0] == mt else _doc_rollout(f)
         _codex_cache[f] = (mt, snap)
         if snap:
-            cu = (_doc_file().get("codex") or {}).get("at") or 0
-            if mt > cu:
-                ghi("codex", snap, mt)
-            return snap
+            return mt, snap
     return None
 
 
@@ -431,6 +524,18 @@ def side_pause(provider: str, now: float = None, model: str = "") -> dict:
     return {"paused": pct >= SAT, "pct": pct, "resets_at": int(w.get("resets_at") or 0)}
 
 
+def _windows(b: dict, now: float) -> dict:
+    """The 5-hour and weekly windows of one stored meter, a window past its reset read as empty again."""
+    out = {}
+    for k in (NAM_GIO, TUAN):
+        w = b.get(k)
+        if isinstance(w, dict):
+            moi = bool(w.get("resets_at")) and w["resets_at"] <= now
+            out[k] = {"pct": 0 if moi else round(float(w.get("pct") or 0)),
+                      "resets_at": 0 if moi else int(w.get("resets_at") or 0), "moi": moi}
+    return out
+
+
 def doc(now: float = None) -> dict:
     """What the ring draws, per brain: each window's % (0 once its reset has passed), the worst level,
     and `het` while a refusal for plan quota is still in force. None when nothing is known yet."""
@@ -448,12 +553,7 @@ def doc(now: float = None) -> dict:
             out[brain] = None      # measured on another Claude account than the one that runs now
             continue
         r = {"at": int(b.get("at") or 0), "status": str(b.get("status") or ""), "goi": str(b.get("goi") or "")}
-        for k in (NAM_GIO, TUAN):
-            w = b.get(k)
-            if isinstance(w, dict):
-                moi = bool(w.get("resets_at")) and w["resets_at"] <= now
-                r[k] = {"pct": 0 if moi else round(float(w.get("pct") or 0)),
-                        "resets_at": 0 if moi else int(w.get("resets_at") or 0), "moi": moi}
+        r.update(_windows(b, now))
         h = b.get("het")
         if isinstance(h, dict) and int(h.get("until") or 0) > now:
             r["het"] = {"at": int(h.get("at") or 0), "reset": int(h.get("reset") or 0),
@@ -480,6 +580,44 @@ def doc(now: float = None) -> dict:
             r["muc"], r["max"] = "bad", 100   # the plan refused a turn: red and full, whatever the last meter said
         out[brain] = r
     return out
+
+
+def by_account(accounts: dict, now: float = None) -> dict:
+    """{account id: {five_hour, seven_day, max, muc, at, goi}} per brain, for the rings of the Models page (2026-12-27).
+
+    `accounts` = {"claude": {id: None, ...}, "codex": {id: sessions folder, ...}}. Claude Code reports a meter while a
+    turn runs, so its numbers are the ones `ghi` kept for that account. Codex writes them into the rollout files of the
+    account that ran, so each account's own sessions folder is read. An account with nothing yet is left out: a row
+    then shows an empty ring, never another account's numbers."""
+    now = time.time() if now is None else now
+    d = _doc_file()
+    kept = d.get("accounts") if isinstance(d.get("accounts"), dict) else {}
+    out = {}
+    for brain, ids in (accounts or {}).items():
+        mine = kept.get(brain) if isinstance(kept.get(brain), dict) else {}
+        run = d.get(brain) if isinstance(d.get(brain), dict) else {}
+        rows = {}
+        for aid, folder in (ids or {}).items():
+            b = _codex_account(folder) if brain == "codex" else mine.get(aid)
+            if brain == "codex" and b and b["at"] <= _forgotten_at(d, brain, aid):
+                b = None       # written by the login this account had before
+            if not b and brain != "codex" and run.get("acc") == aid:
+                b = run        # kept before this list existed
+            if not isinstance(b, dict):
+                continue
+            w = _windows(b, now)
+            if not w:
+                continue
+            top = max(x["pct"] for x in w.values())
+            rows[aid] = dict(w, max=top, muc=muc(top), at=int(b.get("at") or 0), goi=ten_goi(b.get("goi") or "", brain))
+        out[brain] = rows
+    return out
+
+
+def _codex_account(folder) -> Optional[dict]:
+    """The newest meter in one Codex account's sessions folder, with when it was written."""
+    hit = _newest_rollout(str(folder or ""))
+    return dict(hit[1], at=int(hit[0])) if hit else None
 
 
 def ten_goi(raw: str, nha: str = "") -> str:

@@ -138,7 +138,7 @@ Some ChatGPT workspaces disable the device code route, and the first button repo
 
 Because it only needs a pasted URL, this route also works when Javis runs on a VPS and the browser is on your machine.
 
-Once connected, the ChatGPT card joins the end of the **Usage order**. To chat with it, drag the card to the top (or press **⇅ Swap**) so it becomes MAIN, then pick a model with the model chip on the card (see section D).
+Once connected, the ChatGPT card joins the end of the **Usage order**. To chat with it, drag the card to the top (or press the up arrow on the card) so it becomes MAIN, then tap the card and pick a model in its window (see section D).
 
 To disconnect: click **Disconnect** on the card. ChatGPT leaves the Usage order; if it was MAIN, the next card becomes MAIN so chat does not break.
 
@@ -153,7 +153,7 @@ This is the **xAI** route on the plan you already pay for, rather than buying a 
    - Windows PowerShell: `irm https://x.ai/cli/install.ps1 | iex`
    - Docker edition (from 0.85.1): **skip this step**, Javis installs it by itself at startup. While it does, the card says "Javis is installing"; click **Check again** about a minute later.
 2. Open **Models**, press **＋ Connect another provider** at the bottom of the page, find the **xAI Grok Build CLI** card and click **Sign in**. It shows a link and a code. Open that link on your machine (a phone works too), enter the code and confirm. The card switches to **● Signed in** with nothing else to click.
-3. The newly signed-in card joins the end of the **Usage order**. Drag it to the top (or press **⇅ Swap**) so it becomes MAIN, then pick a model with the model chip on the card.
+3. The newly signed-in card joins the end of the **Usage order**. Drag it to the top (or press the up arrow on the card) so it becomes MAIN, then tap the card and pick a model in its window.
 
 **Which plan you need:** Grok Build comes with **SuperGrok** or **X Premium+**. With only an `XAI_API_KEY` the CLI technically runs, but Grok Build access is tied to the PLAN rather than the key, so a card reporting *"the signed-in account has no Grok Build access"* is a plan issue, not a configuration error. Click **Re-check** to be sure: that button runs a real chat turn rather than just inspecting files.
 
@@ -182,7 +182,7 @@ This is the route **Google designated** after cutting Gemini CLI off from person
 
    > Why the manual paste: `agy` collects the code through a loopback port on the machine running it, and your browser sits on another machine. Since 0.55.46 the Javis terminal declares itself a remote session (`SSH_CONNECTION`) so `agy` asks where to paste instead of waiting in silence. If your `agy` is older and never asks, open a second terminal session and run `curl "<the localhost address you copied>"`. Unusual setups (X11 forwarding, a desktop with a screen) can turn this off with `JAVIS_TERMINAL_REMOTE=0`.
 3. Return to **Models**, press **＋ Connect another provider** at the bottom of the page, find the **Google Antigravity CLI** card and click **Re-check** (it runs a real chat turn). The card switches to **● Signed in**.
-4. The newly signed-in card joins the end of the **Usage order**. Drag it to the top (or press **⇅ Swap**) so it becomes MAIN, then pick a model with the model chip on the card.
+4. The newly signed-in card joins the end of the **Usage order**. Drag it to the top (or press the up arrow on the card) so it becomes MAIN, then tap the card and pick a model in its window.
 
 The model list **asks `agy models` directly** rather than using a hand-written table, so you see exactly the models your account is granted, and Google renaming models does not make the picker stale. A new model only appears once `agy` itself is on a build that knows it, so since 0.137.0 Javis runs `agy update` once a day, Docker included (turn it off with the environment variable `JAVIS_AGY_AUTO_UPDATE=0`). If `agy` is up to date and a model is still missing, your Google account has not been granted that model.
 
@@ -217,18 +217,18 @@ A few things worth knowing up front, to avoid confusion:
 1. Open **Models**, press **＋ Connect another provider** at the bottom of the page and find the provider card.
 2. Paste the API key into the field (labelled "Paste an API key to connect").
 3. Click **Connect**.
-4. The card switches to **● Connected** with a model count and joins the end of the **Usage order**. To chat with it, drag the card to the top (or press **⇅ Swap**) so it becomes MAIN, then pick a model with the model chip on the card.
+4. The card switches to **● Connected** with a model count and joins the end of the **Usage order**. To chat with it, drag the card to the top (or press the up arrow on the card) so it becomes MAIN, then tap the card and pick a model in its window.
 
 Ollama Cloud connects exactly the same way, with a key from ollama.com.
 
-**Several API keys per provider (since 0.351.0).** An API provider's card in the Usage order (OpenRouter, Anthropic API, OpenAI API, Gemini API, Groq, DeepSeek, Ollama Cloud) shows a numbered list of keys 1, 2, 3...:
+**Several API keys per provider (since 0.351.0).** An API provider's card in the Usage order (OpenRouter, Anthropic API, OpenAI API, Gemini API, Groq, DeepSeek, Ollama Cloud) takes several keys: tap the card, the list is in its **API keys** block.
 
-- Each row shows its number, the key's name, the last 4 characters of the key and a status: **Ready**, **Off**, or **Out of quota, back at HH:MM**.
+- Each row shows the key's name, the last 4 characters of the key and a status: **Ready**, **Off**, or **Out of quota, back at HH:MM**.
 - Reorder keys with the up/down arrows or by dragging the row. The **⋯** button at the end of the row offers **Turn off** / **Turn on**, **Change key** (paste the new key, then **Save**) and **Remove**.
-- **＋ Add a key**: give it a recognisable name (for example "Project B key"), paste the key and click **Save**. A new key goes to the end of the list.
+- **Add a key**: give it a recognisable name (for example "Project B key"), paste the key and click **Save**. A new key goes to the end of the list.
 - Javis uses keys **top to bottom**: key 1 until it runs out of quota, then key 2, skipping a resting key straight away; only when every key of this provider is used up does it move to the next card. Once key 1 recovers, it is used first again.
-- The key running right now is highlighted: green **Chat uses this**, purple **Background uses this**.
-- The card's status line sums it up, for example "Connected · 3 model · 2/2 keys usable".
+- The key running right now is highlighted: green **Chatting**, purple **Background**.
+- The state line on the card sums it up, for example "Ready · 2 keys", or "1 of 2 keys ready" while one rests or is off.
 - Removing the last key disconnects that provider: Javis asks first ("It is the last key: this provider leaves the usage order."), and once you agree the card leaves the Usage order; if it was MAIN, the next card becomes MAIN.
 
 Providers where you enter your own address (OpenAI Compatible, Anthropic Compatible, Ollama Local) keep their single address and key form as before (see C1 and G).
@@ -255,7 +255,7 @@ Use this when you bought a Claude key (or another model) from a reseller that of
 1. Open **Models**, choose the **Cloud Model** tab, press **＋ Connect another provider** at the bottom of the page and find the **Anthropic Compatible** card.
 2. Fill the 3 boxes from top to bottom: Base URL, model names (separate several with commas), API key.
 3. Click **Connect**. Javis sends one very short test message to the seller first; on success the card shows **● Connected** with a model count.
-4. Make it the main model as in section D: the **Anthropic Compatible** card has just joined the end of the Usage order, so drag it to the top (or press **⇅ Swap**) and pick the model name with the model chip on the card. Send a test message; a small line under the reply reading "Anthropic Compatible · model-name" means it went the right way.
+4. Make it the main model as in section D: the **Anthropic Compatible** card has just joined the end of the Usage order, so drag it to the top (or press the up arrow on the card) then tap the card and pick the model name. Send a test message; a small line under the reply reading "Anthropic Compatible · model-name" means it went the right way.
 
 Javis only saves when the check succeeds, so an error means nothing was saved. The model name box is needed because most such gateways do not list their models, so Javis cannot know which ones the seller has. When a gateway does list them, Javis adds them too.
 
@@ -291,12 +291,14 @@ The **◆ Usage order** block at the top of the Cloud Model tab holds only the p
 
 **Changing the order:**
 
-- **Drag a card**: on a computer, hold the mouse anywhere on the card's head and drag. On a phone, hold the 6-dot handle at the head of the card, or press and hold the card for about a third of a second, then drag.
-- Or press the **⇅ Swap** button between two neighbouring cards to swap them.
+- Press the **up** or **down arrow** at the right of a card: it trades places with its neighbour.
+- Or **drag a card**: on a computer, hold the mouse on the card's head and drag. On a phone, press and hold the card for about a third of a second, then drag.
 
 Whichever card reaches the top becomes MAIN immediately, with nothing to save.
 
-**Each card's model and Effort.** Every card has two chips exactly like the ones under the chat composer:
+**Tap a card to open its settings** (from 27/12/2026). In the list a card shows only its name, one state line, two arrows and its badges, so all your providers fit on one screen. Everything else is in the window it opens (a pull-up sheet on a phone): the **Use this card for background work** switch, the model and Effort, the accounts or keys, the sign-in, **Version**, and the disconnect button at the end. Close it with the X, Esc, the phone's Back button or a tap outside. A card that needs you (out of quota, not signed in, a locked account, a token about to end) shows one amber line with a button right in the list.
+
+**Each card's model and Effort.** The card's window has two chips exactly like the ones under the chat composer:
 
 - **Model chip** (green dot, model name, ▾): opens a list of that provider's models only, with a search box at the top. The first row, **default**, means the provider's default model; when Javis knows which model that is, its name follows in brackets, for example **default (llama-3.3-70b-versatile)**. A plan card (Claude Code, ChatGPT, Grok, Antigravity) with no model set runs whatever the CLI picks for your plan, shown as **CLI default (picked by your plan)**. The list comes from the provider itself, so a renamed model shows up right away.
 - **Effort chip** (level, ▾): opens a 6-step slider **Off**, **Light**, **Medium**, **High**, **Extra**, **Ultra** (see section F).
@@ -305,7 +307,7 @@ Each card remembers its own model and Effort, so reordering never loses any card
 
 **How it ties to the chat composer.** The composer works as before: picking a model on the model chip under the chat pins it for that session and also changes the main model. Picking a model from **another provider** there moves that provider's card **to the top** as MAIN; the other cards keep their order and the old MAIN becomes Fallback 1. The composer's model list now **shows connected providers only**.
 
-**Plan provider cards** (Claude Code, ChatGPT, Grok Build, Antigravity) keep their connection controls inside the card: the **Connect Claude**, **Get a new token**, **Paste a token** and **↻ Update Claude Code** buttons on the Claude card, **Re-check**, **Disconnect** and so on, as in sections A, B, B1a and B1b. Since 0.353.0 the ChatGPT, Grok Build and Claude Code cards accept several accounts (see section D1), while Antigravity accepts extra Google accounts only on Linux machines, with its own risk (section D1); API provider cards accept several keys (see section C).
+**Plan provider cards** (Claude Code, ChatGPT, Grok Build, Antigravity) keep their connection controls in the card's window: the **Connect Claude**, **Get a new token**, **Paste a token** and **↻ Update Claude Code** buttons on the Claude card, **Re-check**, **Disconnect** and so on, as in sections A, B, B1a and B1b. Since 0.353.0 the ChatGPT, Grok Build and Claude Code cards accept several accounts (see section D1), while Antigravity accepts extra Google accounts only on Linux machines, with its own risk (section D1); API provider cards accept several keys (see section C).
 
 With no provider signed in yet, the block says "No provider is signed in yet. Press Connect another provider below."
 
@@ -315,24 +317,25 @@ Telegram follows MAIN too: changing MAIN on the web changes your Telegram conver
 
 The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Claude Code**, accept several accounts. When one account is out of quota, Javis carries on with the next account of the same plan before moving to a fallback card. The **Antigravity** card also accepts extra Google accounts, on Linux machines only (VPS, Docker), with a higher lock risk: read **Antigravity in particular** at the end of this section before adding one.
 
-**Account 1** is the sign-in the machine already has, done with the existing controls at the top of the card as in sections A, B and B1a. Nothing about it changes.
+**Account 1** is the sign-in the machine already has, done with the card's own controls as in sections A, B and B1a. Nothing about it changes.
 
-**Adding an account.** When the card is signed in and sits in the Usage order, an **＋ Add an account** button appears under the sign-in controls:
+**Adding an account.** When the card is signed in and sits in the Usage order, tap it: an **Add an account** button sits under the list of accounts:
 
-1. Press **＋ Add an account** and type a name for the account (for example "Pro plan 2" or "Max 200 plan").
+1. Press **Add an account** and type a name for the account (for example "Pro plan 2" or "Max 200 plan").
 2. Read the gentle warning: "Several accounts on one plan carry a lock risk. A Javis user was locked over background work. If it happens, appeal to the plan's provider and tell the developer through Issues on Javis's GitHub."
 3. Press **Get the sign-in link**, open the link on any device, and sign in with the account you want to add.
    - **ChatGPT** and **Grok Build**: the card shows a link plus a code. Once you sign in it finishes on its own: the page checks every 3 seconds, for up to 15 minutes.
    - **Claude Code**: the card shows a link. After signing in, paste the code shown back into the box on the card and press **Confirm**. Since 22/11/2026 an extra account also gets a **long-lived token** like account 1 (Javis runs `claude setup-token` for that account alone), so it is never signed out midway. The token is kept encrypted in the account's folder; removing the account removes the token. An extra account on the old sign-in keeps working until it runs out; **Sign in again** moves it to a token. On **Windows** (since 30/11/2026) an extra account does the full claude.ai sign-in into its own folder (`claude auth login`), since `setup-token` cannot run there.
 4. To stop a sign-in that has not finished, press **Cancel**.
 
-**The Accounts list.** With 2 or more accounts the card shows an **Accounts** block with an (i) button:
+**The Accounts list.** The card's window has an **Accounts** block with an (i) button, with a single account too:
 
-- Each row is numbered 1, 2, 3... with its state: **Signed in**, **Not signed in**, **Off**, **Out of quota, back at HH:MM** or **Locked, card paused**. A Claude account on a token also shows its expiry date and the days left; a week before, the bell reminds you once a day, naming the account.
-- The account carrying the work has a green **Chat uses this** or a purple **Background uses this** label.
+- The **quota ring** at the start of a row (Claude Code and ChatGPT cards) shows how much of that one account is used: green, amber from 50%, red from 80%. Press it to see the 5-hour session and the week, with their reset times. A dashed ring means there is no number yet: Javis only learns an account's quota after it has run at least one turn.
+- Each row has a name and a state: **Ready**, **Not signed in**, **Off**, **Out of quota, back at HH:MM** or **Locked, card paused**. A Claude account on a token also shows its expiry date and the days left; a week before, the bell reminds you once a day, naming the account.
+- The account carrying the work has a green **Chatting** or a purple **Background** label.
 - Reorder with the up / down arrows, or drag the row.
-- The **⋯** button at the end of a row: **Turn off** / **Turn on**; accounts other than account 1 also get **Sign in again** and **Remove**. Removing deletes that account's sign-in folder on this machine. Account 1 cannot be removed here.
-- The card's status line adds "x/y accounts usable".
+- The **⋯** button at the end of a row: **Turn off** / **Turn on**, rename; accounts other than account 1 also get **Sign in again** and **Remove**. Removing deletes that account's sign-in folder on this machine. Account 1 cannot be removed here.
+- The state line on the card reads "Ready · 3 accounts", or "2 of 3 ready" while one rests or is off.
 
 **How they take turns:**
 
@@ -346,7 +349,7 @@ The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Cla
 **Limits to know:**
 
 - Switching account mid-conversation starts a fresh CLI thread for that turn, and Javis reloads the history.
-- Usage meters, image generation, voice and the ChatGPT paths that do not use the Codex CLI still use account 1. When account 1 is turned off because it was locked, these paths still call it and get an error (dictation moves to another ear), but they never pause again the card that now runs on the other accounts.
+- Image generation, voice and the ChatGPT paths that do not use the Codex CLI still use account 1. When account 1 is turned off because it was locked, these paths still call it and get an error (dictation moves to another ear), but they never pause again the card that now runs on the other accounts.
 - Antigravity accepts extra accounts only on Linux: macOS and Windows keep a single Google sign-in in the machine's keyring.
 - A machine that was already set to an Anthropic API key on the Claude Code card has no account list there. For several Anthropic keys, add them to the **Anthropic (API)** card (section C).
 - On macOS, a Claude account counts as signed in once Javis saw the sign-in finish (the token lives in the Keychain).
@@ -487,7 +490,7 @@ Since 0.55.44, when the provider states the **reset time**, a card **"Auto-resum
 
 ## Switching model quickly
 
-On the Models page: drag the provider you want to the top of the **Usage order** (or press **⇅ Swap**) and pick a model with the model chip on that card. The top card becomes MAIN immediately. The **◆ Background model** block has its own **Change model ▾** (opening **BACKGROUND MODEL**), and the **Effort** chip on each card applies as soon as you pick a level.
+On the Models page: drag the provider you want to the top of the **Usage order** (or press the up arrow on the card) and tap that card to pick a model. The top card becomes MAIN immediately. The **◆ Background model** block has its own **Change model ▾** (opening **BACKGROUND MODEL**), and the **Effort** chip on each card applies as soon as you pick a level.
 
 You do not even need the Models page: pick a model on the model chip under the chat. Picking a model from another provider moves that provider's card to the top of the Usage order.
 
@@ -511,17 +514,18 @@ Up to and including 0.42.1 there was a bug in exactly this place: only ChatGPT/C
 | **MAIN** | Top card of the Usage order | This provider is chat's main model |
 | **Fallback 1**, **Fallback 2**... | The following cards of the Usage order | The order chat moves down when the card above is out of quota |
 | **IN USE** (green) | A fallback card | Chat is temporarily running on this card because the one above cannot run |
-| **⇅ Swap** | Between two cards in the Usage order | Swap those two cards |
-| 6-dot handle | Head of a card (phone) | Hold to drag a card or a key row |
-| Model chip / **Effort** chip | On each card | Pick the model (the **default** row = the provider's default model) / pick that card's thinking level |
-| **● Connected** / **○ Not connected** | Provider card | The state, with the number of available models (a multi-key provider adds something like "2/2 keys usable") |
+| Up / down arrows | Right of a card, and at the end of an account or key row | Trade places with the neighbour |
+| The ring at the start of an account row | The window of the Claude Code and ChatGPT cards | How much of that account's quota is used; press it for the 5 hours and the week |
+| **Use this card for background work** | The card's window | On: background work runs on this provider |
+| Model chip / **Effort** chip | The card's window | Pick the model (the **default** row = the provider's default model) / pick that card's thinking level |
+| **● Connected** / **○ Not connected** | Provider card | The state, with the number of available models |
 | **Ready** / **Off** / **Out of quota, back at HH:MM** | Key row on an API provider card | Each key's state |
-| **Chat uses this** (green) / **Background uses this** (purple) | Key row on an API provider card | The key carrying chat / background work right now |
+| **Chatting** (green) / **Background** (purple) | A key or account row | The key or account carrying chat / background work right now |
 | **⋯** | End of a key row | Turn off / Turn on, Change key, Remove |
-| **＋ Add a key** | API provider card | Add a named key, at the end of the list |
-| **＋ Add an account** | ChatGPT, Grok Build, Claude Code card (signed in) | Add another account to the same plan (see section D1) |
+| **Add a key** | API provider card | Add a named key, at the end of the list |
+| **Add an account** | ChatGPT, Grok Build, Claude Code card (signed in) | Add another account to the same plan (see section D1) |
 | **Get the sign-in link** | The add-account box | Get the link (ChatGPT, Grok with a code) to sign in the account being added; for Claude Code paste the code and press **Confirm** |
-| **Accounts** list | Plan provider card with 2 or more accounts | Used top to bottom; states **Signed in** / **Not signed in** / **Off** / **Out of quota, back at HH:MM**; **⋯** for Turn off / Turn on, Sign in again, Remove |
+| **Accounts** list | The window of a plan provider's card | Used top to bottom; states **Ready** / **Not signed in** / **Off** / **Out of quota, back at HH:MM**; **⋯** for Turn off / Turn on, Sign in again, Remove |
 | **＋ Connect another provider (N)** | Bottom of the page | Show the N providers not yet connected, to sign in / paste a key |
 | **○ Not signed in** | Claude Code card | Claude Code is not connected on this machine |
 | **○ Claude Code not installed** | Claude Code card | The machine running Javis has no `claude` command; follow the install box on the card |
@@ -533,7 +537,7 @@ Up to and including 0.42.1 there was a bug in exactly this place: only ChatGPT/C
 | **Token ••••** | Claude Code card (connected on a token) | Runs on the long-lived token, with its expiry date and the days left |
 | **Get a new token** | Claude Code card (connected on a token) | Sign in to claude.ai once more for a new token, good for another year |
 | **Switch to a long-lived token** | Claude Code card (machine still on the old sign-in) | Get a long-lived token in place of the old sign-in, which can run out midway |
-| **Disconnect** | Claude Code card | Disconnects, and Javis forgets the token |
+| **Disconnect Claude Code** | The end of the card's window (every card has one) | Disconnects, and Javis forgets the token |
 | **↻ Check again** | Claude Code card (only while not connected) | Re-query the connection state |
 | **Sign into ChatGPT** | OpenAI OAuth card | Sign in with a device code |
 | **Through the browser** | OpenAI OAuth card | The fallback when the workspace blocks device codes |
@@ -545,8 +549,8 @@ Up to and including 0.42.1 there was a bug in exactly this place: only ChatGPT/C
 
 - If you just want Javis to remember and work smoothly, keep the Claude Code card on top (MAIN). The other providers are for specific needs.
 - Put at least one fallback card under MAIN (an API key provider, for example) so chat keeps going when your main plan runs out instead of waiting.
-- If you have several API keys for the same provider, add them all to that card with **＋ Add a key**: Javis uses them in turn and skips any that are resting.
-- If you have more than one ChatGPT, Grok or Claude account, add them to that card with **＋ Add an account** (see section D1): when the account above runs out, the one below carries on before another provider is needed. Read the lock-risk warning before adding one.
+- If you have several API keys for the same provider, add them all to that card with **Add a key**: Javis uses them in turn and skips any that are resting.
+- If you have more than one ChatGPT, Grok or Claude account, add them to that card with **Add an account** (see section D1): when the account above runs out, the one below carries on before another provider is needed. Read the lock-risk warning before adding one.
 - Set the **Background model** to something cheap so loops, Kanban work, reminders, self-learning and ingestion do not eat your main plan's quota. To see what is burning most, look at [Usage: tokens & cost](23-usage-and-cost.md).
 - Push the **Effort** chip to Medium or High for hard questions (analysis, strategy); leave it on Off or Light for quick questions to avoid waiting.
 - OpenRouter is convenient if you want to try many models from many vendors with one key.

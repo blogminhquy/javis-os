@@ -138,7 +138,7 @@ Một số workspace ChatGPT tắt đường device code, bấm nút thứ nhấ
 
 Vì chỉ cần dán lại đường dẫn nên đường này cũng chạy được khi Javis nằm trên VPS còn trình duyệt ở máy bạn.
 
-Kết nối xong, thẻ ChatGPT vào cuối **Thứ tự dùng**. Muốn chat bằng nó thì kéo thẻ lên đầu (hoặc bấm **⇅ Đảo**) để nó thành MAIN, rồi chọn model bằng chip model trên thẻ (xem mục D).
+Kết nối xong, thẻ ChatGPT vào cuối **Thứ tự dùng**. Muốn chat bằng nó thì kéo thẻ lên đầu (hoặc bấm mũi tên lên trên thẻ) để nó thành MAIN, rồi bấm vào thẻ và chọn model trong cửa sổ của nó (xem mục D).
 
 Muốn ngắt: bấm **Ngắt** trên card này. ChatGPT rời khỏi Thứ tự dùng; nếu nó đang là MAIN thì thẻ kế tiếp lên làm MAIN để chat không bị gãy.
 
@@ -153,7 +153,7 @@ Lưu ý: đây là kênh thử nghiệm (chạy nền Codex). Nếu cần ổn �
    - Windows PowerShell: `irm https://x.ai/cli/install.ps1 | iex`
    - Bản Docker (từ 0.85.1): **không cần làm bước này**, Javis tự cài lúc khởi động. Trong lúc đang cài, thẻ hiện "Javis đang tự cài"; khoảng một phút sau bấm **Kiểm tra lại**.
 2. Vào **Models**, bấm **＋ Kết nối thêm nhà cung cấp** ở cuối trang, tìm thẻ **xAI Grok Build CLI**, bấm **Đăng nhập**. Nó hiện ra một đường link và một mã. Mở link đó trên máy bạn (điện thoại cũng được), nhập mã, xác nhận. Thẻ tự chuyển sang **● Đã đăng nhập**, không phải bấm gì thêm.
-3. Thẻ vừa đăng nhập vào cuối **Thứ tự dùng**. Kéo nó lên đầu (hoặc bấm **⇅ Đảo**) để nó thành MAIN, rồi chọn model bằng chip model trên thẻ.
+3. Thẻ vừa đăng nhập vào cuối **Thứ tự dùng**. Kéo nó lên đầu (hoặc bấm mũi tên lên trên thẻ) để nó thành MAIN, rồi bấm vào thẻ và chọn model trong cửa sổ của nó.
 
 **Cần gói gì:** Grok Build đi kèm **SuperGrok** hoặc **X Premium+**. Có mỗi API key `XAI_API_KEY` thì CLI vẫn chạy được về mặt kỹ thuật, nhưng quyền dùng Grok Build gắn vào GÓI chứ không vào key - nên nếu thẻ báo *"Tài khoản đăng nhập không có quyền dùng Grok Build"* thì đó là chuyện gói, không phải lỗi cấu hình. Bấm **Kiểm tra lại** là biết chắc: nút đó chạy thử một lượt chat thật chứ không chỉ soi file.
 
@@ -182,7 +182,7 @@ Vài chỗ đáng biết:
 
    > Vì sao phải dán tay: `agy` nhận mã về qua một cổng loopback trên chính máy chạy nó. Trình duyệt của bạn ở máy khác nên không với tới cổng đó. Từ 0.55.46, terminal của Javis tự khai đây là phiên từ xa (`SSH_CONNECTION`) để `agy` hỏi chỗ dán thay vì nằm chờ im lặng. Bản `agy` cũ không hỏi thì mở thêm một phiên terminal rồi chạy `curl "<địa chỉ localhost vừa copy>"` cũng xong. Bố trí lạ (X11 forwarding, máy để bàn có màn hình) muốn tắt hành vi này thì đặt `JAVIS_TERMINAL_REMOTE=0`.
 3. Quay lại **Models**, bấm **＋ Kết nối thêm nhà cung cấp** ở cuối trang, tìm thẻ **Google Antigravity CLI**, bấm **Kiểm tra lại** (nó chạy thử một lượt chat thật). Thẻ đổi sang **● Đã đăng nhập**.
-4. Thẻ vừa đăng nhập vào cuối **Thứ tự dùng**. Kéo nó lên đầu (hoặc bấm **⇅ Đảo**) để nó thành MAIN, rồi chọn model bằng chip model trên thẻ.
+4. Thẻ vừa đăng nhập vào cuối **Thứ tự dùng**. Kéo nó lên đầu (hoặc bấm mũi tên lên trên thẻ) để nó thành MAIN, rồi bấm vào thẻ và chọn model trong cửa sổ của nó.
 
 Danh sách model **hỏi thẳng `agy models`** chứ Javis không giữ bảng chép tay, nên tài khoản bạn được cấp model nào là thấy đúng model đó, và Google đổi tên model cũng không làm picker lạc hậu. Model mới chỉ hiện khi chính `agy` đã lên bản biết model đó, nên từ 0.137.0 Javis tự chạy `agy update` mỗi ngày một lần, cả trong bản Docker (tắt bằng biến môi trường `JAVIS_AGY_AUTO_UPDATE=0`). `agy` đã mới nhất mà vẫn không thấy một model thì tài khoản Google của bạn chưa được cấp model đó.
 
@@ -217,18 +217,18 @@ Vài chỗ đáng biết, nói trước cho khỏi hiểu nhầm:
 1. Vào **Models**, bấm **＋ Kết nối thêm nhà cung cấp** ở cuối trang, tìm card provider tương ứng.
 2. Dán API key vào ô nhập (ô ghi "Dán API key để kết nối").
 3. Bấm **Kết nối**.
-4. Card chuyển sang **● Đã kết nối** kèm số model, và vào cuối **Thứ tự dùng**. Muốn chat bằng nó thì kéo thẻ lên đầu (hoặc bấm **⇅ Đảo**) để nó thành MAIN, rồi chọn model bằng chip model trên thẻ.
+4. Card chuyển sang **● Đã kết nối** kèm số model, và vào cuối **Thứ tự dùng**. Muốn chat bằng nó thì kéo thẻ lên đầu (hoặc bấm mũi tên lên trên thẻ) để nó thành MAIN, rồi bấm vào thẻ và chọn model trong cửa sổ của nó.
 
 Ollama Cloud cũng kết nối đúng cách này, key lấy ở ollama.com.
 
-**Nhiều API key cho một nhà (từ 0.351.0).** Thẻ của nhà API trong Thứ tự dùng (OpenRouter, Anthropic API, OpenAI API, Gemini API, Groq, DeepSeek, Ollama Cloud) hiện một danh sách key đánh số 1, 2, 3...:
+**Nhiều API key cho một nhà (từ 0.351.0).** Thẻ của nhà API trong Thứ tự dùng (OpenRouter, Anthropic API, OpenAI API, Gemini API, Groq, DeepSeek, Ollama Cloud) nhận nhiều key: bấm vào thẻ, danh sách key nằm ở khối **API key**.
 
-- Mỗi dòng có số thứ tự, tên key, 4 ký tự cuối của key và trạng thái: **Sẵn sàng**, **Đã tắt**, hoặc **Hết lượt, mở lại HH:MM**.
+- Mỗi dòng có tên key, 4 ký tự cuối của key và trạng thái: **Sẵn sàng**, **Đã tắt**, hoặc **Hết lượt, mở lại HH:MM**.
 - Đổi thứ tự key bằng mũi tên lên/xuống hoặc kéo dòng. Nút **⋯** ở cuối dòng có **Tắt** / **Bật**, **Đổi key** (dán key mới rồi **Lưu**) và **Gỡ**.
-- **＋ Thêm key**: đặt tên cho dễ nhận (ví dụ "Key dự án B"), dán key, bấm **Lưu**. Key mới vào cuối danh sách.
+- **Thêm key**: đặt tên cho dễ nhận (ví dụ "Key dự án B"), dán key, bấm **Lưu**. Key mới vào cuối danh sách.
 - Javis dùng key **từ trên xuống**: key 1 tới khi hết lượt thì sang key 2, key đang nghỉ thì bỏ qua ngay; dùng hết key của nhà này mới sang thẻ kế tiếp. Key 1 hồi lượt thì quay lại dùng nó trước.
-- Key đang chạy được tô nổi: xanh lá **Chat đang dùng**, tím **Việc nền đang dùng**.
-- Dòng trạng thái của thẻ tóm lại, ví dụ "Đã kết nối · 3 model · 2/2 key dùng được".
+- Key đang chạy được tô nổi: xanh lá **Đang chat**, tím **Việc nền**.
+- Dòng trạng thái ngoài thẻ tóm lại, ví dụ "Sẵn sàng · 2 key", hoặc "1/2 key chạy" khi có key đang nghỉ hay đã tắt.
 - Gỡ key cuối cùng là ngắt kết nối nhà đó: Javis hỏi lại ("Đây là key cuối cùng: nhà này rời khỏi thứ tự dùng."), đồng ý thì thẻ rời Thứ tự dùng, và nếu nó đang là MAIN thì thẻ kế tiếp lên làm MAIN.
 
 Các cổng tự khai địa chỉ (OpenAI Compatible, Anthropic Compatible, Ollama Local) vẫn giữ form một địa chỉ, một key như cũ (xem C1 và G).
@@ -255,7 +255,7 @@ Dùng khi bạn mua key Claude (hoặc model khác) từ một bên bán lại, 
 1. Vào **Models**, chọn tab **Cloud Model**, bấm **＋ Kết nối thêm nhà cung cấp** ở cuối trang, tìm thẻ **Anthropic Compatible**.
 2. Điền 3 ô từ trên xuống: Base URL, tên model (nhiều model thì cách nhau bằng dấu phẩy), API key.
 3. Bấm **Kết nối**. Javis gửi thử một tin rất ngắn tới bên bán để kiểm tra, xong thì thẻ hiện **● Đã kết nối** kèm số model.
-4. Đặt làm model chính như mục D: thẻ **Anthropic Compatible** vừa vào cuối Thứ tự dùng, kéo nó lên đầu (hoặc bấm **⇅ Đảo**) rồi chọn tên model bằng chip model trên thẻ. Chat thử một câu, dưới câu trả lời có dòng nhỏ ghi "Anthropic Compatible · tên-model" là đã chạy đúng đường.
+4. Đặt làm model chính như mục D: thẻ **Anthropic Compatible** vừa vào cuối Thứ tự dùng, kéo nó lên đầu (hoặc bấm mũi tên lên trên thẻ) rồi bấm vào thẻ và chọn tên model. Chat thử một câu, dưới câu trả lời có dòng nhỏ ghi "Anthropic Compatible · tên-model" là đã chạy đúng đường.
 
 Javis chỉ lưu khi kiểm tra thành công, nên thấy báo lỗi tức là chưa lưu gì. Lý do cần ô tên model: đa số cổng kiểu này không trả danh sách model, Javis không tự biết bên bán có những model nào. Cổng nào có danh sách thì Javis tự nạp thêm.
 
@@ -291,12 +291,14 @@ Khối **◆ Thứ tự dùng** ở đầu tab Cloud Model chỉ có các nhà *
 
 **Đổi thứ tự:**
 
-- **Kéo thẻ**: trên máy tính, giữ chuột ở bất kỳ đâu trên phần đầu thẻ rồi kéo. Trên điện thoại, giữ nút 6 chấm ở đầu thẻ, hoặc nhấn giữ thẻ khoảng một phần ba giây rồi kéo.
-- Hoặc bấm nút **⇅ Đảo** nằm giữa hai thẻ liền nhau để đổi chỗ hai thẻ đó.
+- Bấm **mũi tên lên** hoặc **mũi tên xuống** ở góc phải thẻ: thẻ đổi chỗ với thẻ liền kề.
+- Hoặc **kéo thẻ**: trên máy tính, giữ chuột ở phần đầu thẻ rồi kéo. Trên điện thoại, nhấn giữ thẻ khoảng một phần ba giây rồi kéo.
 
 Thẻ nào lên đầu là thành MAIN ngay, không phải bấm lưu.
 
-**Model và Effort của từng thẻ.** Mỗi thẻ có hai chip giống hệt chip dưới khung chat:
+**Bấm vào thẻ để mở cài đặt của nó** (từ 27/12/2026). Thẻ ngoài danh sách chỉ còn tên, một dòng trạng thái, hai mũi tên và nhãn, để nhìn một màn là thấy hết các nhà. Mọi thứ khác nằm trong cửa sổ mở ra (trên điện thoại là tấm kéo lên): công tắc **Dùng thẻ này cho việc nền**, model và Effort, danh sách tài khoản hoặc key, phần đăng nhập, **Phiên bản** và nút ngắt kết nối ở cuối. Đóng bằng nút X, phím Esc, nút Quay lại của điện thoại hoặc chạm ra ngoài. Thẻ có việc cần bạn xử lý (hết lượt, chưa đăng nhập, tài khoản bị khoá, token sắp hết hạn) thì hiện một dòng vàng kèm nút ngay ở ngoài.
+
+**Model và Effort của từng thẻ.** Trong cửa sổ của thẻ có hai chip giống hệt chip dưới khung chat:
 
 - **Chip model** (chấm xanh, tên model, ▾): mở danh sách model của riêng nhà đó, có ô tìm ở trên. Dòng đầu **mặc định** nghĩa là dùng model mặc định của nhà cung cấp; Javis biết đó là model nào thì ghi tên trong ngoặc, ví dụ **mặc định (llama-3.3-70b-versatile)**. Thẻ gói (Claude Code, ChatGPT, Grok, Antigravity) chưa đặt model thì do chính CLI tự chọn theo gói, trang ghi **mặc định của CLI (tự chọn theo gói)**. Danh sách được nạp từ chính nhà cung cấp, nên mới đổi tên model là thấy ngay.
 - **Chip Effort** (mức, ▾): mở thanh trượt 6 nấc **Off**, **Light**, **Medium**, **High**, **Extra**, **Ultra** (xem mục F).
@@ -305,7 +307,7 @@ Mỗi thẻ nhớ model và Effort riêng, nên đổi thứ tự không làm m�
 
 **Liên hệ với khung chat.** Khung chat vẫn chạy như cũ: chọn model ở chip model dưới khung chat là ghim cho phiên đó và đổi luôn model chính. Chọn model của **một nhà khác** ở đó thì thẻ nhà ấy **tự lên đầu** thành MAIN, các thẻ còn lại giữ thứ tự, MAIN cũ thành Dự phòng 1. Danh sách model ở khung chat nay **chỉ liệt kê nhà đã kết nối**.
 
-**Thẻ nhà chạy bằng gói** (Claude Code, ChatGPT, Grok Build, Antigravity) giữ nguyên phần kết nối ngay trong thẻ: các nút **Kết nối Claude**, **Lấy token mới**, **Dán token** và **↻ Cập nhật Claude Code** của thẻ Claude, nút **Kiểm tra lại**, **Ngắt**... như các mục A, B, B1a, B1b. Từ 0.353.0, thẻ ChatGPT, Grok Build và Claude Code nhận được nhiều tài khoản (xem mục D1), còn Antigravity chỉ nhận thêm tài khoản Google trên máy Linux và có rủi ro riêng (mục D1); thẻ nhà API thì nhận được nhiều key (xem mục C).
+**Thẻ nhà chạy bằng gói** (Claude Code, ChatGPT, Grok Build, Antigravity) giữ phần kết nối trong cửa sổ của thẻ: các nút **Kết nối Claude**, **Lấy token mới**, **Dán token** và **↻ Cập nhật Claude Code** của thẻ Claude, nút **Kiểm tra lại**, **Ngắt**... như các mục A, B, B1a, B1b. Từ 0.353.0, thẻ ChatGPT, Grok Build và Claude Code nhận được nhiều tài khoản (xem mục D1), còn Antigravity chỉ nhận thêm tài khoản Google trên máy Linux và có rủi ro riêng (mục D1); thẻ nhà API thì nhận được nhiều key (xem mục C).
 
 Chưa có nhà nào đăng nhập thì khối này báo "Chưa có nhà nào đăng nhập. Bấm Kết nối thêm nhà cung cấp bên dưới."
 
@@ -315,24 +317,25 @@ Telegram cũng đi theo MAIN: đổi MAIN trên web là các cuộc trò chuyệ
 
 Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và **Claude Code** nhận được nhiều tài khoản. Tài khoản này hết lượt thì Javis chạy tiếp bằng tài khoản kế của cùng gói, rồi mới sang thẻ dự phòng. Thẻ **Antigravity** cũng nhận thêm tài khoản Google, chỉ trên máy Linux (VPS, Docker), và rủi ro bị khoá cao hơn: đọc mục **Riêng Antigravity** ở cuối phần này trước khi thêm.
 
-**Tài khoản 1** là đăng nhập sẵn có trên máy, đăng nhập bằng chính các nút ở phần trên của thẻ như mục A, B, B1a. Không có gì thay đổi với nó.
+**Tài khoản 1** là đăng nhập sẵn có trên máy, đăng nhập bằng chính các nút của thẻ như mục A, B, B1a. Không có gì thay đổi với nó.
 
-**Thêm tài khoản.** Khi thẻ đã đăng nhập và nằm trong Thứ tự dùng, dưới phần đăng nhập có nút **＋ Thêm tài khoản**:
+**Thêm tài khoản.** Khi thẻ đã đăng nhập và nằm trong Thứ tự dùng, bấm vào thẻ, dưới danh sách tài khoản có nút **Thêm tài khoản**:
 
-1. Bấm **＋ Thêm tài khoản** và gõ tên cho tài khoản (ví dụ "Gói Pro 2" hay "Gói Max 200").
+1. Bấm **Thêm tài khoản** và gõ tên cho tài khoản (ví dụ "Gói Pro 2" hay "Gói Max 200").
 2. Đọc dòng cảnh báo nhẹ: "Nhiều tài khoản cho một gói có nguy cơ bị khoá, đã có người dùng Javis bị khoá vì chạy nền. Nếu gặp, hãy kháng nghị với nhà cung cấp gói và báo nhà phát triển qua Issues trên GitHub Javis."
 3. Bấm **Lấy link đăng nhập**, mở link trên máy nào cũng được, rồi đăng nhập đúng tài khoản cần thêm.
    - **ChatGPT** và **Grok Build**: thẻ hiện link kèm một mã. Đăng nhập xong là tự hoàn tất: trang kiểm tra mỗi 3 giây, chờ tối đa 15 phút.
    - **Claude Code**: thẻ hiện link. Đăng nhập xong, dán mã hiện ra vào ô trên thẻ rồi bấm **Xác nhận**. Từ 22/11/2026 tài khoản phụ cũng nhận **token dài hạn** như tài khoản 1 (Javis chạy `claude setup-token` cho riêng tài khoản đó), nên không bị đăng xuất giữa chừng. Token lưu mã hoá trong thư mục của tài khoản; Gỡ tài khoản là xoá luôn token. Tài khoản phụ đăng nhập kiểu cũ vẫn chạy tới khi phiên hết hạn; bấm **Đăng nhập lại** là chuyển sang token. Trên **Windows** (từ 30/11/2026) tài khoản phụ đăng nhập claude.ai đầy đủ vào thư mục riêng của nó (`claude auth login`), vì Windows không tự chạy được `setup-token`.
 4. Muốn dừng một lần đăng nhập chưa xong thì bấm **Huỷ**.
 
-**Danh sách Tài khoản.** Có từ 2 tài khoản trở lên thì thẻ hiện khối **Tài khoản** kèm nút (i):
+**Danh sách Tài khoản.** Cửa sổ của thẻ có khối **Tài khoản** kèm nút (i), kể cả khi mới có một tài khoản:
 
-- Mỗi dòng đánh số 1, 2, 3... kèm trạng thái: **Đã đăng nhập**, **Chưa đăng nhập**, **Đã tắt**, **Hết lượt, mở lại HH:MM** hoặc **Bị khoá, đã tạm ngắt thẻ**. Tài khoản Claude chạy bằng token có thêm ngày hết hạn và số ngày còn lại; trước một tuần, chuông nhắc mỗi ngày một lần, kèm tên tài khoản.
-- Tài khoản đang gánh việc có nhãn xanh **Chat đang dùng** hoặc nhãn tím **Việc nền đang dùng**.
+- **Vòng tròn hạn mức** ở đầu dòng (thẻ Claude Code và ChatGPT) là phần đã dùng của riêng tài khoản đó: xanh, vàng từ 50%, đỏ từ 80%. Bấm vào vòng để xem phiên 5 giờ và tuần, kèm giờ làm mới. Vòng nét đứt là chưa có số: Javis chỉ biết hạn mức của một tài khoản sau khi nó chạy ít nhất một lượt.
+- Mỗi dòng có tên và trạng thái: **Sẵn sàng**, **Chưa đăng nhập**, **Đã tắt**, **Hết lượt, mở lại HH:MM** hoặc **Bị khoá, đã tạm ngắt thẻ**. Tài khoản Claude chạy bằng token có thêm ngày hết hạn và số ngày còn lại; trước một tuần, chuông nhắc mỗi ngày một lần, kèm tên tài khoản.
+- Tài khoản đang gánh việc có chữ xanh **Đang chat** hoặc chữ tím **Việc nền**.
 - Đổi thứ tự bằng mũi tên lên / xuống, hoặc kéo dòng.
-- Nút **⋯** cuối dòng: **Tắt** / **Bật**; với các tài khoản khác tài khoản 1 có thêm **Đăng nhập lại** và **Gỡ**. Gỡ là xoá thư mục đăng nhập của tài khoản đó trên máy này. Tài khoản 1 không gỡ ở đây được.
-- Dòng trạng thái của thẻ ghi thêm "x/y tài khoản dùng được".
+- Nút **⋯** cuối dòng: **Tắt** / **Bật**, đổi tên; với các tài khoản khác tài khoản 1 có thêm **Đăng nhập lại** và **Gỡ**. Gỡ là xoá thư mục đăng nhập của tài khoản đó trên máy này. Tài khoản 1 không gỡ ở đây được.
+- Dòng trạng thái ngoài thẻ ghi "Sẵn sàng · 3 tài khoản", hoặc "2/3 tài khoản chạy" khi có tài khoản đang nghỉ hay đã tắt.
 
 **Dùng lần lượt thế nào:**
 
@@ -345,9 +348,9 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 
 **Giới hạn cần biết:**
 
-- Dòng trạng thái đầu thẻ ghi tên, email và gói của **tài khoản đang được dùng** (tài khoản đầu tiên đang bật, đã đăng nhập và không nghỉ). Tài khoản thêm mà CLI của nó chưa ghi lại email hay gói thì dòng đó chỉ hiện tên bạn đặt.
+- Dòng ở đầu cửa sổ của thẻ ghi tên, email và gói của **tài khoản đang được dùng** (tài khoản đầu tiên đang bật, đã đăng nhập và không nghỉ). Tài khoản thêm mà CLI của nó chưa ghi lại email hay gói thì dòng đó chỉ hiện tên bạn đặt.
 - Đổi tài khoản giữa cuộc trò chuyện thì lượt đó mở một mạch CLI mới, Javis tự nạp lại lịch sử.
-- Đồng hồ hạn mức, tạo ảnh, giọng nói và những đường ChatGPT không đi qua Codex CLI vẫn dùng tài khoản 1. Tài khoản 1 đã tắt vì bị khoá thì các đường này vẫn gọi nó và nhận lỗi (đọc chữ từ giọng nói chuyển sang tai nghe khác), nhưng không ngắt lại thẻ đang chạy bằng các tài khoản còn lại.
+- Tạo ảnh, giọng nói và những đường ChatGPT không đi qua Codex CLI vẫn dùng tài khoản 1. Tài khoản 1 đã tắt vì bị khoá thì các đường này vẫn gọi nó và nhận lỗi (đọc chữ từ giọng nói chuyển sang tai nghe khác), nhưng không ngắt lại thẻ đang chạy bằng các tài khoản còn lại.
 - Antigravity chỉ nhận thêm tài khoản trên Linux: macOS và Windows giữ một đăng nhập Google duy nhất trong keyring của máy.
 - Máy nào trước đây đã đặt thẻ Claude Code chạy bằng API key Anthropic thì thẻ đó không có danh sách tài khoản. Muốn dùng nhiều key Anthropic thì thêm vào thẻ **Anthropic (API)** (mục C).
 - Trên macOS, một tài khoản Claude được tính là đã đăng nhập khi Javis thấy bước đăng nhập hoàn tất (token nằm trong Keychain).
@@ -490,7 +493,7 @@ Từ 0.55.44, khi nhà cung cấp nói rõ **mốc mở lại**, dưới câu b�
 
 ## Đổi nhanh model
 
-Trên trang Models: kéo thẻ nhà bạn muốn lên đầu **Thứ tự dùng** (hoặc bấm **⇅ Đảo**) và chọn model bằng chip model trên thẻ đó. Thẻ trên cùng thành MAIN ngay. Khối **◆ Model việc nền** có nút **Đổi model ▾** riêng của nó (mở bảng **MODEL VIỆC NỀN**), còn chip **Effort** trên từng thẻ áp dụng ngay khi chọn.
+Trên trang Models: kéo thẻ nhà bạn muốn lên đầu **Thứ tự dùng** (hoặc bấm mũi tên lên trên thẻ) và bấm vào thẻ đó để chọn model. Thẻ trên cùng thành MAIN ngay. Khối **◆ Model việc nền** có nút **Đổi model ▾** riêng của nó (mở bảng **MODEL VIỆC NỀN**), còn chip **Effort** trên từng thẻ áp dụng ngay khi chọn.
 
 Không cần mở trang Models cũng được: chọn model ở chip model dưới khung chat. Chọn model của một nhà khác thì thẻ nhà đó tự lên đầu Thứ tự dùng.
 
@@ -514,17 +517,18 @@ Từ 0.42.1 trở về trước có lỗi ở đúng chỗ này: chỉ mạch c�
 | **MAIN** | Thẻ trên cùng của Thứ tự dùng | Nhà này đang là model chính của chat |
 | **Dự phòng 1**, **Dự phòng 2**... | Các thẻ sau của Thứ tự dùng | Thứ tự chat chuyển xuống khi thẻ trên hết lượt |
 | **ĐANG DÙNG** (xanh) | Thẻ dự phòng | Chat đang chạy tạm trên thẻ này vì thẻ trên không chạy được |
-| **⇅ Đảo** | Giữa hai thẻ trong Thứ tự dùng | Đổi chỗ hai thẻ đó |
-| Nút 6 chấm | Đầu thẻ (điện thoại) | Giữ để kéo thẻ hoặc kéo dòng key |
-| Chip model / chip **Effort** | Trên từng thẻ | Chọn model (dòng **mặc định** = model mặc định của nhà) / chọn mức suy nghĩ của thẻ đó |
-| **● Đã kết nối** / **○ Chưa kết nối** | Card provider | Trạng thái, kèm số model khả dụng (nhà nhiều key ghi thêm dạng "2/2 key dùng được") |
+| Mũi tên lên / xuống | Góc phải thẻ, và cuối dòng tài khoản hay key | Đổi chỗ với thẻ hoặc dòng liền kề |
+| Vòng tròn ở đầu dòng tài khoản | Cửa sổ của thẻ Claude Code, ChatGPT | Phần hạn mức tài khoản đó đã dùng; bấm để xem 5 giờ và tuần |
+| **Dùng thẻ này cho việc nền** | Cửa sổ của thẻ | Bật để việc nền chạy bằng nhà này |
+| Chip model / chip **Effort** | Cửa sổ của thẻ | Chọn model (dòng **mặc định** = model mặc định của nhà) / chọn mức suy nghĩ của thẻ đó |
+| **● Đã kết nối** / **○ Chưa kết nối** | Card provider | Trạng thái, kèm số model khả dụng |
 | **Sẵn sàng** / **Đã tắt** / **Hết lượt, mở lại HH:MM** | Dòng key trong thẻ nhà API | Trạng thái của từng key |
-| **Chat đang dùng** (xanh) / **Việc nền đang dùng** (tím) | Dòng key trong thẻ nhà API | Key đang gánh chat / việc nền lúc này |
+| **Đang chat** (xanh) / **Việc nền** (tím) | Dòng key hoặc dòng tài khoản | Key hay tài khoản đang gánh chat / việc nền lúc này |
 | **⋯** | Cuối dòng key | Tắt / Bật, Đổi key, Gỡ |
-| **＋ Thêm key** | Thẻ nhà API | Thêm một key có tên, vào cuối danh sách |
-| **＋ Thêm tài khoản** | Thẻ ChatGPT, Grok Build, Claude Code (đã đăng nhập) | Thêm một tài khoản nữa cho cùng gói (xem mục D1) |
+| **Thêm key** | Thẻ nhà API | Thêm một key có tên, vào cuối danh sách |
+| **Thêm tài khoản** | Thẻ ChatGPT, Grok Build, Claude Code (đã đăng nhập) | Thêm một tài khoản nữa cho cùng gói (xem mục D1) |
 | **Lấy link đăng nhập** | Ô thêm tài khoản | Lấy link (ChatGPT, Grok kèm mã) để đăng nhập tài khoản cần thêm; Claude Code thì dán mã rồi bấm **Xác nhận** |
-| Danh sách **Tài khoản** | Thẻ nhà chạy bằng gói có từ 2 tài khoản | Dùng lần lượt từ trên xuống; trạng thái **Đã đăng nhập** / **Chưa đăng nhập** / **Đã tắt** / **Hết lượt, mở lại HH:MM**; **⋯** để Tắt / Bật, Đăng nhập lại, Gỡ |
+| Danh sách **Tài khoản** | Cửa sổ của thẻ nhà chạy bằng gói | Dùng lần lượt từ trên xuống; trạng thái **Sẵn sàng** / **Chưa đăng nhập** / **Đã tắt** / **Hết lượt, mở lại HH:MM**; **⋯** để Tắt / Bật, Đăng nhập lại, Gỡ |
 | **＋ Kết nối thêm nhà cung cấp (N)** | Cuối trang | Hiện N nhà chưa kết nối để đăng nhập / dán key |
 | **○ Chưa đăng nhập** | Card Claude Code | Claude Code chưa được kết nối trên máy này |
 | **○ Chưa cài Claude Code** | Card Claude Code | Máy chạy Javis chưa có lệnh `claude`, làm theo khung hướng dẫn cài trên card |
@@ -536,7 +540,7 @@ Từ 0.42.1 trở về trước có lỗi ở đúng chỗ này: chỉ mạch c�
 | **Token ••••** | Card Claude Code (đã kết nối bằng token) | Đang chạy bằng token dài hạn, kèm ngày hết hạn và số ngày còn lại |
 | **Lấy token mới** | Card Claude Code (đã kết nối bằng token) | Đăng nhập claude.ai thêm một lần để có token mới, dùng thêm 1 năm |
 | **Chuyển sang token dài hạn** | Card Claude Code (máy còn đăng nhập kiểu cũ) | Lấy token dài hạn thay cho phiên đăng nhập cũ có thể hết hạn giữa chừng |
-| **Ngắt** | Card Claude Code | Ngắt kết nối, Javis quên luôn token |
+| **Ngắt Claude Code** | Cuối cửa sổ của thẻ (thẻ nào cũng có nút này) | Ngắt kết nối, Javis quên luôn token |
 | **↻ Kiểm tra lại** | Card Claude Code (chỉ khi chưa kết nối) | Hỏi lại trạng thái kết nối |
 | **Đăng nhập ChatGPT** | Card OpenAI OAuth | Đăng nhập bằng mã device code |
 | **Qua trình duyệt** | Card OpenAI OAuth | Đường dự phòng khi workspace chặn device code |
@@ -548,8 +552,8 @@ Từ 0.42.1 trở về trước có lỗi ở đúng chỗ này: chỉ mạch c�
 
 - Nếu chỉ muốn Javis nhớ và làm việc trơn tru, cứ để thẻ Claude Code trên cùng (MAIN). Các provider khác dành cho nhu cầu đặc biệt.
 - Xếp ít nhất một thẻ dự phòng dưới MAIN (ví dụ một nhà API key) để gói chính hết lượt thì chat vẫn chạy tiếp thay vì đứng chờ.
-- Có nhiều API key cho cùng một nhà thì thêm hết vào thẻ đó bằng **＋ Thêm key**: Javis tự dùng lần lượt, key nào nghỉ thì bỏ qua.
-- Có hơn một tài khoản ChatGPT, Grok hoặc Claude thì thêm vào thẻ đó bằng **＋ Thêm tài khoản** (xem mục D1): tài khoản trên hết lượt là tài khoản dưới chạy tiếp, chưa phải sang nhà khác. Đọc kỹ dòng cảnh báo về nguy cơ khoá trước khi thêm.
+- Có nhiều API key cho cùng một nhà thì thêm hết vào thẻ đó bằng **Thêm key**: Javis tự dùng lần lượt, key nào nghỉ thì bỏ qua.
+- Có hơn một tài khoản ChatGPT, Grok hoặc Claude thì thêm vào thẻ đó bằng **Thêm tài khoản** (xem mục D1): tài khoản trên hết lượt là tài khoản dưới chạy tiếp, chưa phải sang nhà khác. Đọc kỹ dòng cảnh báo về nguy cơ khoá trước khi thêm.
 - Đặt **Model việc nền** là model rẻ để loop, việc Kanban, nhắc hẹn, tự học và tiêu hoá nguồn không ngốn hết hạn mức của gói chính. Muốn biết chỗ nào đang đốt nhiều nhất thì xem [Mức dùng: token & chi phí](23-muc-dung-token.md).
 - Đẩy chip **Effort** lên Medium hoặc High khi hỏi việc khó (phân tích, chiến lược); để Off hoặc Light khi chỉ hỏi nhanh để đỡ chờ.
 - OpenRouter là lựa chọn tiện nếu muốn thử nhiều model của nhiều hãng chỉ với một key.
