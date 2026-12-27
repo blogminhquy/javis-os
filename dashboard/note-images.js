@@ -25,7 +25,6 @@
 
   // ---------------------------------------------------------------- limits
   var MAX_EDGE = 1920;           // longest edge after compression (sharp enough for a 2K screen)
-  var QUALITY = 0.82;            // webp/jpeg quality: the loss is invisible to the eye
   var MAX_MB = 25;               // bigger than this is refused up front, not compressed in the tab
 
   function tw(key, params) {
@@ -151,74 +150,15 @@
                               kind === "err" ? 5000 : 1800);
     }
 
-    // ----- compress with a canvas -----
-    function decodeImage(file) {
-      if (window.createImageBitmap) {
-        // imageOrientation "from-image": rotate by the EXIF tag. A phone photo taken upright stores
-        // its pixels landscape plus a rotation tag; drawing straight to the canvas while ignoring
-        // the tag leaves the image on its side, and the canvas drops EXIF so nothing can rotate it
-        // later. (Going through the canvas also drops GPS coordinates, a plus when sharing notes.)
-        var open = function (options) {
-          return window.createImageBitmap(file, options).then(function (bm) {
-            return { source: bm, w: bm.width, h: bm.height, close: function () { try { bm.close(); } catch (e) {} } };
-          });
-        };
-        return open({ imageOrientation: "from-image" }).catch(function () { return open(); })
-          .catch(function () { return decodeWithTag(file); });
-      }
-      return decodeWithTag(file);
-    }
-    // Fallback: an <img> tag (CSS image-orientation defaults to from-image, so it rotates right too).
-    function decodeWithTag(file) {
-      return new Promise(function (res, rej) {
-        var url = URL.createObjectURL(file);
-        var im = new Image();
-        im.onload = function () {
-          res({ source: im, w: im.naturalWidth, h: im.naturalHeight,
-                close: function () { URL.revokeObjectURL(url); } });
-        };
-        im.onerror = function () { URL.revokeObjectURL(url); rej(new Error("decode")); };
-        im.src = url;
-      });
-    }
-    function canvasToBlob(canvas, type, quality) {
-      return new Promise(function (res) {
-        if (canvas.toBlob) canvas.toBlob(function (b) { res(b); }, type, quality);
-        else res(null);
-      });
-    }
-    // Returns { blob, ext, original } - original=true means the original file is kept as-is.
+    // ----- compress -----
+    // The canvas work is in picture-shrink.js (lazy group "picture"), fetched with the first picture. Without it the
+    // original goes up when it is storable.
     function compressImage(file) {
-      // Null when the original may not be uploaded as-is: then only a re-encoded copy goes up.
-      var origExt = storableExt(file.type, file.name);
-      if (skipCompress(file.type, file.name)) {
-        return Promise.resolve({ blob: file, ext: ".gif", original: true });
-      }
-      return decodeImage(file).then(function (a) {
-        var k = fitBox(a.w, a.h, MAX_EDGE);
-        var cv = document.createElement("canvas");
-        cv.width = k.w; cv.height = k.h;
-        var ct = cv.getContext("2d");
-        ct.drawImage(a.source, 0, 0, k.w, k.h);
-        a.close();
-        return canvasToBlob(cv, "image/webp", QUALITY).then(function (b) {
-          if (!b) return origExt ? { blob: file, ext: origExt, original: true } : { unsupported: true };
-          // A browser without webp support returns png WITHOUT an error - the extension must
-          // follow the REAL blob type, or a .webp file would hold a png.
-          var ext = extForType(b.type, "") || ".webp";
-          // An original that may not be stored as-is (e.g. HEIC) always goes up re-encoded.
-          if (origExt && pickSmaller(file.size, b.size, k.resized) === "original") {
-            return { blob: file, ext: origExt, original: true };
-          }
-          return { blob: b, ext: ext, original: false };
+      return window.JavisNapCham.goi("picture", function () { return window.JavisPicture.compress(file); })
+        .catch(function () {
+          var ext = storableExt(file.type, file.name);
+          return ext ? { blob: file, ext: ext, original: true } : { unsupported: true };
         });
-      }).catch(function () {
-        // Could not decode: HEIC is refused (see isHeic). Another type goes up as-is only when its
-        // extension is a storable one; an unknown type is not uploaded.
-        if (isHeic(file.type, file.name)) return { heic: true };
-        if (!origExt) return { unsupported: true };
-        return { blob: file, ext: origExt, original: true };
-      });
     }
 
     // ----- upload -----

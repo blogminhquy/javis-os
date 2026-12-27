@@ -12489,7 +12489,7 @@ async def upload(request: Request, file: UploadFile = File(...), brain: str = Fo
             return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
         os.makedirs(own, exist_ok=True)
         raw = file.filename or ""
-        if not raw or raw in ("blob", "image.png"):
+        if not raw or raw in ("blob", "image.png", "image.webp"):   # a pasted picture, made smaller or not
             ext = os.path.splitext(raw)[1] or ".png"
             raw = f"paste-{int(time.time())}{ext}"
         name = _sanitize_filename(raw)

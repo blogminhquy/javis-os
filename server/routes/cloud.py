@@ -168,11 +168,11 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         import cloud_results
         db = cs.Execution(get_store(), sid, brain_key(data.get("brain") or "brain"))
         try:
-            create = data.get("create") is True
-            if create and not policy.enabled("picker"):
+            create, merge = data.get("create") is True, data.get("merge") is True
+            if (create or merge) and not policy.enabled("picker"):
                 raise cs.Conflict("disabled")
-            result = cloud_results.update(db, str(data.get("run_id")), str(data.get("branch")),
-                                          str(data.get("sha")), create)
+            commit = str(data.get("run_id")), str(data.get("branch")), str(data.get("sha"))
+            result = cloud_results.merge(db, *commit) if merge else cloud_results.update(db, *commit, create)
             return dict(ok=True, **result)
         except (cs.Conflict, repos.RepoError, GitHubError) as exc:
             return error(exc)

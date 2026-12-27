@@ -17,6 +17,7 @@ Pinned here:
   5. The dashboard's API turn attaches the images and retries without them when the model refuses.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
+import base64
 import os
 import sys
 import tempfile
@@ -44,7 +45,8 @@ def check(name, cond, them=""):
         fails.append(name)
 
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+# A real 1x1 picture: where Pillow is installed, vision_input opens the file before it sends it.
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 STAGE = Path(mcp_hub._vung_nhan_file())
 STAGE.mkdir(parents=True, exist_ok=True)
 SHOT = STAGE / "anh-dan-1.png"

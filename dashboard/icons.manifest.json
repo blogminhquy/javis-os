@@ -203,6 +203,7 @@
       "database",
       "terminal",
       "git-branch",
+      "git-merge",
       "bell",
       "bell-off",
       "eye",

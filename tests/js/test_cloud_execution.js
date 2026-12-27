@@ -277,6 +277,35 @@ async function places() {
   page.ui.dialog();
   assert.ok(page.find("linkDone") && !page.find("linkStart"));
 
+  // A pull request from Cloud merges by one press here, on the commit whose checks are on screen.
+  for (const ci of ["green", "no_ci", "none", "running", "red", "merged", "stale"]) {
+    page = await open("anthropic-cli", store(claude));
+    page.sandbox.window.JavisSessions.current = () => "saved";
+    const state = {binding: {...chosen, provider: "anthropic-cli", effective_target: "cloud", locked_at: 1, revision: 3},
+      run: {run_id: "R", status: "completed", last_seq: 1, branch: "claude/x", head_sha: "a".repeat(40), pr: 4, ci}, events: []};
+    const plain = page.sandbox.fetch, posts = [];
+    let reply = {ok: false, code: "mergeConflict"};
+    page.sandbox.fetch = async (url, opts = {}) => {
+      if (opts.method === "POST") { posts.push([url, JSON.parse(opts.body)]); return {ok: reply.ok, json: async () => reply}; }
+      return url.startsWith("/github/session/") ? {ok: true, json: async () => state} : plain(url, opts);
+    };
+    await page.ui.reconnect();
+    page.ui.dialog();
+    assert.equal(!!page.find("mergePR"), ["green", "no_ci", "none"].includes(ci), ci);
+    assert.ok(page.note.textContent.includes("PR #4"));
+    if (ci === "merged") assert.ok(page.note.textContent.includes(text("ci_merged")));
+    if (ci !== "green") continue;
+    await page.press("mergePR");
+    assert.deepEqual(posts[0], ["/github/session/saved/execution/result",
+      {brain: "brain", run_id: "R", branch: "claude/x", sha: "a".repeat(40), merge: true}]);
+    assert.ok(page.note.textContent.startsWith(text("mergeConflict")));
+    reply = {ok: true, branch: "claude/x", head_sha: "a".repeat(40), pr: 4, ci: "merged"};
+    page.ui.dialog();
+    await page.press("mergePR");
+    assert.ok(page.note.textContent.includes(text("ci_merged")) && !page.find("mergePR"));
+    assert.ok(!page.note.textContent.includes(text("mergeConflict")));
+  }
+
   // What stops Claude has words of its own and the button that fixes it, on the chat that is free again.
   const grant = "https://claude.ai/customize/connectors/integration-github?check_repo=org%2Fapp";
   for (const [error, detail, label, target] of [

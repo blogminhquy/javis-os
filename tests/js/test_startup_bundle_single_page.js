@@ -41,6 +41,8 @@ const MOVED = {
   docview: ["doc-view.css", "doc-view.js"],
   // 2026-12-14: a folder download's measuring and its "zipping" note, fetched when a folder is downloaded.
   folderdl: ["folder-download.js"],
+  // 2026-12-27: the canvas work that makes a picture smaller, fetched with the first picture.
+  picture: ["picture-shrink.js"],
   // 2026-12-14: the Models page and the Apps page, split out of console.js.
   // 2026-12-27: dragging the cards of the Models page.
   models: ["models-order.js", "console-models.js"], apps: ["console-apps.js"],

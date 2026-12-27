@@ -51,6 +51,7 @@ class _Ctx:
 ctx = _Ctx()
 plug.register(ctx)
 _real_rupload = plug._rupload   # later sections swap in fakes; the streaming check below needs the real one
+_real_multipart = plug._post_multipart
 byname = {t["name"]: t for t in ctx.tools}
 check("plugin: đủ 13 tool", set(byname) == {"fb_pages_list", "fb_page_posts", "fb_page_comments",
                                             "fb_page_scheduled", "fb_page_insights", "fb_page_ig_posts", "fb_page_post", "fb_page_photo", "fb_page_album",
@@ -225,6 +226,9 @@ async def handler_tests():
           set(mpcalls["args"][1]) == {"thumb"} and mpcalls["args"][2].get("file_url") == "https://ex.com/v.mp4")
     r_th_url = await plug._publish_video({"video": "clip.mp4", "thumbnail": "https://ex.com/a.jpg"}, _CtxVault())
     check("fb_page_video: thumbnail as a link → ERROR", r_th_url.startswith("ERROR"))
+    (vroot / "bia.webp").write_bytes(b"webp")
+    await plug._publish_video({"video": "clip.mp4", "thumbnail": "bia.webp"}, _CtxVault())
+    check("fb_page_video: a WebP thumbnail is accepted", mpcalls["args"][1]["thumb"].endswith("bia.webp"))
     (vroot / "bia.gif").write_bytes(b"gif")
     r_th_gif = await plug._publish_video({"video": "clip.mp4", "thumbnail": "bia.gif"}, _CtxVault())
     check("fb_page_video: thumbnail not jpg/png → ERROR", r_th_gif.startswith("ERROR"))
@@ -611,6 +615,75 @@ async def _collect(agen):
 
 
 _check_rupload_streams()
+
+
+# Facebook's list of photo types has no WebP, and images pasted into a chat are stored as WebP: the upload converts them.
+def _check_webp_upload():
+    import base64
+    import tempfile as _tf
+    import httpx as _httpx
+    import winproc
+    plain = base64.b64decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
+    clear = base64.b64decode("UklGRkoAAABXRUJQVlA4WAoAAAAQAAAAAAAAAAAAQUxQSAwAAAARBxAR/Q9ERP8DAABWUDggGAAAABQBAJ0BKgEAAQAA"
+                             "AP4AAA3AAP7mtQAAAA==")
+    seen, made = {}, []
+
+    def _handler(request):
+        seen["body"] = request.read()
+        return _httpx.Response(200, json={"id": "PH1"})
+
+    real = _httpx.AsyncClient, winproc.which_cached, winproc.run_capture
+
+    class _Client(real[0]):
+        def __init__(self, *a, **k):
+            k["transport"] = _httpx.MockTransport(_handler)
+            super().__init__(*a, **k)
+
+    def _convert(args, timeout, grace=5.0):
+        made.append(Path(args[-1]))
+        made[-1].write_bytes(b"CONVERTED")
+        return 0, ""
+
+    def send(path):
+        seen.clear()
+        return asyncio.run(_real_multipart("P1/photos", {"source": path}, {}, "tok"))
+
+    with _tf.TemporaryDirectory() as d:
+        photo, logo, jpg = Path(d) / "anh.webp", Path(d) / "logo.webp", Path(d) / "a.jpg"
+        photo.write_bytes(plain)
+        logo.write_bytes(clear)
+        jpg.write_bytes(b"JPG")
+        _httpx.AsyncClient = _Client
+        winproc.which_cached = lambda name: "/bin/ffmpeg"
+        winproc.run_capture = _convert
+        try:
+            out = send(photo)
+            check("webp: a photo goes up as JPEG", out.get("id") == "PH1" and b'filename="anh.jpg"' in seen["body"]
+                  and b"image/jpeg" in seen["body"] and b"CONVERTED" in seen["body"])
+            send(logo)
+            check("webp: a transparent one goes up as PNG", b'filename="logo.png"' in seen["body"]
+                  and b"image/png" in seen["body"])
+            check("webp: the copies are gone and the files stay", len(made) == 2 and not any(p.exists() for p in made)
+                  and photo.read_bytes() == plain and logo.read_bytes() == clear)
+            send(jpg)
+            check("webp: other types are sent as they are", len(made) == 2 and b'filename="a.jpg"' in seen["body"])
+            winproc.run_capture = lambda *a, **k: (1, "bad file")
+            send(photo)
+            check("webp: a failed conversion sends the file as it is", b'filename="anh.webp"' in seen["body"])
+            winproc.which_cached = lambda name: None
+            send(photo)
+            check("webp: without ffmpeg the file goes as it is", b'filename="anh.webp"' in seen["body"])
+            winproc.which_cached, winproc.run_capture = real[1:]
+            if winproc.which_cached("ffmpeg"):
+                send(photo)
+                check("webp: the real ffmpeg writes a JPEG", b"\xff\xd8\xff" in seen["body"])
+                send(logo)
+                check("webp: the real ffmpeg writes a PNG", b"\x89PNG" in seen["body"])
+        finally:
+            _httpx.AsyncClient, winproc.which_cached, winproc.run_capture = real
+
+
+_check_webp_upload()
 
 if _fails:
     print(f"\nFAIL - {len(_fails)} test: {_fails}")

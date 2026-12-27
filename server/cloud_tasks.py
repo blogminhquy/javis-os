@@ -4,13 +4,15 @@ The CLI opens a hosted session only from a terminal. Its RemoteTrigger tool can:
 scheduled tasks of claude.ai. `claude mcp serve` hands that tool to other programs, so no model runs here and nothing
 counts against the plan. Javis keeps one task per project and account, without a schedule. For a new chat it writes the
 message into the task and runs it once, which opens a session. Later messages go in with `claude -p --cloud`
-(cloud_watch.queue). The session's log tells what Claude does and when the turn ends.
+(cloud_watch.queue). That command takes no image, so a later message with images goes through a second task, one that is
+made for this session. The session's log tells what Claude does and when the turn ends.
 
 The log cuts long texts and drops the line breaks. So the answer itself is read from the conversation that
 `claude --teleport` copies to this machine, together with a command that needs no model.
 
 A project that is linked by hand (cloud_link) reports through its own hooks instead, see cloud_watch."""
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -45,6 +47,7 @@ RULES = """This session was started by Javis, the owner's own assistant, from a 
 - Finish the work before you answer. Wait for every command and helper you started, because nobody reads a message that comes later on its own.
 - To change files, work on a branch whose name starts with claude/. Commit and push after each finished step, so that no work is lost when this machine is reclaimed. Never push to the default branch.
 - Open a pull request only when the owner asks for one. Do not watch a pull request or its checks after the answer and do not offer to. This session can be subscribed to a new pull request by itself: call unsubscribe_pr_activity right after you open one, before you answer. When the owner wants to know about the checks, wait for them before you answer.
+- The owner can merge your pull request between two messages. Before you change files again, look at it: when it is merged, start a new branch from the newest {ref}.
 - If you pushed, the last line of the answer is JAVIS_BRANCH: <branch name>"""
 
 # A question box there would wait for ever. A pull request it watches starts turns that no chat shows.
@@ -295,7 +298,9 @@ async def environment(api, process, binary, env, cwd, repo):
 
 # ---- a new session ----
 
-def body(pick, prompt, where):
+def body(pick, prompt, where, images=(), remote=""):
+    """`images`: [(kind, bytes)]. `remote`: the runs go on in this session instead of a new one, which claude.ai
+    accepts only when the task is made."""
     repo = pick["full_name"]
     context = {"sources": [{"git_repository": {"url": "https://github.com/" + repo,
                                                "revision": "refs/heads/" + pick["base_ref"]}}],
@@ -303,11 +308,15 @@ def body(pick, prompt, where):
                "append_system_prompt": RULES.format(repo=repo, ref=pick["base_ref"])}
     if pick["model_id"]:
         context["model"] = pick["model_id"]
+    content = [{"type": "text", "text": prompt}, *(
+        {"type": "image", "source": {"type": "base64", "media_type": "image/" + ("jpeg" if kind == "jpg" else kind),
+                                     "data": base64.b64encode(raw).decode()}} for kind, raw in images)]
     message = {"uuid": str(uuid.uuid4()), "session_id": "", "type": "user", "parent_tool_use_id": None,
-               "message": {"role": "user", "content": prompt}}
+               "message": {"role": "user", "content": content if images else prompt}}
     title = " ".join(prompt.split())
     return {"name": f"Javis · {repo.partition('/')[2]} · {title[:50].strip()}", "enabled": True,
             "clear_mcp_connections": True,
+            **({"persist_session": True, "persistent_session_id": remote} if remote else {}),
             "job_config": {"ccr": {"environment_id": where, "product_surface": "PRODUCT_SURFACE_CODE_REMOTE",
                                    "session_context": context, "events": [{"data": message}]}}}
 
@@ -319,9 +328,10 @@ def _task_key(pick):
     return pick["principal"] + "/" + pick["full_name"].lower()
 
 
-async def start(store, api, pick, prompt, stop, find):
-    """Open a session with this message and return its id. `find()` picks the environment of a first task."""
-    key = _task_key(pick)
+async def start(store, api, pick, prompt, stop, find, images=(), remote=""):
+    """Open a session with this message, or take the message into the session `remote`. Returns the id of the session.
+    `find()` picks the environment of a first task."""
+    key = pick["principal"] + "/" + remote if remote else _task_key(pick)
 
     def known():
         rows = store._read("SELECT trigger FROM cloud_tasks WHERE id=?", (key,))
@@ -344,8 +354,9 @@ async def start(store, api, pick, prompt, stop, find):
             where = where or await find()
             stop.check()
             # A run uses whatever the task holds, so nothing may run unless the new message is in.
-            status, data, _ = await (api.call("update", trigger_id=trigger, body=body(pick, prompt, where)) if trigger
-                                     else api.call("create", body=body(pick, prompt, where)))
+            filled = body(pick, prompt, where, images, remote)
+            status, data, _ = await (api.call("update", trigger_id=trigger, body=filled) if trigger
+                                     else api.call("create", body=filled))
             check(status, data)
             made = data.get("trigger") if isinstance(data.get("trigger"), dict) else data
             trigger = trigger or str(made.get("id") or "")
@@ -362,10 +373,13 @@ async def start(store, api, pick, prompt, stop, find):
         if status >= 500:
             raise SendError("claudeUnsure")
         check(status, data)
-        remote = str(data.get("session_id") or "")
-        if not re.fullmatch(SESSION, remote):
+        if images:  # The session has them now. Left in the task, they would come along with every list of the tasks.
+            with contextlib.suppress(Lost, SendError):
+                await api.call("update", trigger_id=trigger, body=body(pick, prompt, where, (), remote))
+        opened = str(data.get("session_id") or "")
+        if not re.fullmatch(SESSION, opened) or remote and opened.partition("_")[2] != remote.partition("_")[2]:
             raise SendError("claudeUnsure")
-        return "session_" + remote.partition("_")[2]
+        return "session_" + opened.partition("_")[2]
 
 
 # ---- the log of a session ----
@@ -591,6 +605,7 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
     """Send the message, wait for the answer and bring it back. Returns (status, error, detail, answer)."""
     from cloud_watch import queue
     remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
+    images = run.get("upload_images") or ()
 
     async def confirm():
         await emit("turn", {"via": VIA, "since": since})
@@ -622,7 +637,10 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
                 raise SendError("claudeOffline") from None
             stop.check()
             try:
-                await queue(process, binary, env, cwd, remote, prompt)
+                if images:
+                    await start(db.store, api, pick, prompt, stop, find, images, remote)
+                else:
+                    await queue(process, binary, env, cwd, remote, prompt)
             except SendError as exc:
                 if str(exc) != "claudeUnsure":
                     raise
@@ -630,7 +648,7 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
             else:
                 await confirm()
         else:
-            remote = await start(db.store, api, pick, prompt, stop, find)
+            remote = await start(db.store, api, pick, prompt, stop, find, images)
             url = "https://claude.ai/code/" + remote
             await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
             await confirm()

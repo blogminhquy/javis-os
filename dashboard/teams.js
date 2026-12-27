@@ -3945,7 +3945,11 @@
         throw e;
       });
     };
-    return once();
+    return U.shrink(file, (a && a.name) || file.name).then(function (r) {
+      file = r.file;
+      if (a) a.name = r.name;
+      return once();
+    });
   }
 
   // The words a failed upload shows on its chip (the main chat's wording).
