@@ -284,15 +284,20 @@ jobs:
       pull-requests: read
     steps:
       # Chỉ cho PR phát hành: các job nặng đã bỏ qua nó theo tên nhánh, nên phải chứng minh nó không mang mã. So cả tên cũ của
-      # file đổi tên, và so số file nhận được với số GitHub báo để danh sách bị cắt không lọt.
+      # file đổi tên, và so số file nhận được với số GitHub báo để danh sách bị cắt không lọt. PR phải nhắm vào `main` và đầu nhánh phải đúng là
+      # commit lượt này kiểm: thiếu hai điều đó thì mở PR vào một nhánh có mã rồi đổi đích sang main, hoặc chạy lại lượt của
+      # một commit cũ, đều ra xanh cho mã chưa ai kiểm.
       - name: PR phát hành chỉ được đổi số phiên bản và nhật ký
         if: ${{ startsWith(github.head_ref, 'release-bot/') }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          TESTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           api="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
-          total="$(gh api "$api" --jq .changed_files)"
+          read -r total base head <<< "$(gh api "$api" --jq '[.changed_files, .base.ref, .head.sha] | @tsv')"
+          [ "$base" = "main" ] || { echo "::error::A release-bot/ pull request must target main, not '$base'"; exit 1; }
+          [ -n "$TESTED_SHA" ] && [ "$head" = "$TESTED_SHA" ] || { echo "::error::The branch moved: this run tests $TESTED_SHA, its head is $head"; exit 1; }
           gh api "$api/files?per_page=100" --paginate --jq '.[] | [.filename, (.previous_filename // .filename)] | @tsv' > "$RUNNER_TEMP/files.tsv"
           got="$(wc -l < "$RUNNER_TEMP/files.tsv")"
           [ "$total" -gt 0 ] && [ "$got" -eq "$total" ] || { echo "::error::Listed $got of $total changed files"; exit 1; }

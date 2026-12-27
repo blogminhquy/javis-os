@@ -52,11 +52,13 @@ Mỗi commit được kiểm đúng một lần. Trước đó mỗi lần đẩ
 18 job một lần đẩy trong khi tài khoản chỉ chạy được 20 job cùng lúc, nên các PR xếp hàng chờ nhau.
 
 - **Mở PR nháp ngay sau lần đẩy đầu.** CI chỉ chạy qua `pull_request`; nhánh chưa có PR thì chưa có CI. Cần kiểm một nhánh
-  không có PR thì bấm **Run workflow** ở workflow CI.
+  không có PR thì bấm **Run workflow** ở workflow CI. PR đang xung đột với `main` thì GitHub không chạy CI nào cho nó và check
+  `test` không hiện ra: gỡ xung đột trước, đó không phải là CI kẹt.
 - **Gom sửa rồi mới đẩy.** Mỗi lần đẩy huỷ lượt đang chạy và chạy lại từ đầu. Trên máy cloud chỉ chạy test sát phần đang sửa
   (`python tests/run.py <từ khoá>`), cả bộ để CI chạy trên 8 máy.
 - **PR và commit của release-bot** chỉ đổi `VERSION`, nhật ký và `changelog.d/` nên bỏ qua các job nặng. Job `test` tự kiểm danh
-  sách file; nhánh tên `release-bot/...` mà mang mã là đỏ. Không đặt tên nhánh như vậy cho việc khác.
+  sách file; nhánh tên `release-bot/...` mà mang mã là đỏ. Không đặt tên nhánh như vậy cho việc khác. Vì vậy commit đầu của
+  `main` thường không có lượt CI nào: muốn biết `main` xanh hay đỏ thì xem commit đổi mã ngay trước nó.
 - **Đo kích thước ảnh Docker** nằm ở workflow riêng `image-size.yml`, chỉ chạy khi PR đổi Dockerfile, `docker/` hay
   `requirements.txt`.
 - **File test dài quá khoảng 3 phút trên CI thì tách ra**, vì một file không chia được cho nhiều máy. Thời gian từng file để chia

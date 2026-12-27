@@ -27,7 +27,7 @@ class ReleasePrGate(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         fake = tmp / "gh"
         fake.write_text("#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in */files*) cat \"$FAKE_FILES\"; exit 0;; esac; done\n"
-                        "echo \"$FAKE_TOTAL\"\n", encoding="utf-8")
+                        "printf '%s\\t%s\\t%s\\n' \"$FAKE_TOTAL\" \"$FAKE_BASE\" \"$FAKE_HEAD\"\n", encoding="utf-8")
         fake.chmod(0o755)
         files = tmp / "listing"
         rows = env.pop("rows", [])
@@ -36,9 +36,10 @@ class ReleasePrGate(unittest.TestCase):
                     GITHUB_REPOSITORY="o/r", PR_NUMBER="1", GH_TOKEN="x", **env)
         return subprocess.run(["bash", "-e", "-c", step["run"]], env=full, capture_output=True, text=True).returncode
 
-    def gate(self, names, total=None, old=None):
+    def gate(self, names, total=None, old=None, base="main", head="aaa", tested="aaa"):
         rows = [(n, (old or {}).get(n, n)) for n in names]
-        return self.run_step(GATE, {"rows": rows, "FAKE_TOTAL": str(len(names) if total is None else total)})
+        return self.run_step(GATE, {"rows": rows, "FAKE_TOTAL": str(len(names) if total is None else total),
+                                    "FAKE_BASE": base, "FAKE_HEAD": head, "TESTED_SHA": tested})
 
     def verdict(self, release, **results):
         env = {"KQ_PYTHON": "success", "KQ_CHUNG": "success", "KQ_CHANGELOG": "success", "KQ_WINDOWS": "success",
@@ -60,6 +61,14 @@ class ReleasePrGate(unittest.TestCase):
         self.assertNotEqual(self.gate(VERSION_FILES, total=len(VERSION_FILES) + 1), 0)
         self.assertNotEqual(self.gate([], total=0), 0)
 
+    def test_a_pr_into_another_branch_fails(self):
+        # Opened against a branch that holds code, then retargeted to main: GitHub starts no new run for that.
+        self.assertNotEqual(self.gate(["changelog.d/x.md"], base="claude/x"), 0)
+
+    def test_a_rerun_after_the_branch_moved_fails(self):
+        self.assertNotEqual(self.gate(VERSION_FILES, head="bbb"), 0)
+        self.assertNotEqual(self.gate(VERSION_FILES, head="", tested=""), 0)
+
     def test_a_normal_pr_still_needs_every_job(self):
         self.assertEqual(self.verdict(False), 0)
         for key in ("KQ_PYTHON", "KQ_CHUNG", "KQ_CHANGELOG", "KQ_WINDOWS"):
@@ -78,6 +87,7 @@ class WorkflowShape(unittest.TestCase):
         for name in ("python", "chung", "windows-newest"):
             self.assertEqual(JOBS[name]["if"], "${{ !" + PREFIX + " }}", name)
         self.assertEqual(GATE["if"], "${{ " + PREFIX + " }}")
+        self.assertEqual(GATE["env"]["TESTED_SHA"], "${{ github.event.pull_request.head.sha }}")
         self.assertEqual(VERDICT["env"]["RELEASE_PR"], "${{ " + PREFIX + " }}")
         self.assertNotIn("if", JOBS["changelog"])
 
