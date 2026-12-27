@@ -427,9 +427,9 @@ cfg = chatbot_store.get_bot(bot)
 meta_here = {"chat_id": "psid-1", "account_id": "page1", "_kenh": "messenger"}
 cfg_here = dict(cfg, _chat_rules=chatbot_runtime.chat_rules(cfg, meta_here))
 check("the bot reads it in this chat, as the owner's rule (not inside the profile block)",
-      "THIS customer handled" in chatbot_runtime.build_bot_prompt(cfg_here) and rule in chatbot_runtime.build_bot_prompt(cfg_here))
+      "THIS customer handled" in chatbot_runtime.build_turn_block(cfg_here) and rule in chatbot_runtime.build_turn_block(cfg_here))
 other = dict(cfg, _chat_rules=chatbot_runtime.chat_rules(cfg, {"chat_id": "psid-2", "account_id": "page1", "_kenh": "messenger"}))
-check("and never in another customer's chat", rule not in chatbot_runtime.build_bot_prompt(other))
+check("and never in another customer's chat", rule not in chatbot_runtime.build_bot_prompt(other) + chatbot_runtime.build_turn_block(other))
 customer("Còn hàng không shop", "m9")
 ANSWER["text"] = "Dạ."
 cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Khách này nhớ gì riêng?"})

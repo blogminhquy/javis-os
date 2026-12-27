@@ -101,7 +101,7 @@ check("#2059: another link answering blames the model only when the chosen one f
       'outcome, cause = "fail", (r.link_cause or CAUSE_OTHER)' in js_src)
 
 # ---- #2036: a customer bot's message carries the time.
-check("#2036: a narrow bot turn gets the clock line", "_clock = context_compiler.dong_ho_ngan()" in MAIN_SRC
+check("#2036: a narrow bot turn gets the clock line", "_clock = _turn_block + context_compiler.dong_ho_ngan()" in MAIN_SRC
       and MAIN_SRC.count("clock=_clock)") == 2)
 hist = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}, {"role": "user", "content": "Giờ?"}]
 sent_now = main._bot_turn_messages(hist, main._bot_with_clock("[10:00]", "Giờ?"), None)

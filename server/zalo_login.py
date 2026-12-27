@@ -249,26 +249,12 @@ def _renew(sess, conn, own_ids):
             "Signed in, but Zalo saved no session, so the connection was not renewed. Press try again."))
         return
     try:
-        import mcp_client
-        # The running javis-zalo still holds the old session in memory. One in the middle of a send is closed when
-        # the send is over; the next call starts it again on the new session.
-        mcp_client.pool.invalidate(conn["id"], defer_if_starting=True, defer_if_busy=True)
-        import npx_cache
-        npx_cache.start_reset(conn["id"])    # signed in again: start now, whatever failed before
+        import connect_health
+        connect_health.restart_after_sign_in(conn["id"])
     except Exception as e:  # noqa: BLE001
         print(f"[zalo_login] restart {conn['id']}: {type(e).__name__}: {e}", file=sys.stderr)
-    try:
-        import connect_health
-        connect_health.forget(conn["id"])
-    except Exception:       # noqa: BLE001
-        pass
     # The sign-in folder only carried the session over: removed when the CLI has exited (`_reader`).
     sess.update(state="done", label=name[:60], conn_id=conn["id"], renewed=True, drop_home=True)
-    try:
-        import mcp_hub
-        mcp_hub.invalidate_cache()
-    except Exception:
-        pass
 
 
 def _finish_ok(sess, obj):

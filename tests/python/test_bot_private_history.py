@@ -159,7 +159,11 @@ check("after a restart the model gets the earlier messages of the chat",
       any("size L không" in t for t in texts) and any("mã giảm 10%" in t for t in texts), texts)
 # Issue #2071: a narrow bot turn also labels the customer's words under the clock line.
 LABEL = main.chatbot_runtime.customer_label()
-check("the question is sent once, last (behind the clock line)", texts[-1] == "[CLOCK]\n" + LABEL + "\nBao giờ giao hàng?"
+# Issue #2570: the system's own block for this turn goes in front of both.
+import bot_turn_block  # noqa: E402
+block, said = bot_turn_block.split(texts[-1])
+check("the question is sent once, last (behind the turn's block and the clock line)",
+      block and texts[-1] == block + said and said == "[CLOCK]\n" + LABEL + "\nBao giờ giao hàng?"
       and sum("Bao giờ giao hàng?" in t for t in texts) == 1, texts)
 check("the stored history keeps the customer's own words, no clock",
       not any("[CLOCK]" in str(m.get("content")) for m in sess.get("bot") or []), sess.get("bot"))

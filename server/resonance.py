@@ -4060,13 +4060,15 @@ async def drain_outbox(store, notify: Callable, limit: int = 50, already: Option
     không gửi lần hai (M4). Gửi lỗi thì để lại cho nhịp sau.
 
     notify: async (goal, kind, text, card=khối thẻ) -> bool."""
+    from resonance_store import OWNER_ASK_KINDS
     sent = 0
     for row in store.outbox_pending(limit):
         if row["kind"] not in NOTIFY_KINDS:
             store.outbox_mark_delivered(row["id"])
             continue
         g = store.get_for_host(row["goal_id"])
-        if g is None:
+        if g is None or (g.status != "active" and row["kind"] in OWNER_ASK_KINDS):
+            # No goal, or a goal that ended while its notice was on the way: there is nothing left to ask (#2676).
             store.outbox_mark_delivered(row["id"])
             continue
         key = f"outbox:{row['id']}"

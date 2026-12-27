@@ -312,7 +312,7 @@ The web page does not cover everything the server can do. The endpoints below ar
 | `GET /kanban` | The whole board's data |
 | `GET /kanban/health` | The mode, the dispatcher's health, counts by state |
 | `GET /kanban/task/show?id=...` | One job with its runs and event log |
-| `POST /kanban/task` | Creates a job. Besides the form fields it also accepts `chat_id`, `capability`, `execution_mode`, `deps` (a comma-separated id list) and `idempotency_key` |
+| `POST /kanban/task` | Creates a job. Besides the form fields it also accepts `chat_id`, `capability`, `execution_mode`, `deps` (a comma-separated id list), `idempotency_key` and `supersedes` (ids of blocked jobs the new one replaces: they are archived as it is created, and jobs waiting for them wait for the new one) |
 | `POST /kanban/run` | Runs exactly one job by id |
 | `POST /kanban/task/move` | Moves a job to another state |
 | `POST /kanban/task/answer` | Answers a job that stopped to ask: `id` and `answer`. The job returns to the queue and carries on with the answer |

@@ -394,13 +394,13 @@ h = run(chatbot_runtime.avatar_hint(BOT, meta))
 check("a private turn gets the stored guess", '"anh"' in h, h)
 check("a group turn gets none", run(chatbot_runtime.avatar_hint(BOT, {**meta, "chat_id": "g1", "chat_type": "group"})) == "")
 check("a broken call never raises", run(chatbot_runtime.avatar_hint(None, None)) == "")
-base = chatbot_runtime.build_bot_prompt(BOT)
-with_hint = chatbot_runtime.build_bot_prompt({**BOT, "_avatar_hint": h})
+base = chatbot_runtime.build_turn_block(BOT)
+with_hint = chatbot_runtime.build_turn_block({**BOT, "_avatar_hint": h})
 check("the prompt carries the guess as data that may be wrong, never to be mentioned",
       "CUSTOMER'S PROFILE PICTURE" in with_hint and h in with_hint and "CAN BE WRONG" in with_hint
       and "Never mention the profile picture" in with_hint, with_hint[-600:])
 check("no guess, no block", "CUSTOMER'S PROFILE PICTURE" not in base
-      and chatbot_runtime.build_bot_prompt({**BOT, "_avatar_hint": ""}) == base)
+      and chatbot_runtime.build_turn_block({**BOT, "_avatar_hint": ""}) == base)
 chatbot_runtime.record_customer_message(BOT, {**meta, "chat_id": "c10", "user_id": "u-c10", "user_name": "Mai",
                                               "user_avatar": "https://pic.example/c10.jpg", "message_id": "m10"}, "chào shop")
 check("the customer's message stores the link the channel gave",

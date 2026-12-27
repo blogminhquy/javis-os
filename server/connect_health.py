@@ -117,6 +117,7 @@ def _hien(rec: dict) -> dict:
 _AUTH_HINTS = ("unauthorized", "invalid_grant", "oauth session expired",
                "token expired", "invalid token", "invalid_token", "authentication",
                "hết phiên đăng nhập")
+_QR_SIGNED_OUT_HINTS = ("not logged in", "logged out", "not signed in", "signed out")
 _SPAWN_HINTS = ("filenotfounderror", "no such file", "not recognized", "enoent",
                 "spawn", "exited with", "exit code", "notimplementederror")
 _BROKEN_INSTALL_HINTS = ("module_not_found", "cannot find module", "err_module_not_found")
@@ -176,6 +177,9 @@ def classify_error(err: str, conn=None) -> tuple[str, str]:
     zalo = zalo_signed_out(err, conn)
     if zalo:
         return "auth", zalo
+    # A QR sign-in connector (a Store pack) whose server stops because its linked session is gone (issue #2711).
+    if (conn or {}).get("auth") == "qr" and any(s in low for s in _QR_SIGNED_OUT_HINTS):
+        return "auth", "Hết phiên đăng nhập - bấm Kết nối lại để đăng nhập lại."
     if _has_status(low, "401") or any(s in low for s in _AUTH_HINTS):
         return "auth", "Hết phiên đăng nhập - bấm Kết nối lại để đăng nhập lại."
     # Node cannot load a module of the connector's own package: an install that was cut short
@@ -337,6 +341,19 @@ def snapshot() -> dict:
 def forget(conn_id) -> None:
     """Xoá trạng thái khi connection bị xoá (khỏi hiện ma)."""
     _state.pop(conn_id, None)
+
+
+def restart_after_sign_in(conn_id) -> None:
+    """A saved connection was signed in again in place (a QR scan): its running process still holds the old session in
+    memory, so it restarts on the new one, and what the last health check said no longer counts.
+
+    A process in the middle of a tool call is closed when the call is over; the next call starts it again."""
+    mcp_client.pool.invalidate(conn_id, defer_if_starting=True, defer_if_busy=True)
+    import npx_cache
+    npx_cache.start_reset(conn_id)    # signed in again: start now, whatever failed before
+    forget(conn_id)
+    import mcp_hub
+    mcp_hub.invalidate_cache()
 
 
 def _key_sig(conn) -> str:

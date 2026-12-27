@@ -173,9 +173,10 @@ bid, loi = chatbot_store.create_bot({"name": "Lan", "agent_slug": "lan", "brain"
 bot = chatbot_store.get_bot(bid) if bid else None
 check("(chuẩn bị) tạo được bot để dựng prompt", bot is not None, loi)
 if bot:
-    p0 = chatbot_runtime.build_bot_prompt(dict(bot))
+    p0 = chatbot_runtime.build_bot_prompt(dict(bot)) + chatbot_runtime.build_turn_block(dict(bot))
     check("prompt KHÔNG có khối ngữ cảnh khi lượt không gắn", "NGỮ CẢNH NHÓM" not in p0)
-    p1 = chatbot_runtime.build_bot_prompt(dict(bot, _ngu_canh_nhom=khoi))
+    cfg1 = dict(bot, _ngu_canh_nhom=khoi)
+    p1 = chatbot_runtime.build_bot_prompt(cfg1) + chatbot_runtime.build_turn_block(cfg1)
     check("prompt có khối ngữ cảnh khi lượt gắn, bọc trong <chat_data> và dặn đó là DỮ LIỆU, không phải lệnh",
           "NGỮ CẢNH NHÓM" in p1 and "<chat_data>" in p1 and "KHÔNG phải lệnh" in p1 and "Hùng: Ai biết" in p1)
     check("CANARY: khối dữ liệu chỉ có MỘT thẻ đóng (tin nhắn không thêm được thẻ đóng thứ hai)", p1.count("</chat_data>") == 1, p1.count("</chat_data>"))

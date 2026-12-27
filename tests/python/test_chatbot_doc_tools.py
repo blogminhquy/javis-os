@@ -230,8 +230,15 @@ import chatbot_runtime  # noqa: E402
 
 base = {"name": "Bot", "agent": {"slug": "cskh", "brain": "shop"}, "nguon_tra_loi": "tai_lieu",
         "_tai_lieu": {"co": False, "khoi": "", "nguon": []}}
-p_suggest = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="suggest"))
-p_docs = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs"))
+
+
+def full_prompt(cfg):
+    """Everything the model reads about a turn: the fixed system prompt, then the turn's own block."""
+    return chatbot_runtime.build_bot_prompt(cfg) + chatbot_runtime.build_turn_block(cfg)
+
+
+p_suggest = full_prompt(dict(base, muc_quyen="suggest"))
+p_docs = full_prompt(dict(base, muc_quyen="read_docs"))
 check("suggest + docs-only + no match: still says 'no info'", "CHỈ TRẢ LỜI THEO" in p_suggest
       and "javis_docs_search" not in p_suggest)
 check("read_docs + no match: told to search with the tools first", "javis_docs_search" in p_docs
@@ -240,9 +247,9 @@ check("read_docs prioritises snippets over opening an entire file",
       "Ưu tiên javis_docs_search" in p_docs and "Chỉ dùng javis_docs_read" in p_docs)
 check("read_docs + no match: the 'say you have no info' rule waits until after searching",
       "CHỈ TRẢ LỜI THEO" not in p_docs and "Đã tìm kỹ mà vẫn không có" in p_docs)
-p_agent = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs", nguon_tra_loi="agent"))
+p_agent = full_prompt(dict(base, muc_quyen="read_docs", nguon_tra_loi="agent"))
 check("agent-mode read_docs bot is not forced into docs-only", "Đã tìm kỹ" not in p_agent and "javis_docs_read" in p_agent)
-p_auto = chatbot_runtime.build_bot_prompt(dict(base, muc_quyen="read_docs", _tu_dong=True))
+p_auto = full_prompt(dict(base, muc_quyen="read_docs", _tu_dong=True))
 check("group auto-reply counts documents the bot opens itself", "bạn tự mở" in p_auto)
 
 
