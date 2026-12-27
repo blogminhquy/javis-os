@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.12] - 2026-12-27
+### Fixed
+- **The per-account usage test no longer fails after midnight.** Its sample lines for "today" now always sit after local midnight, so CI stops failing between 0:00 and the UTC date change.
+
 ## [0.795.11] - 2026-12-27
 ### Improved
 - **Customer bots use less of your plan.** A bot's instructions are now identical for every message, so the brain reuses its cached copy. Documents, customer profiles and Zalo tags still reach the bot with each message, and a customer cannot fake them.

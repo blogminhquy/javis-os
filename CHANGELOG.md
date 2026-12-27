@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.12] - 2026-12-27
+### Sửa lỗi
+- **Test lượt dùng theo tài khoản không còn đỏ sau 0 giờ.** Dữ liệu mẫu của "hôm nay" giờ luôn nằm sau nửa đêm giờ máy, nên CI không đỏ oan từ 0 giờ tới 7 giờ sáng.
+
 ## [0.795.11] - 2026-12-27
 ### Cải thiện
 - **Bot trả lời khách tốn ít hạn mức hơn.** Phần hướng dẫn của bot nay giống hệt nhau ở mọi tin nên bộ não dùng lại bản đã lưu tạm. Tài liệu, hồ sơ khách và tag Zalo vẫn tới bot theo từng tin, và khách không giả mạo được.
