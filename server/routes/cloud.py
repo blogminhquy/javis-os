@@ -71,13 +71,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                    project: str = "", brain: str = ""):
         m = config.read_settings().get("model", {})
         cap = policy.capability(provider, model, m, repo, branch, store=get_store())
-        if cap["mode"] == "handoff":
-            # claude.ai/code takes the project from a link, but no branch. The page names another branch in words.
-            try:
-                cap["default_branch"] = repos.client().repo(repo)["default_branch"] if repo else ""
-            except (repos.RepoError, GitHubError, KeyError):
-                cap["default_branch"] = ""
-        elif provider and not cap["reason"] and not ready(m, provider):
+        if provider and not cap["reason"] and not ready(m, provider):
             cap["reason"] = "unavailable"
         if project and policy.enabled("picker"):
             store = get_store()

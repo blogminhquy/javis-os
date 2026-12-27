@@ -17,10 +17,12 @@
   const TASKS = "https://claude.ai/code/routines";
   // States and problems whose text names the provider. Codex has the plain key.
   const CLAUDE = ["submitted", "preparing", "running", "stopping", "stopUnsure", "needs_input", "login", "cli",
-    "notStarted", "unconfirmed"];
+    "notStarted", "unconfirmed", "noBranch"];
   const claude = () => (binding.locked_at ? binding.provider : model().provider) === "anthropic-cli";
   const say = code => t(claude() && CLAUDE.includes(code) ? "claude_" + (code === "preparing" ? "submitted" : code) : code);
-  const LONG_LINK = 6000;  // Longer addresses are cut by some phones on the way to the Claude app.
+  const CLAUDE_CODE = "https://claude.ai/code";
+  // Where a project is opened to Claude, when Claude did not name a page for the project itself.
+  const CLAUDE_GITHUB = "https://claude.ai/customize/connectors";
   const sessions = () => window.JavisSessions;
   const sid = () => sessions()?.current() || "";
   const brain = () => sessions()?.brain() || "brain";
@@ -31,16 +33,13 @@
   const params = values => "?" + new URLSearchParams(values);
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
-  let failure = null, opened = null, canStop = false;
+  let failure = null, canStop = false;
   let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
   let defaults = [];
   let editing = false, pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
   const active = () => context === key() && !!binding.full_name;
   const locked = () => active() && !!(binding.locked_at || pending);
   const cloud = () => providers.includes(model().provider);
-  let modes = {};
-  // Claude Code answers here once the project is linked to a task on claude.ai (linkPanel).
-  const handoff = () => (cap.mode || modes[model().provider]) === "handoff";
   // The last place the owner picked for this kind of model, so Cloud is one choice and not one per chat.
   const PLACES = "javis.execution.place";
   function lastPlace(provider, value) {
@@ -99,7 +98,7 @@
       const info = await json("/github/execution" + params({provider: m.provider || "", model: m.model || "",
         repo: binding.full_name, branch: binding.base_ref || ""}));
       if (n !== epoch || k !== key()) return;
-      cap = info; providers = info.providers; modes = info.modes || {}; defaults = info.cloud_defaults || []; enabled = info.picker;
+      cap = info; providers = info.providers; defaults = info.cloud_defaults || []; enabled = info.picker;
       render();
     } catch (_) { if (n === epoch) show("network"); }
   }
@@ -134,7 +133,7 @@
       previousRuns.clear();
       cursor = ""; last = 0;
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false;
-      editing = false; failure = null; opened = null; canStop = false;
+      editing = false; failure = null; canStop = false;
       $("executionDialog")?.close();
       $("executionNote")?.replaceChildren();
       window.JavisComposerMenu?.close();
@@ -239,7 +238,7 @@
     }
     if (failure) return failure.error || "failed";
     if (!cap.account_ref) return "checking";
-    if (where() === "cloud") return cap.reason || (handoff() ? opened?.key === key() ? opened.note : "handoff" : "");
+    if (where() === "cloud") return cap.reason || "";
     return cap.local ? "" : "unavailable";
   }
   function noteButton(note, key, fn) {
@@ -269,15 +268,8 @@
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
     if (active() && why.detail && code === "failed") note.append(" " + why.detail);
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
-    const [, name, fn] = known && fix(known) || code === "handoff" && fix("unlinked") || [];
+    const [, name, fn] = known && fix(known, why.detail) || [];
     if (fn && name !== "retry") noteButton(note, name, fn);
-    if (opened?.key === key() && code.startsWith("opened")) {
-      noteButton(note, "openAgain", () => openTab(opened.url));
-      noteButton(note, "clearDraft", () => {
-        opened = null; $("chatInput").value = "";
-        $("chatInput").dispatchEvent(new Event("input", {bubbles: true})); render();
-      });
-    }
     if (active() && run.url) link(note, claude() ? "openClaude" : "open", run.url);
     if (active() && where() === "cloud" && run.head_sha) {
       link(note, run.pr ? "pullRequest" : "diff", changesUrl(), run.pr || "");
@@ -371,15 +363,18 @@
     d.append(a);
   }
   // A Cloud choice that cannot run yet: what is missing, and the one button that fixes it.
-  function fix(code) {
-    if (["login", "account", "unavailable", "cli"].includes(code)) return ["log-in", "openModels", openModels];
+  function fix(code, detail) {
+    if (["login", "account", "unavailable", "cli", "claudeTool"].includes(code)) return ["log-in", "openModels", openModels];
     if (["model", "chooseModel", "cloudModel"].includes(code)) return ["sparkles", "models", () => $("mbOpen").click()];
     if (code === "repo") return ["git-branch", "githubAccess", () => window.JavisExecution.connect()];
-    if (["unlinked", "linkToken", "linkGone", "noReport", "taskModel"].includes(code)) return ["plug", "linkStart", () => linkPanel()];
+    if (["unlinked", "linkToken", "linkGone", "noReport", "taskModel"].includes(code)) return ["plug", "linkAgain", linkPanel];
+    if (code === "claudeRepo") return ["git-branch", "claudeRepoOpen",
+      () => openTab(String(detail || "").startsWith("https://claude.ai/") ? detail : CLAUDE_GITHUB)];
+    if (code === "claudeSetup") return ["external-link", "claudeSetupOpen", () => openTab(CLAUDE_CODE)];
     if (code === "needs_input" && claude()) return null;
     if (["noProject", "needs_input"].includes(code)) return ["external-link", "openCodex", () => openTab(CODEX)];
     if (code === "noBranch") return ["git-branch", "branch", () => setTimeout(menu, 0)];
-    if (["managed", "quota", "claudeUnsure", "silent", "stopUnsure"].includes(code)) return null;
+    if (["managed", "quota", "claudeUnsure", "claudeLimit", "silent", "stopUnsure"].includes(code)) return null;
     return ["refresh-cw", "retry", check];
   }
   function openModels() {
@@ -399,14 +394,14 @@
   }
   function choosePlace(value) {
     lastPlace(model().provider, value);
-    failure = null; opened = null; cap = {};
+    failure = null; cap = {};
     const done = change({...binding, target_preference: value}), open = () => $("executionDialog")?.open;
     if (value === "local") { $("executionDialog")?.close(); return; }
     dialog();  // Show the tick at once. The check below takes a second or two.
     done.then(({ok}) => {
       if (!ok || where() !== value) return;
       if (!open() || !active() || locked()) return;
-      if (blocked() || handoff()) dialog();
+      if (blocked()) dialog();
       else $("executionDialog").close();
     });
   }
@@ -435,8 +430,7 @@
         const [name, label, fn] = fix(code) || [];
         if (fn) row(d, name, t(label), fn, "ex-main");
       } else if (where() === "cloud" && claude() && cap.account_ref) {
-        if (handoff()) d.append(node("p", t("handoff"), "ex-why"));
-        row(d, "plug", t(handoff() ? "linkStart" : "linkDone"), () => linkPanel(), handoff() ? "ex-main" : "ex-row");
+        row(d, "plug", t(cap.linked ? "linkDone" : "linkStart"), linkPanel);
       }
       row(d, "git-branch", t("branch"), () => setTimeout(menu, 0));
       if (!sid()) row(d, "plus", t("multi"), async () => {
@@ -459,12 +453,12 @@
       await refresh(true);
     } catch (e) { if (k === key()) show(e.message); }
   }
-  // Linking a project: a file in the project that lets Claude report back, a task on claude.ai that Javis may start,
-  // and an environment that may call Javis. Three of the steps happen on claude.ai, so each has its button to copy.
-  async function linkPanel(text = "") {
+  // Optional: Claude answers here without it. A linked project reports each step by itself, instead of being asked every
+  // few seconds. It takes a file in the project, a task on claude.ai that Javis may start, and an environment that may
+  // call Javis. Three of the steps happen on claude.ai, so each has its button to copy.
+  async function linkPanel() {
     const k = key(), repo = binding.full_name, d = shell(t("linkTitle")), body = node("div", "", "ex-steps");
     d.append(node("p", repo, "ex-repo"));
-    if (text) stepButton(d, "external-link", "linkOnce", () => { d.close(); handOff(text); }, "ex-main");
     d.append(body);
     // Keep the two inputs only for the lifetime of this dialog, including a refresh after merging the hook PR.
     let address, token;
@@ -566,27 +560,10 @@
     box.append(wrap);
     return input;
   }
-  // Without a link, a message can still go to claude.ai/code with the project and the text filled in (documented link: code.claude.com/docs/en/web-quickstart, "Pre-fill sessions"). The draft
-  // stays here until the owner clears it, because this page cannot see whether it was sent there.
-  function handoffUrl(text) {
-    const other = binding.base_ref && cap.default_branch && binding.base_ref !== cap.default_branch;
-    const prompt = other ? t("onBranch", {branch: binding.base_ref}) + "\n\n" + text : text;
-    const address = values => "https://claude.ai/code" + params(values).replace(/\+/g, "%20");
-    const url = address({repositories: binding.full_name, prompt});
-    return url.length <= LONG_LINK ? {url} : {url: address({repositories: binding.full_name}), copy: prompt};
-  }
   function openTab(url) {
     const a = node("a");
     a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
     document.body.append(a); a.click(); a.remove();
-  }
-  function handOff(text) {
-    const {url, copy} = handoffUrl(text);
-    const mine = opened = {key: key(), url, note: copy ? "opened_long" : "opened"};
-    // Copy before the new tab takes the focus: a page without focus may not write to the clipboard.
-    if (copy) navigator.clipboard?.writeText(copy).then(() => { mine.note = "opened_copied"; render(); }, () => {});
-    openTab(url);
-    status = ""; render();
   }
   const waiting = new Map();
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
@@ -616,7 +593,7 @@
     render();
     entry.callback(entry.text, ok);
   }
-  function beforeSend(refusal, running, text, uploads) {
+  function beforeSend(refusal, running, text) {
     if (editing || (loading && enabled && (active() || project()))) return false;
     if (!active()) return null;
     if (!binding.locked_at && window.JavisPinnedFolder?.current()) { show("folder"); return false; }
@@ -628,12 +605,6 @@
     if (where() === "cloud" && refusal) { show(refusal); return false; }
     if (!binding.locked_at && (!enabled || !cap.account_ref ||
         (where() === "cloud" ? cap.reason : !cap.local))) { render(); if (blocked()) dialog(); return false; }
-    if (!binding.locked_at && where() === "cloud" && handoff()) {
-      // A one-off link cannot carry uploads. Never silently drop them or put their contents in a URL.
-      linkPanel(uploads ? "" : text);
-      if (uploads) show("linkUploads");
-      return false;
-    }
     pending = true; render();
     return {...snapshot(), draftKey: draftKey()};
   }
@@ -706,7 +677,7 @@
     $("hudVoice").prepend(note);
     try {
       const info = window.JavisExecutionInfo || await json("/github/execution");
-      providers = info.providers || []; modes = info.modes || {}; defaults = info.cloud_defaults || []; enabled = !!info.picker;
+      providers = info.providers || []; defaults = info.cloud_defaults || []; enabled = !!info.picker;
       await refresh(true);
     } catch (_) { render(); }
   }

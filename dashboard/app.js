@@ -2155,7 +2155,7 @@ function sendMessage(text, opts) {
       }, atts.length)) return;
   const skippedRepo = window.JavisExecution?.skipped();
   const execution = window.JavisExecution?.beforeSend(cloudRefusal,
-    savedSessionId && turns[savedSessionId]?.running, msg, atts.length);
+    savedSessionId && turns[savedSessionId]?.running, msg);
   if (execution === false) return;
   const firstMessage = !savedSessionId;
   let modelSaved = true, modelClaim;
