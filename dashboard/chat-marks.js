@@ -33,6 +33,9 @@
   "use strict";
 
   var TOI_THIEU = 2;        // 1 câu hỏi thì không có gì để "nhảy về" - đừng bày thanh ra
+  // On a phone the button has its own place at the end of the name row, over nothing. From the first question it brings a
+  // reader back to the top of a long answer, and the two chats keep the same row (2026-12-27).
+  var TOI_THIEU_HEP = 1;
   var CACH_TOI_DA = 11;     // khoảng cách giữa hai vạch (px) khi còn rộng chỗ
   var CACH_TOI_THIEU = 4;   // hội thoại dài thì nén lại, dưới mức này vạch dính vào nhau
   var HEP = 860;            // khớp mốc màn hẹp của trang Trò chuyện (console.js)
@@ -240,8 +243,8 @@
   function veLai() {
     if (!chatArea) return;
     moc = docMoc();
-    if (moc.length < TOI_THIEU) { thaoRa(); return; }
     var hep = hepQua();
+    if (moc.length < (hep ? TOI_THIEU_HEP : TOI_THIEU)) { thaoRa(); return; }
 
     // Đổi chế độ (xoay ngang máy, kéo cửa sổ) phải dựng lại từ đầu: hai chế độ có cấu trúc
     // node khác hẳn nhau, giữ lại bản cũ là còn nguyên dãy vạch trên điện thoại.
