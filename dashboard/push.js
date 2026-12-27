@@ -165,6 +165,14 @@
     try { focused = document.hasFocus(); } catch (e) {}
     return { session_id: String(sid), active: !!(sid && visible && (focused || Date.now() - lastInput < 120000)) };
   }
+  // Is the owner reading this chat in this tab right now: in front of them (as above) and its messages on screen? On a
+  // computer the Javis screen stays laid out under the other pages, so there the chat counts only inside the page itself
+  // (#cview, where the Chat page takes it).
+  function reading(sid) {
+    var st = presenceState(), area = document.getElementById("chatArea");
+    if (!sid || !st.active || st.session_id !== String(sid) || !area || !area.getClientRects().length) return false;
+    return !document.body.classList.contains("in-console") || !!area.closest("#cview");
+  }
   function sendPresence(force) {
     var st = presenceState(), key = st.session_id + "|" + st.active, now = Date.now();
     if (!force && key === lastKey && (!st.active || now - lastSent < 30000)) return;
@@ -215,5 +223,5 @@
 
   window.JavisPush = { batDuoc: function () { return coHoTro() && antoan(); },
                        lyDo: vichLyDo, dangBat: dangBat, bat: bat, tat: tat, thu: thu,
-                       thietBi: thietBi };
+                       thietBi: thietBi, reading: reading };
 })();

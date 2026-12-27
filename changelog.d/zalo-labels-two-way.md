@@ -12,6 +12,10 @@ title: Inbox tags and the labels in the Zalo app are now the same
 - **Chat Zalo mang một tag.** Zalo chỉ cho một nhãn mỗi cuộc chat, nên chọn tag mới là thay tag cũ. Các kênh khác vẫn gắn nhiều tag.
 - **Tối đa 200 tag** (trước là 60).
 
+### Sửa lỗi
+- **Chuông báo ngay cả khi thông báo thuộc cuộc trò chuyện vừa mở.** Trước đây con số trên chuông có lúc đứng yên tới lần tải lại.
+- **Thông báo chỉ tự tính là đã đọc khi bạn đang nhìn đúng khung chat đó.** Đang ở trang khác hay tab ẩn thì chấm đỏ vẫn còn.
+
 ## en
 ### Added
 - **A tag in the Inbox and a label in the Zalo app are now one thing.** Create, rename, recolour, delete, put on or take off on one side and the other follows. For personal Zalo accounts, nothing to turn on.
@@ -21,3 +25,7 @@ title: Inbox tags and the labels in the Zalo app are now the same
 ### Improved
 - **A Zalo chat carries one tag.** Zalo allows one label per chat, so a new tag replaces the old one. Other channels still take several.
 - **Up to 200 tags** (60 before).
+
+### Fixed
+- **The bell shows a new notice at once, also for the chat you opened last.** Its number could stand still until the next reload.
+- **A notice counts as read by itself only while you are looking at that chat.** On another page or in a hidden tab the red dot stays.

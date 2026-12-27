@@ -635,6 +635,14 @@
       if (ids.length) render();
       docThu({ session_id: sid }, ids).then(function () { taiThu(); });
     },
+    // This notice's text was just drawn in the chat the owner is reading (app.js). Its list may still be on the way:
+    // `readHere` corrects it when it lands.
+    seen: function (id) {
+      var it = state.thu.filter(function (x) { return String(x.id) === String(id); });
+      if (it.length) { readItems(it); return; }
+      readHere.add(String(id));
+      docThu({ ids: [id] }, [id]);
+    },
     // For the header status line (status-line.js).
     open: function () { state.f = "all"; state.view = "list"; openPanel(); },
     items: function () { return state.thuTai ? state.thu : null; },

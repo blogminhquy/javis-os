@@ -20290,6 +20290,13 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
             mark = ""
         ok, err = await _gui_qua_kenh(f"{WEB_CHAT_PREFIX}{chat}", text + mark, ngan=ngan, viec=viec,
                                       web=(web + mark) if web else web, card=card, buttons=buttons)
+        if ok and vao_hom and vao_hom.get("id") and not vao_hom.get("read") and to == identity.OWNER_ID:
+            # The notice's text is in that chat now: a page where the owner is reading the chat reads the notice too
+            # (dashboard/app.js). Any other page keeps it unread.
+            try:
+                await _CHAT_RUNTIME.publish({"type": "inbox_in_chat", "session_id": chat, "id": vao_hom["id"]})
+            except Exception as e:  # noqa: BLE001 - the notice then stays unread on the bell
+                print(f"[inbox] inbox_in_chat WebSocket: {type(e).__name__}: {e}", file=sys.stderr)
     ext = route.get("external") or ""
     if ext:
         # Each channel on its own: one that fails does not stop the other or lose the report.
