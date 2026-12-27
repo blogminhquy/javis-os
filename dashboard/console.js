@@ -293,7 +293,7 @@
         if (r.ok || r.status === 403) _memberHas[id] = r.ok && has(await r.json());
       } catch (e) {}
     };
-    const had = _memberHas.tasks;
+    const had = _memberHas.tasks, first = !_memberRead;
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
       ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
@@ -305,8 +305,10 @@
     if (_railFell && nav.opened === _railFell && ids(want)[0] && !ids(_railFell).includes(nav.active)) nav.opened = want;
     _railTick();
     if (nav.active === OWNER_ONLY_PAGE) {      // a link came before the answer
-      if (pageOpen(_refusedPage)) nav.go(_refusedPage); else renderOwnerOnly(body());
-    } else if (nav.active === "tasks" && had !== _memberHas.tasks) window.JavisMemberBackground?.refresh();
+      if (pageOpen(_refusedPage)) nav.go(_refusedPage); else if (first) renderOwnerOnly(body());
+    } else if (nav.active === "tasks" && had !== _memberHas.tasks) {
+      if (had) window.JavisMemberBackground?.refresh(); else renderPage("tasks");
+    }
   }
   // Its rights can change while it is signed in: asked again on a touch or a return, at most every 30 seconds.
   let _memberAsked = Date.now();
@@ -678,12 +680,12 @@
     return false;
   }
   const TRANG_CUOI_KEY = "javis_last_page";
-  // The pseudo page a member lands on for a page only the owner can use (navigateTo, renderPage).
+  // Where a member lands for a page only the owner can use (navigateTo, renderPage).
   const OWNER_ONLY_PAGE = "owner-only";
   function renderOwnerOnly(el) {
-    if (!_memberRead) { el.innerHTML = ""; return; }      // loadMemberPages opens the page or draws this line
+    const k = _memberRead ? "rail.owner_only" : "common.loading";   // loadMemberPages knows more in a moment
     // data-i18n: on a cold load this can draw before the dictionary is in; applyDom fills the words in then.
-    el.innerHTML = '<div class="owner-only"><p data-i18n="rail.owner_only">' + esc(window.t("rail.owner_only")) + '</p>' +
+    el.innerHTML = '<div class="owner-only"><p data-i18n="' + k + '">' + esc(window.t(k)) + '</p>' +
       '<button type="button" class="owner-only-back">' + ic("message-circle") + ' <span data-i18n="rail.back_to_chat">' +
       esc(window.t("rail.back_to_chat")) + "</span></button></div>";
     const b = el.querySelector(".owner-only-back");
@@ -741,8 +743,12 @@
     let tab = oldTab || (id === "settings" ? arguments[2] || "general" : null);
     if (tab && !["general", "voice", "pet", "usage", "updates"].includes(tab)) tab = "general";
     if (oldTab) id = "settings";
-    // A page a member cannot use (a link, a voice command, an old bookmark): the "only the owner" line in its place.
-    if (!pageOpen(id)) { _refusedPage = id; id = OWNER_ONLY_PAGE; tab = null; }
+    // A page a member cannot open: the "only the owner" line in its place.
+    if (!pageOpen(id)) {
+      _refusedPage = id;
+      if (MEMBER_VIEWS[id]) loadMemberPages();   // it may be open by now
+      id = OWNER_ONLY_PAGE; tab = null;
+    }
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
     // A page holding unsaved edits (the mascot menu card) asks first: OK drops them, Cancel stays on the page.
     if (window.JavisLeaveGuard && !window.JavisLeaveGuard.ok()) return;
@@ -6575,7 +6581,7 @@
     window.addEventListener("hashchange", runDeepLink);
 
     if (member) {
-      // A saved or default group the member's menu does not have opens the first one it has, so Account is in sight.
+      // A group the member does not have: the first one it has opens, so Account is in sight.
       try {
         const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id), was = nav.opened;
         if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || "";

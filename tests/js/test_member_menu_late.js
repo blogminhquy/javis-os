@@ -5,7 +5,7 @@
 
    - the group that was open last unfolds once it has its items (boot fell back to the only group with one), never over
      a group the person opened meanwhile or a page they are on;
-   - a link to one of these pages (#p=tasks, #task=...) says nothing and then opens the page; a page that stays the
+   - a link to one of these pages (#p=tasks, #task=...) says "loading" and then opens the page; a page that stays the
      owner's still says so;
    - a right given or taken while its page is open redraws the page. */
 "use strict";
@@ -25,11 +25,11 @@ async function check(name, fn) {
 // opened: the group boot opened; saved: the group open last; fell: boot fell back; has: the pages the server opens
 function page({ active = "chat", opened = "he_thong", saved = "viec", fell = true, refused = "" }) {
   let extra = [];
-  const el = { innerHTML: "", querySelector: () => null }, went = [], drawn = [];
+  const el = { innerHTML: "", querySelector: () => null }, went = [], drawn = [], pages = [];
   const nav = { active, opened, i18nTick: 0, go(id) { went.push(id); this.active = id; } };
   const answers = {};
   const ctx = { console, OWNER_ONLY_PAGE: "owner-only", esc: String, ic: () => "", body: () => el,
-    Alpine: { store: () => nav }, railOpenSaved: () => saved, _railTick() {},
+    Alpine: { store: () => nav }, renderPage: (id) => pages.push(id), railOpenSaved: () => saved, _railTick() {},
     pageOpen: (id) => id === "chat" || id === "account" || extra.includes(id),
     railGroupIds: () => [{ id: "viec", ids: ["workspace", "tasks"].filter((x) => extra.includes(x)) }, { id: "he_thong", ids: ["account"] }],
     fetch: async (url) => ({ ok: true, json: async () => (url.includes("background") ? { shown: answers.tasks }
@@ -40,7 +40,7 @@ function page({ active = "chat", opened = "he_thong", saved = "viec", fell = tru
   vm.runInContext(cut("  const _memberHas = {};", "  // Its rights can change while it is signed in") + cut("  function renderOwnerOnly(el) {", "  function khoiPhucTrang()")
     + `\n_railFell = ${JSON.stringify(fell ? opened : "")}; _refusedPage = ${JSON.stringify(refused)};`
     + "\nthis.load = loadMemberPages; this.refusedLine = renderOwnerOnly;", ctx);
-  return { nav, el, went, drawn, refusedLine: () => ctx.refusedLine(el), load: (has) => { Object.assign(answers, has); return ctx.load(); } };
+  return { nav, el, went, drawn, pages, refusedLine: () => ctx.refusedLine(el), load: (has) => { Object.assign(answers, has); return ctx.load(); } };
 }
 
 (async () => {
@@ -66,7 +66,7 @@ function page({ active = "chat", opened = "he_thong", saved = "viec", fell = tru
   await check("a link to Tasks waits for the answer, then opens the page", async () => {
     const p = page({ active: "owner-only", refused: "tasks" });
     p.refusedLine();
-    assert.equal(p.el.innerHTML, "", "not told that only the owner can use it");
+    assert.ok(p.el.innerHTML.includes("common.loading") && !p.el.innerHTML.includes("rail.owner_only"));
     await p.load({ tasks: true });
     assert.deepEqual(p.went, ["tasks"]);
   });
@@ -88,11 +88,17 @@ function page({ active = "chat", opened = "he_thong", saved = "viec", fell = tru
     await p.load({ tasks: false });
     assert.equal(p.drawn.length, 1);
     await p.load({ tasks: true });
-    assert.equal(p.drawn.length, 2);
+    assert.deepEqual([p.drawn.length, p.pages], [1, ["tasks"]], "given back: drawn from the start");
   });
-  await check("boot remembers the group it fell back to; navigateTo the page it refused", () => {
+  await check("the owner-only line is not drawn again under a finger on its button", async () => {
+    const p = page({ active: "owner-only", refused: "settings" });
+    await p.load({});
+    p.el.innerHTML = "as it was";
+    await p.load({});
+    assert.equal(p.el.innerHTML, "as it was");
+  });
+  await check("boot remembers the group it fell back to", () => {
     assert.ok(src.includes("if (nav.opened !== was) _railFell = nav.opened;"));
-    assert.ok(src.includes("if (!pageOpen(id)) { _refusedPage = id; id = OWNER_ONLY_PAGE; tab = null; }"));
   });
   if (failed) { console.error(failed + " failed"); process.exit(1); }
   console.log("ALL OK");
