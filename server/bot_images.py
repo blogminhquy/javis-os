@@ -449,7 +449,7 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
 # number counts only on the line the photo stands on: anywhere else "38." or "250." is what the bot is saying.
 _MARKS = r"[\s\-*+•|_~`.,;:>#]*"
 _ONLY_MARKS_RE = re.compile(_MARKS)
-_PHOTO_BULLET_RE = re.compile(_MARKS + r"(?:\d{1,2}[.)]" + _MARKS + ")?")
+_PHOTO_BULLET_RE = re.compile(_MARKS + r"(?:(\d{1,2})[.)]" + _MARKS + ")?")
 
 
 def path_and_caption(f) -> Tuple[str, str]:
@@ -471,7 +471,9 @@ def delivery_steps(segments, files) -> List[Tuple[str, list]]:
         lines = str(segment or "").split("\n")
         if i and _ONLY_MARKS_RE.fullmatch(lines[0]):
             lines[0] = ""
-        if i < len(files) and _PHOTO_BULLET_RE.fullmatch(lines[-1]):
+        bullet = _PHOTO_BULLET_RE.fullmatch(lines[-1]) if i < len(files) else None
+        # Two photos on one line: "36." may belong to the photo before it, so only the next number of a list is dropped.
+        if bullet and (len(lines) > 1 or not i or bullet.group(1) in (None, str(i + 1))):
             lines[-1] = ""
         words = "\n".join(lines).strip()
         said = bot_split.joined(words).strip()

@@ -144,6 +144,9 @@ check("a price or a size between photos is not mistaken for list marks",
 seen = turn("Shirt ![](a.jpg) 250.\nJeans ![](b.jpg) 300.", Graph())
 check("a bare number after a photo is a price, not a list number",
       seen == ["Shirt", "a.jpg", "250.\nJeans", "b.jpg", "300."], seen)
+seen = turn("![](a.jpg) 36. ![](b.jpg) 38.", Graph())
+check("a size between two photos on one line stays, a list on one line does not",
+      seen == ["a.jpg", "36.", "b.jpg", "38."] and turn("1. ![](a.jpg) 2. ![](b.jpg)", Graph()) == [["a.jpg", "b.jpg"]], seen)
 check("a reply without places for its photos keeps its last line as written",
       bot_images.delivery_steps(["Sizes left:\n38."], ["a", "b"]) == [("Sizes left:\n38.", ["a", "b"])],
       bot_images.delivery_steps(["Sizes left:\n38."], ["a", "b"]))
