@@ -190,6 +190,7 @@ for name in ("_apply_mcp", "_apply_grok_hub", "_apply_antigravity_hub", "_apply_
 main._codex_safe_model = lambda model: model
 main.openai_oauth.write_codex_auth = lambda *a, **k: None
 main.claude_warm.cold_query = lambda cli, prompt: cli.query(prompt)
+main.claude_cli.co_co = lambda *a, **k: True      # as with Claude Code installed; CI has none, and its fallback adds a line
 main.claude_warm.mark_background = lambda *a, **k: None
 for prov, kind, slot in (("anthropic-cli", "cli", "cli"), ("openai-oauth", "oauth", "codex"), ("grok-cli", "cli", "grok"),
                          ("antigravity-cli", "cli", "antigravity")):
