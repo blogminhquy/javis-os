@@ -1,6 +1,6 @@
 ---
 bump: minor
-title: "A Models page of their own for staff"
+title: A Models page of their own for staff
 ---
 
 ## vi
