@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.803.0] - 2026-12-27
+### Added
+- **Send images to Claude in the cloud.** Paste or attach them in the first message or any later one, and Claude sees them in the session. About 3 MB of images per message, Javis shrinks heavy ones for you.
+- **Merge PR button in cloud chats.** Once CI has passed, one press merges. If CI has not passed or the PR has conflicts, Javis tells you why.
+### Improved
+- **Chat images are much lighter.** Javis turns them into WebP, longest edge 1920, before they are uploaded and stored. GIF and SVG images stay as they are.
+- **Post WebP images to a Facebook Page.** Javis converts them to JPEG or PNG first.
+
 ## [0.802.0] - 2026-12-27
 ### Added
 - **Staff get a Models page of their own**, with the same cards as the owner's. Each person orders the vendors and picks the model, the thinking level and the account, within what the owner allows.
