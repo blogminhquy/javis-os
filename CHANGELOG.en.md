@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.800.4] - 2026-12-27
+### Improved
+- **Fixes reach you sooner.** New code finishes its checks faster before a release, with every test still run. Nothing in the app itself changes in this version.
+
 ## [0.800.3] - 2026-12-27
 ### Fixed
 - **Send more while Javis works on this machine.** A chat with a project that runs here takes another message mid-turn like any other chat, and no longer claims to be running in the cloud.
