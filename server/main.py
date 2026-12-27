@@ -2816,8 +2816,8 @@ async def me_password(request: Request):
 @app.get("/invite")
 async def invite_page():
     """The page of an invite link, `/invite#<token>`. The token is in the fragment, which the browser never sends: it
-    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (then drops it from the
-    address bar). The page is the same for everyone, so opening it tells nothing."""
+    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (it leaves the address
+    bar once the link is used). The page is the same for everyone, so opening it tells nothing."""
     return set_password_page()
 
 
@@ -2843,8 +2843,10 @@ async def invite_redeem(request: Request):
         _sec(request, "invite_refused", user=e.user, detail=e.reason)
         await asyncio.sleep(0.5)
         return JSONResponse({"ok": False, "error": localefmt.chu(
-            "Link này không còn dùng được. Hãy xin người gửi một link mới.",
-            "This link no longer works. Ask whoever sent it for a new one.")}, status_code=400)
+            "Link này không còn dùng được. Đã đặt mật khẩu rồi thì bấm Đăng nhập bên dưới, chưa thì xin người gửi "
+            "link mới.",
+            "This link no longer works. If you already set a password, tap Sign in below. If not, ask whoever sent it "
+            "for a new one.")}, status_code=400)
     _sec(request, "invite_redeemed", user=user, detail="the account set its password through an invite link")
     if not access.account_open(user):
         # D12: the password is set, but nothing can say what this account may do while user management is off. The
@@ -2854,8 +2856,9 @@ async def invite_redeem(request: Request):
             "đăng nhập.",
             "Your password is saved. The account is paused: ask the owner of this Javis to turn user management back "
             "on, then sign in.")}, status_code=403)
-    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, user, "invite link", account=user),
-                           request)
+    # `user`: the name this person signs in with next time; the page shows it once (set-password.js).
+    return _session_cookie(JSONResponse({"ok": True, "user": user}),
+                           _new_login_session(request, user, "invite link", account=user), request)
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -4752,6 +4755,7 @@ def _plan_main_signed_in(provider: str) -> None:
         model_routing.clear_rest(provider, plan_accounts.MAIN)
     except Exception as e:  # noqa: BLE001 - a sign-in must never fail on this
         print(f"[plan accounts] clear rest {provider}: {type(e).__name__}: {e}", file=sys.stderr)
+    plan_limits.forget_account(provider, plan_accounts.MAIN)   # 2026-12-27: the ring starts empty, never another login's
     _PIN_LIMITED.pop(provider, None)
     _SIGNED_OUT.pop(provider, None)        # 2026-11-12: a fresh sign-in lifts the signed-out mark at once
     _SIGNED_OUT_TOLD.pop(provider, None)   # and the next loss is worth telling the owner again
@@ -8972,6 +8976,7 @@ def _plan_login_ok(provider: str, account_id: str, entry: dict) -> dict:
     holder = p.get("holder") or identity.OWNER_ID
     folder = plan_accounts.home(provider, account_id)
     plan_accounts.mark_signed_in(provider, folder)
+    plan_limits.forget_account(provider, account_id)       # its ring starts empty: another login may stand here now
     with cfgmod._SETTINGS_LOCK:
         cfg = cfgmod.read_settings()
         m = cfg["model"]
@@ -21473,7 +21478,11 @@ async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: 
     if status in ("canceled", "queued"):
         return
     text, label = answer, localefmt.chu("Có thêm câu trả lời từ cloud", "One more answer from the cloud") if extra else ""
-    if not text:
+    if status == "needs_input":
+        text = localefmt.chu("Lượt trên cloud đang chờ bạn cho phép hoặc trả lời một bước. Mở chat để xem.",
+                             "The cloud turn waits for your permission or answer. Open the chat to see it.")
+        label = localefmt.chu("Cloud đang chờ bạn", "The cloud waits for you")
+    elif not text:
         text = localefmt.chu("Lượt trên cloud dừng khi chưa có câu trả lời. Mở chat để xem lý do.",
                              "The cloud turn ended without an answer. Open the chat to see why.")
         label = localefmt.chu("Lượt trên cloud chưa xong", "Cloud turn not finished")
@@ -30653,7 +30662,7 @@ async def _gate_bao(sid: str, brain: str, body: str, label: str, dedup: str) -> 
 def _gate_base_url() -> str:
     """Javis Gate: this Javis's public https address for the Javis Sync install command, or "" when unknown (the tool
     then asks the outside AI, which knows the URL it connected to). Order: the domain set in Settings, DOMAIN_NAME,
-    the link the login page found by itself (routes/domain.py)."""
+    the link the login page found by itself, the running Cloudflare tunnel (routes/domain.py)."""
     import routes.domain as _domain
     return _domain.public_base_url()
 
@@ -44505,6 +44514,37 @@ async def plan_limits_get(goi: int = 0):
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
 
 
+@app.get("/plan-limits/accounts")
+async def plan_limits_accounts():
+    """2026-12-27: the ring on each account row of the Models page: every plan account's own 5-hour and weekly meter,
+    as its CLI last reported it. An account a person on the team signed in is left out: its numbers are theirs, as
+    its name and plan are (plan_accounts.view)."""
+    def _read():
+        import plan_limits, ai_accounts
+        m = cfgmod.read_settings().get("model") or {}
+        ask = {}
+        for pid, brain in (("anthropic-cli", "claude"), ("openai-oauth", "codex")):
+            if not plan_accounts.in_use(pid):
+                continue
+            ids = [a["id"] for a in plan_accounts.accounts(m, pid)
+                   if a["id"] == plan_accounts.MAIN or ai_accounts.holder(m, pid, a["id"]) == ai_accounts.OWNER]
+            ask[brain] = {i: (_codex_sessions_of(i) if brain == "codex" else None) for i in ids}
+        got = plan_limits.by_account(ask)
+        return {"anthropic-cli": got.get("claude") or {}, "openai-oauth": got.get("codex") or {}}
+    import plan_limits
+    return {"ok": True, "accounts": await asyncio.to_thread(_read),
+            "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+def _codex_sessions_of(account_id: str) -> str:
+    """Where one ChatGPT account's Codex keeps its session files ("" when the account has no folder)."""
+    import plan_limits
+    if account_id == plan_accounts.MAIN:
+        return plan_limits._codex_dir()
+    folder = plan_accounts.home("openai-oauth", account_id, create=False)
+    return str(Path(folder) / "sessions") if folder else ""
+
+
 @app.get("/plan-limits/account")
 async def plan_limits_account(provider: str = ""):
     """2026-12-18: the account part of the usage sheet for the card the composer runs on. A plan card: its sign-ins
@@ -44700,7 +44740,7 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
     return {"ok": True, "folder": str(brain)}
 
 
-# C7 (2026-12-20): an account's own background work on its Account page (/me/background). Before /batch, so the
+# C7 (2026-12-20): an account's own background work on its Tasks page (/me/background). Before /batch, so the
 # order of every route registered before stays as it was.
 import routes.account_background as account_background_routes   # noqa: E402
 account_background_routes.register(app)

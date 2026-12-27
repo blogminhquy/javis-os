@@ -26,7 +26,8 @@ from pathlib import Path
 
 import winproc
 from cloud_claude import SESSION
-from cloud_codex import clean
+from cloud_codex import clean, reopens
+from cloud_codex import answer as tidy
 from cloud_link import SendError
 
 VIA = "task"  # In the `turn` event of a chat that is read this way.
@@ -37,7 +38,6 @@ TURN_LIMIT = 6 * 3600
 START_LIMIT, QUIET_LIMIT, STOP_LIMIT = 600, 1800, 300  # seconds without a new line in the log
 PACE = ((120, 3), (900, 6), (TURN_LIMIT, 15))  # (seconds since the start, seconds between two looks)
 RETRIES = 5  # looks at the log that fail for the same reason
-ANSWER_LIMIT = 60000
 
 RULES = """This session was started by Javis, the owner's own assistant, from a chat about the repository {repo}. Every user message is typed by the owner in that chat.
 
@@ -446,7 +446,10 @@ def ending(text, said):
             "failed")
     if "interrupt" in low or "interrupt" in head:
         return "canceled", None, "", ""  # Somebody stopped it on the page of Claude.
-    return "failed", code, clean(answer.strip())[:300] if code == "failed" else "", ""
+    detail = clean(answer.strip())[:300] if code == "failed" else ""
+    if code == "quota" and "(" in answer:  # A time without its zone is on the clock of the hosted machine.
+        detail = reopens(answer)
+    return "failed", code, detail, ""
 
 
 class Watch:
@@ -661,5 +664,5 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
     if answer:
         answer = await full(process, binary, env, cwd, remote, repo, prompt, answer)
         # Scheduled tasks are told to sum up in this tag, and Claude may do so against the rules above.
-        answer = re.sub(r"</?routine_summary>\s*", "", answer).strip()[:ANSWER_LIMIT]
+        answer = tidy(re.sub(r"</?routine_summary>\s*", "", answer).strip())
     return status, error, detail, answer

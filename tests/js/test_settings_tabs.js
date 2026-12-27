@@ -68,7 +68,7 @@ const renderCtx = {
   body: () => oldBody, _renderGen: 0, STUDIO_PAGES: [],
   // 0.417.0: renderPage first looks up the page's lazy code group (nap-cham.js). 2026-12-13: the Settings page is drawn
   // by console-settings.js, which renderPage reaches through window.JavisConsoleSettings.
-  NHOM_TRANG: {}, window: { JavisConsoleSettings: { renderSettingsPage() {} } },
+  NHOM_TRANG: {}, MEMBER_VIEWS: {}, window: { JavisConsoleSettings: { renderSettingsPage() {} } },
   document: { getElementById: id => id === "quickSet" ? controls : id === "quickSetHolder" ? holder : null },
   renderSettingsPage() {}, renderSettings() {},
   pageOpen: () => true, OWNER_ONLY_PAGE: "owner-only",

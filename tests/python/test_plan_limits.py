@@ -323,6 +323,106 @@ check("a turn that answers lifts an older mark", "plan_limits.lift_het, prov," i
 _aux = (ROOT / "server" / "aux_engine.py").read_text(encoding="utf-8")
 check("background refusals carry their model too", "plan_limits.ghi_het(hint, float(hit.reset_epoch or 0), model=model)" in _aux)
 
+# --- the ring of EACH account on the Models page (2026-12-27) ---
+def _fresh():
+    if os.path.exists(os.path.join(_TMP, "plan_limits.json")):
+        os.remove(os.path.join(_TMP, "plan_limits.json"))
+def _snap(h5, w7, at):
+    return {"five_hour": {"pct": h5, "resets_at": at + 9000}, "seven_day": {"pct": w7, "resets_at": at + 90000}, "goi": "max"}
+
+U = NOW + 50000
+_fresh()
+pl.ghi("claude", _snap(40, 24, U), U, acc="main")
+pl.ghi("claude", _snap(96, 10, U), U + 10, acc="acc_two")
+pl.ghi("claude", _snap(97, 11, U), U + 20)                 # a report with no account id is kept for nobody
+by = pl.by_account({"claude": {"main": None, "acc_two": None, "acc_three": None}}, now=U + 30)["claude"]
+check("each account keeps its own meter", by["main"]["max"] == 40 and by["acc_two"]["max"] == 96, by)
+check("the level follows the ring's thresholds", by["main"]["muc"] == "ok" and by["acc_two"]["muc"] == "bad", by)
+check("an account that never ran is left out, not given another's numbers", "acc_three" not in by, by)
+check("the plan's name is spelled like everywhere else", by["main"]["goi"] == "Max", by)
+check("past its reset an account reads empty again", pl.by_account({"claude": {"acc_two": None}}, now=U + 9001)["claude"]["acc_two"]["five_hour"]["pct"] == 0)
+check("the composer's own entry stays the account that ran last",
+      json.load(open(os.path.join(_TMP, "plan_limits.json")))["claude"]["five_hour"]["pct"] == 97)
+_half = _snap(55, 0, U); del _half["seven_day"]
+pl.ghi("claude", _half, U + 25, acc="main")
+by = pl.by_account({"claude": {"main": None}}, now=U + 30)["claude"]["main"]
+check("a report with one window keeps the account's other one, though another account ran in between",
+      by["five_hour"]["pct"] == 55 and by["seven_day"]["pct"] == 24, by)
+check("only accounts asked for come back", set(pl.by_account({"claude": {"main": None}}, now=U + 30)["claude"]) == {"main"})
+for _i in range(pl.MAX_ACCOUNTS + 5):
+    pl.ghi("claude", _snap(1, 1, U), U + 100 + _i, acc="acc_%03d" % _i)
+kept = json.load(open(os.path.join(_TMP, "plan_limits.json")))["accounts"]["claude"]
+check("the oldest accounts drop off the kept list", len(kept) == pl.MAX_ACCOUNTS and "main" not in kept and "acc_044" in kept, len(kept))
+_fresh()
+json.dump({"claude": dict(_snap(33, 44, U), at=U, acc="main")}, open(os.path.join(_TMP, "plan_limits.json"), "w"))
+by = pl.by_account({"claude": {"main": None, "acc_two": None}}, now=U + 5)["claude"]
+check("a file from before this list serves the account it was measured on, no other", by["main"]["max"] == 44 and "acc_two" not in by, by)
+json.dump({"accounts": ["broken"], "claude": "x"}, open(os.path.join(_TMP, "plan_limits.json"), "w"))
+check("a broken file breaks nothing", pl.by_account({"claude": {"main": None}}, now=U)["claude"] == {})
+pl.ghi("claude", _snap(5, 6, U), U, acc="main")
+check("...and heals on the next report", pl.by_account({"claude": {"main": None}}, now=U + 1)["claude"]["main"]["max"] == 6)
+
+def _roll(goc, pct, mt):
+    d = os.path.join(goc, "2026", "12", "27"); os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, "rollout-x.jsonl")
+    with open(f, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+            "primary": {"used_percent": pct, "window_minutes": 300, "resets_at": U + 9000},
+            "secondary": {"used_percent": 3, "window_minutes": 10080, "resets_at": U + 90000}, "plan_type": "plus"}}}) + "\n")
+    os.utime(f, (mt, mt))
+_a, _b = os.path.join(_TMP, "cx-a"), os.path.join(_TMP, "cx-b")
+_roll(_a, 20.0, U); _roll(_b, 85.0, U + 5)
+cx = pl.by_account({"codex": {"main": _a, "acc_two": _b, "acc_none": os.path.join(_TMP, "nowhere"), "acc_blank": ""}}, now=U + 30)["codex"]
+check("each ChatGPT account reads its own Codex folder", cx["main"]["max"] == 20 and cx["acc_two"]["max"] == 85, cx)
+check("a ChatGPT account with no session yet is left out", set(cx) == {"main", "acc_two"}, cx)
+check("reading the accounts never overwrites the composer's ring", "codex" not in json.load(open(os.path.join(_TMP, "plan_limits.json"))))
+# A report is the account's that ran the turn, not of the one next in line when it lands.
+_fresh()
+_claude = lambda pct: {"status": "allowed", "rateLimitType": "five_hour", "utilization": pct / 100, "resetsAt": U + 9000}
+_now_acc, _ran = pl.claude_account_now, pl.claude_account_of
+pl.claude_account_now, pl.claude_account_of = (lambda: "main"), (lambda sid: {"s-main": "main", "s-two": "acc_two"}.get(sid, ""))
+pl.ghi_claude(_claude(40), U, session_id="s-main")
+pl.claude_account_now = lambda: "acc_two"
+pl.ghi_claude(_claude(97), U + 5, session_id="s-main")
+by = pl.by_account({"claude": {"main": None, "acc_two": None}}, now=U + 6)["claude"]
+check("a late report stays with the account its turn ran on", by["main"]["max"] == 97 and "acc_two" not in by, by)
+check("... and the running account's own meter is not touched by it",
+      json.load(open(os.path.join(_TMP, "plan_limits.json")))["claude"]["five_hour"]["pct"] == 40)
+pl.ghi_claude(_claude(12), U + 9, session_id="s-two")
+pl.ghi_claude(_claude(13), U + 10, session_id="unknown")
+by = pl.by_account({"claude": {"main": None, "acc_two": None}}, now=U + 11)["claude"]
+check("a turn whose thread no folder has goes by the account that runs now", by["acc_two"]["max"] == 13 and by["main"]["max"] == 97, by)
+pl.claude_account_now, pl.claude_account_of = _now_acc, _ran
+from pathlib import Path
+import plan_accounts as _pa
+_home, _root, _use = _pa.default_home, _pa.root, _pa.in_use
+_pa.default_home, _pa.root = (lambda p: Path(_TMP) / "home-claude"), (lambda: Path(_TMP) / "accs")
+_pa.in_use = lambda p: True
+for _f, _sid in ((Path(_TMP) / "home-claude", "aaaa-1"), (Path(_TMP) / "accs" / "acc_two" / "claude", "bbbb-2")):
+    (_f / "projects" / "x").mkdir(parents=True, exist_ok=True)
+    (_f / "projects" / "x" / f"{_sid}.jsonl").write_text("{}")
+check("the account is told by the folder that keeps the thread", [pl.claude_account_of(x) for x in ("aaaa-1", "bbbb-2", "cccc-3", "")]
+      == ["main", "acc_two", "", ""], [pl.claude_account_of(x) for x in ("aaaa-1", "bbbb-2", "cccc-3", "")])
+_pa.default_home, _pa.root, _pa.in_use = _home, _root, _use
+
+# Signed out, or signed in again as someone else: the ring starts empty.
+pl.forget_account("anthropic-cli", "acc_two", U + 20)
+by = pl.by_account({"claude": {"main": None, "acc_two": None}}, now=U + 21)["claude"]
+check("a new sign-in of an account shows none of the old login's numbers", "acc_two" not in by and by["main"]["max"] == 97, by)
+check("... nor does the composer's ring", "claude" not in json.load(open(os.path.join(_TMP, "plan_limits.json"))))
+pl.forget_account("openai-oauth", "main", U + 20)
+cx = pl.by_account({"codex": {"main": _a, "acc_two": _b}}, now=U + 30)["codex"]
+check("Codex: what was written before the new sign-in is left out", set(cx) == {"acc_two"}, cx)
+_roll(_a, 7.0, U + 40)
+check("... and the next turn's numbers show", pl.by_account({"codex": {"main": _a}}, now=U + 41)["codex"]["main"]["max"] == 7)
+pl.forget_account("openrouter", "main"); pl.forget_account("anthropic-cli", "")
+_fin = src[src.find("def _plan_main_signed_in("):src.find("def _plan_main_signed_in(") + 1200]
+check("every sign-in and sign-out of a plan account forgets its meter", "plan_limits.forget_account(provider, plan_accounts.MAIN)" in _fin
+      and "plan_limits.forget_account(provider, account_id)" in src
+      and "plan_limits.forget_account(provider, MAIN)" in (ROOT / "server" / "ai_accounts.py").read_text(encoding="utf-8"))
+_rt = src[src.find('@app.get("/plan-limits/accounts")'):src.find("def _codex_sessions_of(")]
+check("an account a person on the team signed in gives the owner no numbers", "ai_accounts.holder(m, pid, a[\"id\"]) == ai_accounts.OWNER" in _rt)
+
 if fails:
     raise SystemExit(f"{len(fails)} FAIL")
 print("OK")

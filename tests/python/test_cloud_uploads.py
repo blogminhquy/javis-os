@@ -55,6 +55,17 @@ class UploadTests(unittest.TestCase):
             prepare(["a.jpg", "b.jpg", "c.jpg"], CLAUDE, "look")
         self.assertEqual(len(prepare(["a.jpg", "b.jpg", "c.jpg"], CODEX, "look")[1]), 3)
 
+    def test_what_a_file_may_hold(self):
+        for data in ('password: "correcthorsebattery"', "db_password: correcthorse", 'client_secret: "abcdEFGhijklMNOPqrst"',
+                     "Authorization: Basic dXNlcjpwdw==", "a: 1\n  api_key: abcdefghij  \nb: 2"):
+            with self.subTest(data=data), self.assertRaisesRegex(Conflict, "sensitive"):
+                (self.folder / "bad.txt").write_text(data, encoding="utf-8")
+                prepare(["bad.txt"], CLAUDE, "test")
+        code = ("const token = await getToken(user);\npassword: string;\nheaders: { Authorization: `Bearer ${token}` }\n"
+                '"password": "Mật khẩu của bạn",\nDB_PASSWORD=${DB_PASSWORD}\npassword: process.env.DB_PASSWORD\n')
+        (self.folder / "code.ts").write_text(code, encoding="utf-8")
+        self.assertIn(code.strip(), prepare(["code.ts"], CLAUDE, "the token: how is it renewed?")[0])
+
     def test_scope(self):
         for name in ("../test.py", "accounts/a/file.txt", "unknown.txt"):
             with self.assertRaisesRegex(Conflict, "context"):

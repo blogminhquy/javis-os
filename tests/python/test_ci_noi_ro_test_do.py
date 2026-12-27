@@ -81,7 +81,7 @@ check("run.py: vẫn chạy hết mọi file chứ không dừng ở file đỏ 
 
 # Job tổng hợp `test` (quy tắc bảo vệ nhánh đòi đúng tên này). Thiếu `if: always()` thì job phụ thuộc đỏ làm nó bị bỏ
 # qua, và GitHub coi check bị bỏ qua là ĐẠT: PR có test đỏ vẫn merge được.
-_tong = re.search(r"\n  test:\n([\s\S]*?)(?=\n  [\w-]+:\n)", CI)
+_tong = re.search(r"\n  test:\n([\s\S]*?)(?=\n  [\w-]+:\n|\Z)", CI)
 _tong = _tong.group(1) if _tong else ""
 check("CANARY: job tổng hợp `test` còn tồn tại", bool(_tong))
 check("CANARY: job `test` phụ thuộc mọi nhóm test", "python" in _tong and "chung" in _tong, _tong[:80])

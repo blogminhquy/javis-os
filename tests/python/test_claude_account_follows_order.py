@@ -89,8 +89,11 @@ plan_limits.ghi("claude", {"five_hour": {"pct": 4, "resets_at": 4102444800}}, ac
 got = plan_limits.doc().get("claude") or {}
 check("the Max account's first report starts afresh (no Pro week left over)", got.get("max") == 4
       and "seven_day" not in got, got)
-check("the meter hook names the account in use", 'acc=claude_account_now()' in
-      (SERVER / "plan_limits.py").read_text(encoding="utf-8"))
+_now_acc = plan_limits.claude_account_now
+plan_limits.claude_account_now = lambda: "acc_hook"
+plan_limits.ghi_claude({"status": "allowed", "rateLimitType": "five_hour", "utilization": 0.11, "resetsAt": 4102444800})
+plan_limits.claude_account_now = _now_acc
+check("the meter hook names the account in use", (plan_limits._doc_file().get("claude") or {}).get("acc") == "acc_hook")
 
 # 5. The ring's plan name is the account in use.
 import main  # noqa: E402

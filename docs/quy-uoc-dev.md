@@ -46,6 +46,24 @@ trích nguyên văn để lộ cách chủ làm việc và xây sản phẩm.
   rồi build image trên máy cloud (mục "Kiểm tra trước khi phát hành trên máy cloud").
   Không coi việc merge code là đã phát hành xong nếu bản mới chưa được xuất bản.
 
+## CI chạy khi nào (từ 2026-12-27)
+
+Mỗi commit được kiểm đúng một lần. Trước đó mỗi lần đẩy nhánh `claude/**` chạy trọn bộ test hai lượt (`push` và `pull_request`),
+18 job một lần đẩy trong khi tài khoản chỉ chạy được 20 job cùng lúc, nên các PR xếp hàng chờ nhau.
+
+- **Mở PR nháp ngay sau lần đẩy đầu.** CI chỉ chạy qua `pull_request`; nhánh chưa có PR thì chưa có CI. Cần kiểm một nhánh
+  không có PR thì bấm **Run workflow** ở workflow CI. PR đang xung đột với `main` thì GitHub không chạy CI nào cho nó và check
+  `test` không hiện ra: gỡ xung đột trước, đó không phải là CI kẹt.
+- **Gom sửa rồi mới đẩy.** Mỗi lần đẩy huỷ lượt đang chạy và chạy lại từ đầu. Trên máy cloud chỉ chạy test sát phần đang sửa
+  (`python tests/run.py <từ khoá>`), cả bộ để CI chạy trên 8 máy.
+- **PR và commit của release-bot** chỉ đổi `VERSION`, nhật ký và `changelog.d/` nên bỏ qua các job nặng. Job `test` tự kiểm danh
+  sách file; nhánh tên `release-bot/...` mà mang mã là đỏ. Không đặt tên nhánh như vậy cho việc khác. Vì vậy commit đầu của
+  `main` thường không có lượt CI nào: muốn biết `main` xanh hay đỏ thì xem commit đổi mã ngay trước nó.
+- **Đo kích thước ảnh Docker** nằm ở workflow riêng `image-size.yml`, chỉ chạy khi PR đổi Dockerfile, `docker/` hay
+  `requirements.txt`.
+- **File test dài quá khoảng 3 phút trên CI thì tách ra**, vì một file không chia được cho nhiều máy. Thời gian từng file để chia
+  nhóm nằm ở `tests/test_timings.json`.
+
 ## Claude duyệt trước khi merge (từ 2026-11-28)
 
 Chủ repo chốt 28/11/2026, theo playbook AI-native SDLC của Anthropic: trước đó CI xanh là merge mà không ai đọc diff,
@@ -446,7 +464,10 @@ Người không phải chủ vào máy bằng một trong hai đường, lõi gi
 
 - **Link mời** (`server/invites.py`): `ctx.create_invite(id, reset=False)` trả `{url_path, expires, reset}`, dạng
   `/invite#<token>`. Token nằm sau dấu `#` nên trình duyệt không bao giờ gửi nó lên máy chủ (không vào nhật ký truy cập,
-  proxy hay Referer); trang đọc nó, xoá khỏi thanh địa chỉ rồi gửi trong thân `POST /invite/redeem`. Nhật ký truy cập
+  proxy hay Referer); trang gửi nó trong thân `POST /invite/redeem`. Từ 2026-12-27 token ở lại thanh địa chỉ tới khi
+  link được dùng: trước đó trang xoá ngay lúc mở, nên tải lại trang hay "mở bằng trình duyệt" từ app chat là mất link.
+  Mở link khác trong cùng tab chỉ đổi phần sau dấu `#`, trang nghe `hashchange` để đọc lại. Đặt xong mật khẩu thì trang
+  xoá token khỏi địa chỉ và hiện tên đăng nhập một lần (`redeem` trả `user`). Nhật ký truy cập
   vẫn che mọi `/invite/<gì đó>` thành `/invite/-` (`voice_privacy.masked_target`). Kho `.invites.json` chỉ giữ SHA-256,
   dùng một lần, hết hạn 7 ngày, gắn với id và `created` của bản ghi tài khoản (id bị xoá rồi tạo lại không dùng được
   link cũ), chỉ đặt mật khẩu cho tài khoản chưa có mật khẩu lúc đổi. `reset=True` xoá mật khẩu và mọi phiên ngay khi
@@ -761,7 +782,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Dashboard của tài khoản (2026-12-17): tài khoản chỉ thấy thứ nó dùng được và trang không gửi route của chủ nào.
   - Máy chủ đánh dấu trang phục vụ cho tài khoản (`member` trong khối javis-fresh, `main._page_member`), nên
     `JavisAccount.member()` đúng ngay từ đầu. `account-mode.js` nạp ngay sau `fetch-gop.js`, trước mọi file gọi máy chủ.
-  - Menu: `rail-layout.js` `MEMBER_PAGES` (Trò chuyện, Tài khoản) cộng mục plugin máy chủ đã cho. `console.js`
+  - Menu: `rail-layout.js` `MEMBER_PAGES` (Trò chuyện, Tài khoản) cộng mục plugin máy chủ đã cho, cộng trang trong
+    `MEMBER_OPTIONAL` (Chatbot, Cộng sự, Nhiệm vụ) khi máy chủ trả lời là có (`loadMemberPages`). `console.js`
     `pageOpen` kiểm ở một chỗ: menu, nhóm mở sẵn, `navigateTo` (link `#p=`, giọng nói, trang cũ đã lưu) và
     `renderPage`. Trang không mở được thì hiện dòng "Trang này chỉ chủ máy dùng được." với nút về Trò chuyện. Tài
     khoản vào thẳng Trò chuyện. Chỉ thêm trang vào `MEMBER_PAGES` khi mọi route nó gọi đều là member. Teams chưa có:
@@ -903,12 +925,14 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   nó chạy mà không cần công tắc "AI tự vận hành" của bảng đó, khi nhà cấp quyền cho mức `reminder` trở lên: cấp mức là
   chủ đã đồng ý (`tasks._own_board_account`, trong `_scan_candidates`; chỉ việc của đúng tài khoản đó). Chủ dừng bằng
   cách rút mức hay khoá tài khoản. Bảng khác vẫn theo công tắc như cũ.
-- **Trang của tài khoản:** thẻ "Việc nền của tôi" ở trang Tài khoản (`dashboard/member-background.js`), route member
-  `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
+- **Trang của tài khoản:** mục Nhiệm vụ trong menu của chính tài khoản đó (id `tasks`, từ 2026-12-27; trước đó là một
+  thẻ ở trang Tài khoản nên khó thấy). `dashboard/member-background.js` vẽ danh sách "Nhiệm vụ của tôi", trang Nhiệm vụ
+  của chủ (`tasks.js`) không mở cho ai khác. Menu hiện mục này khi tài khoản được cấp mức việc nền hoặc còn việc cũ
+  (`GET /me/background?menu=1`, `console.js loadMemberPages`). Route member `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
   (`server/routes/account_background.py`). Chỉ việc của chính nó; việc của người khác trả 404; chủ nhận 400. Brain gửi
   cho trang là tên trong danh sách brain, không bao giờ là đường dẫn thư mục; hai brain trùng tên thì máy chủ chọn đúng
   brain đang giữ việc đó của tài khoản (`_find_root` theo tên, loại và mã việc). Việc lặp mới tạo đang tắt, tài khoản bật ở
-  thẻ này (bật lại hỏi `hold_reason` trước); công tắc theo đúng trạng thái bật của việc lặp, lý do tạm dừng hiện dưới
+  trang này (bật lại hỏi `hold_reason` trước); công tắc theo đúng trạng thái bật của việc lặp, lý do tạm dừng hiện dưới
   tên.
 - Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.
 

@@ -109,6 +109,17 @@
       + '<div id="' + o.msgId + '" class="prov-msg"></div>';
   }
 
+  // In a card's popup (console-models.js) the box sits in a fold: its title line says the version, whether it updates by
+  // itself, that the last update failed, or that a newer one is out. Closed until opened; hidden while there is nothing to say.
+  function fold(box, ver, auto, up, last) {
+    var d = box.closest && box.closest(".ord-upd");
+    if (!d) return;
+    d.hidden = !ver;
+    d.querySelector(".ord-upd-s").textContent = last && last.ok === false ? t("models.cli_upd_failed")
+      : up && up.newer ? t("models.cli_upd_newer", { v: up.latest })
+      : (ver || "") + (auto ? " · " + t("models.upd_auto") : "");
+  }
+
   // The switch: save it, put it back when the save failed, say what changed. `save(want)` resolves to the reply.
   function wireSwitch(sw, msg, save, done) {
     if (!sw) return;
@@ -170,9 +181,10 @@
     var k = CLIS[name], box = el.querySelector(k.box);
     if (!box) return;
     var c = (el._cliUpd && el._cliUpd[name]) || {};
-    if (!c.found) { box.style.display = "none"; box.innerHTML = ""; return; }
+    if (!c.found) { box.style.display = "none"; box.innerHTML = ""; fold(box, ""); return; }
     box.style.display = "";
     var envOff = !!c.auto_env_off;
+    fold(box, c.installed || "?", c.auto !== false && !envOff, c, c.last);
     box.innerHTML = frame({ k: k.k, ver: c.installed, last: c.last, up: c, swId: k.swId, autoOn: c.auto !== false && !envOff,
                             envOff: envOff, btnId: k.btnId, msgId: k.msgId });
     var msg = box.querySelector("#" + k.msgId);
@@ -183,5 +195,5 @@
   function drawCodex(el, redraw) { drawCli(el, "codex", redraw); }
   function drawSelf(el, name, redraw) { drawCli(el, name, redraw); }
 
-  window.JavisCliUpdates = { load: load, news: news, frame: frame, wireSwitch: wireSwitch, drawCodex: drawCodex, drawSelf: drawSelf };
+  window.JavisCliUpdates = { load: load, news: news, frame: frame, fold: fold, wireSwitch: wireSwitch, drawCodex: drawCodex, drawSelf: drawSelf };
 })();

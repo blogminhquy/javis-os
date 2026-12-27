@@ -194,6 +194,10 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   tạm dừng, xoá) ở chân thẻ; trên điện thoại thanh này chia hai dòng, nút có chữ.
 - **Trên điện thoại, thông tin phụ của một dòng nằm dưới tên** (14/12), không chen thêm cột. Dòng danh sách chỉ
   còn ô tích, chấm, tên và nút "..."; quyền và trạng thái là dòng chữ nhỏ bên dưới.
+- **Thẻ nhiều cài đặt thì ngoài gọn, bấm vào mới mở** (21/12, trang Models). Thẻ trong danh sách chỉ có logo, tên, một
+  dòng trạng thái, nhãn và mũi tên; việc cần xử lý ngay hiện một dòng vàng kèm một nút. Mọi cài đặt nằm trong cửa sổ
+  giữa màn hình trên máy tính, tấm kéo lên trên điện thoại. Các khối trên cùng một trang rộng bằng nhau (760px). Mẫu ở
+  `dashboard/models-panel.js` và `models-panel.css`.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển
@@ -212,7 +216,8 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - kéo để đổi chỗ;
   - không có mũi tên lên xuống (ngoại lệ 17/12: hộp Sắp xếp dùng chung, `reorder-dialog.js`, giữ cả tay cầm kéo
     lẫn hai nút mũi tên 48px, vì hộp đó có cả hai từ trước và màn Sắp xếp menu của tài khoản phải bấm được trên điện
-    thoại);
+    thoại; ngoại lệ 21/12: trang Models, thẻ nhà cung cấp và dòng tài khoản có hai mũi tên nhỏ để đổi thứ tự ngay ở
+    ngoài, vẫn kéo được);
   - không có nút mắt ẩn hiện.
 - **Thứ đã cài thì đang bật, không có nút bật tắt** (20/12, thẻ gói trên Javis Store). Cài xong là chạy, không dùng
   thì gỡ. Màn đồng ý cài không có công tắc "bật ngay sau khi cài"; cảnh báo mã trên màn đó là lời đồng ý. Gói nào lỡ
@@ -263,6 +268,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Nút nguy hiểm** (ngắt, xoá, chạy lại) đứng riêng, ở cuối, màu đỏ, không đặt sát nút hay bấm như nút Chép.
 - **Gợi ý nhỏ thì làm nhỏ:** mũi tên gợi ý chỉ là ">" nhỏ ngay sau chữ, không làm thành nút tròn (13/11).
 - **Thao tác trên tin nhắn** nằm thành một hàng dưới bong bóng. Thả cảm xúc kiểu Zalo ở góc bong bóng.
+- **Giờ của tin nhắn** (27/12): tin hôm nay chỉ ghi giờ (`16:31`), tin ngày khác ghi thêm ngày tháng năm ngay cạnh
+  (`22:58 · 22/12/2026`), trên một dòng. Ngày không được chỉ nằm ở chữ rê chuột: điện thoại không rê chuột được. Dùng
+  `JavisActs.timeHtml` (`chat-acts.js`), nó tự thêm ngày cho trang mở qua nửa đêm.
 - **Cảm xúc người khác thả hiện như Zalo** (chủ repo chốt 30/11): một viên nhỏ nằm trên mép dưới bong bóng, gần góc
   phải: các emoji đã thả (nhiều nhất đứng đầu, tối đa 3) rồi tổng số. Không in tên lên viên. Rê chuột (điện thoại: chạm)
   mở một thẻ trơn: mỗi dòng một emoji rồi tên. Bong bóng có nút Thích của chủ ở góc thì viên đứng ngay bên trái nút đó.

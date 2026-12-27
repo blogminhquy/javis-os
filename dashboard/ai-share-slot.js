@@ -5,9 +5,12 @@
    accounts for staff (a Javis Business version that supports it) draws who may use each account with its own script, `/ext/<slug>/ai.js`,
    which defines window.JBAI. This file only finds that script (GET /me/ai-accounts) and gives it a place:
 
-   - the owner's Models page: one part at the end of every card that holds AI accounts (`mountCards`). The card's
-     own rows, Add and Disconnect stay as they are; the part shows who may use each account and adds an own plan
-     account with a choice of who may use it;
+   - the owner's Models page (`mountCards`): the popup of every card that holds AI accounts. A plugin with
+     `JBAI.decorate` writes on the core's own rows, so each account is listed once (2026-12-27). It gets the popup's
+     account section, where it fills `[data-share-tag]` (a short tag after the name), `[data-share-sub]` (more words on
+     the state line), `[data-share-warn]` (one warning strip), puts its own rows for the ⋯ of an account on
+     `li._shareMenu` ([{ic, label, sub, run}]) and may open its form to add an account in `[data-share-form]`.
+     A plugin without it draws its own list under the core's, as before;
    - a member's Account page: a "Tài khoản AI" card with one part per AI card the member uses or may add to
      (`mountMember`).
 
@@ -130,22 +133,34 @@
     return view;
   }
 
-  // The owner's Models page: one part per card that holds AI accounts, at the end of the card.
-  function mountCards(el) {
+  // The owner's Models page: the account section of each card's popup. `again` draws the tab anew.
+  var drawing = 0;               // the newest call wins: an older answer landing late must not write old words over it
+  function mountCards(el, again) {
     if (!el) return Promise.resolve(false);
+    var mine = ++drawing;
     return info().then(function (d) {
       el.querySelectorAll(".ais-slot").forEach(function (x) { x.remove(); });
       if (!d.on || !d.script) return false;
       return script(d.script).then(function (JBAI) {
         return JBAI.load().then(function (data) {
-          if (!data || !data.supported || !el.isConnected) return false;
+          if (!data || !data.supported || !el.isConnected || mine !== drawing) return false;
           (d.cards || []).forEach(function (c) {
-            var card = el.querySelector('.prov-card.ord-card[data-p="' + c.id + '"]');
-            if (!card) return;
+            var panel = el.querySelector('.ord-panel[data-panel="' + c.id + '"]');
+            var sec = panel && panel.querySelector('[data-sec="acc"]');
+            if (!sec) return;
+            if (typeof JBAI.decorate === "function") {
+              JBAI.decorate(sec, c.id, data, { signin: !!c.signin, again: again || function () {} });
+              return;
+            }
             var host = document.createElement("div");
-            host.className = "ais-slot";
-            card.appendChild(host);
+            host.className = "ais-slot ais-card";      // .ais-card: the plugin's list leaves out its own "Accounts" title
+            host.innerHTML = "<h5>" + esc(t("aislot.who")) + "</h5>";
+            sec.appendChild(host);
+            // Its "Add account" also asks who may use it, so the core's button would be a second one.
+            // A card its list cannot add to (Antigravity) keeps the core's.
             part(host, c.id, c, data, JBAI, c.signin);
+            var add = sec.querySelector("[data-addacc]");
+            if (add && host.querySelector('[data-jb="add"]')) add.hidden = true;
           });
           return true;
         });

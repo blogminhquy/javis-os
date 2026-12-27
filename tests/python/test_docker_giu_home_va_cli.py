@@ -206,7 +206,7 @@ check("thẻ Claude Code cũng kiểm binary", 'item["cli_found"] = bool(find_cl
 # 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
 cjs = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("UI có cảnh báo thiếu CLI ngay trên thẻ provider",
-      "cliWarn" in cjs and 'cliWarn("codex")' in cjs and 'cliWarn("claude")' in cjs)
+      cjs.count('cliWarn(p, "codex")') == 2 and cjs.count('cliWarn(p, "claude")') == 2)   # card to connect + popup
 check("cảnh báo chỉ nổ khi cli_found === false (thẻ không thuộc diện thì im)",
       "p.cli_found === false" in cjs)
 

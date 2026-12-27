@@ -1,0 +1,164 @@
+/* models-panel.css - the Models page (2026-12-27; lazy group "models"): the short card of a provider in the usage order,
+   its popup (models-panel.js) and the rows inside it. Design approved on 21/12/2026. Sizes follow
+   docs/dev/design-style.md: body 17px, nothing under 16px, buttons 48px (44px beside a line of text), no overflow at
+   390px. Colours only from the variables of style.css. What the page still shares with console.css (tiles, sheets,
+   chips) stays there. */
+
+/* ---- the short card: logo, name, one state line, two arrows, its badges ---- */
+.prov-card.ord-card { padding: 14px; border-radius: 18px; cursor: pointer; }
+.prov-card.ord-card:hover { border-color: var(--accent-line); }
+.prov-card.ord-card.main:hover { border-color: var(--accent); }
+.ord-card .ord-head, .ord-ph { display: flex; align-items: center; gap: 12px; }
+.ord-card .ord-head { cursor: inherit; }
+.ord-tx { flex: 1; min-width: 0; }
+.ord-open { display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--text);
+  font: inherit; font-size: 18px; font-weight: 700; line-height: 1.3; text-align: left; cursor: pointer; }
+.ord-open > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-open .ic { flex: none; width: 20px; height: 20px; color: var(--text3); }
+.ord-st { overflow-wrap: anywhere; color: var(--text2); font-size: 16px; line-height: 1.4; margin-top: 2px; }
+.ord-st::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%;
+  background: currentColor; vertical-align: 2px; }
+.ord-st.on::before { background: var(--green); }
+.ord-st.rest { color: var(--warn-ink); }
+.ord-ars { display: flex; flex: none; gap: 6px; }
+.ord-ar { width: 38px; height: 40px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg2); color: var(--text); cursor: pointer; }
+.ord-ar .ic { width: 20px; height: 20px; }
+.ord-ar:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); }
+.ord-ar:disabled { opacity: .35; cursor: default; }
+.ord-card .ord-badges-m { gap: 8px; margin: 12px 0 0; }
+.ord-card .ord-badges-m .prov-badge, .ord-card .ord-badges-m .ord-pos { min-height: 28px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 10px; border-radius: 9px; font-size: 16px; letter-spacing: 0; }
+.ord-card .ord-badges-m .prov-badge { font-weight: 700; }
+.ord-card .ord-badges-m .ord-pos { color: var(--text2); }
+.ord-card .ord-badges-m .prov-badge .ic { width: 16px; height: 16px; }
+/* One thing to do now, with one button. */
+.ord-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; padding: 8px 8px 8px 12px; border-radius: 14px;
+  background: var(--warn-wash); color: var(--warn-ink); font-size: 16px; line-height: 1.4; }
+.ord-alert[hidden] { display: none; }
+.ord-alert > .ic, .ord-alert > svg { flex: none; width: 20px; height: 20px; }
+.ord-alert > span { flex: 1 1 100px; min-width: 0; }
+.ord-alert .ord-act { min-height: 44px; border-color: currentColor; background: none; color: inherit; }
+/* The background model box and "Connect another provider": as wide as the cards, no text under 16px. */
+.ord-page .prov-list, .ord-page .aux-card, .ord-page .ord-more { max-width: 760px; }
+.ord-page .gcard.aux-card { padding: 14px; border-radius: 18px; }
+.ord-page .aux-now { margin-top: 0; padding: 0; border: 0; background: none; }
+.ord-page .aux-now-prov, .ord-page .aux-note, .ord-page .ord-more-t span { font-size: 16px; line-height: 1.4; }
+.ord-page .aux-now-act .cp-eff, .ord-page .aux-card .aux-now-act .gcard-btn { min-height: 44px; font-size: 16px; border-radius: 12px; }
+.ord-page .cview-section h3 { font-size: 16px; }
+.ord-page .cview-section h3 > span { letter-spacing: 0; }
+
+/* ---- the popup: a sheet that leaves a strip of the page on a phone, a centred window on a computer ---- */
+.cview:has(.ord-panel.on) { z-index: 890; }     /* over the top bar and the menu, under the page's pull-up sheets (900) */
+.ord-panel { position: fixed; inset: 0; z-index: 1; display: flex; align-items: flex-start; justify-content: center;
+  background: rgba(20, 14, 8, .45); animation: ordFade .16s ease-out; }
+.ord-panel[hidden] { display: none; }
+.ord-panel-box { position: absolute; left: 0; right: 0; top: 56px; bottom: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 16px calc(28px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; background: var(--panel-solid);
+  box-shadow: var(--shadow-3); font-size: 17px; outline: none; animation: ordSheetUp .2s ease-out; }
+@keyframes ordFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ordPop { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.ord-panel.still, .ord-panel.still .ord-panel-box { animation: none; }
+@media (min-width: 700px) {
+  .ord-panel-box { position: relative; left: auto; right: auto; top: 48px; bottom: auto; width: 600px; max-height: calc(100vh - 96px);
+    padding: 0 24px 24px; border-radius: 24px; animation-name: ordPop; }
+}
+@media (prefers-reduced-motion: reduce) { .ord-panel, .ord-panel-box { animation: none; } }
+.ord-ph { position: sticky; top: 0; z-index: 3; margin: 0 -16px; padding: 14px 16px 10px; background: var(--panel-solid); }
+@media (min-width: 700px) { .ord-ph { margin: 0 -24px; padding: 18px 24px 10px; } }
+.ord-ph-t { flex: 1; min-width: 0; }
+.ord-ph-t b { display: block; font-size: 20px; line-height: 1.3; }
+.ord-ph-t small { display: block; color: var(--text2); font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.ord-ph .ord-sheet-x { width: 48px; height: 48px; }
+.ord-ph .ord-sheet-x .ic, .ord-lp-x .ic { width: 22px; height: 22px; }
+.ord-sec { padding: 14px 0; border-bottom: 1px solid var(--hairline, var(--border)); }
+.ord-sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ord-sec-h h4 { flex: 1; margin: 0; color: var(--text2); font-size: 16px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.ord-swrow { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+.ord-swrow > span:first-child { flex: 1; min-width: 0; }
+.ord-swrow small { display: block; color: var(--text2); font-size: 16px; line-height: 1.4; }
+.ord-swrow .toggle { flex: none; width: 52px; height: 30px; }
+.ord-swrow .toggle span::before { width: 22px; height: 22px; left: 3px; top: 3px; }
+.ord-swrow .toggle input:checked + span { background: var(--green); border-color: var(--green); }
+.ord-swrow .toggle input:checked + span::before { transform: translateX(22px); background: #fff; }
+.ord-swrow .toggle input:disabled + span { opacity: .6; cursor: default; }
+.ord-swrow .toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ord-panel .ord-chips { margin-top: 0; }
+.ord-panel .ord-chips .mb-chip, .ord-panel .ord-chips .cp-eff { min-height: 48px; padding: 0 16px; font-size: 16px; border-radius: 24px; }
+
+/* ---- a row: ring or icon, name and state, ⋯ above the two arrows ---- */
+.ord-panel .ord-accts { margin: 0; gap: 10px; }
+.ord-panel .ord-acct { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 0 10px;
+  padding: 10px 8px 10px 10px; border-radius: 16px; background: var(--bg); font-size: 17px; }
+.ord-panel .ord-acct.off { opacity: 1; }
+.ord-panel .ord-acct.off .ord-atxt, .ord-panel .ord-acct.off .ord-ai { opacity: .6; }
+.ord-panel .ord-acct.inuse { background: color-mix(in srgb, var(--green) 9%, var(--bg)); }
+.ord-ring, .ord-panel .ord-ai { grid-column: 1; grid-row: 1 / span 2; align-self: start; width: 44px; height: 44px; }
+.ord-ring { display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.ord-ring:hover, .ord-ring[aria-expanded="true"] { background: var(--bg3); }
+.ord-ring circle { fill: none; stroke-width: 4; }
+.ord-ring-bg { stroke: var(--border); }
+.ord-ring-bg.none { stroke-dasharray: 3 4; stroke: var(--text3); }
+.ord-ring-v { stroke: var(--green); stroke-linecap: round; }
+.ord-ring-v.warn { stroke: var(--warn-ink); }
+.ord-ring-v.bad { stroke: var(--red); }
+.ord-panel .ord-ai { border-radius: 12px; }
+.ord-panel .ord-ai .ic { width: 20px; height: 20px; }
+.ord-panel .ord-atxt { grid-column: 2; grid-row: 1 / span 2; align-self: start; display: block; }
+.ord-panel .ord-aname { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-weight: 600; }
+.ord-tag { padding: 0 9px; border-radius: 999px; background: var(--bg3); color: var(--text2); font-size: 16px; font-weight: 600; line-height: 26px; }
+.ord-tag.on { background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
+.ord-tag[hidden] { display: none; }
+.ord-panel [data-share-form]:not(:empty) { margin-top: 12px; }
+.ord-panel .ord-ast { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.ord-panel .ord-ast .ic { width: 16px; height: 16px; margin-top: 3px; }
+.ord-panel .ord-pill { display: inline-block; margin: 2px 12px 0 0; font-size: 16px; font-weight: 700; }
+.ord-panel .ord-ib { grid-column: 3; grid-row: 1; justify-self: end; width: 44px; height: 44px; }
+.ord-panel .ord-ib .ic { width: 24px; height: 24px; }
+.ord-panel .ord-acct .ord-ars { grid-column: 3; grid-row: 2; justify-self: end; gap: 4px; }
+.ord-panel .ord-acct .ord-ar { width: 36px; }
+.ord-panel .ord-ib:last-child { grid-row: 1 / span 2; }          /* one row only: nothing to order, the ⋯ sits in the middle */
+/* The quota of one account, the full width of its row. */
+.ord-lp { grid-column: 1 / -1; margin-top: 10px; padding: 10px 12px 14px; border-radius: 14px; background: var(--panel-solid);
+  border: 1px solid var(--border); cursor: default; }
+.ord-lp-h { display: flex; align-items: center; gap: 10px; }
+.ord-lp-h b { flex: 1; min-width: 0; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.ord-lp-h small { display: block; color: var(--text2); font-size: 16px; font-weight: 400; }
+.ord-lp-x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--bg3);
+  color: var(--text); cursor: pointer; }
+.ord-lp .lim-row { margin-top: 10px; }
+.ord-lp .lim-row-h { display: flex; align-items: baseline; gap: 10px; }
+.ord-lp .lim-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
+.ord-lp .lim-reset { margin: 0; color: var(--text2); font-size: 16px; font-weight: 400; }
+.ord-lp .lim-pct { font-size: 16px; }
+.ord-lp .lim-bar { height: 8px; margin: 6px 0 0; }
+.ord-lp .lim-none, .ord-lp .lim-het-o, .ord-lp .lim-het p { margin: 6px 0 0; font-size: 16px; }
+
+/* ---- buttons, the fold, the way out ---- */
+.ord-panel .ord-acts { gap: 10px; margin: 12px 0 0; padding: 0; border: 0; }
+.ord-panel .ord-act { justify-content: center; gap: 8px; min-height: 48px; padding: 0 16px; border: 1px solid var(--btn-line); border-radius: 12px;
+  background: var(--btn-fill, transparent); color: var(--text); font-size: 16px; white-space: nowrap; }
+.ord-card .ord-act { justify-content: center; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: 12px; font-size: 16px; white-space: nowrap; }
+.ord-panel .ord-alert .ord-act { min-height: 44px; border-color: currentColor; background: none; color: inherit; }
+.ord-panel .ord-act:hover:not(:disabled) { background: var(--btn-fill-hover, var(--bg3)); }
+.ord-act[hidden] { display: none; }
+.ord-pmsg:empty { display: none; }
+.ord-pmsg { font-size: 16px; }
+.ord-panel .gcard-btn { min-height: 48px; border-radius: 12px; }
+.ord-panel .prov-tok { margin-top: 0; }
+.ord-panel .prov-auth { margin-top: 10px; padding-top: 0; border-top: 0; }
+.ord-panel .js-input { min-height: 48px; font-size: 16px; }
+.ord-upd { border-bottom: 1px solid var(--hairline, var(--border)); }
+.ord-upd[hidden] { display: none; }
+.ord-upd > summary { display: flex; align-items: center; gap: 8px; min-height: 56px; cursor: pointer; list-style: none; }
+.ord-upd > summary::-webkit-details-marker { display: none; }
+.ord-upd > summary b { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; }
+.ord-upd > summary .ic { flex: none; width: 20px; height: 20px; color: var(--text3); transition: transform .2s; }
+.ord-upd[open] > summary .ic { transform: rotate(180deg); }
+.ord-upd-s { color: var(--text2); font-size: 16px; text-align: right; }
+.ord-upd > .prov-note { margin: 0; padding: 0 0 14px; color: var(--text2); }
+.ord-disc { width: 100%; min-height: 48px; margin-top: 16px; border: 1px solid var(--danger-line); border-radius: 14px; background: none;
+  color: var(--danger-ink, var(--red)); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+.ord-disc:hover { background: var(--danger-wash); }
+/* A plugin's own list under the core's rows, when it does not write on them (ai-share-slot.js). */
+.ord-panel .ais-slot h5 { margin: 0 0 8px; font-size: 17px; font-weight: 700; }

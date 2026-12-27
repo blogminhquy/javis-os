@@ -91,9 +91,9 @@
   <!-- Biến --ic-* cho icon dùng trong content: của CSS. Phải đứng TRƯỚC style.css
        vì style.css tham chiếu các biến này. -->
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=198">
+  <link rel="stylesheet" href="/static/style.css?v=199">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=156">
+  <link rel="stylesheet" href="/static/console.css?v=157">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -1241,8 +1241,8 @@
   "/static/resources.js?v=3"
  ],
  "setpw": [
-  "/static/set-password.css?v=1",
-  "/static/set-password.js?v=1"
+  "/static/set-password.css?v=2",
+  "/static/set-password.js?v=2"
  ],
  "memberinbox": [
   "/static/inbox-v5.css?v=22",
@@ -1252,24 +1252,26 @@
   "/static/member-inbox.js?v=4"
  ],
  "account": [
-  "/static/member-account.css?v=6",
+  "/static/member-account.css?v=7",
   "/static/profile-picture.css?v=1",
-  "/static/set-password.css?v=1",
+  "/static/set-password.css?v=2",
   "/static/profile-picture.js?v=1",
-  "/static/set-password.js?v=1",
-  "/static/member-background.js?v=2",
+  "/static/set-password.js?v=2",
+  "/static/member-background.js?v=3",
   "/static/ai-share-slot.css?v=1",
-  "/static/ai-share-slot.js?v=1",
+  "/static/ai-share-slot.js?v=2",
   "/static/member-agents.js?v=5",
-  "/static/member-account.js?v=6"
+  "/static/member-account.js?v=7"
  ],
  "models": [
   "/static/provider-presets.js?v=1",
-  "/static/cli-updates.js?v=1",
+  "/static/cli-updates.js?v=2",
   "/static/ai-share-slot.css?v=1",
-  "/static/ai-share-slot.js?v=1",
-  "/static/models-order.js?v=1",
-  "/static/console-models.js?v=3"
+  "/static/ai-share-slot.js?v=2",
+  "/static/models-order.js?v=2",
+  "/static/models-panel.css?v=1",
+  "/static/models-panel.js?v=1",
+  "/static/console-models.js?v=4"
  ],
  "browser": [
   "/static/browser-panel.css?v=2",
@@ -1323,7 +1325,7 @@
   <script src="/static/auto-domain.js?v=1"></script>
   <script src="/static/i18n/index.js?v=3"></script>
   <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
-  <script src="/static/rail-layout.js?v=5"></script>
+  <script src="/static/rail-layout.js?v=6"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>
   <script src="/static/vendor/lucide-icons.js?v=23"></script>
@@ -1380,7 +1382,7 @@
   <!-- Lệnh "/" hệ thống (/status /model /compact /plan /goal ...): chạy lệnh mà chat-slash.js vừa nhận
        diện. Phải nạp TRƯỚC app.js (sendMessage gọi window.JavisLenh) và SAU chat-slash.js (đọc menu). -->
   <script src="/static/chat-goal.js?v=1"></script>
-  <script src="/static/chat-lenh.js?v=3"></script>
+  <script src="/static/chat-lenh.js?v=4"></script>
   <script src="/static/chat-acts.js?v=8"></script>
   <script src="/static/chat-suggest.js?v=4"></script>
   <!-- One POST /upload with progress and stall watch, shared by the main chat and the Team chat (app.js, teams.js). -->
@@ -1490,7 +1492,7 @@
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=232"></script>
+  <script src="/static/console.js?v=233"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=6"></script>

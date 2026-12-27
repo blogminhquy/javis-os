@@ -513,7 +513,9 @@ def remove(provider, account) -> bool:
 
 def forget_main(provider) -> None:
     """A plan card's own sign-in (account 1) was signed out (its Disconnect): its entry goes, so the next sign-in is a
-    new one, and the plugin is told. Never raises."""
+    new one, and the plugin is told. Its quota meter goes too. Never raises."""
+    import plan_limits
+    plan_limits.forget_account(provider, MAIN)
     try:
         with saving() as box:
             with cfgmod._SETTINGS_LOCK:

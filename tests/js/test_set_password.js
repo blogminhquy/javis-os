@@ -5,6 +5,9 @@
 
    - /invite is the invite mode, any other path the first sign-in; the token comes from the #fragment only, in its
      exact shape (the server never sees it);
+   - the link stays in the address until it is used (2026-12-27): a reload or "open in browser" still has it, a link
+     opened over the page is read, a cut link says so in words (also when the dictionary arrives late), and once the
+     password is set the address is clean and the sign-in name is shown;
    - the fields are checked before sending: the temporary password when it is asked, at least 8 characters, the same
      twice, and not the temporary password again;
    - the sign-in form hands the temporary password just typed to the screen (app.js), and the dashboard loads the
@@ -38,11 +41,113 @@ check("the token comes from the fragment only, in its exact shape", () => {
   assert.equal(S.tokenOf("#" + TOKEN + "x"), "");
   assert.equal(S.tokenOf(""), "");
 });
-check("the page drops the token from the address bar and posts it in the body", () => {
-  const src = read("set-password.js");
-  assert.match(src, /history\.replaceState\(null, "", loc\.pathname/);
-  assert.match(src, /\{ token: token, password: pass\.input\.value \}/);
-  assert.match(src, /tokenOf\(loc\.hash\)/);
+// The page itself, on a small stand-in for the document (no browser).
+function openPage(hash, answers, words) {
+  const W = { on: {}, posts: [], url: "/invite" + hash, replaced: "", reloads: 0 };
+  function el(tag) {
+    const n = { tag, attrs: {}, kids: [], on: {}, value: "", disabled: false, textContent: "", parentNode: null,
+      classList: { s: new Set(), add(c) { this.s.add(c); }, contains(c) { return this.s.has(c); } },
+      setAttribute(k, v) { n.attrs[k] = v; }, removeAttribute(k) { delete n.attrs[k]; }, focus() {},
+      appendChild(k) { k.parentNode = n; n.kids.push(k); return k; },
+      addEventListener(tp, f) { n.on[tp] = f; },
+      all() { return [].concat(...n.kids.map((k) => [k].concat(k.all()))); },
+      querySelectorAll() { return n.all().filter((x) => ["input", "button"].includes(x.tag)); },
+      querySelector(q) { return n.all().find((x) => ("." + (x.attrs.class || "").split(" ").join(".")).includes(q)) || null; } };
+    Object.defineProperty(n, "type", { get: () => n.attrs.type, set: (v) => { n.attrs.type = v; } });
+    Object.defineProperty(n, "isConnected", { get: () => n === host || !!(n.parentNode && n.parentNode.isConnected) });
+    let text = "";
+    Object.defineProperty(n, "textContent", { get: () => text + n.kids.map((k) => k.textContent).join(""),
+      set: (v) => { n.kids.forEach((k) => { k.parentNode = null; }); n.kids = []; text = v; } });
+    return n;
+  }
+  const host = el("main");
+  const loc = { pathname: "/invite", search: "", host: "javis.example", get hash() { const i = W.url.indexOf("#"); return i < 0 ? "" : W.url.slice(i); },
+                replace(u) { W.replaced = u; }, reload() { W.reloads++; } };
+  const root = { location: loc, history: { replaceState(a, b, u) { W.url = u; } }, setTimeout() {},
+                 addEventListener(tp, f) { W.on[tp] = f; }, t: (k) => (W.words && W.words[k]) || k };
+  W.words = words;
+  const document = { createElement: el, getElementById: (id) => (id === "spHost" ? host : null), currentScript: null };
+  const fetch = (url, o) => { W.posts.push(JSON.parse(o.body)); const a = answers.shift();
+                              return Promise.resolve({ status: a[0], json: () => Promise.resolve(a[1]) }); };
+  require("node:vm").runInNewContext(read("set-password.js"), { window: root, document, fetch, Promise, module: undefined });
+  W.host = host;
+  W.err = () => host.querySelector(".sp-err");
+  W.inputs = () => host.all().filter((x) => x.tag === "input");
+  W.open = (h) => { W.url = "/invite" + h; W.on.hashchange(); };
+  W.send = async (pw) => { W.inputs().forEach((x) => { x.value = pw; }); host.querySelector(".sp-card").on.submit({ preventDefault() {} });
+                           for (let k = 0; k < 8; k++) await new Promise((r) => setImmediate(r)); };
+  return W;
+}
+const later = [];
+function acheck(name, fn) { later.push([name, fn]); }
+const USED = [400, { ok: false, error: "used" }];
+acheck("the link stays in the address until it is used, and the token goes in the body", async () => {
+  const W = openPage("#" + TOKEN, [USED, [200, { ok: true, user: "an" }]]);
+  assert.equal(W.url, "/invite#" + TOKEN, "a reload or another browser still has it");
+  await W.send("longenough");
+  assert.deepEqual(W.posts[0], { token: TOKEN, password: "longenough" });
+  assert.equal(W.err().textContent, "used");
+  await W.send("longenough");
+  assert.equal(W.posts[1].token, TOKEN, "kept across retries");
+  assert.equal(W.url, "/", "used up: a reload or another browser meets the sign-in form");
+});
+acheck("once the password is set the page shows the sign-in name, then goes in", async () => {
+  const W = openPage("#" + TOKEN, [[200, { ok: true, user: "an" }]]);
+  await W.send("longenough");
+  assert.equal(W.inputs().length, 0, "the form is gone");
+  assert.ok(W.host.all().some((x) => x.tag === "dd" && x.textContent === "an"));
+  assert.ok(W.host.all().some((x) => x.tag === "dd" && x.textContent === "javis.example"));
+  assert.equal(W.replaced, "", "waits for the tap");
+  W.host.querySelector(".sp-btn").on.click({ preventDefault() {} });
+  assert.equal(W.replaced, "/");
+});
+acheck("an older server that names nobody goes straight in", async () => {
+  const W = openPage("#" + TOKEN, [[200, { ok: true }]]);
+  await W.send("longenough");
+  assert.equal(W.replaced, "/");
+});
+acheck("a new link opened over the page is the one used", async () => {
+  const NEW = "B".repeat(43);
+  const W = openPage("#" + TOKEN, [USED, [200, { ok: true, user: "an" }]]);
+  await W.send("longenough");
+  W.open("#" + NEW);
+  assert.equal(W.err().textContent, "", "the old refusal is gone");
+  await W.send("longenough");
+  assert.equal(W.posts[1].token, NEW);
+  W.open("#" + TOKEN);
+  assert.equal(W.reloads, 1, "after the form is gone, another link starts the page over");
+});
+acheck("a link opened while the one before is being saved keeps its place", async () => {
+  const NEW = "B".repeat(43);
+  let W = openPage("#" + TOKEN, [USED]), sending = W.send("longenough");
+  W.open("#" + NEW);
+  await sending;
+  assert.equal(W.err().textContent, "", "the refusal was about the other link");
+  W = openPage("#" + TOKEN, [[200, { ok: false, paused: true, error: "x" }]]);
+  sending = W.send("longenough");
+  W.open("#" + NEW);
+  await sending;
+  assert.equal(W.err().textContent, "", "so was the pause");
+  W = openPage("#" + TOKEN, [[200, { ok: true, user: "an" }]]);
+  sending = W.send("longenough");
+  W.open("#" + NEW);
+  await sending;
+  assert.equal(W.url, "/invite#" + NEW, "still to be used");
+});
+acheck("a link cut short: the fields are off, nothing is sent, the words follow a late dictionary", async () => {
+  const W = openPage("#" + TOKEN.slice(0, 30), []);
+  assert.ok(W.inputs().every((x) => x.disabled) && W.host.querySelector(".sp-btn").disabled);
+  assert.equal(W.err().attrs["data-i18n"], "pw1.err_no_token", "applyDom can fill it in");
+  await W.send("longenough");
+  assert.equal(W.posts.length, 0);
+  W.open("#" + TOKEN);
+  assert.ok(W.inputs().every((x) => !x.disabled), "the whole link opens the form");
+});
+acheck("whoever already has a password finds the way to the sign-in form", async () => {
+  const W = openPage("#" + TOKEN, []);
+  const a = W.host.querySelector(".sp-out");
+  assert.ok(a && a.tag === "a" && a.attrs.href === "/" && a.attrs["data-i18n"] === "pw1.sign_in");
+  assert.equal(a.on.click, undefined, "a plain link: someone signed in here stays signed in");
 });
 check("an invite needs a new password, twice, of 8 characters", () => {
   assert.equal(S.problem(null, "", ""), "pw1.err_empty");
@@ -60,22 +165,6 @@ check("changing one's own password needs the current one, in its own words", () 
   assert.equal(S.problem("", "longenough", "longenough", "change"), "macc.pw_err_current");
   assert.equal(S.problem("mine12345", "longenough", "longenough", "change"), "");
   assert.equal(S.problem("mine12345", "short", "short", "change"), "pw1.err_short");
-});
-check("an invite page without its token never posts and says to open the link again", () => {
-  const src = read("set-password.js");
-  const guard = src.indexOf('if (mode === "invite" && !token) { err.textContent = t("pw1.err_no_token"); return; }');
-  assert.ok(guard > 0, "the submit guard");
-  assert.ok(guard < src.indexOf("fetch(url,"), "before any request");
-  assert.match(src, /if \(mode === "invite" && !token\) err\.textContent = t\("pw1\.err_no_token"\);/, "said at load too");
-  const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
-  assert.equal(vi["pw1.err_no_token"], "Mở lại link trong tin nhắn của bạn.");
-  assert.equal(en["pw1.err_no_token"], "Open the link from your message again.");
-});
-check("the token read at load is kept across retries (set once, never cleared)", () => {
-  const src = read("set-password.js");
-  assert.equal((src.match(/\btoken = /g) || []).length, 1, "one assignment, at load");
-  assert.ok(!/root\.location\.reload\(\)[^;]*;\s*\/\/ weak/.test(src));
-  assert.match(src, /ready\(\(d && d\.error\)/, "a refused password re-enables the same form");
 });
 check("a paused account disables the form and keeps the message", () => {
   const src = read("set-password.js");
@@ -137,5 +226,11 @@ check("every screen word is in both dictionaries, with no em dash", () => {
   assert.ok(!/[\u2013\u2014]/.test(src + read("set-password.css") + read("set-password.html")));
 });
 
+(async () => {
+for (const [name, fn] of later) {
+  try { await fn(); console.log("ok   " + name); }
+  catch (e) { console.error("FAIL " + name + ": " + e.message); failed++; }
+}
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log("\nALL OK");
+})();
