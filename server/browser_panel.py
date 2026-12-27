@@ -217,14 +217,14 @@ def machine_rules(javis_port: int, proxies: dict) -> str:
     block_patterns() cannot do this for an extension, which reads any address without the site's leave: the profile
     starts its background script before DevTools is connected, a second copy of it runs outside the tabs, and
     Fetch.enable never sees a WebSocket. So the block sits under all of them, and the tabs lose localhost too. The LAN
-    stays open. One way is left: another name that points to 127.0.0.1, public or from the hosts file, on a port other
+    stays open, this machine's own address on it included. One more way is left: another name that points to 127.0.0.1, public or from the hosts file, on a port other
     than Javis's. (Behind a proxy on this machine also on Javis's port, for a WebSocket: the proxy looks the name up.
     Javis turns that one away itself, web_security.ws_decision.)
 
     `proxies`: the system's (urllib.request.getproxies()). One on this machine stays reachable, or no page opens."""
     rules = [f"MAP *:{int(javis_port)} ~NOTFOUND"] if javis_port and int(javis_port) not in (80, 443) else []
     for kind, value in proxies.items():
-        if kind == "no":        # NO_PROXY lists what to reach without a proxy
+        if kind not in ("http", "https", "ftp", "all", "socks"):    # any variable that ends in _proxy is in here
             continue
         url = str(value) if "://" in str(value) else f"http://{value}"
         if not on_this_machine(url):

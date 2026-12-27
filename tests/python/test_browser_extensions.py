@@ -421,7 +421,7 @@ def test_nothing_in_a_browser_with_extensions_reaches_this_machine():
         assert not any(fnmatch.fnmatchcase(host, p) for p in patterns), host
     assert "MAP *:443 ~NOTFOUND" not in bp.machine_rules(443, {}), "or no website opens"
     # A desktop whose way out is a proxy on the same machine still opens pages, and that is all it lets through.
-    rules = bp.machine_rules(8765, {"http": "127.0.0.1:7890", "https": "socks5://[::1]:1080", "no": "localhost:3000",
+    rules = bp.machine_rules(8765, {"http": "127.0.0.1:7890", "https": "socks5://[::1]:1080", "no": "localhost:3000", "vite_api": "http://localhost:3000",
                                     "all": "http://10.0.0.2:3128", "ftp": "http://127.0.0.1:8765"}).split(", ")
     assert [r for r in rules if "~" not in r] == ["MAP 127.0.0.1:7890 127.0.0.1:7890", "MAP [::1]:1080 [::1]:1080",
                                                   "MAP 127.0.0.1:8765 127.0.0.1:8765"]

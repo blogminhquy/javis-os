@@ -57,7 +57,7 @@ Good to know:
 - **Install only what you trust.** Many extensions can read and change every page you open, signed-in pages included. Javis shows you what an extension may do but cannot check what it does inside.
 - Extensions cannot read files on the machine, cannot call Javis, and cannot open addresses of the machine that runs Javis (`localhost`, `127.0.0.1`).
 - So while an extension is on, you cannot open those addresses in a tab either. To open one, turn every extension off, then stop the browser and start it again. Other addresses on your network open as usual.
-- One way cannot be blocked: another name that points to `127.0.0.1` (a public domain, or a name in the machine's hosts file). Other services on that machine should still have a password.
+- Two ways stay open: the machine's own address on your network, and another name that points to `127.0.0.1` (a public domain, or a name in the machine's hosts file). Other services on that machine should still have a password.
 - When the machine that runs Javis goes online through a proxy on itself, set by a PAC file or in the Linux network settings, pages may not open while an extension is on. Turn the extensions off and start the browser again to go back to normal.
 - An extension's settings and data are on the disk of the machine that runs Javis and outlive the browser. Removing the extension deletes them. The tabs' cookies still live in RAM only.
 - What does not work: extensions made for the old standard (Manifest V2), any part that needs a program installed on the machine, and files an extension downloads by itself (files you download from a web page still go to the brain).
