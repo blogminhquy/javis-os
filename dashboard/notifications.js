@@ -634,6 +634,8 @@
     items: function () { return state.thuTai ? state.thu : null; },
     isOpen: function () { var p = byId("notificationPanel"); return !!(p && !p.hidden); },
     openItem: function (id) { moTheoId(id); },
+    // Runs `then` in the brain with that menu value: at once when it is the one on screen, else once the pages are redrawn.
+    inBrain: function (brainUi, then) { if (chuyenBrainNeuCan({ brain_ui: brainUi })) setTimeout(then, 450); else then(); },
     openTask: function (id, brainUi) {
       var ref = { id: id ? "m:" + id : "" };
       if (chuyenBrainNeuCan({ brain_ui: brainUi })) { setTimeout(function () { openMyTask(ref); }, 450); return; }

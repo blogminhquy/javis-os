@@ -188,7 +188,8 @@ def who() -> dict:
         brain = str(turn.get("brain_name") or "").strip()[:_WHO_MAX] or _brain_label(turn.get("brain"))
         if brain:
             out["brain"] = brain
-        conversation = str(turn.get("session_id") or turn.get("chat_id") or "").strip()[:_WHO_MAX]
+        # A channel turn (Telegram, Zalo) keeps its stored chat apart: `session_id` means a dashboard chat to the hub.
+        conversation = str(turn.get("session_id") or turn.get("stored_sid") or turn.get("chat_id") or "").strip()[:_WHO_MAX]
         if conversation:
             out["conversation"] = conversation
         channel = str(turn.get("kenh") or "").strip()[:40]

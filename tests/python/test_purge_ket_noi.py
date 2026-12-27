@@ -88,6 +88,32 @@ with tempfile.TemporaryDirectory() as td:
         conn_ct = {"id": "c2", "connector_id": "notebooklm", "slug": "tk-chinh", "config": {}}
         check("bắt được thư mục theo công thức id-slug", cong_thuc in purge._thu_muc_home(conn_ct))
 
+        # Accounts "shop" and "shop 2": deleting the first took the folder of the second along, which signed it out.
+        shop, shop_old, shop2, shop2_plain = (home / n for n in ("zalo-shop-aaaaaa", "zalo-shop-bbbbbb", "zalo-shop-2-cccccc",
+                                                                 "zalo-shop-2"))
+        for p in (shop, shop_old, shop2, shop2_plain):
+            p.mkdir()
+        # Real rows in the store of this test: what the page gets (`get_connection`) has no `config`, so a stand-in row
+        # with one would hide a purge that cannot see where an account lives.
+        import mcp_store
+        def saved(cid, slug, folder):
+            return {"id": cid, "connector_id": "zalo", "slug": slug, "label": slug, "config": {"home_dir": str(folder)}}
+        kept = mcp_store._load()["connections"]
+        try:
+            mcp_store._save({**mcp_store._load(), "connections": [saved("s1", "shop", shop), saved("s2", "shop-2", shop2)]})
+            check("deleting 'shop' takes its own folder and an old scan of it, never those of 'shop 2'",
+                  purge._thu_muc_home(mcp_store.get_connection("s1")) == [shop, shop_old])
+            mcp_store._save({**mcp_store._load(), "connections": [saved("s1", "shop", shop), saved("s3", "shop-3", shop_old)]})
+            check("a folder another account runs in stays, whatever its name",
+                  purge._thu_muc_home(mcp_store.get_connection("s1")) == [shop])
+            mcp_store._save({**mcp_store._load(), "connections": [saved("s1", "shop", shop), saved("s4", "shop-4", shop)]})
+            check("nor is a folder two accounts share", shop not in purge._thu_muc_home(mcp_store.get_connection("s1")))
+            mcp_store._save({**mcp_store._load(), "connections": [saved("s1", "shop-hoa", shop)]})
+            check("an account renamed after its scan still takes its own folder",
+                  purge._thu_muc_home(mcp_store.get_connection("s1")) == [shop])
+        finally:
+            mcp_store._save({**mcp_store._load(), "connections": kept})
+
         # config.home_dir trỏ ra NGOÀI vùng -> bỏ qua, không được đưa vào danh sách xoá.
         ngoai = tmp / "thu-muc-quy"
         ngoai.mkdir()

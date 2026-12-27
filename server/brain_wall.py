@@ -50,6 +50,7 @@ from typing import NamedTuple, Optional
 
 import brain_inbox
 import brain_label
+import localefmt
 import steady_file
 import winproc
 
@@ -629,6 +630,30 @@ def program(path: str, cwd="", home="") -> str:
     except OSError as e:         # the state folder is full or read-only: layer 1 still holds, and the log says so
         print(f"[brain wall] no start script: {type(e).__name__}: {e}", file=sys.stderr)
         return path
+
+
+_DENIED = re.compile(r"unable to open database file|Permission ?denied|PermissionError|EACCES", re.I)
+# The same words from a server the script talked to: nothing to do with the files of this machine.
+_DENIED_ELSEWHERE = re.compile(r"Permission denied \((?!os error)|permission denied for (?:table|relation|schema|sequence|function|view|"
+                               r"database)|insufficient_privilege", re.I)
+
+
+def script_hint(error: str, home) -> str:
+    """What to say before the error of a scheduled script that ran behind the wall and may have been kept out of something,
+    "" when the error is about something else. The kernel only says "Permission denied", and SQLite "unable to open
+    database file", so the owner looked for a broken disk (issue #2743)."""
+    if not _DENIED.search(error or "") or _DENIED_ELSEWHERE.search(error or ""):
+        return ""
+    name = brain_label.display(str(home))
+    return localefmt.chu(
+        f"Script này chạy trong bộ não \"{name}\" nên chỉ mở được dữ liệu của bộ não đó. Nếu nó đọc dữ liệu của bộ não khác "
+        "hoặc kho chung của Javis thì đó là lý do của lỗi dưới đây, không phải hỏng ổ đĩa: hãy đặt script và lịch chạy ở đúng "
+        "bộ não có dữ liệu cần đọc. Tệp ghi chú của bộ não khác thì đọc được (không ghi được) khi bật mục \"Cho cộng sự ở bộ "
+        "não khác đọc\" trong menu của nó.",
+        f"This script runs in the brain \"{name}\", so it can only open that brain's data. If it reads another brain, or a "
+        "store Javis shares between them, that is the reason for the error below, not a broken disk: put the script and its "
+        "schedule in the brain that has the data. The note files of another brain can be read (not written) once \"Let "
+        "coworkers of other brains read this one\" is on in that brain's menu.")
 
 
 # ---- what the model is told -------------------------------------------------------------------------------------------

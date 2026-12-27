@@ -17234,10 +17234,28 @@ async def usage_summary(period: str = "this_month", provider: str = "", project:
     try:
         # to_thread như refresh ngay trên: summary() truy vấn sqlite, đo được 46,7ms. Chạy
         # thẳng trên event loop là chặn MỌI request khác, kể cả healthcheck 4 giây của Docker.
-        return await asyncio.to_thread(
+        out = await asyncio.to_thread(
             usage_index.summary, period=period, provider=provider or None, project=project or None)
+        # The table is not split by project, so a report of one project has none instead of everybody's chats.
+        out["by_conversation"] = [] if project else await asyncio.to_thread(_top_chats, period, provider)
+        return out
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+def _top_chats(period: str, provider: str = "") -> list:
+    """The owner's chats that used the most tokens in the period, with the title they have now."""
+    try:
+        rows = usage_index.top_conversations(period, provider or None)
+        chats = get_store().owner_chats([r["key"] for r in rows])
+        out = [{**r, **chats[r["key"]]} for r in rows if r["key"] in chats][:8]
+        for r in out:
+            brain = r.pop("brain")
+            r["brain_ui"] = _brain_ui_value(brain) if brain else ""   # the page goes to that brain before it opens the chat
+        return out
+    except Exception as e:  # noqa: BLE001 - the page opens without this table
+        print(f"[usage] top chats: {type(e).__name__}: {e}", file=sys.stderr)
+        return []
 
 
 @app.get("/usage/insights")
@@ -34526,6 +34544,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     _trace_token = context_runtime.bind_trace(runtime_trace)
     if brain and "brain" not in _luot:
         _luot["brain"] = str(brain)   # E4a: usage lines of a channel or chatbot turn name its brain
+    if conv_sid and not bot:
+        _luot["stored_sid"] = conv_sid   # the Usage page lists the owner's channel chats by the title they are stored under
     install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     _luot_token = turn_context.bind(_luot)
     try:
