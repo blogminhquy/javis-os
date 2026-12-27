@@ -518,8 +518,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())
     try:
-        hooks = claude_direct and await asyncio.to_thread(cloud_tasks.reports, db.store, pick["full_name"], reached,
-                                                          resumed)
+        # Images go in through a task of claude.ai, also in a project that was linked by hand.
+        hooks = claude_direct and not run.get("upload_images") and await asyncio.to_thread(
+            cloud_tasks.reports, db.store, pick["full_name"], reached, resumed)
         if resumed and not hooks:
             await pause(RESUME_DELAY)
         if resumed and hooks:

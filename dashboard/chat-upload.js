@@ -61,7 +61,33 @@
     });
   }
 
-  var API = { send: send, STALL_MS: STALL_MS, SERVER_WAIT_MS: SERVER_WAIT_MS, RETRIES: RETRIES };
+  // Pictures get smaller before they go up. The work is in picture-shrink.js (lazy group "picture"), fetched with the
+  // first picture. GIF and WebP may move and SVG is text, so they stay as they are.
+  var PICTURE = /^image\/(jpe?g|pjpeg|png|bmp|avif|hei[cf])$/i, NAME = /\.(jpe?g|png|bmp|avif|hei[cf])$/i;
+  var SHRINK_WAIT_MS = 20000;  // a browser stuck on one picture must not hold the upload
+
+  function picture(fn, a, b) {
+    return window.JavisNapCham.goi("picture", function () { return window.JavisPicture[fn](a, b); });
+  }
+  // Resolves { file, name } to upload: the smaller picture, or what came in. Never rejects. waitMs is for tests.
+  async function shrink(file, name, waitMs) {
+    var same = { file: file, name: name }, timer;
+    if (!(file.type ? PICTURE.test(file.type) : NAME.test(name))) return same;
+    try {
+      return await Promise.race([picture("shrink", file, name),
+        new Promise(function (done) { timer = setTimeout(done, waitMs || SHRINK_WAIT_MS); })]) || same;
+    } catch (e) {
+      return same;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  // The upload names for a Claude Cloud message, heavy pictures swapped for a smaller copy.
+  function fit(atts, brain) {
+    return picture("fit", atts, brain).catch(function () { return atts.map(function (a) { return a.name; }); });
+  }
+
+  var API = { send: send, shrink: shrink, fit: fit, STALL_MS: STALL_MS, SERVER_WAIT_MS: SERVER_WAIT_MS, RETRIES: RETRIES };
   if (typeof window !== "undefined") window.JavisUpload = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })();

@@ -307,7 +307,7 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
             if pick["effective_target"] != "cloud":
                 raise cs.Conflict("context")
             from cloud_uploads import prepare
-            uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick["provider"], payload["message"])
+            uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick, payload["message"])
         if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish, uploads):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)

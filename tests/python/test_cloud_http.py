@@ -170,5 +170,16 @@ with tempfile.TemporaryDirectory() as root:
             cloud_policy.check_codex_model(default_pick, main._codex_safe_model(""))
             with case.assertRaisesRegex(cs.Conflict, "model"):
                 cloud_policy.check_codex_model(default_pick, "changed")
+    # Merge is a press of its own: never part of a plain read, and off with the rest of Cloud.
+    commit = dict(brain=brain, run_id="r", branch="claude/x", sha="a"*40)
+    with patch("cloud_results.update", return_value={"ci": "green"}) as read, \
+         patch("cloud_results.merge", return_value={"ci": "merged"}) as merge:
+        assert api.post(url + "/result", json=dict(commit, merge="yes")).json() == {"ok": True, "ci": "green"}
+        assert not merge.called and read.called
+        assert api.post(url + "/result", json=dict(commit, merge=True)).json() == {"ok": True, "ci": "merged"}
+        assert merge.call_args.args[1:] == ("r", "claude/x", "a"*40)
+        with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
+            assert api.post(url + "/result", json=dict(commit, merge=True)).json()["code"] == "disabled"
+        assert merge.call_count == 1
     fake.close()
     print("HTTP, scope, stale tab, Local worktree and locked controls OK")

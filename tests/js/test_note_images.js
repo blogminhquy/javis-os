@@ -26,7 +26,8 @@ const EC = require("../../dashboard/editor-cmds.js");
 
 const ROOT = path.join(__dirname, "..", "..");
 const D = (f) => fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
-const SRC = D("note-images.js");
+// The canvas work moved to picture-shrink.js (lazy group "picture", 2026-12-27): both files are read.
+const SRC = D("note-images.js") + "\n" + D("picture-shrink.js");
 const CON = D("console.js");
 const HTML = D("index.html");
 const CSS = D("style.css");

@@ -318,17 +318,20 @@
     } else {
       d.append(node("p", run.branch + " · " + t("ci_" + (run.ci || "none"))));
       rowLink(d, "file-code", run.pr ? t("pullRequest") + run.pr : t("diff"), changesUrl());
-      if (!run.pr && enabled) row(d, "git-branch", t("draftPR"), async () => {
+      const act = (name, label, what) => row(d, name, t(label), async () => {
         if (key() !== k || rid !== run.run_id) return;
+        status = "";
         try {
           const resp = await fetch(endpoint(id) + "/result", {method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({brain: brain(), run_id: rid, branch: run.branch, sha: run.head_sha, create: true})});
+            body: JSON.stringify({brain: brain(), run_id: rid, branch: run.branch, sha: run.head_sha, [what]: true})});
           const result = await resp.json();
           if (k !== key() || rid !== run.run_id) return;
           if (!result.ok) { show(result.code || "repo"); return; }
           Object.assign(run, result); render(); dialog();
         } catch (_) { if (k === key()) show("network"); }
       });
+      if (!run.pr && enabled) act("git-branch", "draftPR", "create");
+      if (run.pr && enabled && ["green", "no_ci", "none"].includes(run.ci || "none")) act("git-merge", "mergePR", "merge");
     }
     if (gate) row(d, "gauge", t("logs"), () => gatePanel(id, rid, k));
   }

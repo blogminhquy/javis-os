@@ -4,6 +4,7 @@ A small program stands in for the Claude CLI: its tool server, its follow-up mes
 No network, no real Claude."""
 from _paths import ROOT  # noqa: F401 - initialize test paths
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -68,12 +69,16 @@ def trigger(a):
     if action != "create" and name not in tasks:
         return 404, dict(error=dict(message="not found")), ""
     if action in ("create", "update"):
-        tasks[name] = dict(a["body"], id=name)
+        tasks[name] = dict(tasks.get(name, {}), **dict(a["body"], id=name))
         (home / "tasks.json").write_text(json.dumps(tasks))
     if action == "run":
-        (home / "log.txt").unlink(missing_ok=True)  # Each session has its own.
-        say("user", tasks[name]["job_config"]["ccr"]["events"][0]["data"]["message"]["content"])
-        return 200, dict(session_id="cse_01abc"), ""
+        bound = tasks[name].get("persistent_session_id")
+        if not bound:
+            (home / "log.txt").unlink(missing_ok=True)  # Each session has its own.
+        said = tasks[name]["job_config"]["ccr"]["events"][0]["data"]["message"]["content"]
+        for part in [dict(text=said)] if isinstance(said, str) else said:
+            say("user", part.get("text") or "[image]")
+        return 200, dict(session_id="cse_" + (bound or "session_01abc").partition("_")[2]), ""
     return 200, dict(trigger=tasks[name]), ""
 
 if argv == ["mcp", "serve"]:
@@ -164,7 +169,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         rows = [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
         return [r for r in rows if r["what"] in what] if what else [r["what"] for r in rows]
 
-    def send(self, text, db=None, **pick):
+    def send(self, text, db=None, images=(), **pick):
         db = db or self.db
         b = db.get()
         if not b.get("locked_at"):
@@ -173,6 +178,8 @@ class Chat(unittest.IsolatedAsyncioTestCase):
                 principal="me", target_preference="cloud", effective_target="cloud", full_name=REPO, base_ref="dev",
                 base_sha="a" * 40, repo_id=3, github_id=2), **pick), b.get("revision", 0))
         run = db.accept(b, b["revision"], text[:20], prompt=text)
+        if images:
+            run["upload_images"] = list(images)
         return cloud_runner.start_remote(db, b, run, text, self.publish)
 
     clock = 0
@@ -359,6 +366,92 @@ class Turns(Chat):
             await task
         track.assert_called_once()
         self.assertEqual(self.said()[-1], "Done.")
+
+
+PNG, JPG = ("png", b"\x89PNG\r\n\x1a\nfirst"), ("jpg", b"\xff\xd8\xffsecond")
+
+
+def image(kind, raw):
+    return dict(type="image", source=dict(type="base64", media_type="image/" + kind,
+                                          data=base64.b64encode(raw).decode()))
+
+
+class Images(Chat):
+    """The CLI takes no image into a session on the web. A task does, for a new session and for one that exists."""
+    def content(self, call):
+        return call["given"]["body"]["job_config"]["ccr"]["events"][0]["data"]["message"]["content"]
+
+    async def answer(self, task, asked, text):
+        await self.sent()
+        self.copy(("user", asked), ("assistant", text))
+        self.log("user: " + asked, "user: [image]", self.done(text))
+        await task
+
+    async def test_in_the_first_message(self):
+        await self.answer(self.send("what is this", images=[PNG, JPG]), "what is this", "A login page.")
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["what is this", "A login page."]))
+        self.assertEqual(self.content(self.calls("create")[0]),
+                         [dict(type="text", text="what is this"), image("png", PNG[1]), image("jpeg", JPG[1])])
+        self.assertNotIn("persistent_session_id", self.calls("create")[0]["given"]["body"])
+        # Every look at the list of tasks would carry the images along.
+        self.assertEqual([c for c in self.calls() if c in ("create", "update", "run")], ["create", "run", "update"])
+        self.assertEqual(self.content(self.calls("update")[0]), "what is this")
+
+    async def test_in_later_messages_of_the_same_session(self):
+        await self.first()
+        await self.answer(self.send("and this", images=[PNG]), "and this", "A menu.")
+        await self.answer(self.send("this too", images=[JPG]), "this too", "A chart.")
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "A chart."))
+        self.assertEqual(self.calls("message"), [])
+        made, = self.calls("create")
+        self.assertEqual([made["given"]["body"].get(k) for k in ("persist_session", "persistent_session_id")],
+                         [True, SID])
+        self.assertEqual([self.content(c) for c in self.calls("update")],
+                         ["and this", [dict(type="text", text="this too"), image("jpeg", JPG[1])], "this too"])
+        self.assertEqual({c["given"]["trigger_id"] for c in self.calls("run", "update")}, {"trig_2"})
+        self.assertEqual({r["remote_id"] for r in self.store._read("SELECT remote_id FROM cloud_runs")}, {SID})
+
+        task = self.send("only words")
+        await self.sent()
+        self.copy(("user", "only words"), ("assistant", "Fine."))
+        self.log("user: only words", self.done("Fine."))
+        await task
+        self.assertEqual((self.said()[-1], len(self.calls("message"))), ("Fine.", 1))
+        other = self.chat()
+        task = self.send("new chat", other)
+        await self.until(lambda: other.recent()["remote_id"])
+        self.log(self.done("New."))
+        await task
+        self.assertEqual(self.calls("run")[-1]["given"]["trigger_id"], "trig_1", "a new chat opens its own session")
+
+    async def test_a_run_without_a_reply_is_not_repeated(self):
+        await self.first()
+        self.refuse(run="die")
+        with patch("cloud_tasks.START_LIMIT", 0.2):
+            await self.send("two", images=[PNG])
+        self.assertEqual(self.last(), ("unknown", "claudeUnsure"))
+        self.assertEqual(len(self.calls("run")), 1)
+
+    async def test_an_answer_from_another_session_is_not_waited_for(self):
+        await self.first()
+        self.refuse(run=[200, dict(session_id="cse_02def")])
+        with patch("cloud_tasks.START_LIMIT", 0.2):
+            await self.send("two", images=[PNG])
+        self.assertEqual(self.last(), ("unknown", "claudeUnsure"))
+        self.assertEqual(self.db.recent()["remote_id"], SID)
+
+    async def test_the_answer_comes_also_when_the_images_stay_in_the_task(self):
+        await self.first()
+        (self.home / "tasks.json").unlink()
+        self.refuse(update=[500, {}])
+        await self.answer(self.send("two", images=[PNG]), "two", "Yes.")
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Yes."))
+
+    async def test_a_project_that_was_linked_by_hand(self):
+        """Its hooks tell nothing about an image and its address takes none, so this chat is read here."""
+        cloud_link.save(self.store, REPO, cloud_link.FIRE.format("trig_0123"), "sk-ant-oat01-" + "x" * 30)
+        await self.answer(self.send("what is this", images=[PNG]), "what is this", "A login page.")
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "A login page."))
 
 
 class Stopping(Chat):
