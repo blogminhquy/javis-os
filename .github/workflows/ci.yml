@@ -1,47 +1,55 @@
 name: CI
 
 on:
+  # Mỗi commit của một PR được kiểm ĐÚNG MỘT lần, qua `pull_request` (từ 2026-12-27). Trước đó `push` nghe thêm nhánh
+  # `claude/**`, vì lúc phiên đẩy nhánh thì chưa có PR và sợ mở PR xong GitHub không sinh run. Đo lại trên các PR từ 24 đến
+  # 27/12: 33/33 PR đều có lượt `pull_request` cho commit cuối, nên lượt `push` chỉ là bản chạy lại y hệt. Nó ngốn một phần
+  # ba sức máy, và 18 job mỗi lần đẩy gần chạm trần 20 job cùng lúc của tài khoản, nên PR thứ hai phải xếp hàng.
+  # Nhánh chưa có PR thì chưa có CI: mở PR nháp ngay sau lần đẩy đầu, hoặc bấm chạy tay (`workflow_dispatch` bên dưới).
   push:
-    # `claude/**` là các nhánh phiên Claude Code làm việc trên repo này. Chúng luôn đẩy commit
-    # lên TRƯỚC rồi mới mở PR, mà lúc đó chưa có PR nên `pull_request` không bắt được, và mở
-    # PR sau đó có lúc GitHub không sinh run cho commit đã nằm sẵn ở nhánh. Kết quả: nhiều lần
-    # phải vào tab Actions bấm chạy tay, dễ sót. Nghe `push` trên đúng tiền tố này thì commit
-    # vừa lên là CI chạy ngay.
-    # Nhánh có PR mở sẽ chạy hai lần (một do push, một do pull_request). Chấp nhận: repo public
-    # nên Actions không tính phút, và hai run xanh đọc rõ hơn là một run bị huỷ giữa chừng.
-    branches: [ main, 'claude/**' ]
-  # BẮT BUỘC giữ: PR từ fork KHÔNG sinh sự kiện `push` ở repo này, chỉ `pull_request` mới bắt
-  # được. Repo đang có hơn 100 fork nên bỏ dòng này là đóng CI với mọi đóng góp bên ngoài.
+    branches: [ main ]
+    # Commit đánh số của release-bot chỉ đổi mấy file này; mã trong nó đã có lượt kiểm riêng ở commit merge ngay trước.
+    paths-ignore:
+      - VERSION
+      - CHANGELOG.md
+      - CHANGELOG.en.md
+      - 'changelog.d/**'
+  # BẮT BUỘC giữ: đây là cửa duy nhất của mọi PR, kể cả PR từ fork (fork KHÔNG sinh sự kiện `push` ở repo này). Repo đang có
+  # hơn 100 fork nên bỏ dòng này là đóng CI với mọi đóng góp bên ngoài.
   pull_request:
-  # Chạy tay từ tab Actions. Vẫn giữ làm lối thoát cho nhánh không mang tiền tố `claude/`, và
-  # cho việc chạy lại một commit cũ mà không phải đẩy thêm commit rác.
+  # Chạy tay từ tab Actions: lối thoát cho nhánh chưa có PR, và cho việc chạy lại một commit cũ mà không phải đẩy thêm
+  # commit rác.
   workflow_dispatch:
 
 # Commit mới lên cùng một PR (hoặc cùng một nhánh) thì huỷ lượt cũ đang chạy dở: lượt cũ kiểm một commit không còn ai merge.
-# - Nhóm theo LOẠI SỰ KIỆN + số PR (hay ref): lượt `push` và lượt `pull_request` của cùng một commit nằm hai nhóm khác nhau,
-#   không huỷ lẫn nhau (giữ đúng lựa chọn "hai run xanh" ở trên); PR khác, kể cả PR từ fork, có nhóm riêng.
-# - `main` không bao giờ bị huỷ: mỗi commit lên main giữ trọn lượt kiểm của nó. Phát hành nằm ở docker-publish.yml, workflow
+# - Nhóm theo LOẠI SỰ KIỆN + số PR (hay ref): mỗi PR, kể cả PR từ fork, có nhóm riêng.
+# - `main` không bao giờ bị huỷ: mỗi commit đổi mã lên main giữ trọn lượt kiểm của nó. Phát hành nằm ở docker-publish.yml, workflow
 #   riêng, nên nhóm ở đây không chạm tới.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# PR phát hành của release-bot (`release-bot/<số lượt>`) chỉ đổi VERSION, hai file nhật ký và xoá mảnh changelog.d, và được
+# merge ngay sau vài giây, nên các job nặng bỏ qua nó (`if:` bên dưới). Tên nhánh KHÔNG phải là giấy thông hành: job `test`
+# hỏi GitHub danh sách file của PR, thấy bất kỳ file nào khác là đỏ, nên không ai né được test bằng cách đặt tên nhánh.
 jobs:
-  # Test Python chia 4 máy, mỗi máy chạy 4 file cùng lúc. Lịch sử: 1 máy chạy lần lượt 940 file mất ~67 phút (trước 0.344.0);
-  # 2 máy x 4 luồng ~10-13 phút. Nay 4 máy: trần thời gian còn là file dài nhất (test_improvement_recipe_archive ~7,5 phút).
+  # Test Python chia 8 máy, mỗi máy chạy 4 file cùng lúc. Lịch sử: 1 máy chạy lần lượt 940 file mất ~67 phút (trước 0.344.0);
+  # 2 máy x 4 luồng ~10-13 phút; 4 máy ~8 phút (1.593 file). Từ 2026-12-27 là 8 máy. Trần thời gian là file dài nhất: file
+  # nào vượt khoảng 3 phút trên CI thì tách ra (test_improvement_recipe_view_* là một ví dụ) thay vì thêm máy.
   # Máy ubuntu-latest của repo công khai có 4 nhân và miễn phí. Cách chia nằm ở tests/run.py (`--shard`, `--plan`): danh sách
   # luôn quét từ thư mục nên test mới tự vào đúng một nhóm; tests/test_timings.json chỉ giúp các nhóm dài bằng nhau.
   python:
-    name: Test Python (nhóm ${{ matrix.shard }}/4)
+    name: Test Python (nhóm ${{ matrix.shard }}/8)
+    if: ${{ !startsWith(github.head_ref, 'release-bot/') }}
     runs-on: ubuntu-latest
-    # Lưới an toàn cuối: bình thường ~10-13 phút. Từng file đã có hạn 20 phút (`--timeout 1200`), nên chạm mốc này
+    # Lưới an toàn cuối: bình thường ~5 phút. Từng file đã có hạn 20 phút (`--timeout 1200`), nên chạm mốc này
     # nghĩa là chính tests/run.py kẹt. Thiếu dòng này thì GitHub chờ tới trần mặc định 6 tiếng (lượt 26/10 treo 52 phút).
     timeout-minutes: 45
     strategy:
       # Một nhóm đỏ không huỷ nhóm kia: thấy trọn danh sách test đỏ trong một lượt.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
 
@@ -109,11 +117,12 @@ jobs:
       - name: Chạy test Python (auth/secret/MCP-perm/traversal/CSRF + plugin)
         env:
           PYTHONIOENCODING: utf-8
-        run: python tests/run.py --py --shard ${{ matrix.shard }}/4 --jobs 4 --timeout 1200 -v
+        run: python tests/run.py --py --shard ${{ matrix.shard }}/8 --jobs 4 --timeout 1200 -v
 
   # Các kiểm tra vốn nằm trong job `test` cũ, ngoài test Python: byte-compile, import thật main, test JS.
   chung:
     name: Byte-compile, import, test JS
+    if: ${{ !startsWith(github.head_ref, 'release-bot/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -172,6 +181,7 @@ jobs:
   # next Python comes out.
   windows-newest:
     name: Windows, newest Python (server starts)
+    if: ${{ !startsWith(github.head_ref, 'release-bot/') }}
     runs-on: windows-latest
     defaults:
       run:
@@ -269,45 +279,47 @@ jobs:
     needs: [python, chung, changelog, windows-newest]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      # Chỉ cho PR phát hành: các job nặng đã bỏ qua nó theo tên nhánh, nên phải chứng minh nó không mang mã. So cả tên cũ của
+      # file đổi tên, và so số file nhận được với số GitHub báo để danh sách bị cắt không lọt.
+      - name: PR phát hành chỉ được đổi số phiên bản và nhật ký
+        if: ${{ startsWith(github.head_ref, 'release-bot/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          total="$(gh api "$api" --jq .changed_files)"
+          gh api "$api/files?per_page=100" --paginate --jq '.[] | [.filename, (.previous_filename // .filename)] | @tsv' > "$RUNNER_TEMP/files.tsv"
+          got="$(wc -l < "$RUNNER_TEMP/files.tsv")"
+          [ "$total" -gt 0 ] && [ "$got" -eq "$total" ] || { echo "::error::Listed $got of $total changed files"; exit 1; }
+          if tr '\t' '\n' < "$RUNNER_TEMP/files.tsv" | grep -vE '^(VERSION|CHANGELOG\.md|CHANGELOG\.en\.md|changelog\.d/[^/]+\.md)$'; then
+            echo "::error::A release-bot/ branch may only change VERSION, the changelogs and changelog.d. The files above need the full tests: use another branch name."
+            exit 1
+          fi
+
       - name: Mọi nhóm test đều phải xanh
         env:
           KQ_PYTHON: ${{ needs.python.result }}
           KQ_CHUNG: ${{ needs.chung.result }}
           KQ_CHANGELOG: ${{ needs.changelog.result }}
           KQ_WINDOWS: ${{ needs.windows-newest.result }}
+          RELEASE_PR: ${{ startsWith(github.head_ref, 'release-bot/') }}
         run: |
-          echo "Test Python (4 nhóm): $KQ_PYTHON"
+          echo "Test Python (8 nhóm): $KQ_PYTHON"
           echo "Byte-compile, import, test JS: $KQ_CHUNG"
           echo "Changelog fragment: $KQ_CHANGELOG"
           echo "Windows, newest Python: $KQ_WINDOWS"
+          if [ "$RELEASE_PR" = "true" ]; then
+            [ "$KQ_CHANGELOG" = "success" ] || { echo "Mảnh changelog không xanh."; exit 1; }
+            echo "PR phát hành, không mang mã (bước trên đã kiểm): các nhóm test nặng được bỏ qua."
+            exit 0
+          fi
           [ "$KQ_PYTHON" = "success" ] && [ "$KQ_CHUNG" = "success" ] && [ "$KQ_CHANGELOG" = "success" ] \
             && [ "$KQ_WINDOWS" = "success" ] || {
             echo "Có job không xanh (failure / cancelled / skipped đều không tính là đạt)."
             exit 1
           }
-
-  # Ảnh Docker nặng thêm bao nhiêu vì thư viện trình duyệt? Build THẬT rồi đọc số, không đoán.
-  # KHÔNG đẩy lên registry: workflow phát hành gắn tag `:latest` mà VPS người dùng kéo đúng tag
-  # đó, nên một bản build từ nhánh chưa kiểm tuyệt đối không được chạm vào nó.
-  do-anh:
-    name: Đo kích thước ảnh Docker
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build ảnh (không đẩy) và đọc kích thước từng lớp
-        run: |
-          docker build -t javis-do:pr . 2>&1 | tail -5
-          tong=$(docker image inspect javis-do:pr --format '{{.Size}}')
-          lop=$(docker history javis-do:pr --no-trunc --format '{{.Size}}|{{.CreatedBy}}' \
-                 | grep -i "playwright.*install-deps" | head -1 | cut -d'|' -f1)
-          mb() { awk -v b="$1" 'BEGIN{printf "%.0f MB", b/1024/1024}'; }
-          echo "Tổng ảnh: $(mb "$tong")"
-          echo "Lớp thư viện trình duyệt: ${lop:-（không tìm thấy lớp）}"
-          {
-            echo "### Kích thước ảnh Docker"
-            echo "- Tổng: **$(mb "$tong")**"
-            echo "- Riêng thư viện trình duyệt: **${lop:-không đo được}**"
-            echo ""
-            echo "Trình duyệt KHÔNG nằm trong ảnh - tải bằng nút trong trang Công cụ."
-          } >> "$GITHUB_STEP_SUMMARY"
