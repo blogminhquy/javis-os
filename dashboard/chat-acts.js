@@ -1,30 +1,16 @@
-/* chat-acts.js - hang nut duoi moi tin nhan trong khung chat Javis.
-
-   Moi bong bong co mot hang nho ben duoi. Tin cua NGUOI DUNG: gio gui, tua lai,
-   trich dan, sao chep. Tin cua JAVIS: gio gui, trich dan, sao chep, ghim vao muc luc, doc thanh tieng. Hang nay AN san (opacity 0), chi hien khi
-   hover tren may tinh hoac khi cham vao tin tren dien thoai (.acts-on).
-
-   File nay chi giu phan THUAN (khong dung tai lieu DOM that) de test bang node:
-     node dashboard/test_chat_acts.js
-   Phan gan su kien nam trong app.js vi no can sendMessage / chatInput.
-
-   Ghi chu: KHONG dung ky tu em dash o bat ky dau. */
+/* chat-acts.js - the small row under each chat message (time, Rewind, Quote, Copy, Pin, Read aloud), and the message
+   helpers the main chat and the Team chat share. The row is hidden until a hover, or a tap on a phone (.acts-on).
+   Clicks are wired in app.js; what is here runs under node too: tests/js/test_chat_acts.js. */
 (function () {
   "use strict";
 
   var THU_KEY = ["cact.thu_cn", "cact.thu_2", "cact.thu_3", "cact.thu_4", "cact.thu_5",
     "cact.thu_6", "cact.thu_7"];
 
-  // File này chạy hai chế độ: trong trình duyệt và dưới node (test require nó).
-  // Dưới node không có window nên không có ic() - trả về chuỗi rỗng để phần logic
-  // vẫn test được mà không phải kéo cả tầng icon vào. Trong trình duyệt thì
-  // icons.js đã nạp trước (index.html bảo đảm thứ tự, có test canh) nên lấy
-  // được hàm thật.
+  // Under node there is no window: no icon, so the logic can be tested without the icon layer.
   var ic = (typeof window !== "undefined" && window.ic) ? window.ic : function () { return ""; };
 
-  // Chu hien ra lay tu tu dien. Trong trinh duyet la window.t (i18n/index.js nap dau tien);
-  // duoi node khong co window nen doc thang vi.json, nho vay ban node van ra chu that chu
-  // khong phai ma khoa tran. Cung mot ly do voi ic() o tren.
+  // Words come from the dictionary; node reads vi.json itself.
   function tw(khoa) {
     if (typeof window !== "undefined" && window.t) return window.t(khoa);
     try { return require("./i18n/vi.json")[khoa] || khoa; } catch (e) { return khoa; }
@@ -38,8 +24,7 @@
 
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
 
-  // Tin cu luu tu truoc ban nay khong co moc thoi gian -> tra "" de AN phan gio,
-  // KHONG duoc lay gio hien tai vi nhu vay la bia so lieu.
+  // An old message without a time shows none: never make one up from the clock.
   function toDate(ts) {
     if (!ts) return null;
     var d = new Date(ts);
@@ -51,43 +36,53 @@
     return d ? pad2(d.getHours()) + ":" + pad2(d.getMinutes()) : "";
   }
 
-  function fmtTimeFull(ts) {
+  function fmtDay(d) { return pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1) + "/" + d.getFullYear(); }
+
+  // The label under a message: "16:31" today, "22:58 · 22/12/2026" on any other day (a phone has no hover to show the
+  // full time in `title`). `now` is for tests only.
+  function fmtWhen(ts, now) {
     var d = toDate(ts);
     if (!d) return "";
-    return tw(THU_KEY[d.getDay()]) + ", " + pad2(d.getDate()) + "/" + pad2(d.getMonth() + 1) +
-      "/" + d.getFullYear() + " " + fmtTime(ts);
+    var today = fmtDay(now === undefined ? new Date() : new Date(now)) === fmtDay(d);
+    return fmtTime(ts) + (today ? "" : " · " + fmtDay(d));
   }
 
-  // role: "user" | "javis".
-  //
-  // Tin cua JAVIS chi con gio + sao chep. Nut "Tra loi lai cau hoi phia tren" da BO
-  // (chu repo yeu cau 01/09): no nam ngay canh nut sao chep, ma sao chep la thao tac
-  // hay dung nhat duoi mot cau tra loi - bam truot mot ly la Javis chay lai ca luot,
-  // ton tien va de mat cau tra loi dang doc. Ai muon hoi lai thi go lai cau hoi, hoac
-  // bam "Tua lai" ngay tren bong bong cau hoi cua chinh minh - van con day.
-  //
-  // canResend=false khi khong co CHU de gui lai (tin chi co anh, khong kem loi nhan).
-  // Khi do bo han nut tua lai thay vi de nut bam vao khong ra gi. Bo trong
-  // tham so nay thi mac dinh van co nut, de cac cho goi cu khong doi hanh vi.
+  // The time label of one message, for the main chat (.msg-time) and Team (.tm-time); "" when it has no time.
+  // `data-when` lets refreshTimes write the label again once the day changes.
+  function timeHtml(ts, cls, now) {
+    var d = toDate(ts);
+    return d ? '<span class="' + cls + '" data-when="' + d.getTime() + '" title="' + esc(fmtTimeFull(ts)) + '">' +
+      esc(fmtWhen(ts, now)) + "</span>" : "";
+  }
+
+  // Yesterday's "22:58" still on a page left open past midnight gets its date.
+  function refreshTimes(root, now) {
+    var els = root && root.querySelectorAll ? root.querySelectorAll("[data-when]") : [];
+    for (var i = 0; i < els.length; i++) {
+      var label = fmtWhen(Number(els[i].getAttribute("data-when")), now);
+      if (label && els[i].textContent !== label) els[i].textContent = label;
+    }
+  }
+
+  function fmtTimeFull(ts) {
+    var d = toDate(ts);
+    return d ? tw(THU_KEY[d.getDay()]) + ", " + fmtDay(d) + " " + fmtTime(ts) : "";
+  }
+
+  // role: "user" | "javis". An answer has no "ask again" button: it sat next to Copy, and one slip ran the whole turn
+  // again. Rewind on the question does that job.
+  // canResend=false when the message has no words to send again (a picture alone): no Rewind, no Quote. Left out: both show.
   function actsHtml(role, ts, canResend) {
-    var t = fmtTime(ts);
-    var time = t
-      ? '<span class="msg-time" title="' + esc(fmtTimeFull(ts)) + '">' + esc(t) + "</span>"
-      : "";
-    // 0.349.0: "Gui lai" va "Sua lai" gop thanh MOT nut Tua lai (chu repo 27/10/2026): xoa cau nay cung moi thu
-    // ben duoi, dua cau hoi ve o nhap de sua hoac gui lai, hoi thoai di tiep tu do. Gui lai = tua lai roi bam gui.
+    var time = timeHtml(ts, "msg-time");
+    // Rewind: deletes this message and everything below, the question goes back in the box to edit or send again.
     var send = "";
     if (canResend !== false && role === "user") {
       send = '<button class="msg-act" type="button" data-act="rewind" title="' + esc(tw("cact.rewind")) + '">↺</button>';
     }
-    // Trich dan (0.171.0): dat doan nay len tren o nhap de hoi tiep, khoi go lai. Co o ca tin
-    // nguoi dung lan tin Javis. Bam truot cung vo hai: no chi dat chip, khong chay gi.
-    // Tin nguoi dung chi co anh thi khong co chu de trich, bo nut nhu nut gui lai.
+    // Quote puts the words above the box to ask a follow-up.
     var quote = (role === "user" && canResend === false) ? "" :
       '<button class="msg-act" type="button" data-act="quote" title="' + esc(tw("cact.quote")) + '">' + ic("quote") + '</button>';
-    // 0.374.0 (chu repo 28/10/2026): duoi cau tra loi them nut GHIM vao muc luc cua cuoc chat (thanh moc /
-    // nut "≡ n/m") va nut LOA doc thanh tieng cau do. Nut ghim chi hien khi bong bong da co ma tin (CSS
-    // .msg-javis[data-mid]): cau dang stream chua luu thi chua ghim duoc.
+    // Pin (into the chat's outline) and Read aloud. Pin shows once the answer is saved (CSS .msg-javis[data-mid]).
     var them = role === "javis"
       ? '<button class="msg-act" type="button" data-act="pin" title="' + esc(tw("cact.pin")) + '">' + ic("pin") + '</button>' +
         '<button class="msg-act" type="button" data-act="speak" title="' + esc(tw("cact.speak")) + '">' + ic("volume-2") + '</button>'
@@ -239,6 +234,16 @@
     });
   }
 
+  // Right after midnight, and when the page comes back (a sleeping phone or laptop runs no timer).
+  if (typeof document !== "undefined" && document.addEventListener) {
+    (function atMidnight() {
+      var n = new Date(), next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 1);
+      var timer = setTimeout(function () { refreshTimes(document); atMidnight(); }, next - n);
+      if (timer && timer.unref) timer.unref();   // node tests: do not keep the process open
+    })();
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshTimes(document); });
+  }
+
   var API = {
     copy: copy,
     isLongText: isLongText,
@@ -254,6 +259,9 @@
     trackComposition: trackComposition,
     fmtTime: fmtTime,
     fmtTimeFull: fmtTimeFull,
+    fmtWhen: fmtWhen,
+    timeHtml: timeHtml,
+    refreshTimes: refreshTimes,
     actsHtml: actsHtml,
     isUserMsg: isUserMsg,
   };
