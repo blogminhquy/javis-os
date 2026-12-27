@@ -782,7 +782,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Dashboard của tài khoản (2026-12-17): tài khoản chỉ thấy thứ nó dùng được và trang không gửi route của chủ nào.
   - Máy chủ đánh dấu trang phục vụ cho tài khoản (`member` trong khối javis-fresh, `main._page_member`), nên
     `JavisAccount.member()` đúng ngay từ đầu. `account-mode.js` nạp ngay sau `fetch-gop.js`, trước mọi file gọi máy chủ.
-  - Menu: `rail-layout.js` `MEMBER_PAGES` (Trò chuyện, Tài khoản) cộng mục plugin máy chủ đã cho. `console.js`
+  - Menu: `rail-layout.js` `MEMBER_PAGES` (Trò chuyện, Tài khoản) cộng mục plugin máy chủ đã cho, cộng trang trong
+    `MEMBER_OPTIONAL` (Chatbot, Cộng sự, Nhiệm vụ) khi máy chủ trả lời là có (`loadMemberPages`). `console.js`
     `pageOpen` kiểm ở một chỗ: menu, nhóm mở sẵn, `navigateTo` (link `#p=`, giọng nói, trang cũ đã lưu) và
     `renderPage`. Trang không mở được thì hiện dòng "Trang này chỉ chủ máy dùng được." với nút về Trò chuyện. Tài
     khoản vào thẳng Trò chuyện. Chỉ thêm trang vào `MEMBER_PAGES` khi mọi route nó gọi đều là member. Teams chưa có:
@@ -924,12 +925,14 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   nó chạy mà không cần công tắc "AI tự vận hành" của bảng đó, khi nhà cấp quyền cho mức `reminder` trở lên: cấp mức là
   chủ đã đồng ý (`tasks._own_board_account`, trong `_scan_candidates`; chỉ việc của đúng tài khoản đó). Chủ dừng bằng
   cách rút mức hay khoá tài khoản. Bảng khác vẫn theo công tắc như cũ.
-- **Trang của tài khoản:** thẻ "Việc nền của tôi" ở trang Tài khoản (`dashboard/member-background.js`), route member
-  `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
+- **Trang của tài khoản:** mục Nhiệm vụ trong menu của chính tài khoản đó (id `tasks`, từ 2026-12-27; trước đó là một
+  thẻ ở trang Tài khoản nên khó thấy). `dashboard/member-background.js` vẽ danh sách "Nhiệm vụ của tôi", trang Nhiệm vụ
+  của chủ (`tasks.js`) không mở cho ai khác. Menu hiện mục này khi tài khoản được cấp mức việc nền hoặc còn việc cũ
+  (`GET /me/background?menu=1`, `console.js loadMemberPages`). Route member `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
   (`server/routes/account_background.py`). Chỉ việc của chính nó; việc của người khác trả 404; chủ nhận 400. Brain gửi
   cho trang là tên trong danh sách brain, không bao giờ là đường dẫn thư mục; hai brain trùng tên thì máy chủ chọn đúng
   brain đang giữ việc đó của tài khoản (`_find_root` theo tên, loại và mã việc). Việc lặp mới tạo đang tắt, tài khoản bật ở
-  thẻ này (bật lại hỏi `hold_reason` trước); công tắc theo đúng trạng thái bật của việc lặp, lý do tạm dừng hiện dưới
+  trang này (bật lại hỏi `hold_reason` trước); công tắc theo đúng trạng thái bật của việc lặp, lý do tạm dừng hiện dưới
   tên.
 - Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.
 
