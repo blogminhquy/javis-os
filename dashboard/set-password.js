@@ -2,8 +2,11 @@
 
    One form, three places:
    - "invite": an invite link, /invite#<token> (server/invites.py). The token is in the URL fragment, which the browser
-     never sends: the page reads it, drops it from the address bar (history.replaceState) and posts it in the body of
-     POST /invite/redeem {token, password}, which sets the password, uses the link up and signs in. Two fields.
+     never sends: the page posts it in the body of POST /invite/redeem {token, password}, which sets the password, uses
+     the link up and signs in. Two fields. The token stays in the address bar until the link is used (2026-12-27): it
+     used to go at once, and then a reload, or "open in browser" from a chat app's own browser, had no link left. A
+     link opened over this page changes only the fragment, so the page reads it again (hashchange). Once the password
+     is set the address is cleaned and the page says the sign-in name, which the person needs on the next device.
    - "first": an account that signed in with a temporary password somebody else chose. Until it sets its own, the
      server holds its session to POST /me/password (main._auth_guard). Right after the sign-in form the page still
      holds the temporary password it just sent (app.js loads the lazy group "setpw" and passes it in), so two fields;
@@ -49,7 +52,7 @@
   function t(key) { return root.t ? root.t(key) : key; }
   // Signing out here also takes the chat copies out of this browser (chat-cache.js, "Leaving"). The dashboard has
   // that file loaded. The page of its own (set-password.html) fetches it only now: loaded from the start, its
-  // listener would reload an invite page, whose link is already gone from the address bar, when another tab signs out.
+  // listener would reload an invite page, and lose what was typed, when another tab signs out.
   // This file's own "?v=" stamp, so the fetched file is the one of this version and not a copy a proxy kept.
   var STAMP = "";
   try { STAMP = (document.currentScript.src.match(/\?v=[\w.]+$/) || [""])[0]; } catch (e) { /* node, no stamp */ }
@@ -94,8 +97,9 @@
     var loc = root.location || {};
     var mode = opts.mode || modeOf(loc.pathname);
     var token = opts.token || (mode === "invite" ? tokenOf(loc.hash) : "");
-    if (mode === "invite" && loc.hash && root.history && root.history.replaceState) {
-      // The token stays in this page's memory only: not in the address bar, the history or a bookmark.
+    // The link is used up: out of the address bar and of this history entry.
+    function cleanAddress() {
+      if (!loc.hash || !root.history || !root.history.replaceState) return;
       try { root.history.replaceState(null, "", loc.pathname + (loc.search || "")); } catch (e) {}
     }
     var known = typeof opts.current === "string" && opts.current ? opts.current : null;
@@ -111,7 +115,13 @@
     eye.innerHTML = EYE;
     pass.wrap.appendChild(eye);
     var err = el("div", { class: "sp-err", role: "alert", "aria-live": "polite" });
-    var submitKey = change ? "macc.pw_title" : "pw1.submit";
+    // Words of our own carry their key: the dictionary may arrive after the form is drawn (i18n applyDom fills it in).
+    function say(key) {
+      if (key) err.setAttribute("data-i18n", key); else err.removeAttribute("data-i18n");
+      err.textContent = key ? t(key) : "";
+    }
+    function sayText(text) { err.removeAttribute("data-i18n"); err.textContent = text || ""; }
+    var submitKey = change ? "macc.pw_title" : mode === "invite" ? "pw1.save" : "pw1.submit";
     var btn = el("button", { type: "submit", class: "sp-btn", i18n: submitKey, text: t(submitKey) });
     var form = el("form", { class: "sp-card" + (change ? " sp-compact" : ""), novalidate: "" }, [
       change ? null : el("div", { class: "sp-brand" }, [el("img", { src: "/brand-logo", alt: "" }), el("span", { text: "Javis" })]),
@@ -120,6 +130,8 @@
         text: t(mode === "invite" ? "pw1.lead_invite" : "pw1.lead_first") }),
       cur && cur.wrap, pass.wrap, again.wrap, err, btn,
       mode === "first" ? el("button", { type: "button", class: "sp-out", i18n: "pw1.sign_out", text: t("pw1.sign_out") }) : null,
+      // A link works once: someone who opens it again already has a password and only needs the sign-in form.
+      mode === "invite" ? el("a", { href: "/", class: "sp-out", i18n: "pw1.sign_in", text: t("pw1.sign_in") }) : null,
     ]);
     host.appendChild(form);
     eye.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -134,21 +146,43 @@
         .then(leaveChats).catch(function () {})
         .then(function () { root.location.replace("/"); });
     });
-    form.addEventListener("input", function () { if (!form.classList.contains("sp-paused")) err.textContent = ""; });
+    form.addEventListener("input", function () { if (!form.classList.contains("sp-paused") && usable()) say(""); });
     function ready(text) {
       btn.disabled = false;
       btn.textContent = t(submitKey);
-      if (text !== undefined) err.textContent = text;
+      if (text !== undefined) sayText(text);
+    }
+    function usable() { return mode !== "invite" || !!token; }
+    // Without its token the page can do nothing: the fields are off and the line says what to do.
+    function drawLink() {
+      [pass.input, again.input, btn].forEach(function (x) { x.disabled = !usable(); });
+      say(usable() ? "" : "pw1.err_no_token");
+    }
+    // The password is set: the sign-in name, once, before going in.
+    function showName(user) {
+      var go = el("a", { href: "/", class: "sp-btn", i18n: "pw1.enter", text: t("pw1.enter") });
+      go.addEventListener("click", function (e) { e.preventDefault(); root.location.replace("/"); });
+      var done = el("div", { class: "sp-card" }, [
+        el("div", { class: "sp-brand" }, [el("img", { src: "/brand-logo", alt: "" }), el("span", { text: "Javis" })]),
+        el("h1", { class: "sp-title", tabindex: "-1", i18n: "pw1.done_t", text: t("pw1.done_t") }),
+        el("p", { class: "sp-lead", i18n: "pw1.done_d", text: t("pw1.done_d") }),
+        el("dl", { class: "sp-know" }, [
+          el("dt", { i18n: "pw1.done_name", text: t("pw1.done_name") }), el("dd", { text: user }),
+          el("dt", { i18n: "pw1.done_at", text: t("pw1.done_at") }), el("dd", { text: loc.host })]),
+        go]);
+      host.textContent = "";
+      host.appendChild(done);
+      try { done.querySelector(".sp-title").focus(); } catch (e) {}
     }
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       if (form.classList.contains("sp-paused")) return;
-      // An invite page whose token is gone (opened again after the address was cleaned, or a bare /invite): nothing to
-      // send. The token read at load stays in `token` across retries (a weak password), with no reload.
-      if (mode === "invite" && !token) { err.textContent = t("pw1.err_no_token"); return; }
+      // An invite page without its token (a link cut short on its way, or a bare /invite): nothing to send. The token
+      // stays in `token` across retries (a weak password), with no reload.
+      if (mode === "invite" && !token) { say("pw1.err_no_token"); return; }
       var current = cur ? cur.input.value : known;
       var bad = problem(mode === "invite" ? null : current, pass.input.value, again.input.value, mode);
-      if (bad) { err.textContent = t(bad); return; }
+      if (bad) { say(bad); return; }
       btn.disabled = true;
       btn.textContent = t("pw1.saving");
       var url = mode === "invite" ? "/invite/redeem" : "/me/password";
@@ -165,7 +199,9 @@
         .then(function (d) {
           if (d && d.ok) {
             known = null;
-            if (opts.onDone) {
+            if (mode === "invite") cleanAddress();
+            if (mode === "invite" && d.user) showName(d.user);
+            else if (opts.onDone) {
               [cur, pass, again].forEach(function (f) { if (f) f.input.value = ""; });
               ready();
               opts.onDone();
@@ -174,17 +210,28 @@
           }
           if (d && d.paused) {
             // The password is saved but the account is paused (no user management): nothing more to do here.
+            if (mode === "invite") cleanAddress();
             form.classList.add("sp-paused");
             form.querySelectorAll("input, .sp-btn, .sp-eye").forEach(function (x) { x.disabled = true; });
             btn.textContent = t(submitKey);
-            err.textContent = d.error || "";
+            sayText(d.error);
             return;
           }
           ready((d && d.error) || t(mode === "invite" ? "pw1.err_link" : "pw1.err_net"));
         })
         .catch(function () { ready(t("pw1.err_net")); });
     });
-    if (mode === "invite" && !token) err.textContent = t("pw1.err_no_token");
+    if (mode === "invite") {
+      drawLink();
+      if (opts.token === undefined) root.addEventListener("hashchange", function () {
+        // Another link opened in this tab (the address differs by its fragment only, so nothing reloads). A used-up
+        // form is gone from the page by then, and cleaning the address fires no hashchange.
+        if (!form.isConnected || form.classList.contains("sp-paused")) { root.location.reload(); return; }
+        token = tokenOf(root.location.hash);
+        ready();
+        drawLink();
+      });
+    }
     if (!change) root.setTimeout(function () { try { (cur || pass).input.focus(); } catch (e) {} }, 0);
     return form;
   }

@@ -174,6 +174,10 @@ r = cl.post("/remote-access/enable", data={"mode": "quick"})
 check("quick mode accepted", r.status_code == 200 and r.json().get("ok"), r.text)
 check("quick mode reaches running with the trycloudflare link",
       wait_for(lambda: rt.MANAGER.status()["state"] == "running" and rt.MANAGER.status()["url"].endswith(".trycloudflare.com")))
+# 2026-12-27: a link that leaves the dashboard (an invite) uses the running tunnel, not the localhost of this machine.
+import routes.domain as dom                   # noqa: E402
+check("a quick address is given for a link used soon only", dom.public_base_url() == ""
+      and dom.public_base_url(temporary=True) == rt.MANAGER.status()["url"], dom.public_base_url(temporary=True))
 first = calls.read_text().splitlines()[-1]
 check("quick mode points cloudflared at this server", "--url http://127.0.0.1:7777" in first and "--no-autoupdate" in first, first)
 pid_quick = rt.MANAGER._proc.pid
@@ -198,6 +202,13 @@ st = rt.MANAGER.status()
 check("status shows the tunnel id, never the token", st["has_token"] and st["tunnel_id"] == "1234abcd"
       and TOKEN not in json.dumps(st))
 check("service matches this Javis: no mismatch warning", st["service_mismatch"] == [])
+check("a named tunnel's address stays, so every link may use it", dom.public_base_url() == "https://javis.example.com")
+_rules, rt.MANAGER.ingress = rt.MANAGER.ingress, [("other.example.com", "http://localhost:1")]
+check("... never a hostname that leads to another service", dom.public_base_url(temporary=True) == "")
+rt.MANAGER.ingress = _rules
+c.update_settings({"domain": {"custom": "shop.example"}})
+check("... and the domain saved in Settings comes first", dom.public_base_url() == "https://shop.example")
+c.update_settings({"domain": {"custom": ""}})
 
 r = cl.post("/remote-access/enable", data={"mode": "token"})
 check("re-enable with an empty box keeps the saved token", r.status_code == 200 and c.read_settings()["remote_tunnel"]["token"] == TOKEN)
@@ -209,6 +220,7 @@ cfg = c.read_settings()
 cfg["auth"] = {"username": "admin"}
 c.write_settings(cfg, clear_account=True)     # an ordinary save keeps the owner's password (2026-11-22)
 check("password removed -> cloudflared stopped within seconds", wait_for(lambda: not alive(pid_named), 8))
+check("... and its address is given out no more", wait_for(lambda: dom.public_base_url(temporary=True) == "", 8))
 _why = rt.MANAGER.status()["error"].lower() if wait_for(lambda: rt.MANAGER.status()["state"] == "error") else ""
 check("... and the status says why", "mật khẩu" in _why or "password" in _why, _why)
 

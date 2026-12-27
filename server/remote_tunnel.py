@@ -515,6 +515,19 @@ class TunnelManager:
             "enable_url": self.enable_url,
         }
 
+    def public_url(self, temporary: bool = False) -> str:
+        """The https address anyone can open right now through the running Cloudflare tunnel, or "". A quick tunnel's
+        address changes at every restart, so it is given only with `temporary=True` (a link used within days, not one
+        that is saved somewhere). Tailscale never counts (only the owner's own devices open it), nor a named tunnel
+        whose hostname leads to another service."""
+        if self.state != "running":
+            return ""
+        if self.mode == "quick":
+            return self.url if temporary else ""
+        if self.mode != "token":
+            return ""
+        return next(("https://" + h for h, service in self.ingress if h and service_points_here(service)), "")
+
     # -- internals
 
     def _kill_proc(self):
