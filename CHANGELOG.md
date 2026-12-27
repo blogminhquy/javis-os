@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.13] - 2026-12-27
+### Thêm mới
+- **Bot mức Đọc tài liệu cộng tiền chính xác.** Báo giá nhiều món do Javis cộng, kèm số tiền bằng chữ, bot không còn tự nhẩm.
+- **Bot trên Zalo biết mình đang ở nhóm nào**, nên làm theo được chỉ dẫn riêng cho từng nhóm. Bot cũng xét giờ mở cửa theo giờ của tin mới nhất.
+### Sửa lỗi
+- **Chữ màu bot gửi trên Zalo hiện đúng màu** trong Hội thoại, thay vì mã `{orange:...}`. Video chèn kiểu ảnh trong khung chat phát được.
+- **Ô chọn nhóm của chatbot hiện đủ nhóm** của tài khoản, trước đây dừng ở 80. Trang chính sách riêng tư cho Messenger không còn chặn bot kiểm duyệt của Meta.
+
 ## [0.795.12] - 2026-12-27
 ### Sửa lỗi
 - **Test lượt dùng theo tài khoản không còn đỏ sau 0 giờ.** Dữ liệu mẫu của "hôm nay" giờ luôn nằm sau nửa đêm giờ máy, nên CI không đỏ oan từ 0 giờ tới 7 giờ sáng.

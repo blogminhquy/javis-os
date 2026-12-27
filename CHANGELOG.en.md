@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.13] - 2026-12-27
+### Added
+- **Bots that read documents add up prices exactly.** Javis does the sum for a quote with several items, with the amount in words, instead of the bot adding in its head.
+- **A bot on Zalo knows which group it is in**, so instructions for one group work. It also judges opening hours by the time of the newest message.
+### Fixed
+- **Coloured text a bot sends on Zalo shows its colour** in Conversations instead of `{orange:...}`. A video inserted like a picture plays in the chat.
+- **The chatbot's group picker lists every group** of the account, it used to stop at 80. The Messenger privacy page no longer blocks Meta's review bot.
+
 ## [0.795.12] - 2026-12-27
 ### Fixed
 - **The per-account usage test no longer fails after midnight.** Its sample lines for "today" now always sit after local midnight, so CI stops failing between 0:00 and the UTC date change.
