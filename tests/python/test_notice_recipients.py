@@ -69,13 +69,26 @@ def test_the_name_without_the_job_when_it_is_one_assistant_only():
     assert named("Báo cho Hùng (xe) là xe đã về") == ["xe"]
 
 
+def test_two_assistants_of_one_name_are_told_apart():
+    token = turn_context.bind(dict(turn_context.make("dashboard", session_id="a", la_chu=True, message_id=5), brain="b",
+                                   notice_request="Nhắn cho Mai là xong"))
+    try:
+        # The tool passes no display name for a name two assistants share: only the slug says which one is meant.
+        with pytest.raises(ValueError):
+            asyncio.run(agent_notices.address("b", "mai-2", "", names=(("mai", "Mai"), ("mai-2", "Mai"))))
+        assert asyncio.run(agent_notices.address("b", "mai", "", names=(("mai", "Mai"), ("mai-2", "Mai"))))
+    finally:
+        turn_context.reset(token)
+
+
 def test_a_longer_name_is_someone_else():
     assert named("Báo cho Mai Anh là đơn đã xong") == ["mai-anh"]
     assert named("Báo cho Mai Anh và Mai là đơn đã xong") == ["mai", "mai-anh"]
 
 
 @pytest.mark.parametrize("text", ["Nhắn cho Mai: đơn này xong chưa?", 'Gửi Mai "đơn này xong chưa?"',
-                                  "Nhắn cho Mai\nĐơn này xong chưa?", "Nhắn cho chị Mai: 10:30 họp được không?"])
+                                  "Nhắn cho Mai\nĐơn này xong chưa?", "Nhắn cho chị Mai: 10:30 họp được không?",
+                                  "Nhắn cho Mai với nội dung sau: đơn này xong chưa?", "Nhắn với Mai là: xong chưa?"])
 def test_a_question_can_be_the_message(text):
     assert named(text) == ["mai"]
 
@@ -89,7 +102,8 @@ def test_a_question_about_a_message_asks_for_none(text):
     assert named(text) == []
 
 
-PLAIN = (("mai", "Mai"), ("lan", "Lan"), ("hai", "Hải"), ("anh-ke-toan", "Ánh - Kế toán"), ("kho", "Trợ lý - Kho"))
+PLAIN = (("mai", "Mai"), ("lan", "Lan"), ("hai", "Hải"), ("anh-ke-toan", "Ánh - Kế toán"), ("kho", "Trợ lý - Kho"),
+         ("ke-hoach", "Kế hoạch"), ("marketing", "Marketing"), ("hung", "Hùng"))
 
 
 @pytest.mark.parametrize("text,want", [
@@ -105,7 +119,22 @@ PLAIN = (("mai", "Mai"), ("lan", "Lan"), ("hai", "Hải"), ("anh-ke-toan", "Ánh
     ("nhắn cho mai và lan là mai họp", ["mai", "lan"]),
     ("nhan cho lan la mai hop", ["lan"]),
     ("Nhắn cho Ánh: gửi báo cáo", ["anh-ke-toan"]),
-    ("Nhắn cho chị ánh gửi báo cáo", ["anh-ke-toan"]),
+    ("Nhắn cho chị ánh là gửi báo cáo", ["anh-ke-toan"]),
+    ("Gửi cho Anh Hùng bản này", ["hung"]),
+    ("Đọc email này rồi báo cho anh kho còn bao nhiêu", []),
+    ("Gửi cho anh marketing plan", []),
+    ("Gửi anh kế hoạch tháng 5", []),
+    ("Gửi tôi kế hoạch", []),
+    ("Gửi anh kế hoạch và marketing", []),
+    ("Gửi lại kế hoạch nhé", []),
+    ("nhắn cho chị lan và anh hùng là họp 9h", ["lan", "hung"]),
+    ("Báo cho cả Mai lẫn Lan: họp", ["mai", "lan"]),
+    ("Gửi cho Anh báo cáo tuần này", []),
+    ("gui toi ke hoach thang 5", []),
+    ("Báo lại ngày mai nhé", []),
+    ("Gửi cho anh ngày mai 9h", []),
+    ("Báo lại Kho là hàng đã về", ["kho"]),
+    ("gửi riêng kế hoạch và marketing: họp 9h", ["ke-hoach", "marketing"]),
     ("Nhắn Hải và Ánh - Kế toán nhé", ["hai", "anh-ke-toan"]),
 ])
 def test_an_ordinary_word_is_not_a_name(text, want):
@@ -119,7 +148,15 @@ def test_an_ordinary_word_is_not_a_name(text, want):
     ("Nhắn cho Mai, đừng nhắn cho Lan", ["mai"]),
     ("Gửi báo cáo cho Lan, không cho Mai", ["lan"]),
     ("Nhắn cho Mai là đơn chưa thanh toán, và nhắn cho Lan nữa", ["mai", "lan"]),
+    ("Nhắn cho Mai nhưng đừng nhắn cho Lan", ["mai"]),
+    ("Báo Lan nhé, không cần phải báo cáo cho Mai", ["lan"]),
+    ("Tell Lan, and don\u2019t tell Mai", ["lan"]),
     ("Gửi thông báo đơn chưa thanh toán cho Mai", ["mai"]),
+    ("Báo cáo xong, đúng 9h gửi cho Mai", ["mai"]),
+    ("Nhắn cho Lan, dùng mẫu này gửi cho Mai", ["mai", "lan"]),
+    ("Gửi báo cáo cho Lan, đơn nào chưa thanh toán gửi cho Mai", ["mai", "lan"]),
+    ("Chuyển các đơn, kể cả đơn chưa trả tiền cho Kho", ["kho"]),
+    ("Nhắn cho Lan, đừng quên nhắn cho Mai nữa", ["mai", "lan"]),
     ("Em nói với Mai giúp anh là mai họp", ["mai"]),
     ("Báo cho Mai, Lan nghỉ hôm nay", ["mai"]),             # Lan is the news
     ("Báo cho Mai, Lan: hôm nay nghỉ", ["mai", "lan"]),

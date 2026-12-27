@@ -1431,7 +1431,7 @@ def _as_history(entries: list) -> list:
     return out
 
 
-def private_history(cfg: dict, meta: dict, limit: int, question: str = "", noted_after=None) -> list:
+def private_history(cfg: dict, meta: dict, limit: int, question: str = "") -> list:
     """Up to `limit` earlier messages of this PRIVATE chat as engine history (`role`/`content`), oldest first, or [].
 
     The inbox keeps the whole private chat: the customer, the bot, the owner answering by hand in the inbox, a staff
@@ -1440,8 +1440,7 @@ def private_history(cfg: dict, meta: dict, limit: int, question: str = "", noted
 
     Groups return []: `ngu_canh_nhom` already hands them the messages before the question on every turn. The message
     being answered is left out (see `_without_current`), and the list starts with a `user` message (see
-    `_as_history`). `noted_after`: the mark after which `full_turn_catch_up` already shows the others' messages in front
-    of the question, so they are left out here. Never raises."""
+    `_as_history`). Never raises."""
     m = meta or {}
     try:
         n = int(limit or 0)
@@ -1449,10 +1448,7 @@ def private_history(cfg: dict, meta: dict, limit: int, question: str = "", noted
             return []
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         msgs = conversations.tin_gan_day(kenh, aid, str(m["chat_id"]), n + 1)
-        msgs = _without_current(msgs, m, question)[-n:]
-        if noted_after is not None:
-            msgs = [x for x in msgs if int(x.get("id") or 0) <= int(noted_after) or _own_turn(x)]
-        return _as_history(_history_entries(msgs))
+        return _as_history(_history_entries(_without_current(msgs, m, question)[-n:]))
     except Exception as e:      # noqa: BLE001 - no history is better than no answer
         print(f"[chatbot private history] {type(e).__name__}: {e}", file=sys.stderr)
         return []
@@ -1556,6 +1552,26 @@ def _own_turn(row: dict) -> bool:
     """The bot's own reply. The separate agent discussion never reaches its engine thread, so an approved reply of that
     one is not."""
     return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
+
+
+def told_in_notes(sess: dict, cfg: dict, meta: dict, question: str) -> list:
+    """`[(time, role, text)]`, oldest first: what the engine thread of a Full-access bot learned from the notes of
+    `full_turn_catch_up` on its earlier turns (staff, owner, Page, customer messages nobody answered). The session store
+    has none of it, so a new thread that takes over from one that ended is told it from here. [] on the first turn since
+    a restart. Never raises."""
+    m, mark = meta or {}, sess.get(FULL_MARK_PREV)
+    try:
+        if mark is None or _rp_is_group(m) or not m.get("chat_id"):
+            return []
+        aid, kenh = _tai_khoan_cua(cfg or {}, m)
+        rows = conversations.tin_gan_day(kenh, aid, str(m["chat_id"]), conversations.MAX_TIN_MOT_LAN)
+        rows = [x for x in _without_current(rows, m, question) if not _own_turn(x) and int(x.get("id") or 0) <= int(mark)]
+        return [(float(x.get("created_at") or 0), e["role"],
+                 e["content"] if e["role"] == "user" else f"{_HISTORY_WHO.get(e['who'], 'Staff')}: {e['content']}")
+                for x in rows for e in _history_entries([x])]
+    except Exception as e:      # noqa: BLE001 - the thread starts from the session store alone
+        print(f"[chatbot told in notes] {type(e).__name__}: {e}", file=sys.stderr)
+        return []
 
 
 def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: int, label: str = "") -> str:

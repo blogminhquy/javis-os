@@ -23,6 +23,7 @@ import chatbot_runtime  # noqa: E402
 import conversations  # noqa: E402
 import main  # noqa: E402
 import thread_rules  # noqa: E402
+from sessions import SessionStore  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 ASKED = []      # (engine, thread resumed or None, system prompt, message)
@@ -81,7 +82,8 @@ def test_the_role_is_what_the_owner_writes_about_the_behaviour():
     role = thread_rules.role_of(meta, "No links.")
     assert role == thread_rules.role_of({**meta, "model": "y", "tags": []}, "No links.\n")
     assert thread_rules.role_of({}, " \n") == ""              # gone or unreadable: no thread moves
-    price = {"assets": {"files": [{"path": "Sources/price.md"}]}}
+    price = {"assets": {"files": [{"path": "Sources/price.md"}]}}       # written by hand: no id
+    assert thread_rules.role_of({**meta, **price}, "") == thread_rules.role_of({**meta, **price}, "")
     for other in (thread_rules.role_of(meta, "Links."), thread_rules.role_of({**meta, **price}, "No links."), thread_rules.role_of({**meta, "role": "Boss"}, "No links."),
                   thread_rules.role_of({**meta, "skills": ["a", "b"]}, "No links.")):
         assert other != role
@@ -99,15 +101,17 @@ def test_the_book_of_the_dashboard_survives_a_restart_and_damage(monkeypatch):
 
 # ---- a Full-access bot, on every engine that keeps a thread
 ROLE = {"body": ""}
+STORED = main._tg_lich_su_kho
 
 
-def bot_turn(sess, body, prov, kind, chat_type="group", text="Còn hàng không?", **more):
+def bot_turn(sess, body, prov, kind, chat_type="group", text="Còn hàng không?", store=None, conv_sid="", **more):
     ROLE["body"] = body
     bot = {"id": "bot_c", "name": "Shop", "brain": "b", "agent": {"brain": "b", "slug": "lan"}, "muc_quyen": "full",
            "_kenh_luot": "telegram", **more}
     out = asyncio.run(main._tg_answer_engine(
         text, {"user_id": "9000000002", "chat_id": "c1", "chat_type": chat_type, "user_name": "An"}, None,
-        chat_id="c1", sess=sess, brain="b", mcfg={}, prov=prov, kind=kind, api_key="", api_model="m", bot=bot))
+        chat_id="c1", sess=sess, brain="b", mcfg={}, prov=prov, kind=kind, api_key="", api_model="m", bot=bot,
+        store=store, conv_sid=conv_sid))
     assert isinstance(out, dict), out
     return ASKED[-1]
 
@@ -139,23 +143,31 @@ def inbox(sender, text):
         "external_message_id": f"m-{text}", "created_at": time.time()})
 
 
-def test_the_new_thread_of_a_private_chat_knows_what_the_staff_wrote(shop):
+def test_the_new_thread_of_a_private_chat_knows_all_the_old_one_did(shop, tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "_tg_lich_su_kho", STORED)
+    store = SessionStore(str(tmp_path / "s.db"))
+    sid = store.create_session(brain="b", engine="claude", model="m")
     sess = {"last": None, "sent": set(), "or": None, "cli": FakeCLI("cli", cwd=main._brain_root("b"))}
 
-    def ask(text, body):
-        inbox("customer", text)
-        got = bot_turn(sess, body, "anthropic-cli", "cli", chat_type="private", text=text)
+    def ask(text, body, in_inbox=""):
+        inbox("customer", in_inbox or text)
+        store.append_message(sid, "user", text)
+        got = bot_turn(sess, body, "anthropic-cli", "cli", chat_type="private", text=text, store=store, conv_sid=sid)
         inbox("ai", f"Answer to {text}")
+        store.append_message(sid, "assistant", f"Answer to {text}")
         return got
 
     ask("one", "OLD RULE")
-    inbox("human", "Staff: 20% off for you")
-    assert "20% off" in ask("two", "OLD RULE")[3]
-    inbox("human", "Staff: free shipping")
+    inbox("human", "20% off for you")                                   # a staff member
+    assert "20% off" in ask("two red shirts", "OLD RULE", "[voice message]")[3]
+    for i in range(40):                                                 # more than a bot's inbox history
+        ask(f"question {i}.", "OLD RULE")
+    inbox("human", "free shipping")
     _, thread, _, message = ask("three", "NEW RULE")
-    assert thread is None and message.count("20% off") == 1 and message.count("free shipping") == 1
-    assert message.index("Answer to one") < message.index("20% off") < message.index("Answer to two")
-    assert message.index("Answer to two") < message.index("free shipping") and "EARLIER WORDS" not in message
+    assert thread is None
+    in_order = ["Answer to one", "Staff: 20% off", "two red shirts", "question 0.", "question 39.", "free shipping"]
+    at = [message.index(part) for part in in_order]
+    assert at == sorted(at) and [message.count(p) for p in ("20% off", "free shipping", "\nquestion 7.")] == [1, 1, 1]
 
 
 def test_what_this_turn_may_do_ends_no_thread(shop):
@@ -165,22 +177,38 @@ def test_what_this_turn_may_do_ends_no_thread(shop):
         assert bot_turn(sess, "RULE", "anthropic-cli", "cli", **more)[1]
 
 
+def quiet_night(store):
+    store._conn.execute("UPDATE sessions SET updated_at = updated_at - 90000")
+
+
 def test_a_chat_that_went_quiet_overnight_is_remembered(tmp_path):
-    from sessions import SessionStore
     store = SessionStore(str(tmp_path / "s.db"))
     sess = {"key": "k-night"}
 
-    def say(text):
-        sid = main._tg_conv_sid(store, sess, "brain", "claude", "m")
+    def say(text, brain="brain"):
+        sid = main._tg_conv_sid(store, sess, brain, "claude", "m")
         store.append_message(sid, "user", text)
         return sid, [m["content"] for m in main._tg_lich_su_kho(store, sid, "", sess.get("sids_before") or ())[0]]
 
     first, _ = say("two red shirts please")
     for _ in range(3):
-        store._conn.execute("UPDATE sessions SET updated_at = updated_at - 90000")
+        quiet_night(store)
         sid, known = say("where is my order")
     assert sid != first and known == ["two red shirts please"] + ["where is my order"] * 3
-    main._tg_quen_sid(sess)                 # /reset, another brain
+    (tmp_path / "work").mkdir()
+    assert say("hello", str(tmp_path / "work"))[1] == ["hello"]         # another brain: nothing crosses over
+    quiet_night(store)
+    assert "hello" in say("again", str(tmp_path / "work"))[1]
+    main._tg_quen_sid(sess)                                             # /reset
+    assert "sids_before" not in sess
+
+
+def test_after_a_restart_an_old_chat_starts_anew(tmp_path):
+    store = SessionStore(str(tmp_path / "s.db"))
+    main._tg_conv_sid(store, {"key": "k-restart"}, "brain", "claude", "m")
+    quiet_night(store)
+    sess = {"key": "k-restart"}
+    main._tg_conv_sid(store, sess, "brain", "claude", "m")
     assert "sids_before" not in sess
 
 
@@ -196,6 +224,7 @@ def test_a_bot_on_codex_or_grok_keeps_its_thread_and_gets_the_rules_there(shop):
 # ---- the owner's chat with an assistant, on the dashboard
 def test_the_owners_chat_with_an_assistant_follows_the_edited_file(monkeypatch):
     monkeypatch.setattr(main.cfgmod, "gate_active", lambda: False)
+    monkeypatch.setattr(main, "log_conversation", lambda *a, **k: None)     # the default brain is a real folder here
     monkeypatch.setattr(main, "_chat_provider_for_session", lambda *a, **k: ("anthropic-cli", "cli", "", "opus"))
     store = main.get_store()
     path = main._agents_dir("brain") / "lan-thread.md"

@@ -34240,6 +34240,7 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
         if not row:
             ly_do = f"bản ghi {sid[:8]} không còn trong kho (đã xoá trên dashboard?)"
             sid = None      # user đã xoá hội thoại đó trên dashboard → đừng hồi sinh id cũ
+            sess.pop("sids_before", None)
         elif (row.get("brain") or "") and row["brain"] not in _brain_keys(brain):
             # Brain đổi lúc server tắt (Settings, hoặc brain bị đổi tên). Nối tiếp thì
             # `get_or_create` lặng lẽ ghi đè cột brain của bản ghi cũ, tức trộn hội thoại của
@@ -34253,6 +34254,7 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
             ly_do = (f"brain của bản ghi {sid[:8]} là {row.get('brain')!r}, "
                      f"lượt này là {_brain_key(brain)!r}")
             sid = None
+            sess.pop("sids_before", None)
         else:
             # Chỉ xoay khi có BẰNG CHỨNG phiên đã cũ/đã dài. Thiếu số liệu thì giữ nguyên,
             # kẻo một cột rỗng bất ngờ làm mỗi lượt đẻ một phiên.
@@ -34262,7 +34264,9 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
                 ly_do = f"phiên cũ nghỉ {nghi / 3600:.1f} tiếng, dài {so_tin} tin"
                 carry_project = str(row.get("project_id") or "")
                 # The engine thread goes on across this cut. When it ends later, the next one is told these chunks too.
-                sess["sids_before"] = (sess.get("sids_before") or [])[-2:] + [sid]
+                # After a restart (no "sid" in RAM) there is no thread to go on, and this is a new start.
+                if sess.get("sid"):
+                    sess["sids_before"] = (sess.get("sids_before") or [])[-2:] + [sid]
                 sid = None      # nghỉ lâu / đã dài → sang khúc mới
     if sid:
         # 2026-11-08: an agent chat opened before it carried its agent (`telegram`, not `telegram@<slug>`) moves to
@@ -34324,7 +34328,7 @@ def _is_turn_question(stored, text) -> bool:
     return stored == text or bool(stored.strip()) and stored in text
 
 
-def _tg_lich_su_kho(store, conv_sid, text, before=()):
+def _tg_lich_su_kho(store, conv_sid, text, before=(), others=()):
     """Transcript đã lưu của phiên này, để MỒI LẠI ngữ cảnh sau restart.
 
     Vì sao cần: mọi mạch hội thoại của Telegram sống trong RAM - `sess['or']` của engine API,
@@ -34340,6 +34344,7 @@ def _tg_lich_su_kho(store, conv_sid, text, before=()):
     thật.
 
     `before`: the records `_tg_conv_sid` retired while the engine thread went on, oldest first. They come before this one.
+    `others`: `chatbot_runtime.told_in_notes`, put in their place by time.
     """
     if store is None or not conv_sid:
         return [], ""
@@ -34348,20 +34353,31 @@ def _tg_lich_su_kho(store, conv_sid, text, before=()):
     except Exception as e:
         print(f"[telegram mồi lại] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         return [], ""
-    msgs = [{"role": m["role"], "content": m["content"]} for m in raw
-            if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
-            and m["content"].strip()]
-    if msgs and msgs[-1]["role"] == "user" and _is_turn_question(msgs[-1]["content"], text):
+    def said(rows):
+        return [(float(m.get("ts") or 0), m["role"], m["content"]) for m in rows
+                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+                and m["content"].strip()]
+    msgs = said(raw)
+    if msgs and msgs[-1][1] == "user" and _is_turn_question(msgs[-1][2], text):
         msgs.pop()
     tom_tat = ""
     try:
         tom_tat = (store.get_session(conv_sid) or {}).get("compact_summary") or ""
     except Exception:
         pass
-    if before and not tom_tat:      # a summary stands for the start of this record, so nothing goes between them
-        earlier = [_tg_lich_su_kho(store, sid, "")[0] for sid in before]
-        msgs = [m for part in earlier for m in part] + msgs
-    return msgs, tom_tat
+    if tom_tat:     # it stands for the start of this record, so nothing older goes between them
+        others = [o for o in others if msgs and o[0] >= msgs[0][0]]
+    else:
+        for sid in reversed(before):
+            try:
+                msgs = said(store.get_messages(sid)) + msgs
+            except Exception as e:  # noqa: BLE001 - this record is told without the older one
+                print(f"[telegram mồi lại] {type(e).__name__}: {e}", file=sys.stderr)
+    if others:
+        asked = [m[2] for m in msgs if m[1] == "user"]      # a customer's message a turn did answer is here already
+        msgs = sorted(msgs + [o for o in others if o[1] != "user" or not any(o[2] in q for q in asked)],
+                      key=lambda m: m[0])
+    return [{"role": role, "content": content} for _, role, content in msgs], tom_tat
 
 
 def _tg_quota_out(out: str, prov: str, kind: str, api_key: str, mcfg, account: str = None) -> bool:
@@ -35763,15 +35779,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _text_engine = _turn_block + text
 
     def _past():
-        """`(messages, summary)` a new engine thread is told. A Full-access bot whose earlier thread ended while Javis ran
-        reads its private chat from the inbox: what the staff wrote is there and not in the session store, and that thread
-        had seen it (issue #2780)."""
-        mark = sess.get(chatbot_runtime.FULL_MARK_PREV)
-        if _bot_full and mark is not None:
-            rows = chatbot_runtime.private_history(bot, meta, BOT_HISTORY_MAX_MESSAGES, text, noted_after=mark)
-            if rows:
-                return rows, ""
-        return _tg_lich_su_kho(store, conv_sid, text, sess.get("sids_before") or ())
+        """`(messages, summary)` a new engine thread is told: what the one that ended knew (issue #2780)."""
+        return _tg_lich_su_kho(store, conv_sid, text, sess.get("sids_before") or (),
+                               chatbot_runtime.told_in_notes(sess, bot, meta, text) if _bot_full else ())
 
     # Issue #2780: a thread that began with other rules than today's is not resumed (thread_rules.py). A Full-access bot
     # on Codex has its own way (`refresh_instructions` below) and Grok sends its instructions with every message.

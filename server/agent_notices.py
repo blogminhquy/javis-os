@@ -28,7 +28,7 @@ def request_text(text, update=False):
         return ""
     # Qualify the command, not the content ("tell Mai the order is not paid yet").
     verb = re.search(notice_names.VERB, q)
-    if not verb or re.search(r"\b(?:dung|khong|chua|neu|vi du|co the|tai sao|sao lai|why|should|never|do not|don't|if|example)\b",
+    if not verb or re.search(r"\b(?:dung|khong|chua|neu|vi du|co the|tai sao|sao lai|why|should|never|do not|don['’]t|if|example)\b",
                              q[:verb.start()]):
         return ""
     if update:
@@ -47,7 +47,7 @@ async def address(brain: str, slug: str, display_name="", update=False, names=()
             or not turn.get("session_id") or not turn.get("brain") or not _same_brain(brain, turn["brain"])):
         raise ValueError("Only the owner's dashboard chat in this brain can request an assistant notice.")
     request = request_text(turn.get("notice_request"), update)
-    if slug not in notice_names.recipients(request, dict([(slug, display_name), *names]).items()):
+    if slug not in notice_names.recipients(request, dict([*names, (slug, display_name)]).items()):
         raise ValueError("The owner's latest message does not directly ask to notify this assistant. Ask the owner to send one "
                          f"line in this form: \"Nhắn cho {display_name or slug}: <the message>\" (in English \"Tell "
                          f"{display_name or slug}: <the message>\"). Several names may be listed in it.")

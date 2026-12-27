@@ -29,8 +29,11 @@ def role_of(meta, body) -> str:
     if not meta and not str(body or "").strip():
         return ""
     meta = meta or {}
+    # Without `id`, which `agent_assets.doc` makes up on every read for a row the owner wrote by hand.
+    docs = sorted([str(row.get(k) or "") for k in ("path", "url", "name", "label", "description", "pinned")]
+                  for rows in agent_assets.doc(meta).values() for row in rows)
     return json.dumps([str(meta.get("name") or ""), str(meta.get("role") or ""), [str(s) for s in meta.get("skills") or []],
-                       agent_assets.doc(meta), str(body or "").strip()], ensure_ascii=False, sort_keys=True, default=str)
+                       docs, str(body or "").strip()], ensure_ascii=False)
 
 
 def moved(book, key: str, role: str) -> bool:
