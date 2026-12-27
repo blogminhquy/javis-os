@@ -233,23 +233,42 @@ def parse_quick_url(line: str) -> str:
     return ""
 
 
-def parse_ingress(line: str):
-    """[(hostname, service)] from the "Updated to new configuration" line of a token tunnel, or None.
+def ingress_rules(line: str):
+    """The ingress rules with a hostname in the "Updated to new configuration" line of a token tunnel, as
+    [{"hostname", "service", "path"}], or None for any other line.
 
-    cloudflared logs the ingress rules the owner set in the Cloudflare dashboard as an escaped JSON string:
-    config="{\\"ingress\\":[{\\"hostname\\":\\"javis.example.com\\", \\"service\\":\\"http://localhost:7777\\"}, ...]}"
+    cloudflared logs the rules the owner set in the Cloudflare dashboard as an escaped JSON string:
+    config="{\\"ingress\\":[{\\"hostname\\":\\"javis.example.com\\", \\"originRequest\\":{},
+    \\"service\\":\\"http://localhost:7777\\"}, ...]}"
     Reading them back lets Settings show the real address without asking the owner to type it a second time.
     """
     if "Updated to new configuration" not in (line or ""):
         return None
-    raw = line.replace('\\"', '"')
-    rules = []
-    for obj in re.finditer(r"\{[^{}]*\}", raw):
-        h = re.search(r'"hostname"\s*:\s*"([^"]+)"', obj.group(0))
-        s = re.search(r'"service"\s*:\s*"([^"]+)"', obj.group(0))
-        if h:
-            rules.append((h.group(1).strip().lower(), s.group(1).strip() if s else ""))
-    return rules
+    found = []
+    m = re.search(r'config=("(?:[^"\\]|\\.)*")', line)
+    try:
+        found = json.loads(json.loads(m.group(1)))["ingress"] if m else []
+    except (ValueError, KeyError, TypeError):
+        found = []
+    if not isinstance(found, list) or not found:
+        # Not the JSON we know (another cloudflared, a line cut short): the flat rules that can still be read.
+        found = [{k: v for k, v in re.findall(r'"(hostname|service|path)"\s*:\s*"([^"]*)"', obj.group(0))}
+                 for obj in re.finditer(r"\{[^{}]*\}", line.replace('\\"', '"'))]
+    return [{"hostname": str(r["hostname"]).strip().lower(), "service": str(r.get("service") or "").strip(),
+             "path": str(r.get("path") or "").strip()} for r in found if isinstance(r, dict) and r.get("hostname")]
+
+
+def parse_ingress(line: str):
+    """[(hostname, service)] of `ingress_rules`, or None."""
+    rules = ingress_rules(line)
+    return None if rules is None else [(r["hostname"], r["service"]) for r in rules]
+
+
+def open_hosts(rules) -> list:
+    """The hostnames that open the whole of this Javis: the rule leads to this server, for every path, and names one
+    host (a "*.example.com" rule names none)."""
+    return [r["hostname"] for r in rules or [] if service_points_here(r["service"]) and not r["path"]
+            and "*" not in r["hostname"]]
 
 
 def service_points_here(service: str) -> bool:
@@ -443,6 +462,7 @@ class TunnelManager:
         self.error = ""
         self.url = ""
         self.ingress = []
+        self.open_hosts = []        # those of `ingress` that open the whole of this Javis (open_hosts)
         self.mode = ""
         self.since = 0.0
         self.enable_url = ""
@@ -494,8 +514,9 @@ class TunnelManager:
         tok = str(sec.get("token") or "")
         info = token_info(tok) if tok else None
         hosts = [h for h, _ in self.ingress]
-        mismatch = [s for _, s in self.ingress if s and not service_points_here(s)]
-        url = self.url or (("https://" + hosts[0]) if hosts else "")
+        # A tunnel may serve other programs of the owner too: a wrong address is worth a line only when none is right.
+        mismatch = [] if self.open_hosts else [s for _, s in self.ingress if s and not service_points_here(s)]
+        url = self.url or (("https://" + (self.open_hosts or hosts)[0]) if hosts else "")
         return {
             "enabled": bool(sec.get("enabled")),
             "mode": sec.get("mode") if sec.get("mode") in MODES else "quick",
@@ -518,15 +539,15 @@ class TunnelManager:
     def public_url(self, temporary: bool = False) -> str:
         """The https address anyone can open right now through the running Cloudflare tunnel, or "". A quick tunnel's
         address changes at every restart, so it is given only with `temporary=True` (a link used within days, not one
-        that is saved somewhere). Tailscale never counts (only the owner's own devices open it), nor a named tunnel
-        whose hostname leads to another service."""
+        that is saved somewhere). Tailscale never counts (only the owner's own devices open it), nor a named tunnel's
+        hostname that leads to another service or opens some paths only."""
         if self.state != "running":
             return ""
         if self.mode == "quick":
             return self.url if temporary else ""
         if self.mode != "token":
             return ""
-        return next(("https://" + h for h, service in self.ingress if h and service_points_here(service)), "")
+        return "https://" + self.open_hosts[0] if self.open_hosts else ""
 
     # -- internals
 
@@ -549,11 +570,14 @@ class TunnelManager:
             return
         self.log.append(line)
         url = parse_quick_url(line)
-        if url and self.mode == "quick":
+        # The address is in the first line that carries one (`_run` clears it for every new process): a later line only
+        # quotes other people's traffic, and this address goes into links sent to them.
+        if url and self.mode == "quick" and not self.url:
             self.url = url
-        rules = parse_ingress(line)
+        rules = ingress_rules(line)
         if rules is not None:
-            self.ingress = rules
+            self.ingress = [(r["hostname"], r["service"]) for r in rules]
+            self.open_hosts = open_hosts(rules)
         if any(k in line for k in CONNECTED_MARKERS):
             self.state = "running"
             self.error = ""
@@ -620,6 +644,7 @@ class TunnelManager:
                 break
             cmd, env = self._command(binary, sec)
             self.state, self.url, self.ingress, self.since = "starting", "", [], 0.0
+            self.open_hosts = []
             started = time.time()
             try:
                 proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

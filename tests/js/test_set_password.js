@@ -89,7 +89,7 @@ acheck("the link stays in the address until it is used, and the token goes in th
   assert.equal(W.err().textContent, "used");
   await W.send("longenough");
   assert.equal(W.posts[1].token, TOKEN, "kept across retries");
-  assert.equal(W.url, "/invite", "used up: out of the address bar");
+  assert.equal(W.url, "/", "used up: a reload or another browser meets the sign-in form");
 });
 acheck("once the password is set the page shows the sign-in name, then goes in", async () => {
   const W = openPage("#" + TOKEN, [[200, { ok: true, user: "an" }]]);
@@ -117,6 +117,18 @@ acheck("a new link opened over the page is the one used", async () => {
   W.open("#" + TOKEN);
   assert.equal(W.reloads, 1, "after the form is gone, another link starts the page over");
 });
+acheck("a link opened while the one before is being saved keeps its place", async () => {
+  const NEW = "B".repeat(43);
+  let W = openPage("#" + TOKEN, [USED]), sending = W.send("longenough");
+  W.open("#" + NEW);
+  await sending;
+  assert.equal(W.err().textContent, "", "the refusal was about the other link");
+  W = openPage("#" + TOKEN, [[200, { ok: true, user: "an" }]]);
+  sending = W.send("longenough");
+  W.open("#" + NEW);
+  await sending;
+  assert.equal(W.url, "/invite#" + NEW, "still to be used");
+});
 acheck("a link cut short: the fields are off, nothing is sent, the words follow a late dictionary", async () => {
   const W = openPage("#" + TOKEN.slice(0, 30), []);
   assert.ok(W.inputs().every((x) => x.disabled) && W.host.querySelector(".sp-btn").disabled);
@@ -130,6 +142,7 @@ acheck("whoever already has a password finds the way to the sign-in form", async
   const W = openPage("#" + TOKEN, []);
   const a = W.host.querySelector(".sp-out");
   assert.ok(a && a.tag === "a" && a.attrs.href === "/" && a.attrs["data-i18n"] === "pw1.sign_in");
+  assert.equal(a.on.click, undefined, "a plain link: someone signed in here stays signed in");
 });
 check("an invite needs a new password, twice, of 8 characters", () => {
   assert.equal(S.problem(null, "", ""), "pw1.err_empty");

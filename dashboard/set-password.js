@@ -97,10 +97,12 @@
     var loc = root.location || {};
     var mode = opts.mode || modeOf(loc.pathname);
     var token = opts.token || (mode === "invite" ? tokenOf(loc.hash) : "");
-    // The link is used up: out of the address bar and of this history entry.
-    function cleanAddress() {
-      if (!loc.hash || !root.history || !root.history.replaceState) return;
-      try { root.history.replaceState(null, "", loc.pathname + (loc.search || "")); } catch (e) {}
+    // The link is used up: out of the address bar and of this history entry, which now lead to Javis itself, so a
+    // reload or "open in browser" from here meets the sign-in form and not an invite page without its link.
+    // Not when another link was opened over the page meanwhile: that one is still to be used.
+    function cleanAddress(sent) {
+      if (sent !== token || !root.history || !root.history.replaceState) return;
+      try { root.history.replaceState(null, "", "/"); } catch (e) {}
     }
     var known = typeof opts.current === "string" && opts.current ? opts.current : null;
     var askCurrent = (mode === "first" && known === null) || mode === "change";
@@ -140,7 +142,7 @@
       [pass.input, again.input].forEach(function (i) { i.type = show ? "text" : "password"; });
       eye.setAttribute("aria-pressed", show ? "true" : "false");
     });
-    var out = form.querySelector(".sp-out");
+    var out = mode === "first" && form.querySelector(".sp-out");     // the invite page's link there only leads on
     if (out) out.addEventListener("click", function () {
       fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(function () {})
         .then(leaveChats).catch(function () {})
@@ -185,6 +187,7 @@
       if (bad) { say(bad); return; }
       btn.disabled = true;
       btn.textContent = t("pw1.saving");
+      var sent = token;
       var url = mode === "invite" ? "/invite/redeem" : "/me/password";
       var body = mode === "invite" ? { token: token, password: pass.input.value }
         : { current_password: current, password: pass.input.value };
@@ -199,7 +202,7 @@
         .then(function (d) {
           if (d && d.ok) {
             known = null;
-            if (mode === "invite") cleanAddress();
+            if (mode === "invite") cleanAddress(sent);
             if (mode === "invite" && d.user) showName(d.user);
             else if (opts.onDone) {
               [cur, pass, again].forEach(function (f) { if (f) f.input.value = ""; });
@@ -210,16 +213,17 @@
           }
           if (d && d.paused) {
             // The password is saved but the account is paused (no user management): nothing more to do here.
-            if (mode === "invite") cleanAddress();
+            if (mode === "invite") cleanAddress(sent);
             form.classList.add("sp-paused");
             form.querySelectorAll("input, .sp-btn, .sp-eye").forEach(function (x) { x.disabled = true; });
             btn.textContent = t(submitKey);
             sayText(d.error);
             return;
           }
+          if (sent !== token) return;      // the answer is about the link before this one
           ready((d && d.error) || t(mode === "invite" ? "pw1.err_link" : "pw1.err_net"));
         })
-        .catch(function () { ready(t("pw1.err_net")); });
+        .catch(function () { if (sent === token) ready(t("pw1.err_net")); });
     });
     if (mode === "invite") {
       drawLink();

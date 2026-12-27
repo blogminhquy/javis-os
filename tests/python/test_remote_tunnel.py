@@ -105,6 +105,33 @@ cfg_line = ('2026-10-20T03:47:15Z INF Updated to new configuration config="{\\"i
             ' \\"warp-routing\\":{\\"enabled\\":false}}" version=3')
 check("hostname and service read from a token tunnel's config line",
       rt.parse_ingress(cfg_line) == [("javis.example.com", "http://localhost:7777")])
+# 2026-12-27: what cloudflared really logs, an object inside every rule and rules for other programs and paths.
+real_line = ('2026-10-20T03:47:15Z INF Updated to new configuration config="{\\"ingress\\":['
+             '{\\"hostname\\":\\"hook.example.com\\",\\"id\\":\\"9\\",\\"originRequest\\":{},\\"path\\":\\"^/webhook\\",'
+             '\\"service\\":\\"http://localhost:7777\\"},'
+             '{\\"hostname\\":\\"nas.example.com\\",\\"originRequest\\":{\\"noTLSVerify\\":true},\\"service\\":\\"https://192.168.1.5:5001\\"},'
+             '{\\"hostname\\":\\"*.example.com\\",\\"originRequest\\":{},\\"service\\":\\"http://localhost:7777\\"},'
+             '{\\"hostname\\":\\"Javis.Example.com\\",\\"originRequest\\":{},\\"service\\":\\"http://localhost:7777\\"},'
+             '{\\"service\\":\\"http_status:404\\"}],\\"warp-routing\\":{\\"enabled\\":false}}" version=9')
+check("rules with an object inside are read", rt.parse_ingress(real_line) == [
+    ("hook.example.com", "http://localhost:7777"), ("nas.example.com", "https://192.168.1.5:5001"),
+    ("*.example.com", "http://localhost:7777"), ("javis.example.com", "http://localhost:7777")], rt.parse_ingress(real_line))
+check("only the hostname that opens all of this Javis is given out: no path rule, no wildcard, no other program",
+      rt.open_hosts(rt.ingress_rules(real_line)) == ["javis.example.com"])
+_m = rt.TunnelManager()
+_m.mode, _m.state = "token", "running"
+_m._note(real_line)
+check("Settings shows that address, with no warning about the owner's other programs",
+      _m.status()["url"] == "https://javis.example.com" and _m.status()["service_mismatch"] == []
+      and _m.public_url() == "https://javis.example.com", _m.status())
+_m._note(real_line.replace("localhost:7777", "localhost:1"))
+check("... and warns when none of them is this Javis", _m.public_url(True) == "" and len(_m.status()["service_mismatch"]) == 4)
+check("a config line cut short still gives its flat rules", rt.parse_ingress(cfg_line[:-30]) == [("javis.example.com", "http://localhost:7777")])
+_m = rt.TunnelManager()
+_m.mode, _m.state = "quick", "running"
+_m._note(box)
+_m._note("ERR request failed dest=https://someone-else.trycloudflare.com/")
+check("a later log line never replaces the quick address", _m.public_url(True) == "https://brave-tiny-otter.trycloudflare.com")
 check("an unrelated line is not a config line", rt.parse_ingress("INF Starting tunnel") is None)
 check("localhost:7777 points at this Javis", rt.service_points_here("http://localhost:7777"))
 check("127.0.0.1:7777 points at this Javis", rt.service_points_here("http://127.0.0.1:7777"))
@@ -203,9 +230,6 @@ check("status shows the tunnel id, never the token", st["has_token"] and st["tun
       and TOKEN not in json.dumps(st))
 check("service matches this Javis: no mismatch warning", st["service_mismatch"] == [])
 check("a named tunnel's address stays, so every link may use it", dom.public_base_url() == "https://javis.example.com")
-_rules, rt.MANAGER.ingress = rt.MANAGER.ingress, [("other.example.com", "http://localhost:1")]
-check("... never a hostname that leads to another service", dom.public_base_url(temporary=True) == "")
-rt.MANAGER.ingress = _rules
 c.update_settings({"domain": {"custom": "shop.example"}})
 check("... and the domain saved in Settings comes first", dom.public_base_url() == "https://shop.example")
 c.update_settings({"domain": {"custom": ""}})
