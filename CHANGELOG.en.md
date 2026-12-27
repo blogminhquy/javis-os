@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.797.4] - 2026-12-27
+### Improved
+- **On a phone you can read the chat's name.** The top of a chat has two rows: the buttons, then the name with the outline button. The Chat, Coding and Partners pages now look the same, and the buttons are further apart so they are harder to mix up.
+- **The outline button is there from the first question** on a phone, to get back to the top of a long answer.
+
 ## [0.797.3] - 2026-12-27
 ### Fixed
 - **An edited assistant is followed at once:** a customer already chatting with a **Full access** bot (on Claude Code or Antigravity) kept getting answers by the old rules until Javis restarted. Now the next message follows the new rules, and the bot still remembers the conversation. Your own chats with an assistant do the same.
