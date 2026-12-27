@@ -412,6 +412,31 @@ class Restart(Chat):
         self.assertEqual([f["detail"] for f in self.frames if f["type"] == "tool_call"], ["ls", "/a/b.py"])
         self.assertEqual(len(self.calls("run")), 1)
 
+    async def test_stop_while_the_checks_fail_after_a_restart(self):
+        """The network is not back yet. Claude hears of Stop as soon as it can be reached."""
+        task = self.send("one")
+        await self.sent()
+        await self.down(task)
+        ready, tries = cloud_policy.verified.return_value, []
+
+        def verified(*_, **__):
+            tries.append(1)
+            if len(tries) < 3:
+                raise cs.Conflict("login")
+            return ready
+        with patch("cloud_policy.verified", side_effect=verified), patch("cloud_process.RESUME_CHECKS", (0.1, 0.1, 0.1)):
+            await cloud_runner.resume(self.store, self.publish)
+            await self.until(lambda: tries)
+            cloud_runner.stop(self.db.sid)
+            await self.until(lambda: self.calls("message"))
+            self.assertEqual(self.calls("message")[0]["text"], cloud_tasks.STOP)
+            self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+            await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual(self.last(), ("canceled", None))
+        states = [json.loads(e["payload"]) if isinstance(e["payload"], str) else e["payload"]
+                  for e in self.db.events(self.db.recent()["run_id"]) if e["type"] == "status"]
+        self.assertTrue(any(s.get("recovering") for s in states))
+
     async def test_a_project_that_was_linked_meanwhile(self):
         """The chat keeps the way it began with. The hooks of the project speak for other chats."""
         task = self.send("one")

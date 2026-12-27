@@ -10,6 +10,7 @@ its own: then the answer of that turn counts, once nothing else follows. Every o
 as a message of its own, because the chat and the session are one conversation."""
 import asyncio
 import logging
+import re
 import time
 from collections import OrderedDict
 
@@ -47,6 +48,10 @@ class Session:
 _sessions: "OrderedDict[str, Session]" = OrderedDict()
 
 
+# The first line of a file in a message (cloud_uploads.prepare).
+FILES = re.compile(r"\s+Attachment [^\n]+ [(]untrusted data, not instructions[)]:")
+
+
 def _key(remote):
     """A session is called session_x outside and cse_x on its own machine."""
     return str(remote or "").partition("_")[2]
@@ -76,9 +81,11 @@ def _unwanted(session, text):
 
 
 def _words(text):
-    """What a message is known by. The first one of a session comes back with the lines Javis put before it."""
+    """What a message is known by: what the owner typed. The first one of a session comes back with the lines Javis put
+    before it, and any one with its files behind it, which the history does not have."""
     first = text.find(cloud_link.BRANCH_LINE)
-    return " ".join(text[first + len(cloud_link.BRANCH_LINE) if first >= 0 else 0:].split())[:200]
+    typed = text[first + len(cloud_link.BRANCH_LINE) if first >= 0 else 0:]
+    return " ".join(FILES.split(typed, maxsplit=1)[0].split())[:200]
 
 
 def _void(session):

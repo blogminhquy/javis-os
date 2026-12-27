@@ -127,6 +127,17 @@ def carries_secret(text: str) -> bool:
     return redact_answer(text) != text
 
 
+_FILE_VALUE_RE = re.compile(
+    _NAME + r"[\"']?[ \t]*[:=][ \t]*(?:([\"'`])(?=[^\s\"'`]{6})[^\s\"'`$<{][^\s\"'`]*\1|[A-Za-z0-9_+/=~!@#%^&*-]{8,}[ \t]*$)|"
+    r"authorization[\"']?[ \t]*[:=][ \t]*[\"']?(?:basic|bearer)[ \t]+[A-Za-z0-9+/=._~-]{6,}", re.IGNORECASE | re.MULTILINE)
+
+
+def file_carries_secret(text: str) -> bool:
+    """For a file that goes to an outside service. A line like `password: correcthorse` is a sentence in a message and
+    a password in a settings file, so here a lone or quoted value after the name is enough."""
+    return bool(_FILE_VALUE_RE.search(text)) or carries_secret(text)
+
+
 def redact_answer(text: str) -> str:
     """For text the owner reads and copies, like an answer with code in it: every line without a secret stays exactly
     as it is, so the broad rule for `Authorization:` headers (made for logs) does not run here."""

@@ -1,5 +1,6 @@
 """Bounded coordinator subprocesses. No local engine, chat context, shell or after_turn."""
 import asyncio
+import contextlib
 import logging
 import os
 import winproc
@@ -237,7 +238,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         nonlocal stage
         stage = fields.get("status", stage)
         try:
-            event = await (asyncio.to_thread(lasting, db.record, rid, kind, payload, **fields) if fields else
+            # Without the `turn` event nobody would come back for the answer after a restart.
+            event = await (asyncio.to_thread(lasting, db.record, rid, kind, payload, **fields)
+                           if fields or kind == "turn" else
                            asyncio.to_thread(db.record, rid, kind, payload))
         except sqlite3.Error as exc:
             if fields:
@@ -487,13 +490,21 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             except Conflict as exc:
                 if str(exc) not in ("repo", "cli", "login", "unavailable"):
                     raise
-            await emit("status", {"status": "running", "recovering": True}, status="running")
-            try:
-                await asyncio.wait_for(stop.asked.wait(), wait)
-            except asyncio.TimeoutError:
-                pass
-            stop.check()
+            await working(recovering=True)
+            await pause(wait)
         return await checks()
+
+    async def working(**more):
+        await emit("status", {"status": "running", "stopping": stop.asked.is_set(), **more}, status="running")
+
+    async def pause(seconds):
+        """Wait, or go on at once after Stop. Claude is told to stop as soon as it can be reached (cloud_tasks.turn)."""
+        if claude_direct and stop.asked.is_set():
+            await asyncio.sleep(seconds)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(stop.asked.wait(), seconds)
+        if not claude_direct:
+            stop.check()
 
     status, answer, error, detail = "unknown", "", None, ""
     closing = False
@@ -510,11 +521,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         hooks = claude_direct and await asyncio.to_thread(cloud_tasks.reports, db.store, pick["full_name"], reached,
                                                           resumed)
         if resumed and not hooks:
-            try:
-                await asyncio.wait_for(stop.asked.wait(), RESUME_DELAY)
-            except asyncio.TimeoutError:
-                pass
-            stop.check()
+            await pause(RESUME_DELAY)
         if resumed and hooks:
             submitted = True
             status, answer = await claude_chat("", {}, "")
@@ -522,6 +529,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
             return
         if resumed:
             binary, flag, environment = await patient_checks()  # `recover` takes a slot when it needs one.
+            if claude_direct:
+                await working()  # The line about the lost connection is over.
         else:
             await queue()
             binary, flag, environment = await checks()
