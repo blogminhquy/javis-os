@@ -162,7 +162,7 @@ class Bridge:
         if self.proc is not None:
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.proc.wait(), 3)
-        shutil.rmtree(self.folder, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, self.folder, ignore_errors=True)
 
 
 _bridges: dict[tuple, Bridge] = {}
@@ -268,9 +268,12 @@ async def environment(api, process, binary, env, cwd, repo):
     same = [e for e in (_environment_of(t) for t in tasks if _repo_of(t) == repo.lower()) if e]
     if same:
         return same[0]
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+
+    def read():
         base = Path(env.get("CLAUDE_CONFIG_DIR") or Path(env.get("HOME") or Path.home(), ".claude"))
-        chosen = json.loads((base / "settings.json").read_text(encoding="utf-8"))["remote"]["defaultEnvironmentId"]
+        return json.loads((base / "settings.json").read_text(encoding="utf-8"))["remote"]["defaultEnvironmentId"]
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        chosen = await asyncio.to_thread(read)
         if re.fullmatch(r"env_[\w-]+", chosen):
             return chosen
 
