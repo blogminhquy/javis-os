@@ -62,7 +62,8 @@ global.fetch = (url, init) => {
 };
 function fresh() {
   delete require.cache[require.resolve(path.join(ROOT, "dashboard/dictate.js"))];
-  return require(path.join(ROOT, "dashboard/dictate.js"));
+  // No tail after stop here: test_dictate_no_lost_words.js covers it.
+  return Object.assign(require(path.join(ROOT, "dashboard/dictate.js")), { tailMs: 0 });
 }
 function reset(nav) { runs = []; mics = []; recorders = []; fixes = []; setNav(nav); }
 
@@ -130,9 +131,13 @@ function reset(nav) { runs = []; mics = []; recorders = []; fixes = []; setNav(n
     const dict = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/" + lang + ".json"), "utf8"));
     check(lang + ".json has dict.nothing_phone", typeof dict["dict.nothing_phone"] === "string" && dict["dict.nothing_phone"].length > 10);
   }
-  for (const f of ["composer-dictate.js", "teams.js", "conversations.js", "editor-dictate.js"]) {
+  D = fresh();
+  D.warm();
+  check("the nothing note goes through nothingKey", D.errorKey("nothing") === D.nothingKey());
+  // Every chat box records through composer-dictate.js (test_dictate_same_bar.js).
+  for (const f of ["composer-dictate.js", "editor-dictate.js"]) {
     const src = fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
-    check(f + ": the nothing note goes through nothingKey", /nothingKey\(\)/.test(src));
+    check(f + ": every error note goes through the shared errorKey", /D\.errorKey\(code\)/.test(src));
   }
 
   if (fails.length) { console.log("\nFAIL - test_dictate_quick: " + fails.length); process.exit(1); }

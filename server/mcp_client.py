@@ -342,6 +342,12 @@ def npx_node_argv(resolved) -> list | None:
     return None
 
 
+# Sessions being closed, by connection id: the session that replaces one waits for its process to end (at most this
+# many seconds; killing the tree on a loaded Windows machine was measured at 26.7).
+_ENDING: dict = {}
+_OLD_PROCESS_WAIT = 30.0
+
+
 class McpStdioSession:
     def __init__(self, command, args=None, env=None, label="", key=""):
         self.command = command
@@ -349,6 +355,7 @@ class McpStdioSession:
         # next server lifetime can reap it if this one dies without closing it.
         self.key = str(key or "")
         self._closed = False
+        self._gone = asyncio.Event()  # set once `close()` has seen the process end
         self.args = list(args or [])
         self.env = {k: str(v) for k, v in (env or {}).items() if v is not None}
         self.label = label or command
@@ -434,9 +441,21 @@ class McpStdioSession:
     # dòng NDJSON vài trăm KB nên readline() nổ LimitOverrun (đội lốt ValueError). Nới hẳn 16MB.
     _STREAM_LIMIT = 16 * 1024 * 1024
 
+    async def _wait_for_the_old_process(self):
+        """When this session replaces another one of the same connection, let that process end first. The kill runs in a
+        worker thread (it can take half a minute on Windows), so without this both would run side by side: two
+        processes on one Zalo sign-in, or on one browser profile, push each other out."""
+        old = [s for s in _ENDING.get(self.key, ()) if s is not self] if self.key else []
+        if old:
+            waits = [asyncio.ensure_future(s._gone.wait()) for s in old]
+            _, late = await asyncio.wait(waits, timeout=_OLD_PROCESS_WAIT)
+            for w in late:
+                w.cancel()
+
     async def start(self):
         if self._closed:
             raise ConnectionError("phiên đã đóng")
+        await self._wait_for_the_old_process()
         # First stdio start of this server lifetime: kill what an earlier lifetime left running
         # (crash, kill -9, updater). Two live `mcp start` for one Zalo account and Zalo feeds only
         # one of them - the bot reads the other and goes silent (2026-10-13). See mcp_orphans.
@@ -474,7 +493,7 @@ class McpStdioSession:
         if self._closed:
             # Closed WHILE the process was being created: `close()` saw no process to kill, and
             # the pool has already dropped this object, so nobody would ever close it again.
-            self._kill_tree()
+            await asyncio.to_thread(self._kill_tree)
             raise ConnectionError("phiên đã đóng")
         mcp_orphans.record(self.key, self.proc.pid, self.args)
 
@@ -629,7 +648,9 @@ class McpStdioSession:
         if not self.proc:
             return
         try:
-            self._kill_tree()
+            # In a worker thread: on Windows this kills the whole process tree, which took 26.7 s on the event loop
+            # of a machine under load (2026-12-06) and froze every request meanwhile.
+            await asyncio.to_thread(self._kill_tree)
             await asyncio.wait_for(self.proc.wait(), timeout=5)
         except Exception:      # noqa: BLE001 - best effort, close() repeats it
             pass
@@ -663,16 +684,35 @@ class McpStdioSession:
         except Exception:
             pass
 
+    async def _process_ended(self, limit: float = 5.0):
+        """Wait until the killed launcher is gone, at most `limit` seconds. `proc.wait()` also waits for its pipes to
+        close, and a helper that left the process group keeps them open for as long as it lives: every restart of that
+        connection would then wait the full `_OLD_PROCESS_WAIT`. Our own ends of such pipes are closed here."""
+        end = time.monotonic() + limit
+        while self.proc.returncode is None and time.monotonic() < end:
+            await asyncio.sleep(0.05)
+        transport = getattr(self.proc, "_transport", None)
+        if transport is not None:
+            transport.close()
+            await asyncio.sleep(0)
+
     async def close(self):
         # KHÔNG canh alive() ở đây: launcher chết trước (crash lúc import...) thì cháu
         # của nó vẫn sống mồ côi - vẫn phải quét nhóm.
         self._closed = True
+        if self.proc:
+            _ENDING.setdefault(self.key, set()).add(self)
         try:
             if self.proc:
-                self._kill_tree()
-                await self.proc.wait()
+                await asyncio.to_thread(self._kill_tree)   # tree kill off the event loop, see _discard_process
+                await self._process_ended()
         except Exception:
             pass
+        finally:
+            self._gone.set()
+            _ENDING.get(self.key, set()).discard(self)
+            if not _ENDING.get(self.key):
+                _ENDING.pop(self.key, None)
         if self.proc:
             mcp_orphans.forget(self.key, self.proc.pid)
 

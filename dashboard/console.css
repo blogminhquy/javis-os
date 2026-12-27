@@ -2973,10 +2973,55 @@ body.aa-crop-open { overflow:hidden; }
    edge. Since 2026-11-28 the header has no + either: a new conversation is the "＋ Hội thoại mới" at the top of the
    conversation list that the right panel toggle opens. */
 @media (max-width:860px) {
-  .ws-bar { flex-wrap:nowrap; gap:6px; }
+  .ws-bar { flex-wrap:nowrap; gap:12px; padding:0 0 4px; }
   .ws-bar #wsNewChat { display:none; }
-  .ws-bar #wsFiles { padding-left:9px; padding-right:9px; }
   .ws-bar #wsFiles .ws-files-lbl { display:none; }
+}
+/* Phone chat top bar (2026-12-27), one look on the Chat, Coding and Partners pages: a row of buttons, then the name with the
+   outline button at the right end. The buttons are 32px squares whose tap area reaches 44px without touching the next one
+   (12px apart); the name reads at 16px and gets the room. On one row the buttons left the name about 40px of a 360px screen.
+   `.chatpage-main >` on every rule of the grid: the base rules are in a later sheet (console.js, _injectChatCss). */
+@media (max-width:860px) {
+  .chatpage-main > .chatpage-bar { gap:4px 12px; min-width:0; display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:"side chips chips" "name name marks"; padding:0 0 6px;
+    reading-flow:grid-rows; }   /* the Tab key follows the rows, not the markup */
+  .chatpage-main > .chatpage-bar > .cp-side-toggle { grid-area:side; align-self:start; }
+  .chatpage-main > .chatpage-bar > .proj-chip-host { grid-area:chips; margin-left:0; }
+  .chatpage-main > .chatpage-bar > #chatMarks { grid-area:marks; }
+  .chatpage-main > .chatpage-bar > .cd-err { grid-column:1 / -1; margin-left:0; }
+  .chatpage-main > .chatpage-bar > .cp-conv-host { grid-area:name; margin-right:-4px; }
+  .chatpage-bar > .cp-conv-host::before, .chatpage-bar .cp-conv .ic { display:none; }
+  /* A tap on the name renames the chat; its tap area reaches down to the end of the bar, never over what is below. */
+  .chatpage-bar .cp-conv { position:relative; padding:0; margin-left:0; min-height:28px; font-weight:600; border-radius:0; }
+  .chatpage-bar .cp-conv.is-new { font-weight:400; }
+  .chatpage-bar .cp-conv::after { content:""; position:absolute; inset:0 0 -6px; }
+  /* An open file takes the chat's place: only the row that opens the drawer stays. */
+  .chatpage-main.edit-on > .chatpage-bar > :is(.cp-conv-host, #chatMarks) { display:none; }
+  .chatpage-bar > .cp-side-toggle, .chatpage-bar .cts-btn, .ws-bar > .ws-ico, .ws-bar > #wsFiles {
+    position:relative; flex:none; display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px;
+    padding:0; border:1px solid var(--border); border-radius:9px; background:none; color:var(--text2); }
+  .chatpage-bar > .cp-side-toggle svg, .chatpage-bar .cts-btn svg, .ws-bar > .ws-ico svg, .ws-bar > #wsFiles svg {
+    width:17px; height:17px; vertical-align:0; }
+  .chatpage-bar > .cp-side-toggle::after, .chatpage-bar .cts-btn::after, .ws-bar > .ws-ico::after, .ws-bar > #wsFiles::after,
+  .chatpage-bar .proj-chip::after, .ws-bar .proj-chip::after { content:""; position:absolute; inset:-8px -6px -4px; }
+  .chatpage-bar .proj-chip-host { display:flex; flex-wrap:wrap; gap:6px 12px; }
+  .chatpage-bar .proj-chip, .ws-bar .proj-chip { position:relative; height:32px; padding:0 11px; margin-left:auto; font-size:14px;
+    min-width:0; }
+  /* The chat is archived: the notice with its way back takes a row of its own instead of pushing the buttons out. */
+  .chatpage-bar .cs-arch-chip { order:1; height:auto; min-height:30px; padding:4px 9px; font-size:13px; text-align:left; }
+  .ws-main { padding-top:10px; }
+  .ws-idrow { margin:0 0 6px; min-height:28px; gap:8px; }
+  .ws-id strong { font-size:16px; font-weight:600; }
+  .chatpage-bar > #chatMarks, .ws-marks-host > #chatMarks { align-self:center; }
+  .chatpage-bar > #chatMarks .cm-nut, .ws-marks-host > #chatMarks .cm-nut { position:relative; top:0; right:0; height:28px;
+    gap:4px; padding:0 8px; font-size:12.5px; }
+  .chatpage-bar > #chatMarks .cm-nut::after, .ws-marks-host > #chatMarks .cm-nut::after { content:""; position:absolute;
+    inset:0 0 -6px -6px; }
+}
+/* A phone on its side has the width for one row and no height to spare: with the keyboard open a second row pushed the
+   composer's buttons under it. */
+@media (min-width:600px) and (max-width:860px) and (max-height:500px) {
+  .chatpage-main > .chatpage-bar { grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-areas:"side name chips marks"; }
 }
 @media (max-width:600px) {
   .ws-right { width:min(350px,90vw); }
@@ -4100,9 +4145,7 @@ body.kb-open .tm-composer { padding-bottom: 8px; }
 .tm-plus[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); border-color: var(--accent-line); }
 .tm-plus:disabled, .tm-mic:disabled { opacity: .45; cursor: default; }
 .tm-mic { border-color: transparent; background: none; }
-.tm-mic.is-rec { background: var(--red, #d64545); color: #fff; border-color: transparent; animation: tm-rec 1.4s ease-in-out infinite; }
-@keyframes tm-rec { 0%, 100% { box-shadow: 0 0 0 0 rgba(214, 69, 69, .45); } 50% { box-shadow: 0 0 0 6px rgba(214, 69, 69, 0); } }
-@media (prefers-reduced-motion: reduce) { .tm-mic.is-rec { animation: none; } }
+.tm-mic svg { width: 18px; height: 18px; }
 .tm-plus-menu { position: absolute; bottom: calc(100% - 4px); left: 10px; z-index: 6; display: flex; flex-direction: column;
   min-width: 230px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg2);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .22); }

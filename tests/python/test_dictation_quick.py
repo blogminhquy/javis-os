@@ -89,8 +89,8 @@ try:
     seen = {}
     real_rewrite = transcript_fix.rewrite_transcript
 
-    async def spy(cfg, text, ctx, quick=False):
-        seen["quick"] = quick
+    async def spy(cfg, text, ctx, quick=False, other=""):
+        seen["quick"], seen["other"] = quick, other
         return {"text": text, "source": "rules", "ai": False}
 
     transcript_fix.rewrite_transcript = spy
@@ -99,6 +99,9 @@ try:
         check("/stt/fix: quick true reaches the rewrite", seen.get("quick") is True, seen)
         client.post("/stt/fix", json={"text": "xin chào", "final": True, "context": []})
         check("/stt/fix: a page from before (no quick) gets the full rewrite", seen.get("quick") is False, seen)
+        check("/stt/fix: ... and it has no second hearing", seen.get("other") == "", seen)
+        client.post("/stt/fix", json={"text": "xin chào", "final": True, "other": "sin chào"})
+        check("/stt/fix: the second hearing reaches the rewrite", seen.get("other") == "sin chào", seen)
     finally:
         transcript_fix.rewrite_transcript = real_rewrite
 finally:

@@ -210,7 +210,7 @@ The card also warns when **the bot's Agent is gone** (you deleted it or changed 
 
 A dedicated bot turn can include Agent instructions, chat history, customer information, applicable rules, document excerpts and tool results. Check **Usage** for token counts by provider and model.
 
-**To reduce the text sent each turn**, keep the role and mandatory rules in the Agent instructions. Javis sends those instructions in full each turn. Attach price lists, catalogs and FAQs as separate files under **Assistant documents**. Use a heading for each product and put its code alongside its price, unit and conditions.
+**To reduce the text sent each turn**, keep the role and mandatory rules in the Agent instructions. Javis sends those instructions in full each turn. Attach price lists, catalogs and FAQs as separate files under **Assistant documents**. Use a heading for each product and put its code alongside its price, unit and conditions. Listing a folder gives the bot every `.md` and `.txt` file inside, except files with an internal name such as "cost prices" or "internal". To let the bot read one of those, list that file by its own name.
 
 ## What the bot answers from
 

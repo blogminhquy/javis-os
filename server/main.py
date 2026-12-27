@@ -172,6 +172,7 @@ import next_prompt  # suggests the owner's next message after a reply (ghost tex
 import auto_background  # picks the light and mid model an Automatic background model runs on
 import job_scorecard    # each background job finds the lightest model that gets it done
 import core_loop        # Javis Core's improvement loop: one loop, many knobs
+import thread_rules     # an open engine thread follows the assistant's role as it stands now (issue #2780)
 import tool_pins        # the tools a brain calls most are shown directly (one knob of that loop)
 import job_tune         # the owner's side of that loop, from chat (tool javis_tune)
 import self_upgrade     # improvement on the owner's request: backup, undo, own code, update (tool javis_improve)
@@ -3099,7 +3100,7 @@ PROVIDER_DEFS = [   # thứ tự = thứ tự hiển thị card ở trang Models
                         "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5",
                         "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"]},
     {"id": "openai",        "label": "OpenAI (ChatGPT API)",    "kind": "api", "key_field": "openai_api_key",    "catalog_key": "openai",
-     "default_models": ["gpt-4o", "gpt-4o-mini", "o3-mini"]},
+     "default_models": ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"]},
     {"id": "gemini",        "label": "Google Gemini (API)",     "kind": "api", "key_field": "gemini_api_key",    "catalog_key": "gemini",
      "default_models": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]},
     {"id": "groq",          "label": "Groq (API)",              "kind": "api", "key_field": "groq_api_key",      "catalog_key": "groq",
@@ -3870,9 +3871,15 @@ async def _next_prompt_ask(prompt: str) -> str:
     judge: an empty folder, no MCP, every tool refused, so a chat that reads like an order is only guessed at."""
     if _side_work_paused():
         raise RuntimeError("paused: the plan allowance is nearly used up")
-    base = _reply_policy_sandbox_engine(next_prompt.SYSTEM, "next-prompt", cwd_name="next_prompt_cwd")
-    cli = aux_engine.strip_tools(_aux_swap(base, mode="suggest", tag="next-prompt"), base)
-    if not cli.is_available():
+    def build():
+        # In a worker thread: the engine swap reads the providers view, which looks up CLI binaries on disk;
+        # on a machine under load that lookup alone froze the event loop for 92.9 s (2026-12-06).
+        base = _reply_policy_sandbox_engine(next_prompt.SYSTEM, "next-prompt", cwd_name="next_prompt_cwd")
+        eng = aux_engine.strip_tools(_aux_swap(base, mode="suggest", tag="next-prompt"), base)
+        return eng, eng.is_available()
+
+    cli, ready = await asyncio.to_thread(build)
+    if not ready:
         raise RuntimeError("background brain not ready")
     final = ""
     async for ev in cli.query(prompt):
@@ -6625,7 +6632,8 @@ def _coding_ctx_luot(row, brain=None, sid="", chat_id=""):
 
 
 async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=None,
-                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat="", for_bot=False):
+                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat="", for_bot=False,
+                          preview=False):
     """Model API/OAuth dùng MCP của Javis qua HUB: đa tài khoản + quyền + audit + builtin tools
     (file vault, use_skill) → engine API cũng là agent thực thụ. anthropic-api giờ CÓ tool loop.
     ChatGPT OAuth ở các kênh tương tác đi qua Codex CLI native MCP, không dùng fallback này.
@@ -6636,7 +6644,9 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
     gì (bot của khách, việc nền) giữ nguyên hộp công cụ cũ.
 
     `for_bot` (2026-12-13, Bàn với Agent): a customer's words ride in the owner's turn, so the hub drops
-    OWNER_ONLY_TOOLS as for a customer bot, and with the hub off no connection is offered at all."""
+    OWNER_ONLY_TOOLS as for a customer bot, and with the hub off no connection is offered at all.
+
+    `preview`: the caller shows the `delta` pieces as they come, see `engine.thu_lai_khi_tam_thoi`."""
     tools, route = [], {}
     inventory_tools, inventory_route = [], {}
     _cctx = (_coding_ctx_luot(coding_row, brain, owner_sid, owner_chat)
@@ -6728,7 +6738,8 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
             return _boc(engine.ollama_local_chat_with_mcp(key, model, messages, reasoning, tools, route))
 
         if prov in ("openrouter", "openai", "anthropic-api", "anthropic-compat", "gemini", "groq", "deepseek", "ollama", "openai-compat") or prov == "muse":
-            return _boc(engine.thu_lai_khi_tam_thoi(_vong_tool, nhan=f"{prov}/{model or 'mặc định'}+tool"))
+            return _boc(engine.thu_lai_khi_tam_thoi(_vong_tool, nhan=f"{prov}/{model or 'mặc định'}+tool",
+                                                    preview=preview))
     return _api_stream(prov, key, model, messages, reasoning)
 
 
@@ -8142,6 +8153,7 @@ def claude_status(refresh: bool = False):
     Nút "Kiểm tra lại" trên thẻ truyền refresh=1; còn lúc vẽ trang thì đọc bản nhớ, khỏi đẻ một
     tiến trình Node mỗi lần mở trang Models.
     """
+    claude_cli.forget_binaries(misses_only=True)
     d = claude_auth_status(bo_qua_cache=bool(refresh))
     # "Kiểm tra lại" xác nhận CLI đang đăng nhập → tắt ngay đèn 'chưa kết nối Model AI'
     # (kể cả đèn đỏ do lượt chạy cũ bật), đừng bắt người dùng chờ vòng probe 10 phút.
@@ -8425,6 +8437,24 @@ async def _install_count_on_start():
 
 
 @app.on_event("startup")
+async def _warm_cli_probes():
+    """Look up the CLI binaries and read their `--help` once, on a worker thread and in the background.
+
+    Turn code asks `claude_cli.co_co` and the providers view asks for each binary path; both used to do it on
+    the event loop and froze the server for 61 s and 92.9 s on a loaded machine (2026-12-06). Once warmed here,
+    they answer from memory. Not awaited: a slow disk must not hold the server's start."""
+    def run():
+        for name, probe in (("claude", claude_cli.warm_help), ("codex", claude_cli.find_codex_cli),
+                            ("grok", grok_cli._help_text), ("agy", antigravity_cli._help_text)):
+            try:
+                probe()
+            except Exception as e:  # noqa: BLE001 - the first caller looks it up instead
+                print(f"[cli warm] {name}: {type(e).__name__}: {e}", file=sys.stderr)
+    import threading
+    threading.Thread(target=run, name="cli-warm", daemon=True).start()
+
+
+@app.on_event("startup")
 async def _usage_ledger_compact_on_start():
     """2026-11-13: drop the Team replay snapshots earlier versions kept in usage.json (usage_store._TEAM_SNAPSHOTS).
 
@@ -8507,6 +8537,7 @@ async def _tu_cap_nhat_claude():
 @app.get("/antigravity/status")
 def antigravity_status():
     """Trạng thái Antigravity CLI cho trang Models."""
+    claude_cli.forget_binaries(misses_only=True)
     d = antigravity_cli.auth_status()
     d["cli_path"] = antigravity_cli.find_antigravity_cli() or ""
     d["cai_lenh"] = antigravity_cli.lenh_cai()
@@ -8736,6 +8767,7 @@ def grok_status():
     `chan_doan` chỉ có TÊN file và TÊN khoá, không bao giờ có giá trị - giá trị trong
     `~/.grok/auth.json` chính là thứ đăng nhập được vào tài khoản xAI của người dùng.
     """
+    claude_cli.forget_binaries(misses_only=True)
     d = grok_cli.auth_status()
     d["cli_path"] = grok_cli.find_grok_cli() or ""
     d["cai_lenh"] = grok_cli.lenh_cai()
@@ -10220,8 +10252,7 @@ async def connect_substack_resolve_uid(q: str = Query("")):
     # Substack đứng sau Cloudflare - chặn httpx theo TLS fingerprint (403), nhưng để curl qua.
     # Dùng curl (có sẵn cả trên Windows lẫn Docker image); handle đã validate + truyền dạng argv
     # riêng (không qua shell) nên không có nguy cơ chèn lệnh/SSRF.
-    import shutil
-    curl = shutil.which("curl") or "curl"
+    curl = winproc.which_cached("curl") or "curl"   # cached: a cold `which` on the event loop can stall it
     url = f"https://substack.com/api/v1/user/{handle}/public_profile"
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -17204,10 +17235,28 @@ async def usage_summary(period: str = "this_month", provider: str = "", project:
     try:
         # to_thread như refresh ngay trên: summary() truy vấn sqlite, đo được 46,7ms. Chạy
         # thẳng trên event loop là chặn MỌI request khác, kể cả healthcheck 4 giây của Docker.
-        return await asyncio.to_thread(
+        out = await asyncio.to_thread(
             usage_index.summary, period=period, provider=provider or None, project=project or None)
+        # The table is not split by project, so a report of one project has none instead of everybody's chats.
+        out["by_conversation"] = [] if project else await asyncio.to_thread(_top_chats, period, provider)
+        return out
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+
+
+def _top_chats(period: str, provider: str = "") -> list:
+    """The owner's chats that used the most tokens in the period, with the title they have now."""
+    try:
+        rows = usage_index.top_conversations(period, provider or None)
+        chats = get_store().owner_chats([r["key"] for r in rows])
+        out = [{**r, **chats[r["key"]]} for r in rows if r["key"] in chats][:8]
+        for r in out:
+            brain = r.pop("brain")
+            r["brain_ui"] = _brain_ui_value(brain) if brain else ""   # the page goes to that brain before it opens the chat
+        return out
+    except Exception as e:  # noqa: BLE001 - the page opens without this table
+        print(f"[usage] top chats: {type(e).__name__}: {e}", file=sys.stderr)
+        return []
 
 
 @app.get("/usage/insights")
@@ -18327,6 +18376,15 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
             "given a specific job." + phien
             + ("\n" + "\n".join(channel_context.VISUAL_HINTS) if channel == "dashboard" else "")
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
+
+
+def _agent_role(brain, slug) -> str:
+    """The part of an assistant's prompt an open thread has to follow when the owner changes it (thread_rules.py)."""
+    try:
+        return thread_rules.role_of(*_read_md(_agent_read_path(brain, slug)))
+    except Exception as e:  # noqa: BLE001 - an unreadable file only leaves the thread as it is
+        print(f"[agent role] {slug}: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
 
 
 def _agent_identity_block(name) -> str:
@@ -20232,6 +20290,13 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
             mark = ""
         ok, err = await _gui_qua_kenh(f"{WEB_CHAT_PREFIX}{chat}", text + mark, ngan=ngan, viec=viec,
                                       web=(web + mark) if web else web, card=card, buttons=buttons)
+        if ok and vao_hom and vao_hom.get("id") and not vao_hom.get("read") and to == identity.OWNER_ID:
+            # The notice's text is in that chat now: a page where the owner is reading the chat reads the notice too
+            # (dashboard/app.js). Any other page keeps it unread.
+            try:
+                await _CHAT_RUNTIME.publish({"type": "inbox_in_chat", "session_id": chat, "id": vao_hom["id"]})
+            except Exception as e:  # noqa: BLE001 - the notice then stays unread on the bell
+                print(f"[inbox] inbox_in_chat WebSocket: {type(e).__name__}: {e}", file=sys.stderr)
     ext = route.get("external") or ""
     if ext:
         # Each channel on its own: one that fails does not stop the other or lose the report.
@@ -23998,7 +24063,7 @@ async def javis_core_cite(request: Request, payload: dict = Body(None)):
 @app.get("/inbox")
 def inbox_list(request: Request, limit: int = 50):
     who = _account_of(request)   # each account has its own bell: its items, its unread count, its devices
-    items = inbox.danh_sach(limit, user=who)
+    items = inbox.danh_sach(limit, user=who, all_unread=True)
     for it in items:
         # 0.188.0: opening an item first switches the dashboard to the brain it belongs to.
         if it.get("brain"):
@@ -24019,7 +24084,7 @@ async def inbox_read(request: Request, payload: dict = Body(None)):
         return {"ok": True, "changed": inbox.doc_theo_phien(str(p["session_id"]), who),
                 "unread": inbox.so_chua_doc(who)}
     if isinstance(p.get("ids"), list):
-        # 2026-11-29: "Read all" of one kind in the bell's filter (at most the 40 items the bell holds).
+        # 2026-11-29: one press in the bell, or "Read all" of one kind in its filter.
         return {"ok": True, "changed": inbox.mark_read_many(p["ids"], who), "unread": inbox.so_chua_doc(who)}
     ok = inbox.danh_dau_doc(str(p.get("id") or ""), who)
     return {"ok": ok, "unread": inbox.so_chua_doc(who)}
@@ -24712,11 +24777,13 @@ async def tts(
 # ============================================
 @app.post("/stt")
 async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: str = Form(""),
-                    session: str = Form("")):
-    """Dashboard gửi file ghi âm (webm/opus) sau khi hết câu -> chữ qua Groq Whisper.
+                    session: str = Form(""), seconds: str = Form("")):
+    """One recording from the browser (webm/opus, m4a on an iPhone) -> text, by the ear in use (voice_ear).
 
-    Dùng lại đúng `stt.groq_nghe` của kênh Telegram/Zalo. Trả `{"ok": true, "text": ...}` hoặc
-    `{"ok": false, "ly_do": ...}`; trình duyệt lỗi thì giữ chữ của Web Speech, không mất lượt.
+    `draft`: what the browser's own recognizer heard; `seconds`: how long the recording is, so a sentence heard too
+    short is noticed without a draft (2026-12-27). Returns `{"ok": true, "text": ...}` or `{"ok": false, "ly_do": ...}`;
+    on a failure the browser keeps its own words. `lech_ban_nhap` also carries `other`, the text the ear wrote, for
+    `/stt/fix`.
     """
     cfg = cfgmod.read_settings()
     data = await file.read()
@@ -24738,16 +24805,18 @@ async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: s
     # Mồi từ vựng, sửa tên trợ lý, đối chiếu bản nháp: xem voice_ear.transcribe_upload.
     # WebSocket còn quét nghe_sua.sua thêm lần nữa (cho cả chữ Web Speech); hàm idempotent.
     return await voice_ear.transcribe_upload(cfg, data, file.filename or "voice.webm", lang, draft,
-                                             provider=ear["provider"], fallbacks=ear.get("fallbacks") or ())
+                                             provider=ear["provider"], fallbacks=ear.get("fallbacks") or (),
+                                             seconds=voice_ear.seconds_of(seconds))
 
 
 @app.post("/stt/fix")
 async def stt_fix_route(request: Request):
     """Fix what the mic heard (2026-11-06), see transcript_fix.py.
 
-    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool}: the main brain rewrites the
-    whole sentence in context; with `quick` (the ear heard it) never through a subscription CLI. Without `final` (a
-    page from before): the older word-level fix. Never an error: any trouble gives back the result of the word rules.
+    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool, "other": "..."}: the main
+    brain rewrites the whole sentence in context; with `quick` (the ear heard it) never through a subscription CLI.
+    `other`: what the second recognizer wrote for the same recording, read beside `text` (2026-12-27). Without `final`
+    (a page from before): the older word-level fix. Never an error: any trouble gives back the result of the word rules.
     """
     try:
         body = await request.json()
@@ -24764,7 +24833,8 @@ async def stt_fix_route(request: Request):
         ctx = [str(c)[:300] for c in ctx[-6:]] if isinstance(ctx, list) else []
         # `quick` (2026-11-22): a speech model heard the text, so only a model that answers in a second may polish it.
         quick = bool((body or {}).get("quick"))
-        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick)}
+        other = str((body or {}).get("other") or "")
+        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick, other=other)}
     return {"ok": True, **await transcript_fix.fix_transcript(cfg, text)}
 
 
@@ -26300,7 +26370,7 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
                                                turn_key=turn_context.issue_key(), mode=mode)
         return _grok_member_stream(api_model, messages, reasoning, tag=tag)
     return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
-                               muc_quyen=mode)
+                               muc_quyen=mode, preview=True)
 
 
 async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None):
@@ -27233,6 +27303,9 @@ def _member_inbox_item(user_id, item) -> dict:
     out = {k: item.get(k) for k in _MEMBER_INBOX_KEYS if k in item}
     sid = str(item.get("session_id") or "")
     out["session_id"] = sid if sid and _member_chat_row(user_id, sid) else ""
+    link = str(item.get("channel") or "")
+    if link.startswith(channel_holder.LINK_PREFIX):
+        out["channel"] = link       # the customer chat the notice is about, opened in the member's own inbox
     return out
 
 
@@ -27243,7 +27316,7 @@ def me_inbox(request: Request, limit: int = Query(40)):
     if refusal is not None:
         return refusal
     uid = who.user_id
-    items = inbox.danh_sach(max(1, min(int(limit or 40), 100)), user=uid)
+    items = inbox.danh_sach(max(1, min(int(limit or 40), 100)), user=uid, all_unread=True)
     return {"items": [_member_inbox_item(uid, it) for it in items], "unread": inbox.so_chua_doc(uid)}
 
 
@@ -27263,7 +27336,7 @@ async def me_inbox_read(request: Request):
     elif p.get("session_id"):
         n = await asyncio.to_thread(inbox.doc_theo_phien, str(p["session_id"])[:64], uid)
     elif isinstance(p.get("ids"), list):
-        n = await asyncio.to_thread(inbox.mark_read_many, [str(x)[:40] for x in p["ids"][:100]], uid)
+        n = await asyncio.to_thread(inbox.mark_read_many, [str(x)[:40] for x in p["ids"][:inbox.MAX_ITEMS]], uid)
     else:
         n = int(bool(await asyncio.to_thread(inbox.danh_dau_doc, str(p.get("id") or "")[:40], uid)))
     return {"ok": True, "changed": n, "unread": inbox.so_chua_doc(uid)}
@@ -27703,6 +27776,19 @@ async def _chat_socket(ws):
                         f"Trợ lý '{_persona[1]}' không còn trong brain này. Mở trang Cộng sự để chọn trợ lý khác.",
                         f"Assistant '{_persona[1]}' is no longer in this brain. Open the Partners page to pick another one.")}))
                 return ""
+            if _persona and _persona[0] == "agent":
+                # Issue #2780: the owner edited this assistant since the thread began. Every engine below reads its
+                # thread from `_row0`, finds none and opens a new one with the stored chat.
+                _role = await asyncio.to_thread(_agent_role, brain, _persona[1])
+                if (_role and await asyncio.to_thread(thread_rules.moved, thread_rules.CHATS, conv_sid, _role)
+                        and await asyncio.to_thread(store.clear_native_threads, conv_sid, "grok-cli")):
+                    await asyncio.to_thread(store.mark_thread_rotated, conv_sid)
+                    _row0 = await asyncio.to_thread(store.get_session, conv_sid) or _row0
+                    _first_out["rotated"] = True
+                    await ws.send_text(json.dumps({
+                        "type": "tool_call", "tool": "javis_nen_mach",
+                        "content": localefmt.chu("⚙ Trợ lý vừa được sửa, Javis mở mạch mới theo luật mới.",
+                                                 "⚙ The assistant was edited, Javis started a new thread with the new rules.")}))
             # 2026-11-15: the GitHub repos of the chat's project or assistant join the chat before any engine reads
             # its folder (`_cwd_luot_chat`, `_khoi_coding` below). A rerun on another route finds them already there.
             if not _route:
@@ -28755,6 +28841,7 @@ async def _chat_socket(ws):
                                 mode=_muc_quyen_luot_chat(_row0, user_message),
                                 coding_row=_row0, owner_sid=conv_sid,
                                 for_bot=_inbox_discussion(_row0),   # the inbox panel's discussion keeps its limits
+                                preview=True,
                             )
                             async for ev in gen:
                                 if ev["type"] == "meta":
@@ -32914,7 +33001,7 @@ _GIA_INPUT_1M = {
     "opus-5": 5.0, "opus-4-8": 5.0, "opus-4-7": 5.0, "opus-4-6": 5.0, "opus-4-5": 5.0,
     "opus": 15.0, "sonnet-5": 2.0, "sonnet": 3.0, "haiku": 1.0,
     "gpt-6.3-astra": 8.0, "gpt-6.2-astra": 8.0,
-    "gpt-5-mini": 0.25, "gpt-5": 1.25, "gpt-4o-mini": 0.15, "gpt-4o": 2.5, "o3": 2.0,
+    "gpt-6-luna": 0.10, "gpt-5-mini": 0.25, "gpt-5": 1.25, "gpt-4o-mini": 0.15, "gpt-4o": 2.5, "o3": 2.0,
     "gemini-2.5-pro": 1.25, "gemini-2.5-flash": 0.30, "gemini": 0.30,
     # Same numbers and sources as usage_pricing.json (its "_gemini" note). Without these rows Gemini 3 and 4 fell to the
     # bare "gemini" row (0.30), so Gemini 4 read 5-13 times cheaper than it is.
@@ -33924,6 +34011,8 @@ def _tg_nho_sid(sess, sid: str) -> None:
 
 def _tg_quen_sid(sess) -> None:
     """Bỏ liên kết bền (đổi brain, /reset). Không xoá bản ghi hội thoại, chỉ thôi nối vào nó."""
+    sess.pop("sids_before", None)
+    sess.pop(chatbot_runtime.FULL_NOTED, None)
     key = str(sess.get("key") or "")
     if key and _TG_SID_MAP.pop(key, None) is not None:
         _tg_save_sid_map()
@@ -34167,6 +34256,7 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
         if not row:
             ly_do = f"bản ghi {sid[:8]} không còn trong kho (đã xoá trên dashboard?)"
             sid = None      # user đã xoá hội thoại đó trên dashboard → đừng hồi sinh id cũ
+            sess.pop("sids_before", None)
         elif (row.get("brain") or "") and row["brain"] not in _brain_keys(brain):
             # Brain đổi lúc server tắt (Settings, hoặc brain bị đổi tên). Nối tiếp thì
             # `get_or_create` lặng lẽ ghi đè cột brain của bản ghi cũ, tức trộn hội thoại của
@@ -34180,6 +34270,7 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
             ly_do = (f"brain của bản ghi {sid[:8]} là {row.get('brain')!r}, "
                      f"lượt này là {_brain_key(brain)!r}")
             sid = None
+            sess.pop("sids_before", None)
         else:
             # Chỉ xoay khi có BẰNG CHỨNG phiên đã cũ/đã dài. Thiếu số liệu thì giữ nguyên,
             # kẻo một cột rỗng bất ngờ làm mỗi lượt đẻ một phiên.
@@ -34188,6 +34279,10 @@ def _tg_conv_sid(store, sess, brain, engine_label, model, channel="telegram"):
             if nghi >= _TG_CONV_IDLE_S or so_tin >= _TG_CONV_MAX_MSGS:
                 ly_do = f"phiên cũ nghỉ {nghi / 3600:.1f} tiếng, dài {so_tin} tin"
                 carry_project = str(row.get("project_id") or "")
+                # The engine thread goes on across this cut. When it ends later, the next one is told these chunks too.
+                # After a restart (no "sid" in RAM) there is no thread to go on, and this is a new start.
+                if sess.get("sid"):
+                    sess["sids_before"] = (sess.get("sids_before") or [])[-2:] + [sid]
                 sid = None      # nghỉ lâu / đã dài → sang khúc mới
     if sid:
         # 2026-11-08: an agent chat opened before it carried its agent (`telegram`, not `telegram@<slug>`) moves to
@@ -34249,7 +34344,7 @@ def _is_turn_question(stored, text) -> bool:
     return stored == text or bool(stored.strip()) and stored in text
 
 
-def _tg_lich_su_kho(store, conv_sid, text):
+def _tg_lich_su_kho(store, conv_sid, text, before=(), with_notes=None):
     """Transcript đã lưu của phiên này, để MỒI LẠI ngữ cảnh sau restart.
 
     Vì sao cần: mọi mạch hội thoại của Telegram sống trong RAM - `sess['or']` của engine API,
@@ -34263,6 +34358,9 @@ def _tg_lich_su_kho(store, conv_sid, text):
     vào kho trước khi gọi engine, gửi lại là hỏi hai lần. So khớp nội dung chứ không cắt cứng
     phần tử cuối: lệnh ghi kia nằm trong try/except, hụt một cái mà vẫn cắt là ăn mất một tin
     thật.
+
+    `before`: the records `_tg_conv_sid` retired while the engine thread went on, oldest first. They come before this one.
+    `with_notes`: adds what the old thread was told beside this store (`chatbot_runtime.with_notes`).
     """
     if store is None or not conv_sid:
         return [], ""
@@ -34271,17 +34369,28 @@ def _tg_lich_su_kho(store, conv_sid, text):
     except Exception as e:
         print(f"[telegram mồi lại] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         return [], ""
-    msgs = [{"role": m["role"], "content": m["content"]} for m in raw
-            if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
-            and m["content"].strip()]
-    if msgs and msgs[-1]["role"] == "user" and _is_turn_question(msgs[-1]["content"], text):
+    def said(rows):
+        return [(float(m.get("ts") or 0), m["role"], m["content"]) for m in rows
+                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+                and m["content"].strip()]
+    msgs = said(raw)
+    if msgs and msgs[-1][1] == "user" and _is_turn_question(msgs[-1][2], text):
         msgs.pop()
     tom_tat = ""
     try:
         tom_tat = (store.get_session(conv_sid) or {}).get("compact_summary") or ""
     except Exception:
         pass
-    return msgs, tom_tat
+    if not tom_tat:     # a summary stands for the start of this record: nothing older goes between them
+        for sid in reversed(before):
+            try:
+                msgs = said(store.get_messages(sid)) + msgs
+            except Exception as e:  # noqa: BLE001 - this record is told without the older one
+                print(f"[telegram mồi lại] {type(e).__name__}: {e}", file=sys.stderr)
+    if with_notes:
+        start = msgs[0][0] if tom_tat and msgs else 0
+        msgs = [m for m in with_notes(msgs) if m[0] >= start]
+    return [{"role": role, "content": content} for _, role, content in msgs], tom_tat
 
 
 def _tg_quota_out(out: str, prov: str, kind: str, api_key: str, mcfg, account: str = None) -> bool:
@@ -34495,6 +34604,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     _trace_token = context_runtime.bind_trace(runtime_trace)
     if brain and "brain" not in _luot:
         _luot["brain"] = str(brain)   # E4a: usage lines of a channel or chatbot turn name its brain
+    if conv_sid and not bot:
+        _luot["stored_sid"] = conv_sid   # the Usage page lists the owner's channel chats by the title they are stored under
     install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     _luot_token = turn_context.bind(_luot)
     try:
@@ -35143,7 +35254,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
 # Bot ở mức Được ghi / Toàn quyền - CÓ tool
 # ============================================================
 def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
-                        *, brain=None, tag_bot="bot", muc_quyen="full"):
+                        *, brain=None, tag_bot="bot", muc_quyen="full", preview=False):
     """Vòng gọi tool cho một lượt bot, đủ CẢ TÁM bộ não.
 
     Vẫn giữ nguyên lời hứa gốc: đổi bộ não thì trải nghiệm không đổi. Nên hai gói thuê bao
@@ -35199,7 +35310,8 @@ def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
 
     # Nhà cung cấp gãy tạm thời thì thử lại - nhưng dừng ngay khi tool đầu tiên đã chạy, vì từ
     # đó lượt này đã chạm vào thế giới thật.
-    return engine.thu_lai_khi_tam_thoi(_vong, nhan=f"bot {prov}/{model or 'mặc định'}")
+    # `preview`: another account's chat shows the `delta` pieces, a customer bot does not.
+    return engine.thu_lai_khi_tam_thoi(_vong, nhan=f"bot {prov}/{model or 'mặc định'}", preview=preview)
 
 
 class _BoQua(Exception):
@@ -35498,7 +35610,6 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     _turn_block = _turn_block_whole = ""
     _bot_full = False   # bot mức Toàn quyền: chạy ĐÚNG đường engine của kênh admin (0.85.3)
     if bot:
-        import chatbot_runtime
         # Prompt của bot KHÔNG kèm block kênh: block đó dạy cách tự gửi file qua Telegram và
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
@@ -35680,6 +35791,19 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     if _bot_full:
         _text_engine = _turn_block + text
 
+    def _past():
+        """`(messages, summary)` a new engine thread is told: what the one that ended knew (issue #2780)."""
+        return _tg_lich_su_kho(store, conv_sid, text, sess.get("sids_before") or (),
+                               (lambda said: chatbot_runtime.with_notes(said, sess, bot, meta, text)) if _bot_full else None)
+
+    # Issue #2780: a thread that began with other rules than today's is not resumed (thread_rules.py). A Full-access bot
+    # on Codex has its own way (`refresh_instructions` below) and Grok sends its instructions with every message.
+    _role = chatbot_runtime.owner_rules(bot) if _bot_full else _agent_role(brain, agent["slug"]) if agent else ""
+    _role_slot = _bot_thread_slot(prov, kind)
+    if (_role and _role_slot not in ("", "grok") and not (_bot_full and _role_slot == "codex")
+            and thread_rules.moved(sess.setdefault("thread_role", {}), _role_slot, _role)):
+        _tg_ngat_mach(sess)
+
     def _on_new_thread(prompt):
         """`prompt` for an engine thread that starts now, also in the middle of a turn (the old thread lost or full,
         another account): with the whole group context, not only the lines the old thread had not seen."""
@@ -35761,7 +35885,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
-            _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
+            _raw_cu, _tom_cu = _past()
             _hoi = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_hoi), summary=_tom_cu)
         out, loi = "", []
         _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
@@ -35819,7 +35943,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                     f"`{antigravity_cli.lenh_cai()}`\n"
                     "Rồi gõ `agy` một lần để đăng nhập Google.")
         def bootstrap():
-            raw, summary = _tg_lich_su_kho(store, conv_sid, text)
+            raw, summary = _past()
             return compaction.bootstrap_prompt(raw, _on_new_thread(_text_engine), summary=summary)
 
         out, loi = "", []
@@ -35969,20 +36093,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                     _CONTEXT_RUNTIME.note_error(runtime_trace, "codex_error_event")
             return resume_hong
 
-        # Lịch sử để dựng lại thread khi cần. Bỏ lượt cuối NẾU nó đúng là câu đang hỏi, chứ
-        # không cắt cứng phần tử cuối: vỏ chung có chế độ không ghi câu hỏi vào kho
-        # (`ghi_kho=False`, việc nền của giọng), và khi đó cắt bừa là ăn mất một tin thật.
-        # Cùng cách so khớp với `_tg_lich_su_kho`.
-        _raw = []
-        if store is not None and conv_sid:
-            try:
-                _raw = [{"role": m["role"], "content": m["content"]}
-                        for m in store.get_messages(conv_sid)
-                        if m.get("role") in ("user", "assistant") and m.get("content")]
-                if _raw and _raw[-1]["role"] == "user" and _is_turn_question(_raw[-1]["content"], text):
-                    _raw.pop()
-            except Exception:
-                _raw = []
+        # Lịch sử để dựng lại thread khi cần, không kèm câu đang hỏi.
+        _raw = _past()[0]
         _hien_tai = _codex_do_sau(ccli, reasoning, _text_engine)
         _codex_fast(ccli)
         thread_cu = (getattr(ccli, "session_id", None) or "")
@@ -36040,7 +36152,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Chỉ chạy khi `sess["or"]` rỗng, tức phiên vừa dựng: đang chat liên tục thì khối
             # này không đụng tới. /reset và đổi brain xoá cả sid lẫn liên kết bền nên
             # `conv_sid` khi đó là phiên mới tinh, mồi lại ra rỗng - đúng ý người dùng.
-            _cu, _tom = _tg_lich_su_kho(store, conv_sid, text)
+            _cu, _tom = _past()
             if _tom:
                 sess["or"].append({"role": "system", "content": compaction.SUMMARY_HEADER + _tom})
             sess["or"] += _cu[-_TG_MOI_LAI_MAX:]
@@ -36153,7 +36265,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
             # rồi thì engine tự nhớ, gửi lại là tốn token vô ích.
-            _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
+            _raw_cu, _tom_cu = _past()
             _cli_prompt = compaction.bootstrap_prompt(_raw_cu, _on_new_thread(_cli_prompt), summary=_tom_cu)
         _CONTEXT_RUNTIME.observe_payload(
             runtime_trace,
@@ -36217,7 +36329,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 "↻ Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - đang khôi phục ngữ cảnh từ lịch sử đã lưu…",
                 "↻ The old Claude session cannot go on (lost or full) - restoring the context from saved history…"))
             cli.session_id = None
-            _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
+            _raw_cu2, _tom_cu2 = _past()
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _on_new_thread(_cli_prompt), summary=_tom_cu2))
         # Claude Code's `final` holds its last message only; the streamed fallback holds every text of the turn.
         out = _turn.answer(out or None) if _bot_full else (out or _streamed)

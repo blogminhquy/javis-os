@@ -12,11 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, Body, Query, Request, WebSocket
+from fastapi import APIRouter, Body, File, Query, Request, UploadFile, WebSocket
 from fastapi.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
+import browser_bookmarks
 import browser_downloads
+import browser_extensions
 import browser_panel
 import config as cfgmod
 import localefmt
@@ -40,6 +42,8 @@ class BrowserDeps:
 
 
 _DEPS: BrowserDeps = None
+_BOOKMARKS: browser_bookmarks.BookmarkStore = None
+_CHANGING = asyncio.Lock()      # one change to the installed extensions at a time
 
 
 def _denied():
@@ -211,6 +215,152 @@ def _make_router() -> APIRouter:
         await asyncio.to_thread(cfgmod.update_settings, {"browser": {"auto_clean_days": days}})
         return {"ok": True, "auto_clean_days": days}
 
+    # ---------------- bookmarks ----------------
+    async def bookmarks_do(request: Request, work: Callable):
+        if not _DEPS.has_session(request):
+            return _denied()
+        try:
+            extra = await asyncio.to_thread(work)
+        except browser_bookmarks.BookmarkError as e:
+            return _bad(str(e))
+        return {"ok": True, **(extra or {}), "bookmarks": await asyncio.to_thread(_BOOKMARKS.items)}
+
+    @router.get("/browser/bookmarks")
+    async def bookmarks_list(request: Request):
+        return await bookmarks_do(request, lambda: None)
+
+    @router.post("/browser/bookmarks")
+    async def bookmarks_add(request: Request, payload: dict = Body(None)):
+        p = payload or {}
+        return await bookmarks_do(request, lambda: {"item": _BOOKMARKS.add(p.get("url"), p.get("title"),
+                                                                           p.get("folder"))})
+
+    @router.post("/browser/bookmarks/update")
+    async def bookmarks_update(request: Request, payload: dict = Body(None)):
+        p = payload or {}
+        return await bookmarks_do(request, lambda: {"item": _BOOKMARKS.update(
+            p.get("id"), {k: p[k] for k in ("title", "url", "folder") if k in p})})
+
+    @router.post("/browser/bookmarks/delete")
+    async def bookmarks_delete(request: Request, payload: dict = Body(None)):
+        ids = (payload or {}).get("ids")
+        return await bookmarks_do(request, lambda: {"deleted": _BOOKMARKS.delete(ids if isinstance(ids, list) else [])})
+
+    @router.post("/browser/bookmarks/move")
+    async def bookmarks_move(request: Request, payload: dict = Body(None)):
+        p = payload or {}
+        return await bookmarks_do(request, lambda: _BOOKMARKS.move(p.get("id"), p.get("before")))
+
+    @router.post("/browser/bookmarks/import")
+    async def bookmarks_import(request: Request, file: UploadFile = File(...)):
+        if not _DEPS.has_session(request):
+            return _denied()
+        raw = await file.read(browser_bookmarks.MAX_IMPORT + 1)
+        return await bookmarks_do(request, lambda: _BOOKMARKS.import_html(raw))
+
+    # ---------------- extensions ----------------
+    async def extensions_do(request: Request, work: Callable, status: int = 400):
+        """Run one change to the extensions, then answer with the whole list as it is now."""
+        if not _DEPS.has_session(request):
+            return _denied()
+        try:
+            async with _CHANGING:
+                extra = await work()
+        except browser_extensions.ExtensionError as e:
+            return _bad(str(e), status, e.code)
+        except (browser_panel.PanelError, browser_panel.CdpError) as e:
+            return _bad(str(e), 409, getattr(e, "code", "") or "cdp")
+        return {"ok": True, **(extra or {}), **(await asyncio.to_thread(_panel().extension_state))}
+
+    async def commit(token: str) -> dict:
+        """Install a pending extension and load it. One Chromium refuses to load is taken off again."""
+        panel = _panel()
+        view = await asyncio.to_thread(panel.extensions.commit, token)
+        await panel.apply_extensions(reload=view["id"])
+        why = await asyncio.to_thread(lambda: next((x["error"] for x in panel.extension_state()["extensions"]
+                                                    if x["id"] == view["id"]), ""))
+        if why and view["fresh"]:
+            await asyncio.to_thread(panel.extensions.remove, view["id"])
+            await panel.apply_extensions()
+            raise browser_extensions.ExtensionError("not_loaded", localefmt.chu(
+                f"Chromium không nạp được tiện ích này: {why}", f"Chromium could not load this extension: {why}"))
+        return {"installed": view["id"]}
+
+    @router.get("/browser/extensions")
+    async def extensions_list(request: Request):
+        if not _DEPS.has_session(request):
+            return _denied()
+        return {"ok": True, **(await asyncio.to_thread(_panel().extension_state))}
+
+    @router.post("/browser/extensions/prepare")
+    async def extensions_prepare(request: Request, payload: dict = Body(None)):
+        """Fetch an extension from the Chrome Web Store and say what it can do. Nothing is installed yet."""
+        ref = str((payload or {}).get("ref") or "")
+
+        async def work():
+            panel = _panel()
+            return {"pending": await asyncio.to_thread(panel.extensions.prepare_ref, ref, panel.chromium_version())}
+        return await extensions_do(request, work)
+
+    @router.post("/browser/extensions/prepare-file")
+    async def extensions_prepare_file(request: Request, file: UploadFile = File(...)):
+        if not _DEPS.has_session(request):
+            return _denied()
+        raw = await file.read(browser_extensions.MAX_PACKAGE + 1)
+
+        async def work():
+            return {"pending": await asyncio.to_thread(_panel().extensions.prepare_file, raw)}
+        return await extensions_do(request, work)
+
+    @router.post("/browser/extensions/install")
+    async def extensions_install(request: Request, payload: dict = Body(None)):
+        token = str((payload or {}).get("token") or "")
+        return await extensions_do(request, lambda: commit(token))
+
+    @router.post("/browser/extensions/update")
+    async def extensions_update(request: Request, payload: dict = Body(None)):
+        """Take the store's version of an installed extension. One that asks for more than before comes back as
+        pending, so the owner agrees first."""
+        ext_id = str((payload or {}).get("id") or "")
+
+        async def work():
+            panel = _panel()
+            row = await asyncio.to_thread(panel.extensions.get, ext_id)
+            if row["source"] != "store":
+                raise browser_extensions.ExtensionError("not_store", localefmt.chu(
+                    "Tiện ích này cài từ file: tải file mới rồi cài đè lên.",
+                    "This extension came from a file: download the new file and install it over this one."))
+            new = await asyncio.to_thread(panel.extensions.prepare_ref, ext_id, panel.chromium_version())
+            if new["version"] == row["version"]:
+                await asyncio.to_thread(panel.extensions.discard, new["token"])
+                return {"current": True}
+            if new["asks_more"]:
+                return {"pending": new}
+            return await commit(new["token"])
+        return await extensions_do(request, work)
+
+    @router.post("/browser/extensions/enable")
+    async def extensions_enable(request: Request, payload: dict = Body(None)):
+        p = payload or {}
+
+        async def work():
+            await asyncio.to_thread(_panel().extensions.set_enabled, str(p.get("id") or ""), p.get("on") is True)
+            await _panel().apply_extensions()
+        return await extensions_do(request, work)
+
+    @router.post("/browser/extensions/remove")
+    async def extensions_remove(request: Request, payload: dict = Body(None)):
+        ext_id = str((payload or {}).get("id") or "")
+
+        async def work():
+            await _panel().remove_extension(ext_id)
+        return await extensions_do(request, work)
+
+    @router.post("/browser/extensions/options")
+    async def extensions_options(request: Request, payload: dict = Body(None)):
+        ext_id = str((payload or {}).get("id") or "")
+        return await extensions_do(request, lambda: _panel().open_extension_options(ext_id))
+
     return router
 
 
@@ -221,8 +371,9 @@ async def _shutdown() -> None:
 
 
 def register(app, deps: BrowserDeps) -> browser_panel.BrowserPanel:
-    global _DEPS
+    global _DEPS, _BOOKMARKS
     _DEPS = deps
+    _BOOKMARKS = browser_bookmarks.BookmarkStore(lambda: Path(deps.state_dir()) / "browser-panel")
     panel = browser_panel.BrowserPanel(browser_panel.PanelDeps(state_dir=deps.state_dir, javis_port=deps.javis_port))
     browser_panel.PANEL = panel
     panel.cleanup_leftovers()
