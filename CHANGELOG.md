@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.800.0] - 2026-12-27
+### Thêm mới
+- **Chọn Claude Code, chọn Cloud, gửi là chạy.** Javis tự mở phiên trên claude.ai bằng gói Claude đã đăng nhập, không còn bốn bước nối dự án.
+- **Theo dõi ngay trong khung chat.** Từng bước, câu trả lời đầy đủ, nhắn tiếp và nút Dừng đều dùng được. Khởi động lại Javis cũng không mất phiên.
+### Cải thiện
+- **Nối tệp báo tin giờ là tuỳ chọn.** Dự án đã nối vẫn chạy như cũ.
+- **Lỗi nói rõ cách sửa.** Claude chưa được vào dự án thì có nút mở đúng trang cấp quyền.
+
 ## [0.799.0] - 2026-12-27
 ### Thêm mới
 - **Dấu trang cho trang Trình duyệt.** Bấm ngôi sao để lưu trang, xếp vào thư mục, mở lại từ thanh dấu trang hoặc tab mới. Nhập được dấu trang từ Chrome, Edge, Cốc Cốc, Firefox.
