@@ -33,9 +33,11 @@ SRC = (SERVER / "engine.py").read_text(encoding="utf-8")
 # ---- 1. bảng mặc định khớp với giá trị dự phòng của engine ----
 for prov, name in engine.DEFAULT_MODELS.items():
     lit = {"groq": "GROQ_DEFAULT_MODEL", "deepseek": "DEEPSEEK_DEFAULT_MODEL"}.get(prov)
-    pat = f"model or {lit}" if lit else f'model or "{name}"'
+    # OpenAI (2026-12-27): current_model gives the default for an empty name and for a former default that was shut down.
+    pat = "oar.current_model(model)" if prov == "openai" else f"model or {lit}" if lit else f'model or "{name}"'
     check(f"{prov}: engine chạy đúng '{name}' khi model để trống", pat in SRC, pat)
 fallbacks = set(re.findall(r'model or "([^"]+)"', SRC))
+check("OpenAI: an empty name runs the card's default", engine.oar.current_model("") == engine.DEFAULT_MODELS["openai"])
 known = set(engine.DEFAULT_MODELS.values()) | {"gpt-5.5", "gpt-5-codex"}   # Codex HTTP paths, not a Models card
 check("engine không có giá trị dự phòng nào nằm ngoài bảng", fallbacks <= known, str(sorted(fallbacks - known)))
 

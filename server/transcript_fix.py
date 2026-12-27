@@ -65,6 +65,7 @@ import unicodedata
 import aux_engine
 import model_routing
 import nghe_sua
+import openai_responses
 
 TIMEOUT_S = 3.0
 _CACHE_MAX = 200
@@ -81,7 +82,7 @@ _URLS = {
 }
 _DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
-    "openai": "gpt-4o-mini",
+    "openai": openai_responses.DEFAULT_MODEL,
     "openrouter": "openai/gpt-4o-mini",
     "gemini": "gemini-2.5-flash",
     "deepseek": "deepseek-flash",
@@ -109,7 +110,11 @@ def pick_model(cfg: dict):
     key = m.get(aux_engine._KEY_FIELD.get(provider, "")) or ""
     if not key:
         return None
-    return (provider, key, spec.get("model") or _DEFAULT_MODELS.get(provider, ""), _URLS[provider])
+    return (provider, key, _model_or_default(provider, spec.get("model")), _URLS[provider])
+
+
+def _model_or_default(provider: str, model) -> str:
+    return openai_responses.current_model(model) if provider == "openai" else model or _DEFAULT_MODELS.get(provider, "")
 
 
 def is_safe_fix(original: str, fixed: str) -> bool:
@@ -163,12 +168,7 @@ def _clean(text: str) -> str:
 async def _ask_model(pick, sentence: str, terms: list) -> str:
     provider, key, model, url = pick
     user = "Danh sách tên và thuật ngữ đúng chính tả: " + ", ".join(terms) + "\nCâu nghe được: " + sentence
-    body = {
-        "model": model,
-        "temperature": 0,
-        "max_tokens": min(400, 3 * len(sentence.split()) + 30),
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}],
-    }
+    body = short_api_body(provider, model, SYSTEM_PROMPT, user, min(400, 3 * len(sentence.split()) + 30))
     async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
         r = await client.post(url, json=body, headers={"Authorization": "Bearer " + key})
         r.raise_for_status()
@@ -352,7 +352,14 @@ def quick_timeout(sentence: str) -> float:
 
 
 def quick_api_body(provider: str, model: str, system: str, prompt: str, sentence: str) -> dict:
-    """The chat/completions request of the quick key, with thinking turned down and room for the whole sentence.
+    """The chat/completions request of the quick key, with room for the whole sentence.
+
+    Vietnamese costs two to three tokens a word, so the answer gets six a word."""
+    return short_api_body(provider, model, system, prompt, min(3000, 6 * len(str(sentence or "").split()) + 200))
+
+
+def short_api_body(provider: str, model: str, system: str, prompt: str, answer: int, temperature: float = 0) -> dict:
+    """The chat/completions request of a small one-off job (`answer` tokens), with thinking turned down.
 
     Several default models think before they answer, and what they think counts against `max_tokens`. With the old
     budget (4 tokens a word) Groq's gpt-oss spent it thinking and returned an empty or half sentence, so every dictation
@@ -360,12 +367,10 @@ def quick_api_body(provider: str, model: str, system: str, prompt: str, sentence
       - Groq gpt-oss: `reasoning_effort` low (its lowest); Groq qwen3: none.
       - Gemini 2.5 flash: none switches thinking off; other thinking Gemini models: low.
       - DeepSeek thinks by default: `thinking` disabled (the same switch engine.py sends).
-      - OpenAI o-series and gpt-5: low, no `temperature` (they refuse 0) and `max_completion_tokens`.
-    Vietnamese costs two to three tokens a word, so the answer gets six a word."""
-    words = len(str(sentence or "").split())
-    answer = min(3000, 6 * words + 200)
+      - OpenAI o-series and GPT from 5 on: none or low, no `temperature` (they refuse 0) and `max_completion_tokens`
+        (openai_responses.short_answer_fields)."""
     m = (model or "").lower()
-    body = {"model": model, "temperature": 0,
+    body = {"model": model, "temperature": temperature,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
     thinks = False
     if provider == "groq":
@@ -382,10 +387,9 @@ def quick_api_body(provider: str, model: str, system: str, prompt: str, sentence
             thinks = True
     elif provider == "deepseek":
         body["thinking"] = {"type": "disabled"}
-    elif provider == "openai" and (m.startswith(("o1", "o3", "o4")) or "gpt-5" in m):
-        body["reasoning_effort"] = "low"
+    elif provider == "openai" and openai_responses.is_reasoning_model(m):
         body.pop("temperature", None)
-        body["max_completion_tokens"] = answer + 1000
+        body.update(openai_responses.short_answer_fields(model, answer))
         return body
     body["max_tokens"] = answer + (1000 if thinks else 0)
     return body

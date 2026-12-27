@@ -206,7 +206,7 @@ _DEFAULT = {
             "anthropic-api": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
                               "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5",
                               "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"],
-            "openai": ["gpt-4o", "gpt-4o-mini", "o3-mini"],                        # OpenAI API
+            "openai": ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"],              # OpenAI API
             "gemini": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],  # Google Gemini API (picker load động)
             "groq": ["openai/gpt-oss-120b", "qwen3-32b"],  # Groq (picker load động)
             "deepseek": ["deepseek-flash", "deepseek-v4-pro"],                     # DeepSeek (picker load động)
