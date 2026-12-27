@@ -4934,6 +4934,7 @@
   "ht.xoa_dang_truc": "Kênh \"{ten}\" đang do bot \"{bot}\" trực nên chưa xoá được. Mở form sửa bot đó để bỏ chọn kênh này?",
   "ht.xoa_khong_duoc": "Kênh này đang có bot trực nên chưa xoá được. Gỡ kênh khỏi bot (Sửa bot) rồi quay lại.",
   "ht.lb_loai_kenh": "Loại kênh",
+  "ht.chon_kenh_khac": "Chọn kênh khác",
   "ht.kenh_noi_o_ket_noi": "Nối ở trang Ứng dụng, rồi tạo bot trực để tự trả lời, hoặc bật Ghi hội thoại ở đây.",
   "ht.kenh_sap_co": "Sắp có.",
   "ht.mo_ket_noi": "Mở Ứng dụng",

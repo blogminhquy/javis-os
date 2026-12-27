@@ -4934,6 +4934,7 @@
   "ht.xoa_dang_truc": "Channel \"{ten}\" is served by bot \"{bot}\", so it cannot be deleted yet. Open that bot's edit form to untick this channel?",
   "ht.xoa_khong_duoc": "A bot is serving this channel, so it cannot be deleted yet. Remove it from the bot first (Edit bot).",
   "ht.lb_loai_kenh": "Channel type",
+  "ht.chon_kenh_khac": "Pick another channel",
   "ht.kenh_noi_o_ket_noi": "Connect it on the Apps page, then create a bot to answer automatically, or turn on Record conversations here.",
   "ht.kenh_sap_co": "Coming soon.",
   "ht.mo_ket_noi": "Open Apps",

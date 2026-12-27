@@ -4076,25 +4076,23 @@
     opts = opts || {};
     // Gọi từ tab Chatbot thì sổ kênh có thể chưa nạp: không có nó thì modal hiện ra trống trơn.
     if (!_kenhDS.length) { try { await taiTK(); } catch (e) {} }
-    var kenhBot = _kenhDS.filter(function (k) { return k.kind === "bot"; });
-    var kenhKhac = _kenhDS.filter(function (k) { return k.kind !== "bot"; });
-    var chon = kenhBot.length ? kenhBot[0].id : "";
+    var chon = "";
     var uname = "", meta = {}, tokenForm = null, noteInfo = null;
+    // Two states (2026-12-27): the list of channels, then only the picked one with its form right under it. The form used
+    // to sit below the whole list, so with a dozen channels a pick near the top changed nothing on screen. A channel
+    // connected elsewhere (personal Zalo) is a card like the others; its way to the Apps page shows once picked.
     var box = el('<div class="ht-modal"><div class="ht-form">' +
       '<h3>' + esc(window.t("ht.them_tk")) + '</h3>' +
-      '<label>' + esc(window.t("ht.lb_loai_kenh")) + '</label>' +
-      '<div class="cb-kenh">' + kenhBot.map(function (k) {
-        return '<button class="cb-kenh-o' + (k.id === chon ? " on" : "") + '" data-k="' + esc(k.id) + '" type="button">' +
+      '<div class="ht-pick-h"><label>' + esc(window.t("ht.lb_loai_kenh")) + '</label>' +
+        '<button type="button" class="s-btn-ghost ht-pick-back" hidden>' + ic("arrow-left") + ' ' +
+        esc(window.t("ht.chon_kenh_khac")) + '</button></div>' +
+      '<div class="cb-kenh">' + _kenhDS.map(function (k) {
+        var soon = k.kind !== "bot" && k.kind !== "account";
+        return '<button class="cb-kenh-o" data-k="' + esc(k.id) + '" type="button"' + (soon ? " disabled" : "") + '>' +
           '<span class="cb-kenh-logo">' + (Icons.kenh ? Icons.kenh(k.logo, { size: "26px" }) : "") + '</span>' +
-          '<b>' + esc(k.nhan) + '</b><small>' + esc(k.tom_tat || "") + '</small></button>';
+          '<b>' + esc(k.nhan) + '</b><small>' + esc(k.tom_tat || "") +
+          (soon ? ' ' + esc(window.t("ht.kenh_sap_co")) : "") + '</small></button>';
       }).join("") + '</div>' +
-      (kenhKhac.length ? '<div class="ht-kenh-khac">' + kenhKhac.map(function (k) {
-        return '<div class="ht-src"><span class="ht-src-ic">' + (Icons.kenh ? Icons.kenh(k.logo, { size: "18px" }) : "") + '</span>' +
-          '<span class="ht-src-text"><strong>' + esc(k.nhan) + '</strong><small>' + esc(k.tom_tat || "") + ' ' +
-          esc(k.kind === "account" ? window.t("ht.kenh_noi_o_ket_noi") : window.t("ht.kenh_sap_co")) + '</small></span>' +
-          (k.kind === "account" ? '<button type="button" class="s-btn-ghost ht-di-ket-noi">' + esc(window.t("ht.mo_ket_noi")) + '</button>' : "") +
-          '</div>';
-      }).join("") + '</div>' : "") +
       '<div class="cb-hint ht-card-hint" id="htCardHint" hidden></div>' +
       '<div id="htTokenPart">' +
       '<label id="htTokenLabel"></label>' +
@@ -4114,9 +4112,34 @@
     var dong = function () { if (box.parentNode) box.parentNode.removeChild(box); };
     box.onmousedown = function (e) { if (e.target === box) dong(); };
     box.querySelector(".ht-close").onclick = dong;
-    box.querySelectorAll(".ht-di-ket-noi").forEach(function (n) {
-      n.onclick = function () { dong(); try { window.JavisNav.go("mcp"); } catch (e) {} };
-    });
+    // Back to the full list: nothing picked, so no form and no Save.
+    function showList() {
+      chon = "";
+      box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.hidden = false; n.classList.remove("on"); });
+      box.querySelector(".ht-pick-back").hidden = true;
+      box.querySelector("#htCardHint").hidden = true;
+      box.querySelector("#htTokenPart").hidden = true;
+      box.querySelector(".ht-save").hidden = true;
+      if (!_kenhDS.length) {
+        box.querySelector("#htCardHint").textContent = window.t("ht.khong_kenh_token");
+        box.querySelector("#htCardHint").hidden = false;
+      }
+    }
+    // Only the picked card stays, and the form starts at the top.
+    function showPicked(id) {
+      box.querySelectorAll(".cb-kenh-o").forEach(function (n) {
+        n.classList.toggle("on", n.dataset.k === id);
+        n.hidden = n.dataset.k !== id;
+      });
+      box.querySelector(".ht-pick-back").hidden = false;
+      box.querySelector(".ht-form").scrollTop = 0;
+    }
+    box.querySelector(".ht-pick-back").onclick = function () {
+      var last = chon;
+      showList();
+      var card = box.querySelector('.cb-kenh-o[data-k="' + last + '"]');
+      if (card) card.focus();
+    };
     // Vietnamese interface opens docs/, every other language docs/en/ (same rule as the owner channel guides).
     function guideUrl(k) {
       var h = (k && k.huong_dan) || {};
@@ -4128,6 +4151,17 @@
     function apKenh(id) {
       chon = id; uname = ""; meta = {};
       var k = kenhCua(id);
+      showPicked(id);
+      if (k.kind === "account") {
+        var way = box.querySelector("#htCardHint");
+        way.innerHTML = esc(window.t("ht.kenh_noi_o_ket_noi")) +
+          '<button type="button" class="s-btn ht-di-ket-noi">' + esc(window.t("ht.mo_ket_noi")) + '</button>';
+        way.querySelector(".ht-di-ket-noi").onclick = function () { dong(); try { window.JavisNav.go("mcp"); } catch (e) {} };
+        way.hidden = false;
+        box.querySelector("#htTokenPart").hidden = true;
+        box.querySelector(".ht-save").hidden = true;
+        return;
+      }
       var lab = box.querySelector("#htTokenLabel");
       lab.textContent = "Token " + k.nhan;
       // A step-by-step guide for channels whose setup takes many clicks (Messenger, 0.436.1). On the label, not in the
@@ -4164,7 +4198,7 @@
       var hint = box.querySelector("#htCardHint");
       hint.hidden = !k.the_ket_noi;
       hint.innerHTML = k.the_ket_noi ? esc(window.t("ht.the_ket_noi", { kenh: k.nhan })) +
-        ' <button type="button" class="s-btn ht-mo-the">' + esc(window.t("ht.mo_the", { kenh: k.nhan })) + '</button>' : "";
+        '<button type="button" class="s-btn ht-mo-the">' + esc(window.t("ht.mo_the", { kenh: k.nhan })) + '</button>' : "";
       box.querySelector("#htTokenPart").hidden = !!k.the_ket_noi;
       box.querySelector(".ht-save").hidden = !!k.the_ket_noi;
       var mo = hint.querySelector(".ht-mo-the");
@@ -4177,7 +4211,6 @@
           try { if (window.JavisNapCham) window.JavisNapCham.goi("packs", openForm); else openForm(); } catch (e) {}
         }, 400);
       };
-      box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.classList.toggle("on", n.dataset.k === id); });
       hienWebhook(k);
     }
     // Kênh nhận tin qua webhook (Messenger, 0.134.0): hiện địa chỉ và mã xác minh để dán sang Meta.
@@ -4259,8 +4292,7 @@
       };
     }
     box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.onclick = function () { apKenh(n.dataset.k); }; });
-    if (chon) apKenh(chon);
-    else box.querySelector("#htTokenLabel").textContent = window.t("ht.khong_kenh_token");
+    showList();
     box.querySelector("#htCheck").onclick = async function () {
       var t = box.querySelector("#htToken").value.trim();
       var note = box.querySelector("#htTokenNote");
