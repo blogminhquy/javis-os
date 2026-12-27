@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.797.4] - 2026-12-27
+### Cải thiện
+- **Trên điện thoại đọc được tên đoạn chat.** Đầu khung chat chia hai hàng: hàng trên là các nút, hàng dưới là tên và nút mục lục. Trang Trò chuyện, Coding và Cộng sự giờ cùng một kiểu, nút cách nhau rộng hơn nên khó bấm nhầm.
+- **Nút mục lục có ngay từ câu hỏi đầu tiên** trên điện thoại, để quay lại đầu một câu trả lời dài.
+
 ## [0.797.3] - 2026-12-27
 ### Sửa lỗi
 - **Sửa trợ lý xong là có tác dụng ngay:** trước đây khách đang nhắn dở với bot **Toàn quyền** (chạy bằng Claude Code hoặc Antigravity) vẫn được trả lời theo luật cũ cho tới khi khởi động lại Javis. Giờ tin kế tiếp theo ngay luật mới, và bot vẫn nhớ cuộc trò chuyện. Khung chat của bạn với trợ lý cũng vậy.
