@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.15] - 2026-12-27
+### Fixed
+- **Adding a channel is easier to follow on phone and computer.** Picking a channel leaves only that one, with its form right below instead of at the end of the list. Pick another channel goes back.
+- **The personal Zalo card no longer squeezes its text into a narrow column.** It now looks like the other channels, and picking it shows the Open Apps button.
+
 ## [0.795.14] - 2026-12-27
 ### Fixed
 - **A lead assistant that hands out several parts in one answer no longer loses any** when a closing mark is missing in between.
