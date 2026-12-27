@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.802.0] - 2026-12-27
+### Thêm mới
+- **Nhân viên có trang Models của riêng mình**, cùng kiểu thẻ với trang của chủ. Mỗi người tự xếp nhà nào chạy trước, chọn model, mức suy nghĩ và tài khoản trong phần chủ cho phép.
+- Trang này chỉ hiện khi có gói quản lý nhân viên đang bật (ví dụ Javis Business). Máy chỉ một người dùng không có gì thay đổi.
+### Cải thiện
+- Thẻ "Tài khoản AI" ở trang Tài khoản của nhân viên chuyển sang trang Models, để mọi thứ về AI nằm một chỗ.
+
 ## [0.801.0] - 2026-12-27
 ### Thêm mới
 - **Trang Models gọn lại, nhìn một màn là thấy hết các nhà AI.** Mỗi thẻ chỉ còn tên, một dòng trạng thái và nhãn. Bấm vào thẻ để mở cài đặt: việc nền, model, tài khoản, đăng nhập, phiên bản, ngắt kết nối.
