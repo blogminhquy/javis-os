@@ -6,6 +6,18 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.798.0] - 2026-12-27
+### Thêm mới
+- **Tag trong Hộp thư và nhãn trong app Zalo giờ là một.** Tạo, đổi tên, đổi màu, xoá, gắn hay gỡ ở bên nào thì bên kia đổi theo. Áp dụng cho Zalo cá nhân, không cần bật gì.
+- **Lần đầu đồng bộ không mất gì.** Nhãn đang có trên Zalo hiện thành tag trong Javis, tag đã gắn trong Javis hiện thành nhãn trên Zalo.
+- **Bot vẫn im đúng chỗ.** Đổi tên nhãn thì danh sách nhãn mà bot được dặn đừng trả lời cũng đổi theo.
+### Cải thiện
+- **Chat Zalo mang một tag.** Zalo chỉ cho một nhãn mỗi cuộc chat, nên chọn tag mới là thay tag cũ. Các kênh khác vẫn gắn nhiều tag.
+- **Tối đa 200 tag** (trước là 60).
+### Sửa lỗi
+- **Chuông báo ngay cả khi thông báo thuộc cuộc trò chuyện vừa mở.** Trước đây con số trên chuông có lúc đứng yên tới lần tải lại.
+- **Thông báo chỉ tự tính là đã đọc khi bạn đang nhìn đúng khung chat đó.** Đang ở trang khác hay tab ẩn thì chấm đỏ vẫn còn.
+
 ## [0.797.6] - 2026-12-27
 ### Cải thiện
 - **Script theo lịch bị lỗi giờ nói nguyên nhân trước:** tin báo mở đầu bằng lý do, ví dụ "Script canh-don.py chạy lỗi: khóa shop hết hạn", và nói rõ lỗi nằm ở script chứ không phải Javis hỏng. Phần chi tiết kỹ thuật gấp lại bên dưới, bấm vào mới mở.

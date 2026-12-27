@@ -8,6 +8,18 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.798.0] - 2026-12-27
+### Added
+- **A tag in the Inbox and a label in the Zalo app are now one thing.** Create, rename, recolour, delete, put on or take off on one side and the other follows. For personal Zalo accounts, nothing to turn on.
+- **The first sync loses nothing.** Labels you have in Zalo show up as tags in Javis, tags you set in Javis show up as labels in Zalo.
+- **Bots stay quiet where you told them to.** When a label is renamed, the list of labels a bot must not answer in follows.
+### Improved
+- **A Zalo chat carries one tag.** Zalo allows one label per chat, so a new tag replaces the old one. Other channels still take several.
+- **Up to 200 tags** (60 before).
+### Fixed
+- **The bell shows a new notice at once, also for the chat you opened last.** Its number could stand still until the next reload.
+- **A notice counts as read by itself only while you are looking at that chat.** On another page or in a hidden tab the red dot stays.
+
 ## [0.797.6] - 2026-12-27
 ### Improved
 - **A scheduled script that fails says why first:** the message opens with the reason, for example "Script watch.py failed: the shop key expired", and says the error is in the script, not in Javis. The technical details fold away underneath; press to open them.
