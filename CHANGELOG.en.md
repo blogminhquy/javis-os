@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.808.1] - 2026-12-28
+### Fixed
+- **Telegram no longer receives Javis's internal files.** When Javis saves a memory or edits a skill while doing something else, those files are not sent to Telegram, Slack or another chat app any more. Reports, images and documents made for you are still sent as before. If you want one of the internal files, ask Javis to send it.
+
 ## [0.808.0] - 2026-12-28
 ### Added
 - **The Groups column of the Javis Store always has an Updates item.** Its number counts the packs to update of every kind. Press it to see them all in one list; on a phone, pick it in the Groups box.
