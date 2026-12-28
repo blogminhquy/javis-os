@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.811.0] - 2026-12-28
+### Thêm mới
+- **Xem chi tiết cho mọi gói trên Javis Store.** Bấm vào là thấy gói được làm gì, có công cụ nào và mức quyền của từng công cụ, thêm những gì vào Javis. Gói chưa cài thì hiện phần kho đã công bố; danh sách đầy đủ vẫn hiện trước khi bạn đồng ý cài.
+- **Javis Business có logo riêng** trên thẻ và trong cửa sổ chi tiết.
+### Cải thiện
+- **Thẻ gói gọn và cao bằng nhau.** Mỗi thẻ chỉ còn nút chính và Xem chi tiết. Đổi mã, Xoá mã và Quay lại bản trước nằm trong cửa sổ chi tiết.
+
 ## [0.810.0] - 2026-12-28
 ### Cải thiện
 - **Claude trên cloud chỉ còn một cách chạy.** Dự án từng nối bằng bốn bước tự chuyển sang cách mới khi cập nhật. Bạn không phải bấm gì, chat cũ vẫn gửi tiếp được. Phần nối cũ trong hộp chọn nơi chạy đã bỏ.
