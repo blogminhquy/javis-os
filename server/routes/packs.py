@@ -30,6 +30,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
+import pack_details
 import pack_install
 import pack_signing
 import packs
@@ -457,6 +458,18 @@ def _make_router() -> APIRouter:
             except Exception as e:  # noqa: BLE001 - the card then offers Enter code only
                 print(f"[packs] install id: {type(e).__name__}", file=sys.stderr)
         return d
+
+    @router.get("/packs/details")
+    async def packs_details(request: Request, id: str = "", app: int = 0):
+        """What one item of the Store brings: its tools with their levels, connections, channels, brain items and what
+        it may do (pack_details.py). `app=1`: a service that ships with Javis. A pack that is not on this machine
+        answers `installed: false`, and the page then shows what the catalog says."""
+        if not _DEPS.co_phien(request):
+            return _tu_choi()
+        pid = id.strip()
+        # A worker thread: it reads the pack folder, and may load the plugins for the first time.
+        got = await asyncio.to_thread(pack_details.app_connector if app else pack_details.installed, pid)
+        return {"ok": True, "installed": got is not None, **(got or {"id": pid})}
 
     @router.post("/packs/install-url")
     async def packs_install_url(request: Request):

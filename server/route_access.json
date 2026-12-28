@@ -242,6 +242,7 @@
 "GET /openapi.json": "owner",
 "GET /openrouter/models": "owner",
 "GET /packs": "owner",
+"GET /packs/details": "owner",
 "GET /packs/store": "owner",
 "GET /packs/token": "owner",
 "GET /packs/uninstall-plan": "owner",

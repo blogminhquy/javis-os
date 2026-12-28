@@ -789,7 +789,8 @@
         : { nhan: tw("store.btn.reinstall"), lop: "kho-btn kho-btn-chinh", act: "coreon" };
     }
     if (moi) {
-      return { nhan: tw("store.btn.update_to", { ver: esc(g.version) }),
+      // `short`: the words on the button. The status line of the card and of the window already says both versions.
+      return { nhan: tw("store.btn.update_to", { ver: esc(g.version) }), short: tw("store.btn.update"),
                lop: "kho-btn kho-btn-chinh", act: "cai" };
     }
     // Installed in another brain, nothing of it in this one (16/11/2026): install it here too.
@@ -845,7 +846,6 @@
   // `showKind`: the card says its kind. Only the All tab asks for it, the one place where the open tab does not.
   function theKho(g, showKind) {
     const lo = LOAI[g.kind] || LOAI.bundle;
-    const n = nutThe(g);
     const paid = paidRows(g);
     // Số hiệu KHÔNG nằm ở đây khi gói đã cài. Dòng meta lấy `g.version` (số của KHO), nên thẻ
     // của một gói đã cài bản cũ hiện "v1.0.1" ngay trên dòng "Đã cài trên máy" - tức là nói
@@ -879,29 +879,101 @@
       + '<div class="prov-meta">' + meta + '</div>'
       + dongGoc(g)
       + dongDaCai(g)
-      + paid.line
-      + (paid.locked ? paid.main : '<div class="kho-nut">'
-      // No on/off switch (owner, 2026-12-20): installed means on, and a pack nobody wants is uninstalled.
-      // Only a pack that is off anyway (switched off before this change, an update that replaced a pack
-      // from another store, a Javis version the pack does not support) gets a Turn on button, so it is
-      // never stuck off with no way back. There is no Turn off.
-      + (n.bat && g.enabled === false
-          ? '<button class="kho-btn kho-btn-chinh" data-kho-act="bat" data-kho-id="' + esc(g.id)
-            + '">' + tw("cb.bat") + '</button>'
-          : "")
-      + '<button class="' + n.lop + '" data-kho-act="' + n.act + '" data-kho-id="' + esc(g.id) + '">'
-      + n.nhan + '</button></div>')
-      + paid.code
-      + rollbackButton(g)
+      + paid.link
+      + '<div class="kho-nut">' + (paid.locked ? paid.main : mainButton(g))
+      + '<button type="button" class="kho-btn kho-btn-phu" data-kho-act="details" data-kho-id="' + esc(g.id) + '">'
+      + esc(tw("store.btn.details")) + '</button></div>'
       + '</div>';
   }
 
-  // E3a: an update keeps the version it replaced. The card offers it back on a row of its own, under the main
-  // buttons: a rare action, so it never takes the place of Update or Uninstall.
+  // The one main button of a card (2026-12-28). Every card ends with the same row, this button and "See details", so a
+  // pack with more to offer is as tall as the ones beside it; its code, its previous version and what it may do are in
+  // the details window (openDetails).
+  //
+  // No on/off switch (owner, 2026-12-20): installed means on, and a pack nobody wants is uninstalled. Only a pack that
+  // is off anyway (switched off before that change, an update that replaced a pack from another store, a Javis version
+  // the pack does not support) gets Turn on, so it is never stuck off with no way back. There is no Turn off. While a
+  // pack is off, Turn on is its main button and Uninstall waits in the details window.
+  const isOff = (g, n) => !!(n.bat && g.enabled === false);
+  function mainButton(g) {
+    const n = nutThe(g);
+    if (isOff(g, n)) return cardButton("kho-btn kho-btn-chinh", "bat", g, tw("cb.bat"));
+    return cardButton(n.lop, n.act, g, n.short || n.nhan, n.short ? n.nhan : "");
+  }
+  function cardButton(cls, act, g, label, title) {
+    return '<button class="' + cls + '" data-kho-act="' + act + '" data-kho-id="' + esc(g.id) + '"'
+      + (title ? ' title="' + title + '"' : "") + '>' + label + '</button>';
+  }
+
+  // ---- The details window of a card (2026-12-28) ----
+  //
+  // Opens at once with what the catalog knows; for something on this machine the middle is read from
+  // GET /packs/details. pack-details.js builds the body, this part owns the buttons: `wire` is the grid's own click
+  // handler, so a button does here exactly what it does on the card.
+  let _detailsTurn = 0;
+  async function openDetails(g, wire, read) {
+    const turn = ++_detailsTurn;
+    const mine = () => turn === _detailsTurn && document.getElementById("pkDetails");
+    const name = esc(nn(g.name, g.id));
+    // An installed pack says its version in the status line right below.
+    const ver = g.installed ? "" : g.version;
+    const m = modal(pkmDau(g, name + (ver ? '<span class="pkm-ver">v' + esc(ver) + '</span>' : ""),
+        [(g.author && g.author.name) || "", g.nhom ? nhanNhom(g.nhom, g.category_label) : ""].filter(Boolean).map(esc).join(" · "))
+      + '<div class="pkm-than pkd" id="pkDetails"></div>'
+      + '<div class="pkm-chan">' + detailsFoot(g) + '</div>', true);
+    const draw = (info) => {
+      const box = mine();
+      if (!box) return;
+      box.innerHTML = detailsBody(g, info);
+      wire(box);
+      const again = box.querySelector("[data-details-retry]");
+      if (again) again.onclick = load;
+    };
+    const load = async () => {
+      draw(null);
+      const r = await (read || getJson)("/packs/details?id=" + encodeURIComponent(g.replaces_installed || g.id)
+        + (g.nguon === "app" ? "&app=1" : ""));
+      draw(!r || !r.ok ? { failed: true } : r.installed ? r : undefined);
+    };
+    const foot = m.querySelector(".pkm-chan");
+    if (foot) wire(foot);
+    // Not on this machine: only the catalog can speak, so there is nothing to wait for.
+    if (g.installed || g.nguon === "app") await load();
+    else draw(undefined);
+  }
+
+  function detailsBody(g, info) {
+    const paid = paidRows(g);
+    return window.JavisPackDetails.body(g, info, {
+      esc: esc, tw: tw, ic: ic, nn: nn, infoBtn: infoBtn, infoBody: infoBody,
+      status: dongDaCai(g), upstream: dongGoc(g), rollback: rollbackButton(g), license: paid.code, codeSaved: paid.saved,
+    });
+  }
+
+  // The footer: the card's main button again, and Uninstall when that is not the main one. The main button comes last:
+  // at the right edge on a computer, on top of the stack on a phone.
+  function detailsFoot(g) {
+    const n = nutThe(g);
+    const paid = paidRows(g);
+    const btn = (cls, act, label) => '<button type="button" class="mp-btn ' + cls + '" data-kho-act="' + act
+      + '" data-kho-id="' + esc(g.id) + '">' + label + '</button>';
+    const leave = n.act === "go" || n.act === "coreoff";
+    const main = paid.locked ? paid.buy
+      : isOff(g, n) ? btn("primary", "bat", tw("cb.bat"))
+      : btn(leave ? "danger" : "primary", n.act, n.short || n.nhan);
+    const other = g.nguon !== "app" && g.installed && (isOff(g, n) || !leave)
+      ? btn("danger", "go", tw("store.btn.uninstall")) : "";
+    return other + main;
+  }
+
+  // E3a: an update keeps the version it replaced. A rare action, so it sits in the details window, with the version it
+  // goes back to.
   function rollbackButton(g) {
     if (!g || g.nguon === "app" || !g.installed || !g.previous_version) return "";
-    return '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-lui" data-kho-act="lui" data-kho-id="'
-      + esc(g.id) + '">' + ic("undo-2") + ' ' + esc(tw("store.btn.rollback")) + '</button></div>';
+    return '<div class="kho-nut pkd-back">' + ic("history") + '<span><b>' + esc(tw("store.details.previous")) + '</b> v'
+      + esc(g.previous_version) + '</span><button type="button" class="kho-btn kho-btn-phu kho-btn-lui" data-kho-act="lui"'
+      + ' data-kho-id="' + esc(g.id) + '" aria-label="' + esc(tw("store.btn.rollback")) + '">' + ic("undo-2") + '<span>'
+      + esc(tw("store.details.use_previous")) + '</span></button></div>';
   }
 
   // Asks once, then swaps the pack back (`POST /packs/rollback`). `post` and `ask` let a test stand in for the
@@ -967,30 +1039,33 @@
     return url.toString();
   }
 
-  // The card's rows for a paid pack. `main`: the Buy / "I have bought it" rows, drawn in place of Install while no code
-  // is saved. `code`: the "Code saved" line with Change and Remove, or an "I have bought it" row for an installed pack
-  // with no code. "I have bought it" opens the email sign-in (signIn), which also leads to the key form.
+  // What a paid pack adds. On the card while no code is saved: `main` (Buy, in place of Install) and `link` ("I have
+  // bought it", a line of text where other cards show their status). In the details window: `buy` (the footer's Buy) and
+  // `code` (Change and Remove once a code is saved, with `saved` saying so; "I have bought it" before). "I have bought
+  // it" opens the email sign-in (signIn), which also leads to the key form.
   function paidRows(g) {
-    if (!isPaid(g)) return { locked: false, main: "", line: "", code: "" };
+    if (!isPaid(g)) return { locked: false, main: "", link: "", buy: "", code: "", saved: "" };
     const id = esc(g.id);
-    const signinBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="signin" data-kho-id="' + id + '">'
+    const signin = (cls) => '<button class="' + cls + '" data-kho-act="signin" data-kho-id="' + id + '">'
       + ic("mail") + '<span>' + esc(tw("store.signin.have_bought")) + '</span></button>';
     if (g.code_saved) {
-      return { locked: false, main: "",
-        line: '<div class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></div>',
+      return { locked: false, main: "", link: "", buy: "",
+        saved: '<span class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></span>',
         code: '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-ma" data-kho-act="doima" data-kho-id="' + id + '">'
-          + esc(tw("store.paid.change")) + '</button>'
+          + ic("refresh-cw") + '<span>' + esc(tw("store.paid.change")) + '</span></button>'
           + '<button class="kho-btn kho-btn-phu kho-btn-ma kho-btn-ma-xoa" data-kho-act="xoama" data-kho-id="' + id + '">'
-          + esc(tw("store.paid.remove")) + '</button></div>' };
+          + ic("trash-2") + '<span>' + esc(tw("store.paid.remove")) + '</span></button></div>' };
     }
-    if (g.installed) return { locked: false, main: "", line: "", code: '<div class="kho-nut">' + signinBtn("kho-btn-phu") + '</div>' };
+    const code = '<div class="kho-nut">' + signin("kho-btn kho-btn-phu kho-btn-ma") + '</div>';
+    if (g.installed) return { locked: false, main: "", link: "", buy: "", code: code, saved: "" };
     const href = buyHref(g.paid.buy_url, g.install_id, storeReturnUrl());
-    return { locked: true, line: "", code: "",
-      main: '<div class="kho-nut kho-nut-paid">'
-        + (href ? '<a class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy="' + id + '" href="' + esc(href)
-            + '" target="_blank" rel="noopener noreferrer">' + ic("external-link") + '<span>'
-            + esc(tw("store.signin.buy_named", { name: nn(g.name, g.id) })) + '</span></a>' : "")
-        + signinBtn(href ? "kho-btn-phu" : "kho-btn-chinh") + '</div>' };
+    if (!href) return { locked: true, main: signin("kho-btn kho-btn-chinh kho-btn-ma"), link: "", buy: "", code: code, saved: "" };
+    const named = esc(tw("store.signin.buy_named", { name: nn(g.name, g.id) }));
+    const buy = (cls, label) => '<a class="' + cls + '" data-kho-buy="' + id + '" href="' + esc(href)
+      + '" target="_blank" rel="noopener noreferrer" aria-label="' + named + '">' + ic("external-link") + '<span>'
+      + label + '</span></a>';
+    return { locked: true, main: buy("kho-btn kho-btn-chinh kho-btn-ma", esc(tw("store.paid.buy"))),
+      link: signin("kho-link"), buy: buy("mp-btn primary", named), code: code, saved: "" };
   }
 
   // Save (or, with "", remove) the code. Checks the form first, so a mistyped code never leaves the page.
@@ -2003,10 +2078,13 @@
 
     const theo = {};
     ds.forEach(g => { theo[g.id] = g; });
-    host.querySelectorAll("[data-kho-act]").forEach(b => b.onclick = () => {
+    // The same buttons work on a card and in its details window (openDetails), which closes before the action starts.
+    const wire = (root) => root.querySelectorAll("[data-kho-act]").forEach(b => b.onclick = () => {
       const g = theo[b.dataset.khoId];
       if (!g) return;
       const act = b.dataset.khoAct;
+      if (act === "details") return openDetails(g, wire);
+      if (root !== host) dong();
       if (act === "nhapma" || act === "doima") return enterCode(g);
       if (act === "signin") return signIn(g);
       if (act === "xoama") {
@@ -2056,6 +2134,7 @@
         else alert((r && r.error) || tw("store.toggle_failed"));
       });
     });
+    wire(host);
   }
 
 
@@ -2479,6 +2558,7 @@
                         updatePlan: updatePlan, updateGuard: updateGuard, runUpdateAll: runUpdateAll,
                         showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll,
                         licenseCode: licenseCode, licenseFromHash: licenseFromHash, buyHref: buyHref,
+                        openDetails: openDetails, detailsBody: detailsBody, detailsFoot: detailsFoot,
                         paidRows: paidRows, markPaid: markPaid, saveLicenseCode: saveLicenseCode,
                         acceptLicenseLink: acceptLicenseLink, codeForm: codeForm, licenseError: licenseError,
                         emailShape: emailShape, handoffFromHash: handoffFromHash, signinError: signinError,

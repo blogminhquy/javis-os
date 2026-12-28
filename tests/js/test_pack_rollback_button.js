@@ -1,9 +1,9 @@
-// "Back to the previous version" on a Store card (E3a).
+// "Back to the previous version" in the details window of a Store card (E3a; on the card itself until 2026-12-28).
 //
 //     node tests/js/test_pack_rollback_button.js
 //
-// Calls the real `theKho` and `rollbackPack` of packs.js: the button shows only on an installed Store pack that has
-// a kept version, asks once, and posts to /packs/rollback only when the owner says yes. Plus the warning on the
+// Calls the real `detailsBody`, `theKho` and `rollbackPack` of packs.js: the button shows only for an installed Store
+// pack that has a kept version, names that version, never sits on the card, asks once, and posts to /packs/rollback only when the owner says yes. Plus the warning on the
 // consent screen for an unverified pack, the strings in both dictionaries and the 48px style.
 const fs = require("fs");
 const path = require("path");
@@ -24,6 +24,7 @@ const doc = {
 const oldAlpine = globalThis.Alpine;
 globalThis.Alpine = win.Alpine;
 const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "packs.js"), "utf8");
+new Function("window", fs.readFileSync(path.join(ROOT, "dashboard", "pack-details.js"), "utf8"))(win);
 new Function("window", "document", "fetch", SRC)(win, doc, () => Promise.resolve({}));
 const P = win.JavisPacks || {};
 const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
@@ -34,17 +35,21 @@ check("packs.js exposes rollbackPack", typeof P.rollbackPack === "function");
 const pack = (o) => Object.assign({ id: "acme.x", kind: "tool", name: { vi: "X" }, description: { vi: "d" },
   tier: "data", verified: true, nguon: "kho", author: { name: "Javis" }, version: "3.0.0" }, o);
 
-const withKept = P.theKho(pack({ installed: true, installed_version: "3.0.0", previous_version: "2.0.0" }));
-check("an installed pack with a kept version shows the button",
-  withKept.indexOf('data-kho-act="lui"') >= 0 && withKept.indexOf(VI["store.btn.rollback"]) >= 0);
-check("the button reuses the card's secondary style and has its 48px class",
-  /class="kho-btn kho-btn-phu kho-btn-lui"/.test(withKept));
+// While the pack is still being read (null) and after a failed read, what the catalog knows stays in reach.
+const details = (g) => [null, { failed: true }, { runs_code: false }].map(info => P.detailsBody(g, info));
+const kept = pack({ installed: true, installed_version: "3.0.0", previous_version: "2.0.0" });
+check("an installed pack with a kept version offers it in its details, with the version",
+  details(kept).every(h => h.indexOf('data-kho-act="lui"') >= 0 && h.indexOf(VI["store.btn.rollback"]) >= 0
+    && h.indexOf("v2.0.0") >= 0), details(kept)[0]);
+check("the card itself has no such button", P.theKho(kept).indexOf('data-kho-act="lui"') < 0);
+check("the button reuses the secondary style and has its 48px class",
+  /class="kho-btn kho-btn-phu kho-btn-lui"/.test(details(kept)[0]));
 check("no kept version: no button",
-  P.theKho(pack({ installed: true, installed_version: "3.0.0", previous_version: "" })).indexOf("kho-btn-lui") < 0);
+  details(pack({ installed: true, installed_version: "3.0.0", previous_version: "" })).every(h => h.indexOf("kho-btn-lui") < 0));
 check("not installed: no button, even if a kept version is reported",
-  P.theKho(pack({ installed: false, previous_version: "2.0.0" })).indexOf("kho-btn-lui") < 0);
+  P.detailsBody(pack({ installed: false, previous_version: "2.0.0" })).indexOf("kho-btn-lui") < 0);
 check("an app connector never shows it",
-  P.theKho(pack({ nguon: "app", installed: true, previous_version: "2.0.0" })).indexOf("kho-btn-lui") < 0);
+  details(pack({ nguon: "app", installed: true, previous_version: "2.0.0" })).every(h => h.indexOf("kho-btn-lui") < 0));
 
 (async () => {
   const posts = [];
@@ -73,7 +78,7 @@ check("an app connector never shows it",
   check("the consent screen warns about an unverified pack",
     /d\.signature && d\.signature\.state === "unverified"/.test(SRC) && /store\.inspect\.unverified\.body/.test(SRC));
 
-  const keys = ["store.btn.rollback", "store.rollback.title", "store.rollback.body", "store.rollback.yes",
+  const keys = ["store.btn.rollback", "store.details.previous", "store.details.use_previous", "store.rollback.title", "store.rollback.body", "store.rollback.yes",
                 "store.rollback_failed", "store.inspect.unverified.title", "store.inspect.unverified.body",
                 "sec.ev.pack_signature_refused", "sec.ev.pack_rolled_back"];
   check("every new string is in vi and en", keys.every(k => VI[k] && EN[k]), keys.filter(k => !VI[k] || !EN[k]));

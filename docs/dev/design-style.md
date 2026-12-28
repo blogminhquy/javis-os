@@ -198,6 +198,10 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   dòng trạng thái, nhãn và mũi tên; việc cần xử lý ngay hiện một dòng vàng kèm một nút. Mọi cài đặt nằm trong cửa sổ
   giữa màn hình trên máy tính, tấm kéo lên trên điện thoại. Các khối trên cùng một trang rộng bằng nhau (760px). Mẫu ở
   `dashboard/models-panel.js` và `models-panel.css`.
+- **Thẻ trong lưới cao bằng nhau, mỗi thẻ một hàng nút** (28/12, Javis Store). Ngoài thẻ chỉ có nút chính và nút "Xem chi
+  tiết", rộng bằng nhau; gói nào có thêm việc riêng (mã kích hoạt, bản trước, quyền, công cụ) thì đặt hết trong cửa sổ
+  chi tiết. Trong cửa sổ, việc hiếm và việc nguy hiểm nằm cuối, nút xoá chữ đỏ có icon thùng rác và vẫn hỏi lại. Mẫu ở
+  `dashboard/pack-details.js`.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển

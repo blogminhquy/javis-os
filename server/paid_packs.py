@@ -39,6 +39,7 @@ CATALOG = {
     "javis.business": {
         "product": "javis.business",
         "name": {"vi": "Javis Business", "en": "Javis Business"},
+        "icon": "/static/logos/javis-business.svg",
         "description": {
             "vi": "Cho nhiều người dùng chung một máy Javis: mỗi người một tài khoản, một Sub Brain riêng và đúng quyền "
                   "chủ máy cấp.",
@@ -92,7 +93,7 @@ def entry(pid: str, latest: Optional[dict] = None) -> Optional[dict]:
     import packs_store
     dl = (latest or {}).get("download") or {"url": latest_zip_url(pid)}
     raw = {
-        "id": pid, "name": meta["name"], "description": meta["description"],
+        "id": pid, "name": meta["name"], "description": meta["description"], "icon": meta["icon"],
         "version": (latest or {}).get("version") or "", "author": {"name": "Javis"},
         "kind": "bundle", "tier": "code", "verified": True,
         "provides": {"connectors": [], "channels": []},

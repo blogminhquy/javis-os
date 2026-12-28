@@ -329,8 +329,18 @@ Luật ở `server/pack_signing.py` (đầu file viết đủ), việc giữ và
   thì bản cũ về chỗ cùng hàng sổ của nó, trả `restored: true`.
 - **Quay lại:** `POST /packs/rollback {id}` (owner) đổi chỗ hai bản; bản mới hơn thành bản giữ lại nên đi tiếp lên được.
   Công tắc bật tắt giữ như hiện tại, hàng sổ trả về mang lại digest mã của chính bản đó, nên tệp bị sửa lúc nằm chờ
-  thì plugin host vẫn từ chối. Không còn bản giữ thì trả 404. Thẻ gói trên trang Store hiện nút "Quay lại bản trước"
-  khi `previous_version` có giá trị.
+  thì plugin host vẫn từ chối. Không còn bản giữ thì trả 404. Nút "Quay lại bản trước" nằm trong cửa sổ Xem chi tiết của
+  gói (từ 28/12/2026, trước đó nằm trên thẻ), khi `previous_version` có giá trị.
+
+## Cửa sổ Xem chi tiết của một gói trên Store (từ 2026-12-28)
+
+- **Thẻ chỉ có một hàng hai nút:** nút chính (Cài đặt, Cập nhật, Gỡ, Bật, Mua) và "Xem chi tiết" (`packs.js`, `theKho`).
+  Thêm việc mới cho gói thì đặt trong cửa sổ, không thêm hàng nút vào thẻ: thẻ có thêm hàng sẽ cao lệch với thẻ bên cạnh.
+- **Đã cài thì đọc từ máy:** `GET /packs/details?id=` (chỉ chủ) trả quyền, công cụ theo mức, kết nối, kênh và những gì gói
+  đặt vào brain, lấy từ thứ Javis đã nạp (`server/pack_details.py`). Dịch vụ có sẵn trong Javis thì thêm `app=1`.
+- **Chưa cài thì chỉ nói điều kho công bố** (có chạy mã không, kết nối, kênh). Không đoán quyền: màn đồng ý cài vẫn là chỗ
+  liệt kê đầy đủ trước khi cài.
+- Phần vẽ nằm ở `dashboard/pack-details.js`, không đụng DOM nên thử được bằng Node.
 
 ## Thêm đường API: khai ai được dùng (từ 2026-12-14)
 

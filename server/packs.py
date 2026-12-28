@@ -619,6 +619,18 @@ def installed() -> list:
     return [dict(p) for p in _quet()[0]]
 
 
+def read_folder(folder: Path) -> dict:
+    """One pack folder read from disk, whether the pack is on or off. The list above gives a pack that is off no
+    connector and no channel, because it offers none; the Store's details still have to say what it holds."""
+    try:
+        import core_off
+        import mcp_catalog
+        taken = set(mcp_catalog.tat_ca()) - core_off.da_go("connectors")
+    except Exception:  # noqa: BLE001 - no catalog: nothing is taken
+        taken = set()
+    return _nap_mot(folder, taken)
+
+
 def plugin_dirs() -> list:
     """Thư mục plugin của các gói ĐANG BẬT, dạng [(pack_id, đường_dẫn)].
 
