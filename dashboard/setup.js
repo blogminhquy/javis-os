@@ -294,7 +294,7 @@
       button.textContent = t("save");
       button.onclick = () => {
         const key = el("OrKeyInput").value.trim();
-        if (key) useProvider(panel, "openai/gpt-4o-mini", { openrouter_key: key });
+        if (key) useProvider(panel, "openai/gpt-6-luna", { openrouter_key: key });
         else el("OrKeyInput").focus();
       };
       el("OrKeyInput").focus();

@@ -95,6 +95,7 @@ _write_update_state = update_state.write_state
 _record_boot_version = update_state.record_boot_version
 _update_outcome = update_state.update_outcome
 import gemini_models   # the Gemini card's default and catalog, and what a retired Gemini becomes
+import openrouter_models as openrouter_names   # the same for the OpenRouter card
 import git_brain
 import backup_github   # brain backup on the signed-in GitHub account (20/11/2026)
 import backup_alert   # bell notice when the GitHub brain sync keeps failing (#1928)
@@ -169,6 +170,7 @@ import cloud_store
 import cloud_runner
 import turn_plan     # the engine's task plan (TodoWrite, update_plan) for the plan card in the chat
 import nghe_sua       # sửa chữ nghe nhầm theo ngữ cảnh (David -> Javis) + hotwords cho Whisper
+import dictation_claude  # the Claude plan's part of it: one answer, no tools
 import transcript_fix  # rewrites what the mic heard at the end of a dictation: the main brain, with the chat as context
 import next_prompt  # suggests the owner's next message after a reply (ghost text, Tab fills it in)
 import auto_background  # picks the light and mid model an Automatic background model runs on
@@ -3100,7 +3102,7 @@ PROVIDER_DEFS = [   # thứ tự = thứ tự hiển thị card ở trang Models
     {"id": "antigravity-cli", "label": "Google Antigravity CLI", "kind": "cli", "key_field": None,
      "catalog_key": "antigravity-cli", "default_models": []},
     {"id": "openrouter",    "label": "OpenRouter",              "kind": "api", "key_field": "openrouter_key",    "catalog_key": "openrouter",
-     "default_models": ["openai/gpt-4o-mini"]},
+     "default_models": [openrouter_names.DEFAULT_MODEL]},
     {"id": "anthropic-api", "label": "Anthropic (API)",         "kind": "api", "key_field": "anthropic_api_key", "catalog_key": "anthropic-api",
      "default_models": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
                         "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5",
@@ -3230,6 +3232,10 @@ def _routing_migrate(cfg) -> bool:
         key_fields=_routing_key_fields(), telegram_chat_keys=_routing_telegram_chat_keys(cfg))
 
 
+# Cards whose saved names can outlive the model: the module that knows the successors.
+_MODELS_THAT_END = {"gemini": gemini_models, "openrouter": openrouter_names}
+
+
 def _provider_def(pid):
     return next((p for p in PROVIDER_DEFS if p["id"] == pid), None)
 
@@ -3261,8 +3267,8 @@ def _providers_view(cfg):
     out = []
     for p in PROVIDER_DEFS:
         models = cat.get(p["catalog_key"]) or p.get("default_models", [])
-        if p["id"] in ("gemini", "openrouter"):
-            models = gemini_models.current_list(models)   # a list saved before Google retired a model
+        if p["id"] in _MODELS_THAT_END:
+            models = _MODELS_THAT_END[p["id"]].current_list(models)   # a list saved before a model ended
         if p["kind"] == "oauth":
             configured = oauth_on
         elif p["id"] == "grok-cli":
@@ -3834,6 +3840,10 @@ async def _transcript_rewrite_ask(prompt: str) -> str:
             pass
     cli = aux_engine.swap(base, mode="suggest", tag="transcript-rewrite", spec=aux_engine.main_spec(),
                           codex_profile=_write_codex_profile)
+    # Not the rest of the usage order: another plan is not spent on it, and another key has its own turn (rewrite_tries).
+    cli = aux_engine.keep_vendor(cli, aux_engine.main_spec()["provider"])
+    if cli is None:
+        raise RuntimeError("main brain not ready")
     cli = aux_engine.strip_tools(cli, base)
     _rewrite_low_effort_codex(cli)
     if not cli.is_available():
@@ -10038,6 +10048,8 @@ async def mcp_probe_route(request: Request):
 async def mcp_update(request: Request):
     data = await request.json()
     ok = mcp_store.update_server(data.get("id"), data)
+    if ok:
+        await asyncio.to_thread(key_box.edited_by_hand, str(data.get("id") or ""), data)
     mcp_hub.invalidate_cache()
     return {"ok": ok}
 
@@ -10544,6 +10556,8 @@ async def connect_update(request: Request):
     gateway = _api_gateway_connector(cid)
     before = (mcp_store.connection_secrets(cid) or {}) if gateway else {}
     ok = mcp_store.update_connection(data.get("id"), data)
+    if ok:
+        await asyncio.to_thread(key_box.edited_by_hand, cid, data)
     mcp_hub.invalidate_cache()
     if ok and gateway:
         _api_map_after_update(cid, before)
@@ -10707,6 +10721,7 @@ async def connect_oauth_start(request: Request):
             conn_id = pend["id"]
             if fields:   # cập nhật lại client_id/secret nếu user nhập mới ở lần bấm này
                 mcp_store.update_connection(conn_id, {"fields": fields})
+                await asyncio.to_thread(key_box.edited_by_hand, conn_id, {"fields": fields})
         else:
             conn_id, err = mcp_store.add_connection(data["connector_id"],
                 {"label": (data.get("label") or "").strip(), "auth": "oauth", "fields": fields})
@@ -10714,6 +10729,7 @@ async def connect_oauth_start(request: Request):
                 return {"ok": False, "error": err}
     elif conn_id and fields:
         mcp_store.update_connection(conn_id, {"fields": fields})
+        await asyncio.to_thread(key_box.edited_by_hand, conn_id, {"fields": fields})
     # Địa chỉ quay về NHƯ NGƯỜI DÙNG THẤY: sau reverse proxy (VPS https) phải theo
     # X-Forwarded-Proto/Host, không thì dựng ra http://... và Meta/Google từ chối.
     redirect = web_security.external_base(
@@ -12147,8 +12163,8 @@ async def provider_models_index(provider: str, refresh: bool = False) -> dict:
     # không bao giờ hiện ra thì không có đường nào chữa ngoài sửa tay settings.json.
     fallback = _gop_giu_thu_tu(d.get("default_models", []),
                                cat.get(d.get("catalog_key", "")) or [])
-    if provider in ("gemini", "openrouter"):
-        fallback = gemini_models.current_list(fallback)
+    if provider in _MODELS_THAT_END:
+        fallback = _MODELS_THAT_END[provider].current_list(fallback)
     now = time.time()
     # ChatGPT's list belongs to one plan account (2026-11-23), Antigravity's too (#2193): a list kept while another
     # account ran is not reused once the owner switches accounts or one rests out of quota. Others keep "" here.
@@ -21691,6 +21707,7 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     # KHÔNG await: lượt nối tiếp có thể phải đợi phiên rảnh tới 10 phút, mà hàm này đang chạy
     # trong vòng theo dõi chung của mọi việc nền. Giữ tham chiếu kẻo bộ dọn rác nuốt task.
     try:
+        key_box.goes_on_from(v.get("way_in"))      # copied into the task below with the rest of the context
         t = asyncio.create_task(runner("\n".join(nhac), do_sau + 1))
         _PUSH_TASKS.add(t)
         t.add_done_callback(_PUSH_TASKS.discard)
@@ -25023,6 +25040,30 @@ async def tts(
 # ============================================
 # Voice V2 - nghe bằng Groq, tuỳ chọn giọng nói, nghe nói thẳng (Live)
 # ============================================
+async def _dictation_vendor(cfg, session) -> str:
+    """The provider of the chat `session` is dictated into; an empty or unknown one is the main model's. A partner's chat
+    and a chat pinned to a model count as that model's vendor (`_ear_brain_provider`, 2026-11-08).
+
+    The page names the vendor itself, `on:<provider>`, where the chat's row cannot tell: a chat with no message yet, and
+    the discussion with an agent beside a customer's chat, whose model is kept with that customer chat. Only a vendor's
+    name comes out of it."""
+    row = None
+    sid = str(session or "").strip()[:200]
+    kind, _, rest = sid.partition(":")
+    if kind == "on":
+        try:
+            # An unknown vendor, or one with no key, falls back to the main model there.
+            return _chat_provider_for_session(cfg.get("model") or {}, {"pinned_provider": rest})[0]
+        except Exception:  # noqa: BLE001 - as below
+            return _ear_brain_provider(cfg)
+    if sid:
+        try:
+            row = await asyncio.to_thread(lambda: get_store().get_session(sid))
+        except Exception:  # noqa: BLE001 - an unknown session is the main model's
+            row = None
+    return _ear_brain_provider(cfg, row=row)
+
+
 @app.post("/stt")
 async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: str = Form(""),
                     session: str = Form(""), seconds: str = Form("")):
@@ -25035,21 +25076,18 @@ async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: s
     """
     cfg = cfgmod.read_settings()
     data = await file.read()
-    # 2026-11-08: `session` is the chat being dictated into. A partner's chat (or a chat pinned to a model) hears with
-    # the ear of that model's vendor, not the main model's (`_ear_brain_provider`).
-    row = None
-    if session.strip():
-        try:
-            row = await asyncio.to_thread(lambda: get_store().get_session(session.strip()[:120]))
-        except Exception:  # noqa: BLE001 - an unknown session is the main model's ear
-            row = None
+    brain = await _dictation_vendor(cfg, session)
     # Tai đang được chọn (voice_ear.select_ear). Trình duyệt chỉ tải lên khi /voice/ear báo có
     # tai dạng tải lên; chặn thêm ở đây phòng trang cũ còn mở. Không có tai thì trả ok=false,
     # trình duyệt giữ chữ Web Speech như trước.
-    ear = voice_ear.select_ear(cfg, _ear_brain_provider(cfg, row=row))
+    ear = voice_ear.select_ear(cfg, brain)
     if ear["kind"] != "upload":
         return {"ok": False, "text": "", "model": "",
                 "ly_do": "tai_tat" if ear["reason"] == voice_ear.REASON_OFF else "thieu_key"}
+    if brain == aux_engine.CLAUDE and seconds:
+        # The Claude plan rewrites this dictation in a moment (/stt/fix): its program starts while the ear listens. Only
+        # a dictation sends `seconds`; what is said in a voice call is not rewritten.
+        dictation_claude.warm(cfg, transcript_fix.REWRITE_SYSTEM)
     # Mồi từ vựng, sửa tên trợ lý, đối chiếu bản nháp: xem voice_ear.transcribe_upload.
     # WebSocket còn quét nghe_sua.sua thêm lần nữa (cho cả chữ Web Speech); hàm idempotent.
     return await voice_ear.transcribe_upload(cfg, data, file.filename or "voice.webm", lang, draft,
@@ -25061,9 +25099,10 @@ async def stt_route(file: UploadFile = File(...), lang: str = Form(""), draft: s
 async def stt_fix_route(request: Request):
     """Fix what the mic heard (2026-11-06), see transcript_fix.py.
 
-    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool, "other": "..."}: the main
-    brain rewrites the whole sentence in context; with `quick` (the ear heard it) never through a subscription CLI.
-    `other`: what the second recognizer wrote for the same recording, read beside `text` (2026-12-27). Without `final`
+    Body {"text": "...", "final": true, "context": ["recent message", ...], "quick": bool, "other": "...",
+    "session": "..."}: the vendor of the chat `session` rewrites the whole sentence in context (the main brain's without
+    one); with `quick` (the ear heard it) never through the main brain's subscription CLI. `other`: what the second
+    recognizer wrote for the same recording, read beside `text` (2026-12-27). Without `final`
     (a page from before): the older word-level fix. Never an error: any trouble gives back the result of the word rules.
     """
     try:
@@ -25082,7 +25121,9 @@ async def stt_fix_route(request: Request):
         # `quick` (2026-11-22): a speech model heard the text, so only a model that answers in a second may polish it.
         quick = bool((body or {}).get("quick"))
         other = str((body or {}).get("other") or "")
-        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick, other=other)}
+        brain = await _dictation_vendor(cfg, (body or {}).get("session"))
+        return {"ok": True, **await transcript_fix.rewrite_transcript(cfg, text, ctx, quick=quick, other=other,
+                                                                      brain=brain)}
     return {"ok": True, **await transcript_fix.fix_transcript(cfg, text)}
 
 
@@ -26374,9 +26415,12 @@ async def _bridge_chat_socket(ws):
     route is public to the guard, because the Gate checks its own OAuth token, so the guard bound NOBODY there and
     the turn would run as a stranger's: no owner tools, no owner chat id. Only code in this process can reach this
     function, after its own check of the caller, so a request with no known account is the owner acting through the
-    system, as it was before the guard bound anything. A known account keeps its own principal."""
+    system, as it was before the guard bound anything. A known account keeps its own principal. On an install without a
+    password the guard binds the owner ("local") to every request from this machine, an outside AI's included, so that
+    one does not count as the owner's page (key_box.PAGE) and acts through the system too."""
     who = identity.connection()
-    token = identity.bind_connection(who if who is not None and who.known else identity.owner("system"))
+    kept = who is not None and who.known and who.via != "local"
+    token = identity.bind_connection(who if kept else identity.owner("system"))
     try:
         await _chat_socket(ws)
     finally:
@@ -27884,6 +27928,8 @@ async def _chat_socket(ws):
         "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),
         # Lượt đang chờ gói thuê bao mở lại hạn mức, để F5 xong thẻ "tự chạy lại" còn dựng được.
         "resumes": limit_resume.REGISTRY.snapshot(),
+        # Boxes still waiting for a key (key_box.py), so a reload shows them again. None keeps key-box.js unloaded.
+        "key_box": key_box.current().asks() or None,
     })
 
     async def send_raw(obj):
@@ -29741,7 +29787,7 @@ async def _chat_socket(ws):
 
         async def run_turn(conv_sid, user_message, brain, turn_tag, runtime_trace=None,
                            has_attachments=False, resume_attempt=0, goc_chat="", user_mid=0,
-                           user_text=None, effort=""):
+                           user_text=None, effort="", key_mid=0):
             from agent_notices import request_text
 
             _trace_token = context_runtime.bind_trace(runtime_trace)
@@ -29762,6 +29808,10 @@ async def _chat_socket(ws):
             # Before `bind`, like every key above. Most callers pass no `user_text` (#2728): the message itself is then the
             # person's own words, except in a turn Javis opened with a text of its own.
             from turn_origin import SELF_STARTED_TURN
+            # How this turn came in, for key_box.caller: a signed-in page, or Javis going on after background work.
+            # `key_mid`: the first of the messages it answers when `user_mid` is not given (they were typed meanwhile).
+            from key_box import way_in      # local, like the import above: tests run this function on their own globals
+            _luot_turn.update(way_in(getattr(_principal, "via", ""), user_mid or key_mid, SELF_STARTED_TURN.get()))
             _luot_turn["notice_request"] = request_text(
                 user_text if user_text is not None or SELF_STARTED_TURN.get()
                 else nghe_sua.split_ui_context(user_message)[1])
@@ -29857,9 +29907,11 @@ async def _chat_socket(ws):
                 _local_outcome = "canceled"
                 _engine_outcome_turn(conv_sid, "cancelled")
                 _CONTEXT_RUNTIME.finish(runtime_trace, "CANCELLED", "cancelled")
-                await send_raw({"type": "system", "content": localefmt.chu("Đã dừng lượt này.", "Stopped this turn."),
-                                "session_id": conv_sid,
-                                **context_runtime.event_fields(runtime_trace)})
+                _cut = _CHAT_RUNTIME.get_job(conv_sid)
+                if not (_cut and _cut.interrupted and not _cut.stopped):    # "send now": the next turn goes on at once
+                    await send_raw({"type": "system", "content": localefmt.chu("Đã dừng lượt này.", "Stopped this turn."),
+                                    "session_id": conv_sid,
+                                    **context_runtime.event_fields(runtime_trace)})
             except Exception as e:
                 _engine_outcome_exception(conv_sid, e)
                 _CONTEXT_RUNTIME.note_error(runtime_trace, type(e).__name__)
@@ -29874,6 +29926,7 @@ async def _chat_socket(ws):
                 if _steer_left:
                     # Sent while this turn ran but never read by it: the next turn of this chat, right after this one,
                     # unless Stop ended this turn (`after`: this turn's job, see _start_steer_turn).
+                    steer_inbox.INBOX.hold(conv_sid, _steer_left)
                     asyncio.create_task(_start_steer_turn(conv_sid, [i["text"] for i in _steer_left], brain,
                                                           [i["id"] for i in _steer_left],
                                                           after=_CHAT_RUNTIME.get_job(conv_sid)))
@@ -30354,13 +30407,24 @@ async def _chat_socket(ws):
             `after`: the job (chat_runtime.ChatJob) of the turn they were sent to. When Stop ended it they do not run:
             the owner asked Javis to stop, not to go on with what they typed meanwhile (Telegram and Zalo /stop drop
             theirs too). The page is told (`steer_dropped`, by steer id, or by `client_ids` for a message that had
-            none) so no message still says it runs next; they stay in the history and can be sent again."""
+            none) so no message still says it runs next; they stay in the history and can be sent again.
+
+            When "send now" cut that turn short (`after.interrupted`), this turn is told what was cut and goes on with
+            it. A message the owner took back meanwhile is no longer in the inbox and is left out."""
             for _ in range(1200):
                 if not _CHAT_RUNTIME.get_job(conv_sid):
                     break
                 await asyncio.sleep(0.5)
             else:
+                steer_inbox.INBOX.claim(conv_sid, ids or [])
                 return
+            key_mid = 0
+            if ids:
+                _kept = steer_inbox.INBOX.claim(conv_sid, ids)
+                key_mid = min((int(i.get("message_id") or 0) for i in _kept), default=0)
+                texts, ids = [i["text"] for i in _kept], [i["id"] for i in _kept]
+                if not texts:
+                    return
             if after is not None and after.stopped:
                 try:
                     await _CHAT_RUNTIME.publish({"type": "steer_dropped", "session_id": conv_sid,
@@ -30368,6 +30432,11 @@ async def _chat_socket(ws):
                 except Exception:
                     pass
                 return
+            if after is not None and after.interrupted:
+                after.interrupted = False       # one turn picks the cut work up, not every message that waited behind it
+                prompt = steer_inbox.interrupted_prompt(texts, after.text, after.steps)
+            else:
+                prompt = steer_inbox.followup_prompt(texts)
             turn_tag = f"chat:{conv_sid[:12]}:{uuid.uuid4().hex[:8]}"
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
             # The owner typed these, even when they arrived during a turn Javis started itself: learning counts them.
@@ -30375,8 +30444,8 @@ async def _chat_socket(ws):
             _owner_turn, _no_report = _self_started.set(False), _report.set(False)
             try:
                 task = asyncio.create_task(run_turn(
-                    conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
-                    user_text="\n\n".join(texts)))
+                    conv_sid, prompt, brain, turn_tag, runtime_trace, False,
+                    user_text="\n\n".join(texts), key_mid=key_mid))
             finally:
                 _self_started.reset(_owner_turn)
                 _report.reset(_no_report)
@@ -30575,8 +30644,9 @@ async def _chat_socket(ws):
                     _row = store.get_session(_sid) if _sid else None
                     if not _row or not _txt:
                         continue
-                    store.append_message(_sid, "user", _txt)
-                    _it = steer_inbox.INBOX.put(_sid, _txt, goal=_goal)
+                    _mid = store.append_message(_sid, "user", _txt)
+                    key_box.message_joins(_sid, _mid, getattr(_principal, "via", ""))
+                    _it = steer_inbox.INBOX.put(_sid, _txt, goal=_goal, message_id=_mid)
                     if _it:
                         _mode, _id = ("live" if steer_inbox.INBOX.live(_sid) else ("goal" if _goal else "after")), _it["id"]
                     elif _goal:
@@ -30584,11 +30654,11 @@ async def _chat_socket(ws):
                     else:
                         # The turn just ended (or too many are waiting): this message is its own next turn, unless Stop
                         # ends the turn it waits behind (`after`, see _start_steer_turn).
-                        _mode, _id = "after", 0
-                        asyncio.create_task(_start_steer_turn(_sid, [_txt], _row.get("brain") or "brain", [],
+                        _mode, _id = "after", steer_inbox.INBOX.put_waiting(_sid, _txt, message_id=_mid)["id"]
+                        asyncio.create_task(_start_steer_turn(_sid, [_txt], _row.get("brain") or "brain", [_id],
                                                               after=_CHAT_RUNTIME.get_job(_sid), client_ids=[_cid]))
                     await send_client({"type": "steer_ack", "session_id": _sid, "client_id": _cid,
-                                       "steer_id": _id, "mode": _mode})
+                                       "steer_id": _id, "mode": _mode, "can_now": steer_inbox.INBOX.running(_sid)})
                     continue
                 if action == "wf_resume":
                     # Nút Duyệt ở cột phải trang Cộng sự: chạy tiếp lần đang chờ, kết quả về cùng phiên.
@@ -33356,9 +33426,9 @@ def _ten_model_chinh(mcfg: dict) -> str:
     #      thể. Bỏ qua nó là lặng lẽ trả lời về một model khác với model được hỏi.
     #   3. `_chat_provider` - bộ giải mà chính đường chat dùng, hiểu cả cấu hình cũ (`engine`).
     #   4. các khoá cũ, chỉ khi ba bước trên đều câm.
-    # Bước 4 phải nằm SAU bước 3: `openrouter_model` có sẵn giá trị "openai/gpt-4o-mini" ngay
+    # Bước 4 phải nằm SAU bước 3: `openrouter_model` có sẵn giá trị (openrouter_models.DEFAULT_MODEL) ngay
     # trong cấu hình xuất xưởng, kể cả khi engine đang là anthropic-cli chạy Opus. Dò tay
-    # trước là lấy $0,15 thay cho $15 - lệch 100 lần, theo hướng khai thấp phần tiết kiệm.
+    # trước là lấy $0,10 thay cho $15 - lệch 150 lần, theo hướng khai thấp phần tiết kiệm.
     ten = ((m.get("main") or {}).get("model") or "").strip()
     if ten:
         return ten
@@ -40397,6 +40467,41 @@ async def sessions_rewind(session_id: str, text: str = Form(...), nth: int = For
     return {"ok": True, "deleted": da_xoa, "remaining": st.count_messages(session_id), "threads": mach}
 
 
+@app.get("/sessions/{session_id}/steer")
+async def sessions_steer(session_id: str):
+    """The messages sent while Javis works that nothing has read yet, so a reloaded page can draw their buttons again."""
+    return {"items": [{"id": i["id"], "text": i["text"], "mode": i["mode"], "goal": bool(i.get("goal")),
+                       "can_now": i["can_now"]} for i in steer_inbox.INBOX.held(session_id)]}
+
+
+@app.post("/sessions/{session_id}/steer/{steer_id}/recall")
+async def sessions_steer_recall(session_id: str, steer_id: int):
+    """The X on a message sent while Javis works: taken out of the inbox and of the chat history, so it is never done.
+    `{"ok": false, "code": "late"}` when a turn has read it; then nothing is deleted."""
+    item = steer_inbox.INBOX.withdraw(session_id, steer_id)
+    if item is None:
+        return {"ok": False, "code": "late"}
+    if item.get("message_id"):
+        await asyncio.to_thread(get_store().delete_user_message, session_id, item["message_id"])
+    await _CHAT_RUNTIME.publish({"type": "steer_recalled", "session_id": session_id, "ids": [steer_id]})
+    return {"ok": True}
+
+
+@app.post("/sessions/{session_id}/steer/{steer_id}/now")
+async def sessions_steer_now(session_id: str, steer_id: int):
+    """"Send now" on such a message: the running turn is cut short and the next one starts with this message (and any
+    other still waiting), then goes on with the work that was cut (steer_inbox.interrupted_prompt). Unlike Stop, the
+    background follow-ups and the quota re-run of the chat stay. `late` when a turn has read it already."""
+    how = steer_inbox.INBOX.cut(session_id, steer_id)
+    if how == "late":
+        return {"ok": False, "code": "late"}
+    if how == "cut":
+        tag = _CHAT_RUNTIME.interrupt_session(session_id)
+        if tag:
+            cancel_all(tag)
+    return {"ok": True}
+
+
 @app.get("/slash/status")
 async def slash_status(session_id: str = Query(""), brain: str = Query("brain")):
     """`/status` trong khung chat: engine + model THẬT của phiên, brain, và phiên có đang chạy không.
@@ -45082,6 +45187,19 @@ def _view_as_brain_name(key: str) -> str:
 import routes.view_as as view_as_routes   # noqa: E402
 view_as_routes.register(app, view_as_routes.ViewAsDeps(store=get_store, brain_name=_view_as_brain_name,
                                                        member_send=_member_send, page=_view_as_page))
+
+
+# 2026-12-28: the owner's keys for coding (key_box.py), asked for in a box over the chat instead of in the chat. Near
+# the end, so the order of every route registered before stays as it was.
+import key_box   # noqa: E402
+
+key_box.register(app, key_box.KeyBoxDeps(
+    state_dir=lambda: cfgmod.STATE_DIR,
+    # "local": the owner on an install that has no password. An API token is neither.
+    has_session=lambda r: identity.of(r).is_owner and identity.of(r).via in key_box.PAGE,
+    publish=_CHAT_RUNTIME.publish,
+    workspace=lambda sid, root, chat: _coding_ctx_luot(get_store().get_session(sid), root, sid, chat),
+))
 
 
 @app.get("/callback")

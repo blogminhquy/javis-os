@@ -1072,7 +1072,7 @@
           <input id="setOrKey" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ví dụ: sk-or-... (để trống nếu không đổi)" data-i18n-ph="setm.or_key_ph">
           <label>OpenRouter model <button type="button" class="set-mini" id="loadModelsBtn" data-i18n="setm.load_models">↻ Tải danh sách</button></label>
           <select id="setOrModelSel"><option value="__custom__" data-i18n="setm.custom_model">Nhập tên model khác (custom)…</option></select>
-          <input id="setOrModel" placeholder="Ví dụ: openai/gpt-4o-mini" data-i18n-ph="setm.or_model_ph" style="display:none">
+          <input id="setOrModel" placeholder="Ví dụ: openai/gpt-6-luna" data-i18n-ph="setm.or_model_ph" style="display:none">
           <button class="s-btn" id="saveModel" data-i18n="common.save">Lưu</button>
         </div>
         <div class="set-sec">
@@ -1145,6 +1145,9 @@
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
        The console waits for a page's groups. Idle loading favors recent and common pages. -->
   <script id="javis-lazy" type="application/json">{
+ "steeracts": [
+  "/static/steer-acts.js?v=1"
+ ],
  "planacct": [
   "/static/plan-account.js?v=1"
  ],
@@ -1168,6 +1171,10 @@
  ],
  "chatjump": [
   "/static/chat-search-jump.js?v=1"
+ ],
+ "keybox": [
+  "/static/key-box.css?v=1",
+  "/static/key-box.js?v=1"
  ],
  "oauthpaste": [
   "/static/oauth-paste.js?v=2"
@@ -1325,7 +1332,7 @@
   "/static/console-settings.js?v=3"
  ],
  "apps": [
-  "/static/console-apps.js?v=2"
+  "/static/console-apps.js?v=3"
  ]
 }</script>
   <script src="/static/nap-cham.js?v=1"></script>
@@ -1433,7 +1440,7 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <script src="/static/app.js?v=178"></script>
+  <script src="/static/app.js?v=179"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>

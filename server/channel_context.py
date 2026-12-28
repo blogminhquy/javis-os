@@ -190,7 +190,8 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
         "the store, op=add to connect) via javis_search_tools and javis_run_tool. Only add at the owner's "
         "request. Use connector_id and fields for key-based cards. For a public REST API key use http-api "
         "with the official base_url, auth_style and a known read-only test_path. Never send an API key to "
-        "an MCP URL or echo a secret. Use url for an actual MCP server. Never use `claude mcp add` / "
+        "an MCP URL or echo a secret. Ask for a missing key with tool `javis_key`, never in the chat, and write it as "
+        "{{key:NAME}}. Use url for an actual MCP server. Never use `claude mcp add` / "
         "`codex mcp add` or edit config files. Report the Apps page entry, on/off state and permission.",
         "- A Javis tool that Codex refuses (\"requires approval\") is fixed in Javis, not by you: never write a "
         "`mcp_servers.javis` entry into `~/.codex/config.toml`; one without `url` stops Codex from loading.",

@@ -206,6 +206,19 @@ Background loops are restricted further by their own mode: a `suggest` loop is r
 
 Service not in the store? Click the **Add your own (advanced)** card for the technical form from the old build (URL/command + headers/env, supporting HTTP, SSE and stdio). For services using standard MCP OAuth, Javis opens the sign-in page itself and keeps the token, working on a VPS too.
 
+### 8b. Private keys: enter a key or token without pasting it into the chat
+
+When coding or connecting a service needs a key (an API key, a token, a password, a secret environment variable), Javis opens a box over the chat that says which key it needs and what for. Paste the key there, press **Save key**, and Javis goes on by itself. No key at hand? Press **Later**: a small bar stays above the message box, **Enter** opens the box again, and it is still there after a reload.
+
+- **One shared list.** Every key is on the **Private keys** card of the Apps page, Connected tab, shared by all your chats and brains. Add, replace and delete keys there, and see which connection uses which key.
+- **Javis fills in the connection.** For a key of a service with an API or an MCP server, Javis works out how that service takes its key and makes the connection on this page. Replace the key and the connection uses the new one; delete it and the connection is switched off.
+- **The AI only knows the name.** Keys are encrypted when saved and shown nowhere again. When a command needs one, Javis hands it straight to that command and hides it in the output before the AI reads it.
+- **Only the owner's own typed chats can use a key**, and running a command with one needs Full access. Chatbots answering customers, other accounts, teams, workflows, voice calls, API tokens, outside AIs and background work are refused. After a long command ends, Javis goes on by itself only with the keys your own message already used in that chat.
+- **A connection made from a private key** works in the owner's chats and background work, except a workflow started from the Studio page. A chatbot that answers customers neither sees it nor can call it, not even at Full access.
+- **Which AI engines:** Claude, ChatGPT (Codex), models on an API key, and a current Antigravity. Grok Build and an older Antigravity cannot use keys yet, because Javis cannot be sure which chat a call comes from.
+- **Know the limit.** A command that was given a key can still write it to a file or send it somewhere, so create keys with just enough rights. Private keys do not work for code that runs on a cloud (Claude cloud, Codex cloud) yet.
+- **From Telegram or another channel** no box can open: Javis tells you to add the key on the Private keys card and write again.
+
 ### 9. Removing a service from the store to keep it tidy
 
 The store has 29 services and you normally use a handful. Hover a store card and an **×** appears in the top right: clicking it removes that service from the store, from every brain's tool list, and from the context of every chat turn.

@@ -6,6 +6,32 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.807.0] - 2026-12-28
+### Thêm mới
+- **Nhập khoá, token ở một ô riêng, không dán vào khung chat.** Khi code trên máy chạy Javis mà cần khoá, một ô bật lên trên khung chat để bạn dán vào, lưu xong Javis tự làm tiếp. AI chỉ biết tên khoá; Javis đưa khoá thẳng cho lệnh cần dùng và che khoá trong kết quả.
+- **Thẻ Khoá riêng ở trang Ứng dụng.** Mọi khoá nằm chung một chỗ để xem tên, thay, xoá. Khoá của một dịch vụ thì Javis tự tìm cách kết nối và điền luôn vào Ứng dụng; thay khoá thì kết nối đổi theo, xoá khoá thì kết nối tắt.
+- **Chỉ cuộc trò chuyện của chủ dùng được khoá.** Bot trả lời khách, tài khoản khác và việc chạy nền không dùng được. Chưa dùng được với Grok Build, Antigravity bản cũ và code chạy trên cloud.
+
+## [0.806.0] - 2026-12-28
+### Thêm mới
+- **Thu hồi tin gửi thêm.** Tin nhắn lúc Javis đang làm có dấu X khi Javis chưa đọc: bấm là tin biến khỏi khung chat và không được làm. Javis vừa đọc xong thì báo rõ là không thu hồi kịp.
+- **Gửi ngay.** Nút bên cạnh ngắt bước đang chạy để Javis đọc tin đó luôn, rồi làm tiếp phần đang dở. Có cả ở khung hỏi Agent trong trang Hội thoại.
+### Sửa lỗi
+- **Khung trạng thái lúc chạy công cụ không còn giật.** Khung luôn cao một dòng, rộng cố định, tên dài cắt bằng dấu "...", số giây nằm yên ở mép phải.
+
+## [0.805.3] - 2026-12-28
+### Sửa lỗi
+- **OpenRouter mặc định chạy GPT-6 Luna.** Mặc định cũ GPT-4o mini bị OpenAI ngừng từ 14/01/2027. Bản mới rẻ hơn.
+- **Thẻ đang lưu GPT-4o mini tự chuyển sang GPT-6 Luna đúng ngày đó**, anh chị không phải làm gì. Model khác anh chị tự chọn thì giữ nguyên.
+- **Nhãn dưới câu trả lời và trang Mức dùng ghi đúng tên model đã chạy** khi thẻ OpenAI, Groq hay DeepSeek để trống model, không còn dấu "?".
+- **Tắt suy nghĩ thì model GPT trên OpenRouter tắt thật**, trước đây nó vẫn tự suy nghĩ nên trả lời chậm và tốn thêm.
+
+## [0.805.2] - 2026-12-28
+### Cải thiện
+- **Đọc vào khung chat chạy Claude thì Claude viết lại câu**, không còn tốn hạn mức gói ChatGPT cho bước này. Khung chat chạy ChatGPT, Groq, OpenAI, Gemini, OpenRouter hay DeepSeek cũng được chính hãng đó viết lại.
+- **Khung bàn luận với Agent ở trang Chatbot** cũng nghe và viết lại theo model của Agent đó, như khung trò chuyện chính.
+- Bước nghe giọng khi chat bằng Claude vẫn dùng tai tốt nhất trên máy, vì Claude chưa có phần nghe tiếng Việt cho ứng dụng khác dùng.
+
 ## [0.805.1] - 2026-12-28
 ### Bảo mật
 - **Tin nhắn của khách chỉ được đọc như chữ.** Với bot chạy bằng Claude Code, một tin viết theo cú pháp riêng của Claude Code có thể khiến nó tự mở file trên máy chủ, dù bot không được cấp quyền đọc file. Nay điều đó không còn xảy ra. Nên cập nhật sớm nếu anh chị có bot trả lời khách bằng Claude Code.

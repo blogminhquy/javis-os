@@ -77,7 +77,7 @@ function reset(nav) { runs = []; mics = []; recorders = []; fixes = []; setNav(n
   D = fresh();   // a reload: nothing asked yet on this page
   check("a reloaded page knows the ear before asking", D.ear() === "upload");
   let streams = [], states = [], texts = [];
-  let d = D.create({ onStream: s => streams.push(s), onState: s => states.push(s), onText: (t, f) => texts.push([t, f]) });
+  let d = D.create({ session: () => "chat-1", onStream: s => streams.push(s), onState: s => states.push(s), onText: (t, f) => texts.push([t, f]) });
   d.start(); await settle();
   check("first press on the reloaded iPhone: records for the model, no browser recognizer",
     recorders.length === 1 && runs.length === 0);
@@ -87,6 +87,7 @@ function reset(nav) { runs = []; mics = []; recorders = []; fixes = []; setNav(n
   d.stop(); await settle();
   check("ear text: the rewrite is asked with quick", fixes.length === 1 && fixes[0].quick === true
     && fixes[0].text === sttText);
+  check("ear text: the chat it goes to is named, so its own model rewrites it", fixes[0].session === "chat-1");
   check("ear text: the polished sentence lands as final", texts.length && texts[texts.length - 1][0] === "Câu đã viết lại."
     && texts[texts.length - 1][1] === true && states[states.length - 1] === "idle");
 
@@ -99,6 +100,7 @@ function reset(nav) { runs = []; mics = []; recorders = []; fixes = []; setNav(n
   runs[0].say("câu trình duyệt nghe");
   d.stop(); await settle();
   check("browser words: the rewrite is asked without quick", fixes.length === 1 && fixes[0].quick === false);
+  check("a box with no chat of its own names none", !("session" in fixes[0]));
 
   // 4. The recognizer's own events reach onHeard (a phone with no ear has no mic stream to measure).
   reset(IPHONE); ear = ""; store["javis.dictate.ear"] = "";

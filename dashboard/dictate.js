@@ -275,8 +275,7 @@
       fd.append("draft", draft);
       fd.append("seconds", String(Math.round(seg.seconds)));
       // The chat being dictated into (2026-11-08): a partner's chat hears with the ear of that partner's own model.
-      var sid = "";
-      try { sid = typeof opts.session === "function" ? String(opts.session() || "") : ""; } catch (e) { sid = ""; }
+      var sid = chatId();
       if (sid) fd.append("session", sid);
       var ctl = typeof AbortController !== "undefined" ? new AbortController() : null, late = false;
       var t = ctl ? setTimeout(function () { late = true; try { ctl.abort(); } catch (e) {} }, STT_WAIT_MS) : 0;
@@ -348,6 +347,10 @@
       });
     }
 
+    function chatId() {
+      try { return String(opts.session() || ""); } catch (e) { return ""; }
+    }
+
     // The last step of every recording (2026-11-06): the model rewrites the sentence with the chat as context.
     // `quick` (2026-11-22): the ear heard it, so only a model that answers in a second polishes it.
     // `other`: what the second recognizer wrote for the same recording.
@@ -355,7 +358,7 @@
       if (!text || opts.polish === false) return Promise.resolve(text);
       var ctx = [];
       try { ctx = typeof opts.context === "function" ? (opts.context() || []) : []; } catch (e) { ctx = []; }
-      return polishText(text, ctx, quick ? QUICK_POLISH_WAIT_MS : 0, quick, other);
+      return polishText(text, ctx, quick ? QUICK_POLISH_WAIT_MS : 0, quick, other, chatId());
     }
 
     function heard(kind) {
@@ -609,11 +612,10 @@
   // After an ear (2026-11-22): the server asks no CLI then, so a longer wait would only mean a stuck network.
   var QUICK_POLISH_WAIT_MS = 12000;
 
-  // The whole recording rewritten by the server (POST /stt/fix with `final`, server/transcript_fix.py): what the owner
-  // meant, in context, not just a word list. `context` is a few recent messages of the chat. Any failure, odd answer or
-  // no answer in time gives the words back unchanged. Shared by every chat screen's mic.
-  // `other`: a second hearing of the same recording for the model to compare with.
-  function polishText(text, context, waitMs, quick, other) {
+  // The whole recording rewritten by the server (POST /stt/fix with `final`, server/transcript_fix.py), in the context
+  // of a few recent messages. Any failure or no answer in time gives the words back unchanged. Every chat screen's mic.
+  // `other`: a second hearing of the same recording to compare with. `session`: the chat, whose vendor rewrites it.
+  function polishText(text, context, waitMs, quick, other, session) {
     var raw = String(text == null ? "" : text);
     if (!raw.trim() || typeof fetch !== "function") return Promise.resolve(raw);
     var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -626,7 +628,7 @@
     try {
       req = fetch("/stt/fix", { method: "POST", credentials: "same-origin", signal: ctl ? ctl.signal : undefined,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: raw, final: true, quick: !!quick, other: other || undefined,
+        body: JSON.stringify({ text: raw, final: true, quick: !!quick, other: other || undefined, session: session || undefined,
           context: (context || []).slice(-6) }) });
     } catch (e) { clearTimeout(timer); return Promise.resolve(raw); }
     var asked = Promise.resolve(req).then(function (r) { return r.json(); })

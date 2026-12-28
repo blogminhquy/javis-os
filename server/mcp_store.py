@@ -172,6 +172,7 @@ def _public(c):
         "deny_tools": c.get("deny_tools") or [], "is_default": bool(c.get("is_default")),
         "command": c.get("command", ""), "args": c.get("args") or [],
         "header_keys": list(h.keys()), "env_keys": list(e.keys()), "secret_keys": list(s.keys()),
+        "owner_only": bool(c.get("owner_only")),
     }
 
 
@@ -396,6 +397,35 @@ def update_connection(cid, patch):
     # blogminhquy@gmail.com, vì credential cũ nằm nguyên trên đĩa và không ai dọn.
     if doi_dang_nhap:
         forget_cred_dir(c)
+    _save(d)
+    return True
+
+
+@_locked
+def set_owner_only(cid, on=True):
+    """Made from a key of the key box (key_box.link): a chatbot answering customers never gets this connection."""
+    d = _load()
+    c = _find(d, cid)
+    if not c:
+        return False
+    c["owner_only"] = bool(on)
+    _save(d)
+    return True
+
+
+@_locked
+def forget_values(cid, items):
+    """Drop some values of a connection and switch it off. items: [(place, name)], place as in update_connection's
+    patch: fields, headers or env. For a key deleted from the key box."""
+    d = _load()
+    c = _find(d, cid)
+    if not c:
+        return False
+    for place, name in items:
+        values = c.get("secrets" if place == "fields" else place)
+        if isinstance(values, dict):
+            values.pop(name, None)
+    c["enabled"] = False
     _save(d)
     return True
 
@@ -748,6 +778,7 @@ def resolved(enabled_only=True):
             "config": c.get("config") or {},
             "perm": c.get("perm") or "full", "deny_tools": c.get("deny_tools") or [],
             "is_default": bool(c.get("is_default")), "auth": c.get("auth"), "connector": con,
+            "owner_only": bool(c.get("owner_only")),
         })
     return out
 
@@ -814,10 +845,11 @@ def toggle_server(sid):
 
 def rebuild_config():
     """FALLBACK không-hub: ghi .mcp_config.json 1 entry / connection (bỏ oauth).
-    Khi hub bật, main.py dùng mcp_hub.claude_config_path() thay hàm này."""
+    Khi hub bật, main.py dùng mcp_hub.claude_config_path() thay hàm này.
+    A connection made from a saved key (owner_only) runs through the hub only: here its value would lie in a plain file."""
     servers = {}
     for r in resolved(enabled_only=True):
-        if r.get("auth") == "oauth" or not r.get("namespace"):
+        if r.get("auth") == "oauth" or r.get("owner_only") or not r.get("namespace"):
             continue
         t = r.get("transport") or "http"
         if t in ("http", "sse"):
@@ -853,10 +885,10 @@ def config_path():
 
 
 def servers_for_client():
-    """Legacy cho MCP client HTTP: connection http/sse đang bật + headers THẬT."""
+    """Legacy cho MCP client HTTP: connection http/sse đang bật + headers THẬT. Not those made from a saved key."""
     out = []
     for r in resolved(enabled_only=True):
-        if r.get("auth") == "oauth":
+        if r.get("auth") == "oauth" or r.get("owner_only"):
             continue
         if (r.get("transport") or "http") not in ("http", "sse") or not r.get("url"):
             continue

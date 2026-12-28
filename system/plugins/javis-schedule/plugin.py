@@ -505,14 +505,14 @@ async def _cancel_reminder(vault_root: str, rid: str) -> str:
 
 
 def _turn_bot() -> str:
-    """0.429.0: id of the dedicated chatbot answering this turn (set by the host in turn_context, never by the model),
-    "" on the owner's own turns or when the plugin runs outside the server."""
+    """0.429.0: id of the dedicated chatbot answering this turn, or whose turn made the job that runs now (set by the host
+    in turn_context, never by the model), "" on the owner's own turns or when the plugin runs outside the server."""
     try:
         import turn_context
         t = turn_context.current() or {}
     except Exception:
         return ""
-    return str(t.get("bot_id") or "").strip()
+    return str(t.get("bot_id") or t.get("by_bot") or "").strip()
 
 
 def _bot_fields() -> dict:

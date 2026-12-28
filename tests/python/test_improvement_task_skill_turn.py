@@ -178,7 +178,7 @@ class TaskSkillTurnTests(unittest.IsolatedAsyncioTestCase):
                     '_engine_outcome_exception': nothing, '_engine_outcome_turn': nothing,
                     'localefmt': SimpleNamespace(chu=lambda first, *_: first),
                     'tien_trinh_nen': SimpleNamespace(bo_tag=nothing), '_engine_outcome_pop': lambda *_: {},
-                    '_CHAT_RUNTIME': SimpleNamespace(finish_job=nothing)}
+                    '_CHAT_RUNTIME': SimpleNamespace(finish_job=nothing, get_job=lambda *_a: None)}
                 exec(code, env)
                 with patch.object(TC, 'reset', side_effect=close_turn):
                     await env['run_turn']('session-owner', 'fixture request', str(self.brain), 'fixture-tag',

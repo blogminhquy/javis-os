@@ -18,6 +18,7 @@ import tempfile
 
 os.environ.setdefault("JAVIS_STATE_DIR", tempfile.mkdtemp(prefix="javis-dictation-quick-"))
 
+import dictation_claude  # noqa: E402
 import main  # noqa: E402
 import stt  # noqa: E402
 import transcript_fix  # noqa: E402
@@ -26,6 +27,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 client = TestClient(main.app, base_url="http://127.0.0.1")
 _fails = []
+# The Claude plan's own way (dictation_claude.py) has its own test, test_dictation_claude.py. Here it is not reachable,
+# as on a machine without Claude Code, so these tests never start a real program.
+dictation_claude.account = lambda cfg: None
 
 
 def check(name, cond, extra=""):
@@ -89,7 +93,7 @@ try:
     seen = {}
     real_rewrite = transcript_fix.rewrite_transcript
 
-    async def spy(cfg, text, ctx, quick=False, other=""):
+    async def spy(cfg, text, ctx, quick=False, other="", brain=""):
         seen["quick"], seen["other"] = quick, other
         return {"text": text, "source": "rules", "ai": False}
 

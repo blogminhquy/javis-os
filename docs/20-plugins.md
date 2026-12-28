@@ -109,6 +109,7 @@ Nếu tool bị chặn vì mức quyền, câu trả lời sẽ chứa nguyên v
 | Giao việc Kanban | `javis-task` | `javis_task` | ghi (safe) | Bật |
 | Quản lý nhóm chat | `javis-team` | `javis_team` | ghi (safe), chỉ chủ | Bật |
 | Đấu thêm MCP | `javis-connect` | `javis_add_mcp` | ghi (safe) | Bật |
+| Khoá để code | `javis-key` | `javis_key` | chỉ đọc; chạy lệnh: toàn quyền; chỉ chủ | Bật |
 | Tạo và xem ảnh (ChatGPT) | `image-chatgpt` | `javis_generate_image`, `javis_describe_image` | ghi (safe); xem ảnh: chỉ đọc | Bật |
 | Đọc video YouTube | `youtube-read` | `javis_youtube_read` | chỉ đọc | Bật |
 | Meta Ads (Graph API) | `meta-ads-graph` | `meta_ads_accounts`, `meta_ads_insights`, `meta_ads_campaigns`, `meta_ads_get` | chỉ đọc | Bật |

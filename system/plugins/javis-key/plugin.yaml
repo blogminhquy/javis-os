@@ -1,0 +1,12 @@
+name: Khoá để code
+name_en: "Keys for coding"
+slug: javis-key
+version: 1.0.0
+description: Hỏi khoá hay token qua một ô riêng khi code, rồi chạy lệnh với khoá đó mà AI không thấy giá trị.
+description_en: "Asks for a key or token in its own box while coding, then runs commands with it without showing the value to the AI."
+author: Javis (bundled)
+enabled: true
+min_mode: readonly
+tools:
+  - javis_key
+hooks: []

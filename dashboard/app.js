@@ -1249,6 +1249,7 @@ async function _dongBoNeuLech(isRetry) {
 }
 
 function handleMessage(data) {
+  if (data.key_box) window.JavisNapCham.goi("keybox", () => window.JavisKeyBox?.sync(data));
   // Server chào khi kết nối: đồng bộ các job vẫn đang chạy. Job thuộc server,
   // không thuộc WebSocket nên đóng/F5 tab rồi mở lại vẫn xem và Stop được.
   if (data.type === "hello") {
@@ -1303,6 +1304,7 @@ function handleMessage(data) {
     runActions(turn.wsUp());   // socket đã nối: orb thôi "ĐANG KẾT NỐI LẠI"
     baoDutMang(false);
     redrawRunningTurn();       // after baoDutMang: it removes the shared chip, the running turn's included
+    steerActs("redraw", savedSessionId);
     const early = cloudStepsEarly;
     cloudStepsEarly = {};
     Object.keys(early).forEach(id => { if (turns[id]) drawMissedSteps(id, early[id]); });
@@ -1452,7 +1454,8 @@ function handleMessage(data) {
     try { if (window.JavisBackground) window.JavisBackground.refresh(); } catch (e) {}
     return;
   }
-  if (data.type === "steer_ack" || data.type === "steer_read" || data.type === "steer_turn" || data.type === "steer_dropped") {
+  if (data.type === "steer_ack" || data.type === "steer_read" || data.type === "steer_turn" || data.type === "steer_dropped" ||
+      data.type === "steer_recalled") {
     // 0.206.0: a message sent while Javis works was received, read by the running turn, or is now its own turn.
     // steer_dropped: Stop ended the turn it waited for, so it will not run by itself (server _start_steer_turn).
     try { trangThaiBoSung(data); } catch (e) {}
@@ -1718,6 +1721,7 @@ function handleMessage(data) {
     // quay mãi ở cột trái, kể cả khi lượt chết theo đường không kịp phát sự kiện nào.
     try { if (window.JavisWorkspace) window.JavisWorkspace.onTurnDone(sid); } catch (e) {}
     if (t) t.running = false;
+    steerActs("disarmGoal", sid);
     setSessionRunning(sid, false);
     // Chip "Đang soạn câu trả lời..." phải TẮT ở đây chứ không chỉ ở nhánh `response`: lượt
     // của phiên quy trình (trang Cộng sự) kết thúc bằng `stream` + `turn_done`, không có
@@ -1830,7 +1834,7 @@ function baoDutMang(dut) {
     if (_dutMangTimer || _dangBaoDutMang) return;
     _dutMangTimer = setTimeout(() => {
       _dutMangTimer = null;
-      if (!ws || ws.readyState !== WebSocket.OPEN) { _dangBaoDutMang = true; showActivity(Icons.warn(window.t("app.ws_mat_ket_noi"))); }
+      if (!ws || ws.readyState !== WebSocket.OPEN) { _dangBaoDutMang = true; showActivity(Icons.warn(window.t("app.ws_mat_ket_noi")), true); }
     }, 2500);
     return;
   }
@@ -1860,7 +1864,7 @@ function giuTinKhiDutMang(msg) {
   chatInput.value = ""; chatInput.style.height = "auto";
   clearTimeout(_dutMangTimer); _dutMangTimer = null;
   _dangBaoDutMang = true;
-  showActivity(Icons.warn(window.t("app.ws_giu_tin")));
+  showActivity(Icons.warn(window.t("app.ws_giu_tin")), true);
   clearTimeout(_tinDutMangTimer);
   _tinDutMangTimer = setTimeout(traTinDutMang, CHO_NOI_LAI_MS);
 }
@@ -1883,7 +1887,7 @@ function traTinDutMang() {
   chatInput.value = ds.concat(con ? [con] : []).join("\n");
   chatInput.style.height = "auto";
   chatInput.style.height = Math.min(chatInput.scrollHeight, 200) + "px";
-  showActivity(Icons.warn(window.t("app.ws_tra_tin")));
+  showActivity(Icons.warn(window.t("app.ws_tra_tin")), true);
 }
 
 // ---- Messages sent but not yet confirmed by the server (owner, 06/11/2026) ----
@@ -2448,8 +2452,7 @@ window.JavisChatApi = {
   dangChay: (sid) => !!(sid && turns[sid] && turns[sid].running),
   sach: chuNguoiGo,
 };
-// Module ngoài (limit-resume.js) gửi một khung điều khiển thô lên server. true = đã gửi.
-// Whether the dashboard socket is up: pages that wait for pushed events (the inbox) fall back to polling when it is not.
+// Is the socket up? Pages that wait for pushed events (the inbox) poll when it is not. JavisWsSend: true = sent.
 window.JavisWsOpen = function () { return !!ws && ws.readyState === WebSocket.OPEN; };
 window.JavisWsSend = function (obj) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -3082,6 +3085,7 @@ function _veLaiPhien(id, sess, ticket, capNhat) {
     }
     // Phiên này đang chờ gói thuê bao mở lại hạn mức → gắn thẻ "tự chạy lại" dưới tin cuối.
     try { if (window.JavisResume) window.JavisResume.renderFor(id); } catch (e) {}
+    steerActs("redraw", id);
     persistSession();
     _phienMoLuc = { id, len: convo.length };
     scrollBottom(true);
@@ -3322,6 +3326,7 @@ function appendUserMessage(text, attachments, ts, via) {
 // what the server reports: read by the running turn, or waiting to run right after it.
 let _boSungSeq = 0;
 const _boSungEl = {};   // client_id or "s<steer_id>" -> the status line of that message
+const _steerSent = {};  // by client_id, until steer_ack
 // `goal`: a /goal runs in this chat, so the message joins the goal (server never runs it as its own turn).
 function guiBoSung(msg, atts, goal) {
   const sid = savedSessionId;
@@ -3334,7 +3339,7 @@ function guiBoSung(msg, atts, goal) {
   if (tep.length) clearAttachments();
   appendUserMessage(msg, tep);
   const _ds = chatArea.querySelectorAll(".msg-user"), div = _ds[_ds.length - 1];
-  recordTurn("user", chu, tep);
+  const entry = recordTurn("user", chu, tep);
   if (div) {
     div.classList.add("msg-steer");
     const note = document.createElement("div");
@@ -3342,6 +3347,7 @@ function guiBoSung(msg, atts, goal) {
     note.textContent = window.t("app.steer_sent");
     div.appendChild(note);
     _boSungEl[cid] = note;
+    _steerSent[cid] = { div, note, entry, sid, text: chu, goal: !!goal };
   }
   ws.send(JSON.stringify({ action: "steer", session_id: sid, message: chu, client_id: cid, goal: !!goal }));
   syncActiveUI();
@@ -3352,8 +3358,13 @@ function trangThaiBoSung(data) {
   if (data.type === "steer_ack") {
     const el = _boSungEl[data.client_id];
     if (el && data.steer_id) _boSungEl["s" + data.steer_id] = el;
+    if (data.steer_id) steerActs("arm", data.steer_id, _steerSent[data.client_id], data.can_now);
+    delete _steerSent[data.client_id];
     ghi(el, data.mode === "live" ? "app.steer_live" : data.mode === "goal" ? "app.steer_goal" : "app.steer_after");
+  } else if (data.type === "steer_recalled") {
+    steerActs("gone", data.ids);
   } else {
+    steerActs("disarm", data.ids);
     // The running /goal round read the owner's message: its verdict now covers it (chat-lenh.js boSungDaDoc).
     if (data.type === "steer_read") { try { if (window.JavisLenh) window.JavisLenh.boSungDaDoc(data.session_id); } catch (e) {} }
     const key = data.type === "steer_read" ? "app.steer_read" : data.type === "steer_dropped" ? "app.steer_dropped" : "app.steer_turn";
@@ -3361,6 +3372,19 @@ function trangThaiBoSung(data) {
     // A message that waited without a steer id (too many queued) is named by the client_id it was sent with.
     (data.client_ids || []).forEach(c => ghi(_boSungEl[c], key));
   }
+}
+// Buttons of a message not read yet (steer-acts.js, fetched with the first one). Calls keep their order.
+let _steerActs = null;
+function steerActs(op, ...args) {
+  if (!_steerActs) {
+    if (op !== "arm" && !(op === "redraw" && turns[args[0]]?.running)) return;
+    _steerActs = window.JavisNapCham.cho("steeracts").then(() => window.JavisSteerActs({
+      chatArea, notes: _boSungEl, notice: ghiChuThoang, sameText: _chuanTinSo, sid: () => savedSessionId,
+      convo: () => convo, changed: (sid) => { persistSession(); _phienCache.delete(sid); notifySessions(); },
+    }));
+    _steerActs.catch(() => { _steerActs = null; });
+  }
+  _steerActs.then(a => a[op](...args)).catch(() => {});
 }
 // 0.455.0: a message sent while Javis works was read by the running turn (steer_read). The step block and answer
 // bubble of that turn were drawn before the message, so the answer to it showed ABOVE it and the owner thought it had
@@ -3538,7 +3562,8 @@ function fmtElapsed(s) {
 // Chip hoạt động cuối khung chat. THAM SỐ LÀ HTML, không phải chữ thuần: nhiều chỗ
 // gọi kèm icon (Icons.msg) nên textContent sẽ in nguyên thẻ <svg ...> ra màn hình.
 // Chữ từ server BẮT BUỘC đi qua escapeHtml trước khi truyền vào đây.
-function showActivity(html) {
+// One line of a fixed size (.act-bubble). `wrap`: a notice to be read whole.
+function showActivity(html, wrap) {
   if (!activityEl) {
     activityEl = document.createElement("div");
     activityEl.className = "msg msg-activity";
@@ -3553,10 +3578,17 @@ function showActivity(html) {
       activityEl.querySelector(".act-time").textContent = s >= 3 ? fmtElapsed(s) : "";
     }, 1000);
   }
+  activityEl.classList.toggle("act-wrap", !!wrap);
   activityEl.querySelector(".act-text").innerHTML = html || window.t("app.act_processing");
-  chatAppend(activityEl);   // re-append → luôn dưới cùng (kể cả dưới bubble đang stream)
+  // Always last. Moved only when needed: putting it in again restarts its animation (a flicker).
+  if (!activityEl.isConnected || newMsgBtn.previousSibling !== activityEl) chatAppend(activityEl);
   scrollBottom();
 }
+// Drawn before the dictionary came: put the words in.
+window.addEventListener("javis:i18n", () => {
+  const el = activityEl?.querySelector(".act-text");
+  if (el) el.innerHTML = el.innerHTML.replace(/app\.act_\w+/, (k) => window.t(k));
+});
 // Khoi tien trinh cua MOT luot: danh sach cong cu da goi, nam ngay tren bong bong tra loi.
 // Khac chip o tren: chip chi co mot dong (buoc moi ghi de buoc cu, het luot la xoa), con khoi
 // nay GIU lai du buoc va song qua F5. Luot khong goi cong cu nao thi khong dung khoi nao.

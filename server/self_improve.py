@@ -1019,7 +1019,7 @@ class LoopFeature:
                         _turn = turn_context.make("loop")
                         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the loop ran in
                         _turn.update(assistant=loop.get("agent", ""), job_chat=loop.get("owner_chat", ""),
-                                     origin_chat=loop.get("origin_chat", ""))
+                                     origin_chat=loop.get("origin_chat", ""), by_bot=loop.get("bot_id", ""))
                         if loop.get("account"):
                             # C7: an account's loop runs as that account, after the hold check of every round
                             # (open, same account record, level "loop", its own Sub Brain). Held: paused with the

@@ -1478,6 +1478,17 @@ class SessionStore:
             return True
         return bool(self._write(_do))
 
+    def delete_user_message(self, session_id: str, message_id: int) -> bool:
+        """Delete ONE message of the person from a chat: a message sent while Javis worked, taken back before any turn
+        read it. No engine thread holds it, so nothing else has to be dropped (unlike `rewind_from`)."""
+        def _do(conn):
+            gone = conn.execute("DELETE FROM messages WHERE id = ? AND session_id = ? AND role = 'user'",
+                                (int(message_id), session_id)).rowcount
+            if gone:
+                conn.execute("UPDATE sessions SET msg_count = MAX(0, msg_count - 1) WHERE id = ?", (session_id,))
+            return bool(gone)
+        return bool(self._write(_do))
+
     def rewind_from(self, session_id: str, message_id: int) -> int:
         """Delete user message `message_id` and EVERY message after it (display order `ts, id`). Returns how many
         were deleted, 0 when that message is not a user message of this session.

@@ -1518,6 +1518,14 @@ def _chain_of(links: list):
     return _FallbackChain(links)
 
 
+def keep_vendor(cli, provider: str):
+    """The links of `cli` that run on `provider`'s card, or None without one. For a job tied to one vendor (the rewrite of
+    a dictation, 2026-12-27): further down the usage order are plans that job must not spend."""
+    links = [e for e in (cli._all() if isinstance(cli, _FallbackChain) else [cli])
+             if _FallbackChain._link_spec(e)[0] == provider]
+    return _chain_of(links) if links else None
+
+
 def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
          codex_profile=None, settings: dict = None):
     """Engine Claude đã dựng -> ROUTER việc nền (0.350.0, docs/dev/2026-10-model-routing-spec.md part 2.4).

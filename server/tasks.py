@@ -1002,10 +1002,12 @@ class TasksFeature:
                 return
             # The job runs as the account that queued it (identity.py): what it creates and the notice of its
             # result belong to that account.
+            import bot_jobs
+            _turn = turn_context.make("kanban", chat_id=str(task.get("chat_id") or ""), job=job)
+            _turn["by_bot"] = bot_jobs.bot_of(task.get("created_by"))     # made in a chatbot's turn (key_box.may_connect)
             install_ping.poke("activity")   # a turn begins: real activity for the daily install count
             tok = turn_context.bind(identity.stamp_turn(
-                turn_context.make("kanban", chat_id=str(task.get("chat_id") or ""), job=job),
-                identity.user(identity.created_by(task.get("user_id")), "system"), str(task.get("brain_root") or "")))
+                _turn, identity.user(identity.created_by(task.get("user_id")), "system"), str(task.get("brain_root") or "")))
             t_run = time.monotonic()
             try:
                 # #1165: a memory this job writes while a chat turn runs is not stamped with that chat as its source.

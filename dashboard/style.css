@@ -1576,8 +1576,11 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 
 /* Chip hoạt động trong transcript - "đang suy nghĩ / gọi tool / soạn trả lời"
    (thay .tool-bar cũ nằm ngoài #chatArea nên biến mất khi phóng to chat workspace) */
+/* 2026-12-28: one line of a fixed size. It was as wide and as tall as the tool's name, so the chat jumped at every step,
+   most of all on a phone; a long name now ends in "..." and the seconds stay at the right edge. */
+.msg-activity { animation: none; }
 .msg-activity .act-bubble {
-  display: inline-flex; align-items: center; gap: 9px;
+  display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: min(100%, 440px); height: 38px;
   background: var(--accent2-wash); border: 1px solid var(--accent2-line);
   border-radius: 3px 12px 12px 12px; padding: 8px 12px;
   font-size: 13px; color: var(--accent2-ink); font-family: var(--font);
@@ -1592,7 +1595,11 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 .act-dots i:nth-child(3) { animation-delay: 0.36s; }
 @keyframes actDot { 30% { opacity: 1; transform: translateY(-3px); } }
 @keyframes actGlow { 50% { border-color: var(--accent2); box-shadow: 0 0 14px var(--accent2-wash); } }
-.act-time { color: var(--text3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.act-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.act-wrap .act-bubble { height: auto; min-height: 38px; }
+.act-wrap .act-text { white-space: normal; }
+.act-dots, .act-time { flex: none; }
+.act-time { min-width: 3ch; text-align: right; color: var(--text3); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Khối tiến trình từng bước của một lượt (chat-steps.js). Nằm ngay trên bong bóng trả lời.
    Tông xám, chữ nhỏ: đây là phần phụ để liếc, không được tranh chỗ với câu trả lời. */
 .msg-steps {
@@ -5825,6 +5832,22 @@ div.info-body > * { margin: 0; font-size: inherit; }
 select option, select optgroup { background-color: var(--bg2); color: var(--text); }
 /* 0.206.0: a message sent while Javis works shows where it is (read by the running turn, or waiting to run next). */
 .msg-user .steer-note { font-size: 12px; color: var(--text3); text-align: right; margin: 3px 4px 0; }
+/* 2026-12-28: send now and take back, under a message no turn has read yet (the main chat and the inbox agent panel). */
+.steer-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.steer-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; min-width: 32px;
+  box-sizing: border-box; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg2);
+  color: var(--text2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.steer-btn svg { width: 16px; height: 16px; flex: none; }
+.steer-btn.steer-x { padding: 0; width: 32px; }
+.steer-btn.steer-now { border-color: var(--accent); color: var(--accent-ink); }
+.steer-btn:hover { background: var(--surface-2); }
+.steer-btn:disabled { opacity: .5; cursor: default; }
+@media (pointer: coarse), (max-width: 860px) {
+  .msg-user .steer-note { font-size: 14px; }
+  .steer-acts { gap: 8px; }
+  .steer-btn { height: 44px; min-width: 44px; font-size: 16px; }
+  .steer-btn.steer-x { width: 44px; }
+}
 
 /* Facebook Messenger card on the Apps page (0.311.0) */
 .msc .msc-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 12px; max-width: 760px; }

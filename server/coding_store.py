@@ -618,6 +618,11 @@ KHOI_PLAN = (
 )
 
 
+# Said where code is worked on (key_box.py): a key never goes through the chat.
+KEY_LINE = ("Needs an API key, token or other secret variable? Tool `javis_key`: op=ask opens a private box for the person, "
+            "op=run runs a command with the saved key. Never ask for a secret in the chat.")
+
+
 def khoi_prompt(sid: str) -> str:
     """Khối nói cho engine biết nó đang đứng ở đâu và được làm tới đâu. "" nếu không phải
     phiên coding đã gắn thư mục.
@@ -658,6 +663,8 @@ def khoi_prompt(sid: str) -> str:
                     "KHÔNG commit, không push, không deploy.")
     else:
         dong.append("Mức Toàn quyền: được commit, push và deploy khi việc yêu cầu.")
+    if mq != "suggest":
+        dong.append(KEY_LINE)
     return "\n".join(dong) + "\n"
 
 
@@ -692,4 +699,5 @@ def pinned_folder_prompt(sid: str, brain_root: str) -> str:
         if branch:
             lines.append(f"Nhánh git: {branch}")
     lines.append("Đọc, sửa và tạo file trong thư mục này trừ khi người dùng nói khác.")
+    lines.append(KEY_LINE)
     return "\n".join(lines) + "\n"

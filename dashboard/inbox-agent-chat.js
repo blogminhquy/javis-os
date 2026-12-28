@@ -25,7 +25,7 @@
   // A message sent while the agent answers (2026-12-06, as the main chat): `m.steer = {id, state, body, err}`, state
   // sent -> live | after (server's answer) -> read | turn, or dropped (Stop) | failed.
   var STEER_KEYS = { sent: "ib.ag_steer_sent", live: "ib.ag_steer_live", after: "ib.ag_steer_after", read: "ib.ag_steer_read",
-    turn: "ib.ag_steer_turn", dropped: "ib.ag_steer_dropped", failed: "ib.ag_steer_failed" };
+    turn: "ib.ag_steer_turn", dropped: "ib.ag_steer_dropped", failed: "ib.ag_steer_failed", now: "ib.ag_steer_now_doing" };
   var MAX_FILES = 10;                   // inbox_agent_chat.MAX_FILES
   var MAX_FILE = 25 * 1024 * 1024;      // as the customer reply box
   var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write" };
@@ -389,10 +389,18 @@
   function msgHtml(m, mi, c) {
     if (m.role === "user") {
       var sn = m.steer && STEER_KEYS[m.steer.state];
+      // Not read by any turn yet: send it now, or take it back (the main chat's two buttons, app.js armSteer).
+      var held = m.steer && m.steer.id != null && ["live", "after"].indexOf(m.steer.state) >= 0 && st(c.id).busy && !st(c.id).stopping;
+      var off = held && m.steer.busy ? " disabled" : "";
       return '<div class="ag-m me' + (m.steer ? " is-steer" : "") + '">' + filesSentHtml(m.files) +
         (m.text ? '<div class="ag-bub">' + D.esc(m.text) + '</div>' : "") +
         (m.ts ? '<time>' + D.esc(D.time(m.ts)) + '</time>' : "") +
-        (sn ? '<div class="ag-steer-note">' + D.esc(t(sn, { err: m.steer.err || "" })) + '</div>' : "") + '</div>';
+        (sn ? '<div class="ag-steer-note">' + D.esc(t(sn, { err: m.steer.err || "" })) + '</div>' : "") +
+        (held ? '<div class="steer-acts" data-steer="' + m.steer.id + '">' +
+          '<button type="button" class="steer-btn steer-now" title="' + D.esc(t("app.steer_now_tip")) + '"' + off + '>' +
+            D.ic("arrow-up") + '<span>' + D.esc(t("app.steer_now")) + '</span></button>' +
+          '<button type="button" class="steer-btn steer-x" title="' + D.esc(t("app.steer_recall")) + '" aria-label="' +
+            D.esc(t("app.steer_recall")) + '"' + off + '>' + D.ic("x") + '</button></div>' : "") + '</div>';
     }
     var a = st(c.id).agent || {};
     var parts = m.parts && m.parts.length ? m.parts : [{ type: "text", text: m.text || "" }];
@@ -894,6 +902,28 @@
     paintMsgs(c.id);
   }
 
+  // The two buttons of a message no turn has read yet. `op`: "recall" takes it off the discussion, "now" cuts the answer
+  // in progress short so the next turn starts with it (its stream then says steer_turn). "late": it was just read.
+  async function steerAct(c, id, op) {
+    var s = st(c.id), m = s.messages.filter(function (x) { return x.steer && x.steer.id === id; })[0];
+    if (!m || m.steer.busy) return;
+    m.steer.busy = true;
+    paintMsgs(c.id);
+    var d = null;
+    try { d = await (await fetch("/conversations/" + c.id + "/agent-chat/steer/" + id + "/" + op, { method: "POST" })).json(); }
+    catch (e) { d = null; }
+    m.steer.busy = false;
+    var waits = ["live", "after"].indexOf(m.steer.state) >= 0;
+    if (d && d.ok) {
+      if (op === "recall") { var at = s.messages.indexOf(m); if (at >= 0) s.messages.splice(at, 1); }
+      else if (waits) m.steer.state = "now";
+    } else if (d && d.code === "late") {
+      if (waits) m.steer.state = "read";
+      D.toast(t(op === "recall" ? "ib.ag_steer_late" : "ib.ag_steer_now_late"));
+    } else D.toast(t("app.steer_act_err"));
+    paintMsgs(c.id);
+  }
+
   function steerState(s, ids, state) {
     if (!ids || !ids.length) return;
     s.messages.forEach(function (m) {
@@ -908,7 +938,7 @@
     var at = s.messages.length;
     for (var i = s.messages.length - 1; i >= 0; i--) {
       var m = s.messages[i];
-      if (!m.steer || ["sent", "live", "after"].indexOf(m.steer.state) < 0) break;
+      if (!m.steer || ["sent", "live", "after", "now"].indexOf(m.steer.state) < 0) break;
       at = i;
     }
     s.messages.splice(at, 0, msg);
@@ -1114,6 +1144,10 @@
     // line. Read at the end means stay at the end; a list scrolled up to read stays where it is, and so does a reply
     // card being edited (Issue 2049 below brings that card into view itself).
     msgs._atEnd = true;
+    msgs.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest && e.target.closest(".steer-btn");
+      if (b && !b.disabled) steerAct(c, Number(b.parentNode.getAttribute("data-steer")), b.classList.contains("steer-now") ? "now" : "recall");
+    });
     msgs.addEventListener("scroll", function () {
       msgs._atEnd = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
     }, { passive: true });
@@ -1402,6 +1436,11 @@
       send: function (id) { var cv = D.conv(id), b = box(id); if (!cv || !b) return false; send(cv, b.value); },
       note: function (key) { D.toast(t(key)); },
       busy: function () { return CALL ? "ib.ag_call_busy_mic" : ""; },
+      // The vendor this discussion runs on now (its own pick, else its agent's) hears and rewrites, as in the main chat.
+      session: function () {
+        var m = st(dictFor).mode;
+        return m && m.provider ? "on:" + m.provider : "";
+      },
       context: function () {
         var W = window.JavisDictate, p = pane(dictFor), m = p && p.querySelector(".ag-msgs");
         return W && W.recentMessages && m ? W.recentMessages(m, ".ag-bub, .ag-text", 4) : [];

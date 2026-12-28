@@ -8,6 +8,32 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.807.0] - 2026-12-28
+### Added
+- **Enter keys and tokens in a box of their own, not in the chat.** When coding on the machine that runs Javis needs a key, a box opens over the chat for you to paste it, and Javis goes on once it is saved. The AI only knows the name of the key; Javis hands the key straight to the command that needs it and hides it in the output.
+- **A Private keys card on the Apps page.** Every key is in one place to see its name, replace it or delete it. For the key of a service, Javis works out how to connect and fills in the connection; a new value reaches the connection, and deleting the key switches it off.
+- **Only the owner's own chats can use a key.** Chatbots answering customers, other accounts and background work cannot. It does not work with Grok Build, an older Antigravity or code that runs on a cloud yet.
+
+## [0.806.0] - 2026-12-28
+### Added
+- **Take back a message sent while Javis works.** It has an X until Javis reads it: one tap and it leaves the chat and is never done. If Javis has just read it, the chat says it was too late.
+- **Send now.** The button next to it cuts the running step short so Javis reads the message at once, then finishes the work in progress. Also in the agent panel of the Conversations page.
+### Fixed
+- **The status box no longer jumps while tools run.** It stays one line tall and one width, a long name ends in "...", and the seconds stay at the right edge.
+
+## [0.805.3] - 2026-12-28
+### Fixed
+- **OpenRouter runs GPT-6 Luna by default.** OpenAI ends the old default, GPT-4o mini, on 2027-01-14. The new one costs less.
+- **A card that still has GPT-4o mini saved moves to GPT-6 Luna on that day by itself**, with nothing for you to do. Any other model you picked stays.
+- **The label under an answer and the Usage page name the model that ran** when the OpenAI, Groq or DeepSeek card has no model picked, instead of "?".
+- **Thinking switched off now really is off for GPT models on OpenRouter.** They used to think anyway, which was slower and cost more.
+
+## [0.805.2] - 2026-12-28
+### Improved
+- **A dictation into a chat on Claude is rewritten by Claude** and no longer spends the ChatGPT plan's quota on that step. A chat on ChatGPT, Groq, OpenAI, Gemini, OpenRouter or DeepSeek is rewritten by its own vendor too.
+- **The discussion with an Agent on the Chatbot page** hears and rewrites with that Agent's model, like the main chat.
+- Hearing the voice in a chat on Claude still uses the best ear on the machine, because Claude offers no Vietnamese speech-to-text to other apps yet.
+
 ## [0.805.1] - 2026-12-28
 ### Security
 - **A customer's message is only ever read as text.** For a bot on Claude Code, a message written in Claude Code's own syntax could make it open a file on the server by itself, although the bot had no right to read files. That no longer happens. Update soon if you have a bot answering customers on Claude Code.

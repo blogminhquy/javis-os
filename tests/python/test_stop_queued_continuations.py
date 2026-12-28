@@ -202,8 +202,30 @@ async def _finish_runs_typed_messages():
               any(e.get("ids") == [a["id"]] for e in R.of("steer_turn")) and not R.of("steer_dropped"), R.events)
 
 
+# ---- 2b. "Send now" cuts the turn and runs the typed message at once (2026-12-28) ----
+async def _send_now_runs_typed_message():
+    with _Runtime() as R:
+        calls, gates = [], {1: asyncio.Event()}      # never set: only the cut ends the first turn
+        ns = _turn_namespace(R.rt, calls, gates)
+        sid = "sid-send-now"
+        task = await _start_turn(ns, R.rt, sid, "make the video")
+        a = steer_inbox.INBOX.put(sid, "taken back")
+        b = steer_inbox.INBOX.put(sid, "also add subtitles")
+        await main.sessions_steer_recall(sid, a["id"])
+        res = await main.sessions_steer_now(sid, b["id"])
+        await task
+        await _settle(R.rt, sid)
+        check("send now: the next turn starts with the message and knows the previous one was cut",
+              res == {"ok": True} and len(calls) == 2 and "also add subtitles" in calls[1] and "cut short" in calls[1]
+              and "taken back" not in calls[1], calls)
+        check("send now: the page is told that turn runs the message, not that anything was stopped",
+              any(e.get("ids") == [b["id"]] for e in R.of("steer_turn")) and not R.of("steer_dropped")
+              and not R.of("system"), R.events)
+
+
 asyncio.run(_stop_drops_typed_messages())
 asyncio.run(_finish_runs_typed_messages())
+asyncio.run(_send_now_runs_typed_message())
 
 
 # ---- 3. Follow-ups: the stopped turn's go, an earlier turn's stay ----

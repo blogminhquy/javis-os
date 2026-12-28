@@ -696,6 +696,7 @@
     chenNgang: chenNgang,
     gopBoSung: gopBoSung,
     boSungDaDoc: boSungDaDoc,
+    goalOf: mucTieuCua, goalCap: GOAL_TRAN, saveGoals: function () { kho().luu(); },   // steer-acts.js
     dungMucTieu: dungMucTieu,
     ghiNhan: ghiNhan,
     baoLoi: baoLoi,
