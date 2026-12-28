@@ -70,6 +70,10 @@ class Lost(Exception):
     """No reply came, so nobody knows whether the request arrived."""
 
 
+class Gone(SendError):
+    """There is no such session any more."""
+
+
 class Bridge:
     """One `claude mcp serve` for all chats of an account that are under way. It takes over 100 MB and most of a second
     to start, so it is neither kept for good nor started for each look at a log."""
@@ -420,6 +424,8 @@ async def log(api, remote, after="~"):
     for _ in range(PAGES):
         status, data, text = await api.call("get_run_log", session_id="cse_" + remote.partition("_")[2],
                                             **({"cursor": cursor} if cursor else {}))
+        if status in (404, 410):
+            raise Gone("failed")
         check(status, data)
         page = parse(text)
         lines = page + lines
@@ -539,7 +545,7 @@ class Watch:
                 logging.getLogger(__name__).info("Claude log not read (%s)", exc or "no reply")
                 if failed >= RETRIES and str(exc) in ("login", "cli", "claudeTool"):
                     return "unknown", str(exc), "", ""
-                if failed >= RETRIES and self.sent and str(exc) == "failed":  # The session is not there any more.
+                if failed >= RETRIES and self.sent and isinstance(exc, Gone):
                     return "unknown", "silent", "", ""
             if over:
                 return over
@@ -649,12 +655,13 @@ def _known(store, sid, lines):
         return ""
 
     def same(text, answer):
-        text = _plain(_CUT.sub("", text.partition(" \u2014 ")[2]))[:80]
-        return bool(text) and answer.startswith(text)
-    found = [at for at, kind, text in lines if kind == "result" and same(text, said[-1])]
+        body = text.partition(" \u2014 ")[2]
+        whole = re.sub(r"\s*`?JAVIS_BRANCH:\s*\S+\s*$", "", _plain(_CUT.sub("", body)))  # The chat never has that line.
+        return bool(whole) and (answer.startswith(whole) if _CUT.search(body) else answer == whole)
+    found = [(at, text) for at, kind, text in lines if kind == "result" and same(text, said[-1])]
     # The same words can be the new answer as well ("Done."), so count how many of them the chat has.
-    many = sum(answer[:80] == said[-1][:80] for answer in said)
-    return found[min(many, len(found)) - 1] if found else ""
+    many = sum(any(same(text, answer) for _, text in found) for answer in said)
+    return found[min(many, len(found)) - 1][0] if found else ""
 
 
 def _since(store, run, prompt, lines):
@@ -683,17 +690,19 @@ async def _missed(db, api, remote, push):
             await push(answer)
 
 
-def _read_here(store, remote):
-    """Was a message of this session followed in the log before?"""
-    return bool(store._read("SELECT 1 FROM cloud_events e JOIN cloud_runs r USING(run_id) WHERE r.remote_id=? AND "
-                            "e.type='turn' AND json_extract(e.payload,'$.via')=? LIMIT 1", (remote, VIA)))
+def _untold(store, remote):
+    """Is this the session of a linked project that did not get FINISH yet?"""
+    turns = [json.loads(row["payload"]) for row in store._read(
+        "SELECT e.payload FROM cloud_events e JOIN cloud_runs r USING(run_id) WHERE r.remote_id=? AND e.type='turn'",
+        (remote,))]
+    return any("via" not in t for t in turns) and not any(t.get("told") for t in turns)
 
 
 async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, env, cwd, *, resumed=False):
     """Send the message, wait for the answer and bring it back. `push`: takes an answer that belongs to no message.
     Returns (status, error, detail, answer)."""
     remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
-    images, unplaced = run.get("upload_images") or (), False
+    images, unplaced, told = run.get("upload_images") or (), False, {}
 
     async def place(lines):
         nonlocal since
@@ -702,7 +711,7 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
         return since
 
     async def confirm():
-        await emit("turn", {"via": VIA, "since": since})
+        await emit("turn", {"via": VIA, "since": since, **told})
 
     async def halt():
         await queue(process, binary, env, cwd, remote, STOP)
@@ -732,9 +741,9 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
         elif remote:
             text = prompt
             try:
-                if not await asyncio.to_thread(_read_here, db.store, remote):
+                if await asyncio.to_thread(_untold, db.store, remote):
                     await _missed(db, api, remote, push)
-                    text += FINISH
+                    text, told = text + FINISH, {"told": True}
                 since = max((line[0] for line in await log(api, remote)), default="0")
             except Lost:
                 raise SendError("claudeOffline") from None

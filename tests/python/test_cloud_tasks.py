@@ -716,6 +716,53 @@ class Linked(Chat):
         await self.update()
         self.assertEqual(self.last(), ("unknown", "silent"))
 
+    async def test_a_restart_without_a_network(self):
+        """The CLI says it with the same code as a refusal. That is no reason to give the answer up."""
+        task = self.send("one")
+        await self.sent()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.refuse(get_run_log="Unable to connect to the API (ECONNRESET)")
+        before = len(self.calls("get_run_log"))
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: len(self.calls("get_run_log")) > before + cloud_tasks.RETRIES + 2)
+        self.refuse()
+        self.log(self.done("Done."))
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "Done."]))
+
+    async def test_an_old_answer_that_begins_like_the_last_one(self):
+        self.link()
+        answers = ["Done.", "Second answer.", "Done. The PR is open."]
+        for n, answer in enumerate(answers):
+            self.was("go on", "completed", answer=answer, ago=500 - n * 100, took=50)
+            self.at(490 - n * 100, "user: " + (self.OPENING if not n else "") + "go on")
+            self.at(450 - n * 100, self.done(answer))
+        self.was("go on", "running", ago=100)
+        self.at(99, "user: go on", self.done("Fourth."))
+        await self.update()
+        self.assertEqual([t for t in self.said() if t != "go on"], [*answers, "Fourth."])
+        task = self.send("next")
+        await self.sent()
+        self.log("user: next", self.done("Fifth."))
+        await task
+        self.assertEqual([t for t in self.said() if t not in ("go on", "next")], [*answers, "Fourth.", "Fifth."])
+
+    async def test_a_report_after_an_answer_that_was_fetched(self):
+        """Also behind an answer that named a branch, a line the chat does not show."""
+        self.link()
+        self.was("one", "running", ago=600)
+        self.at(590, "user: " + self.OPENING + "one", self.done("Started. JAVIS_BRANCH: claude/fix"))
+        with patch("cloud_process.track_branch", AsyncMock()):
+            await self.update()
+            self.at(100, self.done("The build is broken."))
+            task = self.send("two")
+            await self.sent()
+            self.log("user: two", self.done("Fixed."))
+            await task
+        self.assertEqual(self.said(), ["one", "Started.", "two", "The build is broken.", "Fixed."])
+        self.assertEqual(self.calls("message")[0]["text"], "two" + cloud_tasks.FINISH)
+
     async def test_what_came_after_the_answer_is_not_lost(self):
         """Linked sessions answered "I report later". The next message brings that report and tells them to wait."""
         self.link()
