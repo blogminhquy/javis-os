@@ -99,6 +99,21 @@ info = pack_details.connector_info({"id": "x", "tool_meta": {"read": ["a"], "wri
 check("a connector's lists become levels, and a broken one is dropped",
       info == {"id": "x", "name": "x", "tools": {"readonly": ["a"], "safe": [], "full": ["b"]}}, info)
 
+twice = pack_details.connector_info({"id": "x", "tool_meta": {"write": ["send", "note", "*send*"], "danger": ["send", "*send*"]}})
+check("a name in two lists appears once, at the level Javis enforces",
+      twice["tools"] == {"readonly": [], "safe": ["note"], "full": ["send", "*send*"]}, twice)
+ruled = pack_details.connector_info({"id": "x", "tool_meta": {"read": ["find"], "write": ["tab"]}, "call_rules": {
+    "request": {"key": "method", "read_values": ["GET"], "else": "danger"},
+    "tab": {"key": "action", "else": "write", "danger_values": ["delete"]},
+    "label": {"key": "method", "read_values": ["get"], "else": "write"}, "find": {"key": "q", "else": "danger"}}})
+check("a tool whose level depends on its arguments counts as its strongest, also when only a rule names it",
+      ruled["tools"] == {"readonly": ["find"], "safe": ["label"], "full": ["request", "tab"]}, ruled)
+RANK = {"readonly": 0, "safe": 1, "full": 2, "read": 0, "write": 1, "danger": 2}
+weaker = [(cid, name) for cid, con in mcp_catalog.tat_ca().items()
+          for level, names in pack_details.connector_info(con)["tools"].items() for name in names
+          if not set(name) & set("*?[") and RANK[level] < RANK[mcp_catalog.classify(con, name)]]
+check("no service of Javis shows a tool at a weaker level than Javis enforces", not weaker, weaker)
+
 with tempfile.TemporaryDirectory() as td:
     tmp = Path(td)
     saved = (packs.PACKS_DIR, packs.LEDGER, pack_install.LEDGER, pack_install.STAGING, plugins_host._STATE_PATH)
@@ -126,6 +141,7 @@ with tempfile.TemporaryDirectory() as td:
               tools.get("demo_read") == {"name": "demo_read", "about": "Đọc danh sách khách.", "level": "readonly"}, tools)
         check("a tool with a level per operation counts as its strongest", tools.get("demo_work", {}).get("level") == "full", tools)
         check("a hook around every tool call is reported", d.get("tool_hooks") is True)
+        check("a pack that runs is read in full", d.get("complete") is True)
         check("...and what the pack does not do is not", d.get("manages_access") is False and d.get("open_address") is False)
         check("the connection and its tools, patterns kept as written", d.get("connectors") == [
             {"id": "acme-demo-con", "name": "Acme",
@@ -141,6 +157,21 @@ with tempfile.TemporaryDirectory() as td:
               and off.get("brain_items") == d.get("brain_items"), off)
         check("...with its tools named and their level not known, because nothing registered them",
               off.get("tools") == [{"name": n, "about": "", "level": ""} for n in ("demo_read", "demo_work")], off.get("tools"))
+        check("...and that its powers could not be read in full", off.get("complete") is False and off.get("runs_code") is True)
+
+        folder = packs.PACKS_DIR / "acme.all"
+        for value, want in (("3", []), ("demo_read", []), ("[demo_read, {a: b}, 7]", ["demo_read"])):
+            (folder / "plugins" / "acme-demo" / "plugin.yaml").write_text(f"name: Demo\ntools: {value}\n", encoding="utf-8")
+            refresh()
+            got = [t["name"] for t in (pack_details.installed("acme.all") or {}).get("tools") or []]
+            check(f"a manifest with tools: {value} breaks nothing", got == want, got)
+
+        mf = folder / "javis-pack.yaml"
+        mf.write_text(mf.read_text(encoding="utf-8").replace('">=0.1.0"', '">=999.0.0"'), encoding="utf-8")
+        refresh()
+        old = pack_details.installed("acme.all") or {}
+        check("a pack this Javis does not support is never shown as one without code", old.get("runs_code") is True
+              and old.get("complete") is False and old.get("version") == "1.2.0", old)
     finally:
         packs.PACKS_DIR, packs.LEDGER, pack_install.LEDGER, pack_install.STAGING, plugins_host._STATE_PATH = saved
         refresh()

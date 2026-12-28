@@ -619,6 +619,12 @@ def installed() -> list:
     return [dict(p) for p in _quet()[0]]
 
 
+def recorded_tier(pid: str) -> str:
+    """"code" or "data" as recorded when pack `pid` was installed, "" with no record."""
+    row = _so_cai_dat().get(pid)
+    return str(row.get("tier") or "") if isinstance(row, dict) else ""
+
+
 def read_folder(folder: Path) -> dict:
     """One pack folder read from disk, whether the pack is on or off. The list above gives a pack that is off no
     connector and no channel, because it offers none; the Store's details still have to say what it holds."""

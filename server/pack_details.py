@@ -8,8 +8,10 @@ Everything here is read from what Javis really loaded, never from what the catal
 
 - tools of a plugin: the ones it registered, each with the level it declared (`plugins_host`), the level Javis enforces;
 - a plugin that is not running now (the pack is off, or it failed to load): the names in its manifest, level "" (not
-  known), because nothing registered them;
-- tools of a connector: its `tool_meta`, the lists `mcp_catalog.classify` goes by. An entry may be a pattern (`get_*`);
+  known), because nothing registered them. Its powers cannot be known either, so the answer says `complete: false` and
+  the page must not read a missing power as "does not have it";
+- tools of a connector: the ones its entry names, each once, at the strongest level `mcp_catalog.classify` can give it.
+  An entry may be a pattern (`get_*`). A service may have more tools than its entry names;
 - assistants, workflows, skills: the files in the pack folder, by the name written in them.
 
 Levels use the three words of the whole app: "readonly", "safe", "full".
@@ -21,11 +23,12 @@ from __future__ import annotations
 
 import re
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import List, Optional
 
 LEVELS = ("readonly", "safe", "full")
-_FROM_META = {"read": "readonly", "write": "safe", "danger": "full"}
+_FROM_CLASS = {"read": "readonly", "write": "safe", "danger": "full"}
 ABOUT_MAX = 140
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s|\n")
 
@@ -45,14 +48,44 @@ def _strongest(tool: dict) -> str:
     return max((x for x in seen if x in LEVELS), key=LEVELS.index, default="readonly")
 
 
+def _names(value) -> List[str]:
+    """The non-empty strings of a list; anything else a manifest may hold there gives nothing."""
+    return [x.strip() for x in value if isinstance(x, str) and x.strip()] if isinstance(value, list) else []
+
+
+def _strongest_class(con: dict, name: str, listed: str) -> str:
+    """read | write | danger: the strongest a call of tool `name` can be. A tool whose class depends on its arguments
+    (`call_rules`) counts as its strongest action, like a plugin tool with a level per operation. `listed` is the list a
+    pattern stands in: a pattern is no tool name, so nothing can classify it."""
+    import mcp_catalog
+    if any(c in name for c in "*?["):
+        return listed
+    try:
+        reads = _names((con.get("tool_meta") or {}).get("read"))
+        rule = None if any(fnmatch(name.lower(), p.lower()) for p in reads) else mcp_catalog.call_rule(con, name)
+        if rule is None:
+            return mcp_catalog.classify(con, name)
+        if rule.get("danger_values") or str(rule.get("else") or "danger") == "danger":
+            return "danger"
+        return "write" if rule.get("write_values") or rule.get("write_tokens") or rule.get("else") == "write" else "read"
+    except Exception:  # noqa: BLE001 - a malformed entry: the list it is written in still says something
+        return listed
+
+
 def connector_info(con: dict) -> dict:
-    """Name, and tools by level, of one connector entry."""
+    """Name, and tools by level, of one connector entry. Every name appears once."""
     con = con if isinstance(con, dict) else {}
     meta = con.get("tool_meta") if isinstance(con.get("tool_meta"), dict) else {}
+    rules = con.get("call_rules") if isinstance(con.get("call_rules"), dict) else {}
+    # In the order `classify` reads the lists, so a pattern written twice counts where Javis finds it first.
+    listed: dict = {}
+    for word, names in (("read", _names(meta.get("read"))), ("danger", _names(meta.get("danger")) + _names(list(rules))),
+                        ("write", _names(meta.get("write")))):
+        for name in names:
+            listed.setdefault(name, word)
     tools: dict = {k: [] for k in LEVELS}
-    for word, level in _FROM_META.items():
-        names = meta.get(word)
-        tools[level] = [str(x) for x in names if str(x or "").strip()] if isinstance(names, list) else []
+    for name, word in listed.items():
+        tools[_FROM_CLASS.get(_strongest_class(con, name, word), "full")].append(name)
     return {"id": str(con.get("id") or ""), "name": str(con.get("name") or con.get("id") or ""), "tools": tools}
 
 
@@ -100,7 +133,7 @@ def _plugins(folder: Path) -> dict:
     import plugins_host
     root = folder / "plugins"
     out = {"tools": [], "pages": [], "manages_access": False, "open_address": False, "tool_hooks": False,
-           "has_plugins": False}
+           "has_plugins": False, "complete": True}
     try:
         dirs = [d for d in sorted(root.iterdir()) if d.is_dir()] if root.is_dir() else []
     except OSError:
@@ -113,7 +146,8 @@ def _plugins(folder: Path) -> dict:
         out["has_plugins"] = True
         # A plugin of the same slug from another place (a user folder shadows a pack) is not this pack's.
         if lp is None or lp.source != "pack":
-            out["tools"] += [{"name": str(n), "about": "", "level": ""} for n in manifest.get("tools") or []]
+            out["tools"] += [{"name": n, "about": "", "level": ""} for n in _names((manifest or {}).get("tools"))]
+            out["complete"] = False
             continue
         for t in lp.tools:
             about = localefmt.chu(str(t.get("description") or ""), str(t.get("description_en") or t.get("description") or ""))
@@ -133,20 +167,26 @@ def installed(pid: str) -> Optional[dict]:
     if row is None:
         return None
     folder = Path(row["dir"])
+    held = row
     if row.get("enabled") is False:
         # A pack that is off offers no connector and no channel, so the live list holds none of its own.
-        row = packs.read_folder(folder)
-        connectors: List[dict] = [connector_info(c) for c in row.get("_con_objs") or []]
+        held = packs.read_folder(folder)
+        connectors: List[dict] = [connector_info(c) for c in held.get("_con_objs") or []]
     else:
         connectors = [connector_info(c) for c in packs.connector_layers().values() if c.get("_pack") == pid]
     try:
         code_files = sum(1 for _ in folder.rglob("*.py"))
     except OSError:
         code_files = 0
-    return {"id": pid, "version": str(row.get("version") or ""), "runs_code": row.get("tier") == "code",
+    # A pack this Javis version does not support is not read past its version range, and reads as "data" with nothing
+    # in it. The install record and the files still know that it runs code.
+    code = code_files > 0 or "code" in (row.get("tier"), held.get("tier"), packs.recorded_tier(pid))
+    plugins = _plugins(folder)
+    plugins["complete"] = bool(plugins["complete"] and held.get("ok"))
+    return {"id": pid, "version": str(held.get("version") or row.get("version") or ""), "runs_code": code,
             "code_files": code_files, "connectors": connectors,
-            "channels": [Path(str(c)).stem for c in row.get("channels") or []],
-            "brain_items": _brain_items(folder), **_plugins(folder)}
+            "channels": [Path(str(c)).stem for c in held.get("channels") or []],
+            "brain_items": _brain_items(folder), **plugins}
 
 
 def app_connector(cid: str) -> Optional[dict]:
@@ -159,4 +199,5 @@ def app_connector(cid: str) -> Optional[dict]:
     return {"id": cid, "version": "", "runs_code": runs, "code_files": 0,
             "connectors": [connector_info(dict(con, id=cid))], "channels": [],
             "brain_items": {"agents": [], "workflows": [], "skills": []}, "tools": [], "pages": [],
-            "manages_access": False, "open_address": False, "tool_hooks": False, "has_plugins": False}
+            "manages_access": False, "open_address": False, "tool_hooks": False, "has_plugins": False,
+            "complete": True}

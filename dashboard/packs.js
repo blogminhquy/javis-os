@@ -934,7 +934,9 @@
       draw(null);
       const r = await (read || getJson)("/packs/details?id=" + encodeURIComponent(g.replaces_installed || g.id)
         + (g.nguon === "app" ? "&app=1" : ""));
-      draw(!r || !r.ok ? { failed: true } : r.installed ? r : undefined);
+      // `installed: false` for a card that says installed: the server cannot see the pack either (packs switched off for
+      // this server, a folder gone), so there is nothing to show but that.
+      draw(r && r.ok && r.installed ? r : { failed: true });
     };
     const foot = m.querySelector(".pkm-chan");
     if (foot) wire(foot);
@@ -964,7 +966,9 @@
       : btn(leave ? "danger" : "primary", n.act, n.short || n.nhan);
     const other = g.nguon !== "app" && g.installed && (isOff(g, n) || !leave)
       ? btn("danger", "go", tw("store.btn.uninstall")) : "";
-    return other + main;
+    // Off, and its assistants are in another brain: Turn on is the main button, this one stays in reach here.
+    const here = isOff(g, n) && n.act === "addbrain" ? btn("", "addbrain", n.nhan) : "";
+    return other + here + main;
   }
 
   // E3a: an update keeps the version it replaced. A rare action, so it sits in the details window, with the version it
@@ -2100,7 +2104,7 @@
         });
       }
       if (act === "cai") return tuUrl(el, g.download.url, g.download.sha256, g);
-      if (act === "go") return hopGo(el, g.id);
+      if (act === "go") return hopGo(el, g.replaces_installed || g.id);
       if (act === "lui") {
         return rollbackPack(g).then(r => {
           if (r.ok) redrawGrid(el, host);

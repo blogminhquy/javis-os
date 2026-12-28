@@ -4210,6 +4210,8 @@
   "store.details.level_unknown": "Permission level not known",
   "store.details.no_tools": "Adds no tools for the AI",
   "store.details.no_list": "This service has not listed its tools.",
+  "store.details.partial": "The pack is not running, so this list may be incomplete",
+  "store.details.conn_list": "These are the tools the service declared. Javis judges any other tool by its name.",
   "store.details.contents": "In this pack",
   "store.details.has.pages": "Pages:",
   "store.details.has.connections": "Connections:",

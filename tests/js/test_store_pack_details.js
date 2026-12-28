@@ -85,6 +85,10 @@ check("a waiting update reads Update, with the version as its title and in the s
 ["an update waiting", "off", "in another brain"].forEach(name =>
   check("Uninstall stays one step away while the main button is something else: " + name,
     acts(P.detailsFoot(STATES[name][0]))[0] === "go"));
+check("off, with its assistants in another brain: Install in this brain is still in reach",
+  acts(P.detailsFoot(pack({ installed: true, enabled: false, installed_version: "3.0.0", add_to_brain: true }))).join() === "go,addbrain,bat");
+check("Uninstall removes the pack that is on the machine, also under its old id",
+  /if \(act === "go"\) return hopGo\(el, g\.replaces_installed \|\| g\.id\);/.test(SRC));
 check("a service of Javis has no Uninstall of a pack", acts(P.detailsFoot(STATES["a service of Javis"][0])).join() === "coreoff");
 
 // ---- the window: what the server read ----
@@ -124,6 +128,14 @@ const noTools = P.detailsBody(mine, { runs_code: true, has_plugins: true, tools:
 check("a pack with code and no tools says it adds none", noTools.indexOf(VI["store.details.no_tools"]) >= 0
   && noTools.indexOf(VI["store.details.tools"] + "</span>") < 0);
 
+// ---- installed but not running: what is missing may simply be unread ----
+const partial = P.detailsBody(mine, { complete: false, runs_code: false, has_plugins: true, tools: [], connectors: [] });
+check("a pack that is not running says the list may be incomplete, and denies nothing",
+  partial.indexOf(VI["store.details.partial"]) >= 0 && partial.indexOf(VI["store.details.right.no_code"]) < 0
+  && partial.indexOf(VI["store.details.no_tools"]) < 0);
+check("a running pack has no such line", full.indexOf(VI["store.details.partial"]) < 0
+  && noTools.indexOf(VI["store.details.partial"]) < 0);
+
 // ---- not installed: only what the catalog says ----
 const outside = P.detailsBody(pack({ tier: "code", provides: { connectors: ["one", "two"], channels: ["channels/pancake.py"] } }));
 check("not installed: runs code, its connections and its channel come from the catalog",
@@ -156,6 +168,10 @@ check("not installed: no tools part, no guess, and where the full list appears",
   await DLG.box.retry.onclick();
   check("Retry reads again", n === 2 && DLG.box.innerHTML.indexOf("x_read") >= 0);
 
+  await P.openDetails(mine, wire, () => Promise.resolve({ ok: true, installed: false }));
+  check("a card that says installed never reads like one before the install", DLG.box.innerHTML.indexOf(VI["store.details.failed"]) >= 0
+    && DLG.box.innerHTML.indexOf(VI["store.details.before_install"]) < 0);
+
   let answer;
   const slow = P.openDetails(mine, wire, () => new Promise(r => { answer = r; }));
   check("while it reads, the window says so", DLG.box.innerHTML.indexOf(VI["sess.loading"]) >= 0);
@@ -179,6 +195,7 @@ check("not installed: no tools part, no guess, and where the full list appears",
   check("every icon of the window is in the icon set", used.length > 12 && used.every(x => icons.has(x)), used.filter(x => !icons.has(x)));
   const keys = Object.keys(VI).filter(k => k.indexOf("store.details.") === 0).concat(["store.btn.details", "store.btn.update"]);
   check("every new string is in vi and en", keys.length >= 24 && keys.every(k => VI[k] && EN[k]), keys.filter(k => !EN[k]));
+  check("no new string runs over 100 characters", keys.every(k => VI[k].length <= 100 && EN[k].length <= 100));
   check("no long dash in the new strings", keys.every(k => !/[\u2013\u2014]/.test(VI[k] + EN[k])));
   check("placeholders match between vi and en", keys.every(k =>
     (VI[k].match(/\{\w+\}/g) || []).join() === (EN[k].match(/\{\w+\}/g) || []).join()));

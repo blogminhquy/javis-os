@@ -42,9 +42,10 @@
     const rows = [];
     // The code warning in full for a pack; a service that ships with Javis is not a stranger's code.
     const why = code && g.nguon !== "app" ? h.tw("store.inspect.code.body") : "";
-    rows.push(code
-      ? row(h, "triangle-alert", h.esc(h.tw("store.details.right.code")), "danger")
-      : row(h, "check", h.esc(h.tw("store.details.right.no_code")), "ok"));
+    // The pack is not running, so what it can do could only be read in part: never say it does NOT do something.
+    const partial = !!info && info.complete === false;
+    if (code) rows.push(row(h, "triangle-alert", h.esc(h.tw("store.details.right.code")), "danger"));
+    else if (!partial) rows.push(row(h, "check", h.esc(h.tw("store.details.right.no_code")), "ok"));
     if (info && info.manages_access) rows.push(row(h, "users", h.esc(h.tw("store.details.right.access"))));
     if (channels.length) rows.push(row(h, "inbox", h.esc(h.tw("store.details.right.customers"))));
     if (channels.length || (info && info.open_address)) {
@@ -52,9 +53,10 @@
     }
     if (info && info.tool_hooks) rows.push(row(h, "eye", h.esc(h.tw("store.details.right.hooks"))));
     // A pack with code and no tools says so here: one line, not a part of its own.
-    if (info && info.has_plugins && !list(info.tools).length && !list(info.connectors).length) {
+    if (info && !partial && info.has_plugins && !list(info.tools).length && !list(info.connectors).length) {
       rows.push(row(h, "wrench", h.esc(h.tw("store.details.no_tools"))));
     }
+    if (partial) rows.push(row(h, "info", h.esc(h.tw("store.details.partial"))));
     return section(h, "shield", h.tw("store.details.rights"), rows.join(""), why ? h.esc(why) : "");
   }
 
@@ -91,6 +93,7 @@
     const kind = own.length ? "cs.pl_perm_" : "cs.cn_perm_";
     const long = LEVELS.map(k => '<b>' + h.esc(h.tw(kind + k)) + '</b>: '
       + h.esc(h.tw(own.length ? "cs.pl_perm_" + k + "_long" : "cs.cn_pd_" + k))).join("<br>")
+      + (connections.length ? "<br><br>" + h.esc(h.tw("store.details.conn_list")) : "")
       + (connections.length && g.nguon !== "app" ? "<br><br>" + h.esc(h.tw("store.inspect.conn_note")) : "");
     return section(h, "wrench", h.tw("store.details.tools"), html, count ? long : "");
   }
