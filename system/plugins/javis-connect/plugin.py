@@ -253,15 +253,15 @@ async def _import_map(cid):
         pass
 
 
-def _from_saved_keys(args, ctx):
+def _from_saved_keys(args):
     """(args with `{{key:NAME}}` replaced by the value from the key box, what to remember about it, why not).
 
     The same door as javis_key: only the owner's own live chat may put a saved key anywhere (key_box.caller)."""
     if not key_box.has_slot(args):
         return args, [], ""
-    why = key_box.caller(str(getattr(ctx, "vault_root", "") or ""))[2]
-    if why:
-        return args, [], why
+    who = key_box.caller()
+    if who.why:
+        return args, [], who.why
     places = {"fields": args.get("fields") if isinstance(args.get("fields"), dict) else {},
               "headers": _cap_key_value(args.get("headers"), ":"), "env": _cap_key_value(args.get("env"), "=")}
     if key_box.has_slot({k: v for k, v in args.items() if k not in places}):
@@ -273,6 +273,11 @@ def _from_saved_keys(args, ctx):
         filled, slots = box.fill(places)
     except key_box.KeyBoxError as e:
         return args, [], f"ERROR: {e}"
+    names = {s["name"] for s in slots}
+    why = box.refusal(who, names)
+    if why:
+        return args, [], why
+    box.used(who, names)
     return {**args, **{k: v for k, v in filled.items() if v}}, slots, ""
 
 
@@ -366,12 +371,15 @@ async def _add_card(args, label, slots=()):
 
 
 async def _them(args, ctx) -> str:
-    args, slots, why = _from_saved_keys(dict(args or {}), ctx)
+    args, slots, why = _from_saved_keys(dict(args or {}))
     if why:
         return why
     out = await _add(args, ctx, slots)
     # What a service answers can quote the key it was sent.
-    return key_box.current().masker().text(out) if slots else out
+    if not slots:
+        return out
+    box = key_box.current()
+    return box.masker(box.values({s["name"] for s in slots})[0]).text(out)
 
 
 async def _add(args, ctx, slots) -> str:

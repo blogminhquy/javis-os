@@ -42,6 +42,7 @@ import hub_trace
 import identity
 import job_recipes
 import kept
+import key_box
 import localefmt
 import mcp_catalog
 import mcp_client
@@ -612,6 +613,11 @@ def _guard(ent, fn, mode):
         # An account that is not the owner is checked again on every call, not only when the list was built: a level
         # taken back or an account locked a moment ago must already hold here. It is capped at the level it was
         # granted, and a tool nothing declares counts as a write for it.
+        if conn.get("owner_only") and not key_box.may_connect():
+            # Asked on every call, not only when the list was built: the list is shared, a turn is not.
+            return "ERROR: " + localefmt.chu(
+                f"Kết nối '{conn.get('label')}' tạo từ khoá riêng của chủ, lượt này không dùng được.",
+                f"Connection '{conn.get('label')}' was made from the owner's private key; this turn may not use it.")
         who = _hub_account()
         # `strict` is passed on only for such an account, so the owner's calls are made exactly as before.
         perm, strict, whose = conn.get("perm"), (), {}
@@ -654,8 +660,11 @@ def _guard(ent, fn, mode):
             return "ERROR: " + why
         t0 = time.time()
 
-        def _direct(a):
-            return mcp_client.call_route({fn: {"spec": ent["spec"], "tool": tool}}, fn, a)
+        async def _direct(a):
+            answer = await mcp_client.call_route({fn: {"spec": ent["spec"], "tool": tool}}, fn, a)
+            if conn.get("owner_only") and key_box.current():      # a service may quote the key it was sent
+                answer = await asyncio.to_thread(key_box.current().hide_answer, conn["id"], answer)
+            return answer
 
         async def _send(a):
             # Issue #1775: a Zalo message a model sends comes back to the inbox as the account's own. Noting it here
@@ -2895,6 +2904,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         key = key[:-1] + (tool_allowlist,) + key[-1:]
     if who:
         key = key[:-1] + ("account:" + who,) + key[-1:]      # the owner's keys stay as they were
+    private = key_box.may_connect()          # connections made from a saved key: in this turn's list or not
+    if private and key_box.has_connections():
+        key = key[:-1] + ("private",) + key[-1:]
     from improvement_task_skill_scope import current, ScopeUnavailable
     task_scope = current(vault_root or '')
     cache = task_scope._hub_cache if task_scope is not None else _cache
@@ -2950,7 +2962,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         if owner_browser and browser_login.is_browser_spec(raw.get("spec")):
             continue
         conn = raw["conn"]
-        if for_bot and conn.get("owner_only"):
+        if conn.get("owner_only") and (for_bot or not private):
             continue             # made from a key of the owner's key box (key_box.py)
         if who:
             if conn["id"] not in levels:

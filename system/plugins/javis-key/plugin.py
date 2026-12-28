@@ -48,7 +48,8 @@ def _listing(box) -> str:
     return "Saved keys (names only, the values are never shown):\n" + "\n".join(lines)
 
 
-async def _ask(box, args, chat: str, sid: str) -> str:
+async def _ask(box, args, who) -> str:
+    chat, sid = who.chat, who.sid
     names = key_box.names_of(args.get("names") or args.get("keys"))
     if not names:
         return "ERROR: names is missing, for example names=[\"OPENAI_API_KEY\"]."
@@ -78,13 +79,16 @@ def _roots(box, chat: str, sid: str, vault_root: str):
     return list(ctx.workspace_roots), ""
 
 
-def _run(box, args, chat: str, sid: str, vault_root: str) -> str:
+def _run(box, args, who, vault_root: str) -> str:
     import coding_checkpoint
     import coding_terminal
     import key_run
     names = key_box.names_of(args.get("keys") or args.get("names"))
     if not names:
         return "ERROR: keys is missing: the names of the saved keys this command needs."
+    chat, sid, why = who.chat, who.sid, box.refusal(who, names)
+    if why:
+        return why
     values, missing = box.values(names)
     if missing:
         return "ERROR: no saved key named " + ", ".join(missing) + ". Ask for it with op=ask."
@@ -99,7 +103,7 @@ def _run(box, args, chat: str, sid: str, vault_root: str) -> str:
     if not coding_terminal.la_chi_doc(command):
         warning = coding_checkpoint.tao_neu_can(sid, roots[0], "javis_key: " + command[:80])
         coding_checkpoint.ghi_nhan_hoat_dong(sid)
-    box.store.used(names)
+    box.used(who, names)
     out = key_run.run(command, values, box.masker(values), sid, roots, workdir=str(args.get("workdir") or ""),
                       brain_root=vault_root, chat_id=chat, background=bool(args.get("background")),
                       wait=args.get("timeout") or key_run.WAIT_S)
@@ -110,20 +114,20 @@ async def _call(args, ctx) -> str:
     args = args or {}
     op = str(args.get("op") or "").strip().lower()
     vault_root = str(ctx.vault_root or "")
-    chat, sid, why = key_box.caller(vault_root)
-    if why:
-        return why
+    who = key_box.caller()
+    if who.why:
+        return who.why
     try:
         box = _box()
         if op == "list":
             return await asyncio.to_thread(_listing, box)
         if op == "ask":
-            return await _ask(box, args, chat, sid)
+            return await _ask(box, args, who)
         if op == "run":
-            return await asyncio.to_thread(_run, box, args, chat, sid, vault_root)
+            return await asyncio.to_thread(_run, box, args, who, vault_root)
         if op == "job":
             import key_run
-            return await asyncio.to_thread(key_run.manage, args.get("action") or "list", sid,
+            return await asyncio.to_thread(key_run.manage, args.get("action") or "list", who.sid,
                                            str(args.get("process_id") or ""), args.get("offset") or 0,
                                            args.get("limit") or 0, args.get("timeout") or 0)
     except key_box.KeyBoxError as e:

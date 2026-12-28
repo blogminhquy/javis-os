@@ -532,11 +532,14 @@ def nhan_nuoi_theo_tag(tag: str, brain_root: str, chat_id: str, *, hua: bool = F
     return [dict(v) for v in moi]
 
 
-def theo_doi_nhom(pgid: int, mo_ta: str, cwd: str, brain_root: str, chat_id: str) -> str:
+def theo_doi_nhom(pgid: int, mo_ta: str, cwd: str, brain_root: str, chat_id: str, keep_text: bool = False) -> str:
     """Nhận theo dõi NGAY một nhóm tiến trình Javis tự bật (terminal của engine API, 0.256.0).
 
     Khác `nhan_nuoi_theo_tag`: không cần đợi hết lượt rồi dò nhóm còn sống, vì chính Javis bật
     tiến trình và biết chắc mã nhóm. Trả mã việc (rỗng nếu không theo dõi được).
+
+    `keep_text`: `mo_ta` stays as given and is never replaced by the command line read from the process. A command that
+    was given a saved key (key_run.py) carries that key there in plain text.
     """
     if not POSIX or not pgid or not chat_id:
         return ""
@@ -553,6 +556,7 @@ def theo_doi_nhom(pgid: int, mo_ta: str, cwd: str, brain_root: str, chat_id: str
         "noi_tiep": False,
         "do_sau": 0,
         "helper_checked": True,   # Javis started it on request: the owner's work by definition
+        "keep_text": bool(keep_text),
     }
     v["noi_tiep"] = bool(v["sau_khi_xong"])
     with _KHOA:
@@ -786,7 +790,8 @@ def kiem_mot_luot(now: float = 0.0) -> List[dict]:
                     continue
             # Lúc nhận nuôi, lệnh ngầm có khi mới fork xong (chỉ thấy vỏ "sh"). Nhịp sau đã exec
             # thành lệnh thật: cập nhật mô tả và thư mục làm việc cho báo cáo cuối dễ đọc.
-            if v.get("mo_ta") in ("", "tiến trình nền") or _VO_VI.match(str(v.get("mo_ta") or "").split(" ")[0]):
+            if not v.get("keep_text") and (
+                    v.get("mo_ta") in ("", "tiến trình nền") or _VO_VI.match(str(v.get("mo_ta") or "").split(" ")[0])):
                 tv = _thanh_vien(v.get("pgid") or 0)
                 if is_engine_helper(tv):
                     with _KHOA:

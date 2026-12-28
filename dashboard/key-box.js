@@ -172,22 +172,23 @@
         var text = e.clipboardData ? e.clipboardData.getData("text") : "";
         if (!/\S[\r\n]+\s*\S/.test(text)) return;
         e.preventDefault();
-        var area = document.createElement("textarea");
-        area.id = this.id;
-        area.className = this.className + " kb-area";
-        area.rows = 3;
-        area.spellcheck = false;
-        area.setAttribute("autocomplete", "off");
-        area.setAttribute("autocapitalize", "off");
-        area.setAttribute("data-kb-name", this.getAttribute("data-kb-name"));
-        area.setAttribute("data-secret", this.getAttribute("data-secret"));
-        area.value = text.trim();
-        this.value = "";
-        this.replaceWith(area);
+        var area = roomy(this, text.trim());
         area.focus();
         area.dispatchEvent(new Event("input", { bubbles: true }));
       });
     });
+  }
+  function roomy(input, text) {
+    var area = document.createElement("textarea");
+    area.id = input.id;
+    area.className = input.className + " kb-area";
+    area.rows = 3;
+    area.spellcheck = false;
+    ["autocomplete", "autocapitalize", "data-kb-name", "data-secret"].forEach(function (k) { area.setAttribute(k, input.getAttribute(k) || ""); });
+    area.value = text;
+    input.value = "";
+    input.replaceWith(area);
+    return area;
   }
   function wipe(root) { root.querySelectorAll(".kb-in").forEach(function (el) { el.value = ""; }); }
 
@@ -279,7 +280,10 @@
         busy = false; err.hidden = false; err.textContent = e2.message; refresh();
       });
     };
-    wrap.querySelectorAll(".kb-in").forEach(function (el) { el.value = kept[el.getAttribute("data-kb-name")] || ""; });
+    wrap.querySelectorAll(".kb-in").forEach(function (el) {
+      var v = kept[el.getAttribute("data-kb-name")] || "";
+      if (/\n/.test(v)) roomy(el, v); else el.value = v;
+    });
     refresh();
     next(wrap);
   }
@@ -291,12 +295,17 @@
     return !!el;
   }
 
-  /** Tell the chat the key is there, so the work goes on. A draft in the composer stays the owner's. */
+  /** Tell the chat the key is there, so the work goes on. A draft in the composer stays the owner's. Files or a quote
+   *  waiting there would go along with any message, so then the words are put in front of the draft for the owner to send. */
   function tell(ask, saved) {
     if (!saved.length || sid() !== ask.session_id || !window.JavisChatApi) return;
-    var input = document.getElementById("chatInput"), draft = input ? input.value : "";
-    window.JavisChatApi.send(savedMessage(ask, saved));
-    if (input && draft) { input.value = draft; input.dispatchEvent(new Event("input", { bubbles: true })); }
+    var input = document.getElementById("chatInput"), draft = input ? input.value : "", said = savedMessage(ask, saved);
+    var waiting = !!document.querySelector("#attachBar.has-items");
+    if (!waiting) window.JavisChatApi.send(said);
+    if (input && (draft || waiting)) {
+      input.value = waiting ? (said + "\n" + draft).trim() : draft;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
   }
 
   function sync(frame) {

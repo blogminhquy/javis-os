@@ -10554,6 +10554,8 @@ async def connect_update(request: Request):
     gateway = _api_gateway_connector(cid)
     before = (mcp_store.connection_secrets(cid) or {}) if gateway else {}
     ok = mcp_store.update_connection(data.get("id"), data)
+    if ok:
+        await asyncio.to_thread(key_box.current().edited_by_hand, cid, data)
     mcp_hub.invalidate_cache()
     if ok and gateway:
         _api_map_after_update(cid, before)
@@ -28401,7 +28403,6 @@ async def _chat_socket(ws):
                 pass
             elif prov == "grok-cli":
                 steer_inbox.INBOX.set_live(conv_sid, False)   # 0.206.0: one-shot CLI, messages wait for the end
-                luot_dang_chay.mark_no_turn_key(f"{WEB_CHAT_PREFIX}{conv_sid}")
                 # ===== Gói SuperGrok / X Premium+ qua GROK BUILD CLI - tool native + MCP hub =====
                 #
                 # CÓ nối lại mạch như nhánh Gemini/Codex, khác nhánh `agy` ngay dưới: `grok`
@@ -28516,7 +28517,6 @@ async def _chat_socket(ws):
                         **_ctx_frame(runtime_trace, _ctx_in, _ctx_cache)}))
             elif prov == "antigravity-cli":
                 steer_inbox.INBOX.set_live(conv_sid, False)   # 0.206.0: one-shot CLI, messages wait for the end
-                luot_dang_chay.mark_no_turn_key(f"{WEB_CHAT_PREFIX}{conv_sid}")
                 # ===== Gói Google qua ANTIGRAVITY CLI (`agy`) - tool native + MCP hub =====
                 #
                 # 2026-11-24 (agy 1.5.15, measured): the chat resumes agy's own conversation
@@ -29800,6 +29800,8 @@ async def _chat_socket(ws):
             # Before `bind`, like every key above. Most callers pass no `user_text` (#2728): the message itself is then the
             # person's own words, except in a turn Javis opened with a text of its own.
             from turn_origin import SELF_STARTED_TURN
+            # How this turn came in, for key_box.caller: a signed-in page, or Javis going on after background work.
+            _luot_turn["via"] = "follow-up" if SELF_STARTED_TURN.get() else getattr(_principal, "via", "")
             _luot_turn["notice_request"] = request_text(
                 user_text if user_text is not None or SELF_STARTED_TURN.get()
                 else nghe_sua.split_ui_context(user_message)[1])
@@ -45180,7 +45182,8 @@ import key_box   # noqa: E402
 
 key_box.register(app, key_box.KeyBoxDeps(
     state_dir=lambda: cfgmod.STATE_DIR,
-    has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
+    # "local": the owner on an install that has no password. An API token is neither.
+    has_session=lambda r: identity.of(r).is_owner and identity.of(r).via in key_box.PAGE,
     publish=_CHAT_RUNTIME.publish,
     workspace=lambda sid, root, chat: _coding_ctx_luot(get_store().get_session(sid), root, sid, chat),
 ))

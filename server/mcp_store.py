@@ -402,13 +402,13 @@ def update_connection(cid, patch):
 
 
 @_locked
-def set_owner_only(cid):
+def set_owner_only(cid, on=True):
     """Made from a key of the key box (key_box.link): a chatbot answering customers never gets this connection."""
     d = _load()
     c = _find(d, cid)
     if not c:
         return False
-    c["owner_only"] = True
+    c["owner_only"] = bool(on)
     _save(d)
     return True
 

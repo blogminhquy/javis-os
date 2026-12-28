@@ -10,6 +10,7 @@ after about a minute (Codex), and by then the caller holds the id of a process t
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 import time
@@ -41,7 +42,7 @@ def _with_keys(command: str, keys: Dict[str, str]) -> tuple:
 
 def _drain(pipe, log: Path, stream: key_mask.Stream) -> None:
     """Move the output to the log file, masked. A log that grows past LOG_MAX starts over with a line saying so."""
-    with open(log, "wb") as out:
+    with open(log, "wb", opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
         while chunk := pipe.read1(65_536):
             out.write(stream.feed(chunk))
             if out.tell() > LOG_MAX:
@@ -63,6 +64,14 @@ def _folder(workdir: str, sid: str, roots: List[str]) -> str:
     return str(path.resolve()) if path.is_dir() and terminal._trong_goc(str(path), roots) else ""
 
 
+def _seconds(wait) -> float:
+    """How long to wait for a command, from what a model wrote ("30", "30s", nonsense)."""
+    try:
+        return max(1.0, min(float(str(wait).strip().rstrip("s") or WAIT_S), WAIT_S))
+    except ValueError:
+        return WAIT_S
+
+
 def refusal(command: str, brain_root: str, roots: List[str]) -> str:
     if not command:
         return "ERROR: command is empty."
@@ -82,6 +91,7 @@ def run(command: str, keys: Dict[str, str], masker: key_mask.Masker, sid: str, r
     why = refusal(command, brain_root, roots)
     if why:
         return why
+    wait = 1.0 if background else _seconds(wait)
     terminal._don_nen()
     with terminal._NEN_KHOA:
         running = [t.sid for t in terminal._NEN.values() if t.dang_chay]
@@ -111,7 +121,7 @@ def run(command: str, keys: Dict[str, str], masker: key_mask.Masker, sid: str, r
     with terminal._NEN_KHOA:
         terminal._NEN[job.id] = job
     try:
-        process.wait(timeout=1.0 if background else max(1.0, min(float(wait or WAIT_S), WAIT_S)))
+        process.wait(timeout=wait)
     except subprocess.TimeoutExpired:
         return _still_running(job, brain_root, chat_id)
     reader.join(timeout=3)             # a helper left behind may keep the pipe open
@@ -126,7 +136,8 @@ def _still_running(job, brain_root: str, chat_id: str) -> str:
     if terminal.POSIX and chat_id:
         try:
             import tien_trinh_nen
-            job.job_id = tien_trinh_nen.theo_doi_nhom(job.p.pid, job.command[:200], job.cwd, brain_root, chat_id) or ""
+            job.job_id = tien_trinh_nen.theo_doi_nhom(job.p.pid, job.command[:200], job.cwd, brain_root, chat_id,
+                                                      keep_text=True) or ""
         except Exception:  # noqa: BLE001 - without the watch the model can still ask for the state itself
             job.job_id = ""
         told = " Javis reports in this chat when it ends." if job.job_id else ""
@@ -156,8 +167,5 @@ def _finished(job, still_writing: bool) -> str:
 def manage(action: str, sid: str, process_id: str = "", offset: int = 0, limit: int = 0, timeout: float = 0) -> str:
     """list, poll, log, wait or kill, for the commands of this chat. A wait stays under what every engine allows."""
     if str(action or "").strip().lower() == "wait":
-        try:
-            timeout = max(1.0, min(float(timeout or WAIT_S), WAIT_S))
-        except (TypeError, ValueError):
-            timeout = WAIT_S
+        timeout = _seconds(timeout or WAIT_S)
     return terminal.quan_ly(action, sid, process_id, offset, limit, timeout)

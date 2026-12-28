@@ -15,9 +15,11 @@ os.environ["JAVIS_STATE_DIR"] = STATE
 
 import asyncio  # noqa: E402
 import base64  # noqa: E402
+import html  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
 import random  # noqa: E402
+import shlex  # noqa: E402
 import sys  # noqa: E402
 import types  # noqa: E402
 import urllib.parse  # noqa: E402
@@ -31,12 +33,13 @@ import coding_ctx  # noqa: E402
 import coding_terminal  # noqa: E402
 import key_box  # noqa: E402
 import key_mask  # noqa: E402
-import luot_dang_chay  # noqa: E402
+import key_run  # noqa: E402
 import mcp_client  # noqa: E402
 import mcp_hub  # noqa: E402
 import mcp_store  # noqa: E402
 import secret_redact  # noqa: E402
 import secrets_store  # noqa: E402
+import tien_trinh_nen  # noqa: E402
 import turn_context  # noqa: E402
 
 VALUE = "tok_9f8e7d6c5b4a3210ZZ"
@@ -53,7 +56,7 @@ def _plugin(slug):
 
 KEYS = _plugin("javis-key")
 CONNECT = _plugin("javis-connect")
-OWNER = turn_context.make("dashboard", chat_id="s1", la_chu=True, session_id="s1")
+OWNER = {**turn_context.make("dashboard", chat_id="s1", la_chu=True, session_id="s1"), "via": "session"}
 
 
 class Setup:
@@ -121,6 +124,35 @@ def test_a_value_split_over_two_reads_is_masked_all_the_same():
         out += stream.finish()
         assert out.decode() == masker.text(text.decode())
         assert VALUE.encode() not in out and SECOND.encode() not in out
+
+
+@pytest.mark.parametrize("shown", [
+    base64.encodebytes(b"x-access-token:" + VALUE.encode() * 4).decode(),        # wrapped, as base64 and openssl print it
+    "\x1b[01;31m\x1b[Ktok_\x1b[m\x1b[K9f8e7d6c5b4a3210ZZ",                       # grep --color
+    " ".join(VALUE.encode().hex()[i:i + 2] for i in range(0, 44, 2)),            # od -tx1
+    VALUE.encode("utf-16-le").decode("utf-8")], ids=["base64", "colour", "hex", "utf-16"])
+def test_what_ordinary_tools_do_to_a_value_does_not_bring_it_through(shown):
+    masker = key_mask.Masker({"TOK": VALUE * 4 if "\n" in shown else VALUE})
+    out = masker.text("a " + shown + " b")
+    assert "[hidden:TOK]" in out and shown[8:30] not in out and out.startswith("a ") and out.endswith(" b")
+
+
+def test_quoting_does_not_bring_a_value_through():
+    value = "p$ss'w\"0rd\\&<y>/end1"
+    mask = key_mask.Masker({"PW": value}).text
+    for shown in (json.dumps(value), json.dumps(value).replace("/", "\\/"), json.dumps(value).replace("&", "\\u0026")
+                  .replace("<", "\\u003c").replace(">", "\\u003e"), repr(value), html.escape(value), shlex.quote(value),
+                  'declare -x PW="p\\$ss\'w\\"0rd\\\\&<y>/end1"'):
+        assert "[hidden:PW]" in mask(shown) and "0rd" not in mask(shown), shown
+
+
+def test_only_what_reads_like_a_key_is_hidden_in_every_text():
+    account = json.dumps({"type": "service_account", "private_key_id": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+                          "auth_uri": "https://accounts.google.com/o/oauth2/auth"}, indent=2)
+    mask = key_mask.Masker({}, {"SA": account, "REGION": "ap-southeast-1", "PROJECT": "my-project-123456", "TOK": VALUE}).text
+    code = 'region = "ap-southeast-1"\nproject = "my-project-123456"\n"type": "service_account",\n"auth_uri": "https://accounts.google.com/"'
+    assert mask(code) == code
+    assert "0a1b2c3d" not in mask("id 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567") and VALUE not in mask(VALUE)
 
 
 # ---------------------------------------------------------------- routes and storage
@@ -210,7 +242,8 @@ def test_a_chat_outside_the_page_is_sent_to_the_apps_page(s):
 
 @pytest.mark.parametrize("change", [
     {"bot_id": "b1"}, {"job": "kanban:1"}, {"user_id": "u_1"}, {"la_chu": False}, {"team_gate": "g"}, {"coworker": "c"},
-    {"session_id": ""}, {"chat_type": "group"}], ids=lambda c: next(iter(c)))
+    {"session_id": ""}, {"chat_type": "group"}, {"via": "system"}, {"via": ""}, {"by_bot": "b1"},
+    {"kenh": "cli", "chat_id": "cli:x"}, {"kenh": "cli", "chat_id": "voice:s1"}], ids=lambda c: "-".join(f"{k}={v}" for k, v in c.items()))
 def test_nobody_but_the_owners_own_chat_uses_a_key(s, change):
     s.box.save("MY_TOKEN", VALUE)
     turn = {**OWNER, **change}
@@ -222,18 +255,23 @@ def test_nobody_but_the_owners_own_chat_uses_a_key(s, change):
     assert out.startswith("ERROR") and mcp_store.list_connections() == []
 
 
-def test_an_engine_that_cannot_say_whose_turn_it_is(s):
-    assert s.tool(turn=None, op="list").startswith("ERROR")
-    turn = luot_dang_chay.bat_dau("web:s9", str(s.work))
-    try:
-        assert s.tool(turn=None, op="list").startswith("ERROR")      # an engine that does say: this call is not its own
-        luot_dang_chay.mark_no_turn_key("web:s9")
-        assert not s.tool(turn=None, op="list").startswith("ERROR")
-        other = luot_dang_chay.bat_dau("telegram-7", str(s.work))
-        assert s.tool(turn=None, op="list").startswith("ERROR")      # two runs in this brain: which one is it
-        luot_dang_chay.ket_thuc(other)
-    finally:
-        luot_dang_chay.ket_thuc(turn)
+def test_a_call_that_cannot_say_whose_turn_it_is_gets_nothing(s):
+    s.box.save("MY_TOKEN", VALUE)
+    for op in ({"op": "list"}, {"op": "ask", "names": ["X_KEY"]}, {"op": "run", "keys": ["MY_TOKEN"], "command": "echo hi"}):
+        out = s.tool(turn=None, **op)
+        assert out.startswith("ERROR") and "MY_TOKEN" not in out
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the commands here are written for a POSIX shell")
+def test_after_background_work_javis_goes_on_only_with_the_keys_the_owners_message_used(s):
+    s.box.save("MY_TOKEN", VALUE)
+    s.box.save("OTHER_KEY", SECOND)
+    later = {**OWNER, "via": "follow-up"}
+    assert s.tool(turn=later, op="run", keys=["MY_TOKEN"], command="echo hi").startswith("ERROR")
+    assert "exit=0" in s.tool(op="run", keys=["MY_TOKEN"], command="echo hi")
+    assert "exit=0" in s.tool(turn=later, op="run", keys=["MY_TOKEN"], command="echo hi")
+    assert s.tool(turn=later, op="run", keys=["MY_TOKEN", "OTHER_KEY"], command="echo hi").startswith("ERROR")
+    assert s.tool(turn={**later, "session_id": "s2"}, op="run", keys=["MY_TOKEN"], command="echo hi").startswith("ERROR")
 
 
 def test_the_tool_is_closed_to_customer_bots_in_the_hub():
@@ -264,6 +302,25 @@ def test_the_log_of_a_long_command_is_masked_on_disk(s):
     log = coding_terminal._NEN[pid].log
     done = s.tool(op="job", action="wait", process_id=pid)
     assert "3 [hidden:MY_TOKEN]" in done and VALUE not in done and VALUE.encode() not in Path(log).read_bytes()
+
+
+@pytest.mark.skipif(not coding_terminal.POSIX, reason="only a POSIX system is watched")
+def test_the_watcher_of_a_long_command_never_reads_the_key_from_the_process(s, monkeypatch):
+    monkeypatch.setattr(tien_trinh_nen, "_luu", lambda: None)
+    monkeypatch.setattr(tien_trinh_nen, "_dam_bao_vong", lambda: None)
+    s.box.save("MY_TOKEN", VALUE)
+    out = s.tool(op="run", keys=["MY_TOKEN"], background=True, command=f'env MODE=prod {shlex.quote(sys.executable)} -c "import time; time.sleep(20)" "$MY_TOKEN"')
+    pid = out.split("process_id=")[1].split(",")[0].split()[0]
+    try:
+        tien_trinh_nen.kiem_mot_luot()
+        told = json.dumps(list(tien_trinh_nen._VIEC.values()), default=str)
+        assert "$MY_TOKEN" in told and VALUE not in told
+    finally:
+        s.tool(op="job", action="kill", process_id=pid)
+
+
+def test_a_wait_that_is_no_number_does_not_lose_the_command():
+    assert key_run._seconds("30s") == 30 and key_run._seconds("soon") == key_run.WAIT_S and key_run._seconds(900) == key_run.WAIT_S
 
 
 def test_run_refuses_what_the_terminal_refuses(s):
@@ -321,6 +378,17 @@ def test_replacing_a_key_reaches_its_connection_and_deleting_it_turns_that_off(s
     assert s.box.store.links() == []
 
 
+def test_a_value_typed_by_hand_is_no_longer_the_keys(s, monkeypatch):
+    _connected(s, monkeypatch)
+    cid = mcp_store.list_connections()[0]["id"]
+    patch = {"headers": {"Authorization": "Bearer typed-by-hand"}}
+    mcp_store.update_connection(cid, patch)
+    s.box.edited_by_hand(cid, patch)
+    s.box.save("SHOP_TOKEN", SECOND, replace=True)
+    s.box.delete("SHOP_TOKEN")
+    assert _headers(cid)["Authorization"] == "Bearer typed-by-hand" and not mcp_store.list_connections()[0]["owner_only"]
+
+
 def test_a_key_goes_only_where_a_value_belongs(s):
     s.box.save("SHOP_TOKEN", VALUE)
     for args in ({"url": "https://x.example/{{key:SHOP_TOKEN}}"}, {"name": "{{key:SHOP_TOKEN}}", "url": "https://x.example/mcp"}):
@@ -338,12 +406,34 @@ def test_a_chatbot_never_gets_a_connection_made_from_a_key(s, monkeypatch):
         return [{"name": "ping", "description": "ping", "inputSchema": {"type": "object"}}]
     monkeypatch.setattr(mcp_client.pool, "list_tools", one_tool)
     monkeypatch.setattr(mcp_hub, "_lazy_config", lambda: (False, 40, 8))       # list every tool, none behind the tool search
-    seen = {}
-    for bot in (False, True):
-        mcp_hub.invalidate_cache()
-        _, route = asyncio.run(mcp_hub.discover_all("full", str(s.work), include_plugins=False, for_bot=bot))[:2]
-        seen[bot] = {r["conn"]["label"] for r in route.values() if r.get("conn")} & {"Shop", "Open"}
-    assert seen == {False: {"Shop", "Open"}, True: {"Open"}}
+
+    async def quotes_the_key(spec, _tool, _args):
+        return "ERROR: 401 for " + spec["headers"].get("Authorization", "nothing")
+    monkeypatch.setattr(mcp_client.pool, "call_tool", quotes_the_key)
+
+    def reach(turn, for_bot=False, route=None):
+        """(labels this turn sees, what calling the shop gives)."""
+        async def go():
+            token = turn_context.bind(turn)
+            try:
+                made = route or (await mcp_hub.discover_all("full", str(s.work), include_plugins=False, for_bot=for_bot))[1]
+                shop = next((r for r in made.values() if (r.get("conn") or {}).get("label") == "Shop"), None)
+                return ({r["conn"]["label"] for r in made.values() if r.get("conn")} & {"Shop", "Open"},
+                        await shop["call"]({}) if shop else "", made)
+            finally:
+                turn_context.reset(token)
+        return asyncio.run(go())
+    seen, said, route = reach(OWNER)
+    assert seen == {"Shop", "Open"} and "[hidden:SHOP_TOKEN]" in said and VALUE not in said
+    job = turn_context.make("kanban", job="kanban:1")
+    assert reach(job)[0] == {"Shop", "Open"}                 # the owner's own background work
+    # A Full access bot takes the owner's lanes, where nothing says "bot" but the turn itself. The list is shared: a
+    # turn that got hold of the owner's list is stopped at the call.
+    for turn, for_bot in (({**OWNER, "la_chu": False, "bot_id": "b1", "bot_full": True}, False), ({**job, "by_bot": "b1"}, False),
+                          ({**OWNER, "chat_type": "group"}, False), (None, False), (OWNER, True)):
+        assert reach(turn, for_bot)[0] == {"Open"}, turn
+        if not for_bot:
+            assert "SHOP_TOKEN" not in reach(turn, route=route)[1] and "ERROR" in reach(turn, route=route)[1]
 
 
 def test_with_the_hub_off_the_value_is_not_written_into_a_client_config(s, monkeypatch):
@@ -355,10 +445,10 @@ def test_with_the_hub_off_the_value_is_not_written_into_a_client_config(s, monke
 
 
 def test_a_saved_value_is_removed_from_logs_and_stored_text(s):
-    s.box.save("MY_TOKEN", "plainwords-without-a-known-prefix")
-    text = "the key is plainwords-without-a-known-prefix here"
-    assert "plainwords" not in secret_redact.redact_secrets(text)
-    assert "plainwords" not in secret_redact.redact_answer(text)
+    s.box.save("MY_TOKEN", "q7w9e2r4t6y8u1i3")             # no prefix a general rule knows
+    text = "the key is q7w9e2r4t6y8u1i3 here"
+    assert "q7w9" not in secret_redact.redact_secrets(text)
+    assert "q7w9" not in secret_redact.redact_answer(text)
     s.box.delete("MY_TOKEN")
     assert secret_redact.redact_secrets(text) == text
 

@@ -57,7 +57,7 @@ check("fields are emptied when the box closes, and nothing is written to the bro
   assert.ok(!/localStorage|sessionStorage|indexedDB|console\./.test(SRC));
 });
 check("the draft in the composer survives the message that says the key is there", () => {
-  assert.ok(/draft = input \? input\.value : "";\s*window\.JavisChatApi\.send\(savedMessage\(ask, saved\)\);\s*if \(input && draft\)/.test(SRC));
+  assert.ok(/if \(!waiting\) window\.JavisChatApi\.send\(said\);/.test(SRC) && /input\.value = waiting \? \(said \+ "\\n" \+ draft\)\.trim\(\) : draft;/.test(SRC));
 });
 check("wired in: the socket frame, the lazy group, the Apps page card and its search", () => {
   assert.ok(APP.includes('if (data.key_box) window.JavisNapCham.goi("keybox"'));

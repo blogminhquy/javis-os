@@ -215,7 +215,9 @@ Khi code hay kết nối dịch vụ cần một khoá (API key, token, mật kh
 - **Một danh sách chung.** Mọi khoá nằm ở thẻ **Khoá riêng** trong trang Ứng dụng, tab Đã kết nối, dùng chung cho mọi cuộc trò chuyện và mọi brain của bạn. Ở đó bạn thêm, thay, xoá khoá và thấy khoá nào đang dùng ở kết nối nào.
 - **Javis tự điền kết nối.** Khoá của một dịch vụ có API hoặc MCP thì Javis tự tìm cách dịch vụ đó nhận khoá rồi tạo luôn một kết nối ở trang này. Thay khoá thì kết nối dùng khoá mới, xoá khoá thì kết nối đó tắt.
 - **AI chỉ biết tên khoá.** Khoá được mã hoá khi lưu và không hiện lại ở đâu. Khi một lệnh cần khoá, Javis đưa khoá thẳng cho lệnh đó và che khoá trong kết quả trước khi AI đọc.
-- **Chỉ cuộc trò chuyện của chủ dùng được khoá**, và chạy lệnh với khoá cần mức Toàn quyền. Bot trả lời khách, tài khoản khác, nhóm, quy trình và việc chạy nền đều bị từ chối. Bot trả lời khách cũng không thấy kết nối tạo từ khoá riêng.
+- **Chỉ cuộc trò chuyện gõ chữ của chủ dùng được khoá**, và chạy lệnh với khoá cần mức Toàn quyền. Bot trả lời khách, tài khoản khác, nhóm, quy trình, cuộc gọi thoại, API token, AI bên ngoài và việc chạy nền đều bị từ chối. Một lệnh dài chạy xong thì Javis chỉ tự làm tiếp với đúng những khoá mà tin nhắn của bạn đã cho dùng trong cuộc trò chuyện đó.
+- **Kết nối tạo từ khoá riêng** dùng được trong cuộc trò chuyện và việc chạy nền của chủ. Bot trả lời khách không thấy và không gọi được, kể cả bot mức Toàn quyền.
+- **Bộ máy AI nào dùng được:** Claude, ChatGPT (Codex), các model chạy bằng API key, và Antigravity bản mới. Grok Build và Antigravity bản cũ chưa dùng được, vì Javis không biết chắc lời gọi đến từ cuộc trò chuyện nào.
 - **Giới hạn cần biết.** Lệnh đã nhận khoá vẫn có thể ghi khoá ra file hoặc gửi đi nơi khác, nên hãy tạo khoá có quyền vừa đủ cho việc cần làm. Khoá riêng chưa dùng được cho code chạy trên cloud (Claude cloud, Codex cloud).
 - **Từ Telegram hay kênh khác** thì không mở ô được: Javis chỉ bạn thêm khoá ở thẻ Khoá riêng rồi nhắn lại.
 

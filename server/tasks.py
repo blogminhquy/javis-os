@@ -1003,8 +1003,10 @@ class TasksFeature:
             # The job runs as the account that queued it (identity.py): what it creates and the notice of its
             # result belong to that account.
             install_ping.poke("activity")   # a turn begins: real activity for the daily install count
+            import bot_jobs
             tok = turn_context.bind(identity.stamp_turn(
-                turn_context.make("kanban", chat_id=str(task.get("chat_id") or ""), job=job),
+                {**turn_context.make("kanban", chat_id=str(task.get("chat_id") or ""), job=job),
+                 "by_bot": bot_jobs.bot_of(task.get("created_by"))},      # made in a chatbot's turn (key_box.may_connect)
                 identity.user(identity.created_by(task.get("user_id")), "system"), str(task.get("brain_root") or "")))
             t_run = time.monotonic()
             try:

@@ -1062,7 +1062,7 @@ class RemindersFeature:
                 _turn = turn_context.make("reminder", chat_id=str(rem.get("chat_id") or ""), job=job)
                 _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
                 _turn.update(assistant=extra.get("agent", ""), job_chat=_turn["chat_id"],
-                             origin_chat=rem.get("origin_chat", ""))
+                             origin_chat=rem.get("origin_chat", ""), by_bot=rem.get("bot_id", ""))
                 if account:
                     # C7: runs as the account that made it, in its confined lane (`_run_task`).
                     identity.stamp_turn(_turn, identity.user(account, "system"), self.deps.brain_root(brain))

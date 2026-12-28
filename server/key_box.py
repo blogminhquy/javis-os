@@ -14,9 +14,11 @@ Rules this module keeps:
 
 - A value is encrypted at rest and is given back by no route, no tool and no event. No working encryption: nothing is
   saved.
-- Only the owner's own live chat may use a key (`caller`). A chatbot answering customers, another account, a team step
-  and background work are refused, whatever their permission level.
-- The routes need a real dashboard session: an API token can neither list nor add a key.
+- Only the owner's own live chat may use a key (`caller`). A chatbot answering customers, another account, a team step,
+  an API token, an outside AI and background work are refused, whatever their permission level, and so is a call that
+  cannot say whose turn it belongs to.
+- A connection made from a key never serves a chatbot either (`may_connect`), and what it answers is masked.
+- The routes need a page the owner is signed in to: an API token can neither list nor add a key.
 
 What it does not promise: a command that was given a key can write it to a file or send it somewhere.
 """
@@ -46,7 +48,8 @@ MAX_VALUE = 16_000
 MAX_NOTE = 200
 MAX_ASK = 6                    # names in one box: more than this is a form nobody fills in on a phone
 ASK_TTL_S = 24 * 3600
-MASK_EVERYWHERE = 10           # a shorter value is hidden only in the output of a command that was given it
+FOLLOW_S = 6 * 3600            # how long Javis may go on with a key by itself after the owner's own turn used it
+PAGE = ("session", "local")    # how a turn or a request of a signed-in page comes in (identity.Principal.via)
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _SLOT = re.compile(r"\{\{\s*key:\s*([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}")
 # Names that change how a command itself runs, not what it signs in with.
@@ -58,10 +61,14 @@ _RESERVED = frozenset({
 _RESERVED_STARTS = ("LD_", "DYLD_", "JAVIS_", "BASH_FUNC_", "LC_", "GIT_CONFIG")
 WHERE = ("fields", "headers", "env")
 
-NOT_OWNER = ("ERROR: saved keys work only in the owner's own live chat. This run is not one (a chatbot, another account, "
-             "a team, a workflow or background work), so no key was used. Say in the result what still needs a key.")
-UNSURE = ("ERROR: Javis cannot tell whether this call comes from the owner's own chat, because other work is running in "
-          "this brain. No key was used. Try again when that work is done.")
+NOT_OWNER = ("ERROR: saved keys work only in the owner's own typed chat. This run is not one (a chatbot, another account, "
+             "a group, a team, a workflow, a voice call, an API token, an outside AI or background work), so no key was "
+             "used. Say in the result what still needs a key.")
+NO_TURN = ("ERROR: Javis cannot tell whose chat this call comes from, so no key was used. Saved keys work in chats that run "
+           "on Claude, ChatGPT (Codex), an API model or a current Antigravity, not on Grok Build or an older Antigravity. "
+           "Tell the person to switch the model of this chat.")
+FOLLOW_UP = ("ERROR: Javis opened this turn by itself after background work, so only keys the owner's own message already used "
+             "in this chat work here. Tell the person what is needed and wait for a message.")
 
 
 class KeyBoxError(Exception):
@@ -82,7 +89,7 @@ def check_name(name: str) -> str:
 
 def check_value(value) -> str:
     value = str(value if value is not None else "").strip()
-    if "\0" in value or len(value) < key_mask.MIN_VALUE:
+    if "\0" in value or len(key_mask.squeeze(value.encode("utf-8", "replace"))) < key_mask.MIN_VALUE:
         raise KeyBoxError(localefmt.chu(f"Khoá phải có ít nhất {key_mask.MIN_VALUE} ký tự",
                                       f"A key needs at least {key_mask.MIN_VALUE} characters"))
     if len(value) > MAX_VALUE:
@@ -171,8 +178,11 @@ class Store:
         self._run("INSERT OR REPLACE INTO links(name, conn_id, place, item, template) VALUES (?,?,?,?,?)",
                   (name, conn_id, place, item, template))
 
-    def unlink(self, conn_id: str) -> None:
-        self._run("DELETE FROM links WHERE conn_id=?", (conn_id,))
+    def unlink(self, conn_id: str, place: str = "", item: str = "") -> None:
+        if place:
+            self._run("DELETE FROM links WHERE conn_id=? AND place=? AND item=?", (conn_id, place, item))
+        else:
+            self._run("DELETE FROM links WHERE conn_id=?", (conn_id,))
 
 
 # ============================================================
@@ -181,7 +191,7 @@ class Store:
 @dataclass
 class KeyBoxDeps:
     state_dir: Callable[[], Path]
-    # Request -> True only for a real dashboard sign-in (API tokens are refused)
+    # Request -> True only for a page the owner is signed in to (API tokens are refused)
     has_session: Callable[[Request], bool]
     # async publish(event): to every open page of the owner, never to another account
     publish: Callable[[dict], Awaitable[None]]
@@ -207,7 +217,9 @@ class KeyBox:
         self._lock = threading.RLock()
         self._values: Optional[Dict[str, str]] = None
         self._everywhere: Optional[key_mask.Masker] = None
+        self._for_conn: Dict[str, key_mask.Masker] = {}
         self._asks: Dict[str, dict] = {}
+        self._used_in: Dict[str, Tuple[float, set]] = {}     # chat -> (when, names) its owner's own turns used
         self.router = self._make_router()
 
     # ---------- values (never leave the server process) ----------
@@ -227,6 +239,7 @@ class KeyBox:
     def _changed(self) -> None:
         with self._lock:
             self._values = self._everywhere = None
+            self._for_conn = {}
 
     def _saved_name(self, name: str) -> str:
         return next((n for n in self._load() if n.upper() == str(name).upper()), "")
@@ -243,9 +256,8 @@ class KeyBox:
         return have, missing
 
     def masker(self, given: Optional[Dict[str, str]] = None) -> key_mask.Masker:
-        """Hides every saved value, and `given` even when it is short."""
-        every = {n: v for n, v in self._load().items() if len(v) >= MASK_EVERYWHERE}
-        return key_mask.Masker({**(given or {}), **every})
+        """Hides every form of the values in `given`, and every other saved value that reads like a key."""
+        return key_mask.Masker(given or {}, self._load())
 
     def hide(self, text: str) -> str:
         """`text` without any saved value: for logs and stored conversations (secret_redact)."""
@@ -254,6 +266,37 @@ class KeyBox:
                 self._everywhere = self.masker()
             masker = self._everywhere
         return masker.text(text)
+
+    def hide_answer(self, conn_id: str, answer):
+        """What a connection made from a key answered, without that key: a service may quote what it was sent."""
+        with self._lock:
+            masker = self._for_conn.get(conn_id)
+            if masker is None:
+                names = {ln["name"] for ln in self.store.links() if ln["conn_id"] == conn_id}
+                masker = self._for_conn[conn_id] = self.masker(self.values(names)[0])
+        return _in_every_text(answer, masker.text)
+
+    # ---------- a turn Javis opened by itself ----------
+    def used(self, who: "Caller", names) -> None:
+        """This caller uses these keys now."""
+        self.store.used(names)
+        if who.follow_up:
+            return                             # going on is not a new permission
+        sid, now = who.sid, time.time()
+        with self._lock:
+            for old in [k for k, (at, _) in self._used_in.items() if now - at > FOLLOW_S]:
+                del self._used_in[old]
+            self._used_in[sid] = (now, self._used_in.get(sid, (now, set()))[1] | {str(n).upper() for n in names})
+
+    def refusal(self, who: "Caller", names) -> str:
+        """Why this caller may not use these keys, "" when it may."""
+        if who.why:
+            return who.why
+        if who.follow_up:
+            at, known = self._used_in.get(who.sid, (0, set()))
+            if time.time() - at > FOLLOW_S or not {str(n).upper() for n in names} <= known:
+                return FOLLOW_UP
+        return ""
 
     # ---------- reading ----------
     def views(self) -> List[dict]:
@@ -303,6 +346,8 @@ class KeyBox:
                 _connection_changed(conn_id)
             self.store.drop(saved)
             self._changed()
+            for conn_id in {ln["conn_id"] for ln in touched} - {ln["conn_id"] for ln in self.store.links()}:
+                mcp_store.set_owner_only(conn_id, False)           # nothing of a key is left in it
         return True
 
     # ---------- connections made from a key ----------
@@ -329,7 +374,23 @@ class KeyBox:
             self.store.link(self._saved_name(s["name"]) or s["name"], conn_id, s["place"], s["item"], s["template"])
         if slots:
             mcp_store.set_owner_only(conn_id)
-            self.store.used({s["name"] for s in slots})
+            with self._lock:
+                self._for_conn.pop(conn_id, None)
+
+    def edited_by_hand(self, conn_id: str, patch: dict) -> None:
+        """The owner typed a value into a connection on the Apps page: that value is theirs now, no longer the key's. With
+        no value of a key left in it the connection is an ordinary one again."""
+        import mcp_store
+        mine = [ln for ln in self.store.links() if ln["conn_id"] == conn_id]
+        for ln in mine:
+            given = patch.get(ln["place"])
+            if isinstance(given, dict) and (given.get(ln["item"]) or (patch.get("prune") and ln["place"] != "fields"
+                                                                      and ln["item"] not in given)):
+                self.store.unlink(conn_id, ln["place"], ln["item"])
+        if mine and not any(ln["conn_id"] == conn_id for ln in self.store.links()):
+            mcp_store.set_owner_only(conn_id, False)
+        with self._lock:
+            self._for_conn.pop(conn_id, None)
 
     def _refill(self, name: str) -> None:
         import mcp_store
@@ -468,33 +529,60 @@ def _connection_changed(conn_id: str) -> None:
         print(f"[key box] {type(e).__name__}")
 
 
+def _in_every_text(value, change):
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, dict):
+        return {k: _in_every_text(v, change) for k, v in value.items()}
+    return [_in_every_text(v, change) for v in value] if isinstance(value, (list, tuple)) else value
+
+
 # ============================================================
 # Who is calling
 # ============================================================
-def caller(vault_root) -> Tuple[str, str, str]:
-    """(where the chat reports, session id, "") for the owner's own live chat, ("", "", why not) for every other run.
-    A chat on the dashboard reports to `web:<session id>`, any other to its own chat id.
+@dataclass(frozen=True)
+class Caller:
+    chat: str = ""             # where the chat reports: `web:<session id>` on the page, else its own chat id
+    sid: str = ""
+    follow_up: bool = False    # Javis opened the turn by itself, after background work or a restart
+    why: str = ""              # why no key may be used here
 
-    An engine that cannot say whose turn it runs (Grok Build, an older Antigravity) counts only while the one chat
-    running in this brain is on such an engine and no background work runs there."""
+
+def caller() -> Caller:
+    """The owner's own typed chat, or why this is not one. Read from what the host knows about the turn (turn_context),
+    never from an argument, and a call without a turn is nobody's."""
     import identity
-    import luot_dang_chay
     import turn_context
     turn = turn_context.current()
     if turn is None:
-        chat = luot_dang_chay.doan_chat_id(vault_root)
-        if chat.startswith("web:") and luot_dang_chay.has_no_turn_key(chat):
-            return chat, chat[len("web:"):], ""
-        return "", "", UNSURE
+        return Caller(why=NO_TURN)
     if (not turn.get("la_chu") or identity.turn_account(turn) or turn.get("chat_type") == "group"
-            or any(turn.get(k) for k in ("bot_id", "job", "team_gate", "coworker"))):
-        return "", "", NOT_OWNER
-    channel = str(turn.get("kenh") or "")
+            or any(turn.get(k) for k in ("bot_id", "by_bot", "job", "team_gate", "coworker"))):
+        return Caller(why=NOT_OWNER)
+    channel, via = str(turn.get("kenh") or ""), str(turn.get("via") or "")
     if channel == "dashboard":
         sid = str(turn.get("session_id") or "").strip()
-        return (f"web:{sid}", sid, "") if sid else ("", "", NOT_OWNER)
+        return Caller(f"web:{sid}", sid, via == "follow-up") if sid and via in (*PAGE, "follow-up") else Caller(why=NOT_OWNER)
     who = str(turn.get("chat_id") or "").strip()
-    return (who, f"{channel}-{who}", "") if channel and who else ("", "", NOT_OWNER)
+    if not channel or channel == "cli" or not who:       # "cli": the /chat routes, which take an API token, and voice calls
+        return Caller(why=NOT_OWNER)
+    return Caller(who, f"{channel}-{who}")
+
+
+def may_connect() -> bool:
+    """Whether this turn may use a connection made from a saved key: the owner's chats and the owner's own background
+    work. Never a chatbot, not even one at Full access, nor a job made in its turn, a group, or a call that cannot say
+    whose turn it is."""
+    import identity
+    import turn_context
+    turn = turn_context.current()
+    return bool(turn) and not (identity.turn_account(turn) or turn.get("bot_id") or turn.get("by_bot")
+                               or turn.get("chat_type") == "group")
+
+
+def has_connections() -> bool:
+    """Whether any connection was made from a saved key."""
+    return bool(_CURRENT and _CURRENT.store.links())
 
 
 def has_slot(*values) -> bool:

@@ -58,19 +58,6 @@ def bat_dau(chat_id: str, vault, msg_id: int = 0, user_text: str = "") -> str:
     return khoa
 
 
-def mark_no_turn_key(chat_id: str) -> None:
-    """The turn now running in this chat is on an engine whose hub calls cannot say whose turn they belong to (Grok
-    Build, an older Antigravity). key_box.caller reads it: only then is a call without a turn taken for this chat's."""
-    for row in _DANG.values():
-        if row["chat_id"] == chat_id:
-            row["no_turn_key"] = True
-
-
-def has_no_turn_key(chat_id: str) -> bool:
-    rows = [row for row in _DANG.values() if row["chat_id"] == chat_id]
-    return bool(rows) and all(row.get("no_turn_key") for row in rows)
-
-
 def has_turn(chat_id: str) -> bool:
     """A turn is running in this chat right now (0.202.0: keep-warm never pings a busy chat)."""
     cid = str(chat_id or "").strip()
