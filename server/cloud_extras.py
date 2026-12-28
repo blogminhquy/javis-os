@@ -10,9 +10,11 @@ after the message a turn answers was sent meanwhile, and the `steer` events of t
 import asyncio
 import json
 import logging
+import sqlite3
 import uuid
 
 import cloud_store as cs
+import cloud_uploads
 import localefmt
 from cloud_policy import DIRECT
 from steer_inbox import INBOX, MAX_PENDING
@@ -30,19 +32,29 @@ def thinking(sid):
 
 class Extras:
     """One chat, from the start of a turn until nothing is left to do after it."""
-    def __init__(self, db, publish, pick, waiting=(), gone=()):
-        self.db, self.publish = db, publish
+    def __init__(self, db, publish, pick, left=None):
+        self.db, self.publish, self.run_id = db, publish, ""
         # Can the turn that runs take a message? A session of an administrator's connection is not read by Javis.
         self.live = (pick.get("provider"), pick.get("env_ref")) == ("anthropic-cli", DIRECT)
-        self.gone = list(gone)  # Claude has them. Whether it read them is not known yet.
-        self.goes_on, self.own = "", []  # Claude began a turn of its own for these: where in the log
-        self.cut = False  # The turn is being cut short, see `send_now`.
-        self.at_work = False  # Claude's session is open and read, so a message gets there within seconds.
+        self.stoppable = self.live or pick.get("provider") == "openai-oauth"
+        self.gone = []  # Claude has them. Whether it read them is not known yet.
+        # Claude began a turn of its own for `own`: where in the log. How many more may come for them.
+        self.goes_on, self.own, self.rest = "", [], 0
+        self.at_work = False  # The provider has the message of the turn, so what comes next is a message of its own.
+        self.hurry = self.cut = False  # `send_now` was pressed, and the turn is being cut short for it.
+        self.halt = False  # Stop came between two turns, so the next one is not to start.
         INBOX.open(db.sid)
         INBOX.set_live(db.sid, self.live)
         _chats[db.sid] = self
-        for item in waiting:
+        for item in left["waiting"] if left else ():
             self.put(**item)
+
+    def start(self, run_id, left=None):
+        """The next turn. `left`: from before a restart."""
+        self.run_id, self.at_work, self.hurry = run_id, False, False
+        if left:
+            self.gone, self.goes_on, self.own, self.rest, self.cut = (
+                list(left["gone"]), left["since"], left["own"], left["rest"], left["cut"])
 
     def close(self):
         if _chats.get(self.db.sid) is self:  # Else the owner has started a new turn already, and it is in charge.
@@ -57,10 +69,27 @@ class Extras:
             await self.publish(dict(more, type=kind, session_id=self.db.sid, ids=[i["id"] for i in items if "id" in i],
                                     client_ids=[i["client_id"] for i in items]))
 
-    # ---- for the turn that runs (cloud_tasks) ----
+    async def note(self, **what):
+        """For the next start of Javis, see `left`."""
+        try:
+            await asyncio.to_thread(self.db.note, self.run_id, what)
+        except (sqlite3.Error, cs.Conflict) as exc:
+            logging.getLogger(__name__).warning("Cloud message not noted (%s)", type(exc).__name__)
+
+    # ---- for the turn that runs (cloud_tasks, cloud_process) ----
 
     def ready(self, item):
         return self.live and not item["files"][1] and not item.get("kept")
+
+    def begun(self):
+        self.at_work = True
+        self.shorten()
+
+    def shorten(self):
+        """Cut the turn short for `send_now`. Not before its own message is with the provider, or that would be lost."""
+        from cloud_process import interrupt
+        if self.hurry and self.at_work:
+            self.hurry, self.cut = False, interrupt(self.db.sid)
 
     def take(self):
         """The next message for the session. One that has to wait holds back those after it, to keep their order."""
@@ -74,8 +103,11 @@ class Extras:
 
     async def keep(self, item):
         """It could not be sent, so it waits for its own turn."""
+        from cloud_process import can_stop, stopping
+        if stopping(self.db.sid) and not self.cut:
+            await self.drop([item], stopped=True)
+            return
         INBOX.requeue(self.db.sid, [dict(item, kept=True)])
-        from cloud_process import can_stop
         await self.publish(dict(type="steer_ack", session_id=self.db.sid, client_id=item["client_id"],
                                 steer_id=item["id"], mode="after", can_now=can_stop(self.db.sid)))
 
@@ -83,21 +115,43 @@ class Extras:
         self.gone = [item for item in self.gone if item not in items]
         await self.tell("steer_read", items)
 
-    async def settle(self, status, due):
+    async def settle(self, due, stopped):
         """The turn is over. `due`: what never showed up in the log. Unless Claude goes on, its answer covers the rest."""
         came = [item for item in self.gone if item not in due]
         if self.goes_on:
-            self.own, self.gone = came, due
+            self.own, self.gone, self.rest = came, due, max(0, self.rest + len(came) - 1)
+            await self.note(next=self.goes_on, own=[i["client_id"] for i in came], due=[i["client_id"] for i in due],
+                            rest=self.rest)
             return
-        if status == "canceled" and not self.cut:
+        if stopped and not self.cut:
             await self.drop(self.gone, stopped=True)
         else:
             await self.read(came)
             await self.drop(due)
-        self.gone = []
+        self.gone, self.rest = [], 0
 
     async def drop(self, items, stopped=False):
-        await self.tell("steer_dropped", items, **({} if stopped else {"failed": True}))
+        if items:
+            how = {} if stopped else {"failed": True}
+            await self.note(dropped=[i["client_id"] for i in items], **how)
+            await self.tell("steer_dropped", items, **how)
+
+    def between(self):
+        """Whether the page may still show a turn that has just ended, or not yet the one that comes now."""
+        from cloud_process import _stops
+        return self.stoppable and self.db.sid not in _stops
+
+    def stop(self):
+        """Stop also ends what was to come after the turn, as in every other chat. What is sent from now on still comes."""
+        self.hurry = self.cut = False
+        self.halt = self.between()
+        task = asyncio.get_running_loop().create_task(self.drop(INBOX.drop(self.db.sid), stopped=True))
+        _telling.add(task)
+        task.add_done_callback(_telling.discard)
+
+    def halted(self):
+        halt, self.halt = self.halt, False
+        return halt
 
     # ---- between two turns ----
 
@@ -129,7 +183,7 @@ class Extras:
             items = self.group()  # Sent since then.
         while items or since:
             try:
-                started = await asyncio.to_thread(self._accept, items, since)
+                started = await asyncio.to_thread(self._accept, items, since, status == "canceled")
                 break
             except Exception as exc:  # noqa: BLE001 - it stays in the chat, and the owner can send it again
                 logging.getLogger(__name__).info("Next Cloud turn not started (%s)", exc if isinstance(exc, cs.Conflict)
@@ -143,22 +197,28 @@ class Extras:
             return None
         await self.tell("steer_turn", items)
         await self.publish(thinking(self.db.sid))
-        return (*started, "\n\n".join(i["text"] for i in items) + (CUT if cut else ""))
+        texts = [i["text"] for i in items]
+        # Claude has them one by one, and the first is what finds the answer in its session.
+        return (*started, "".join(texts[:1]) if since else "\n\n".join(texts) + (CUT if cut else ""))
 
-    def _accept(self, items, since=""):
+    def _accept(self, items, since, stopped):
+        """`stopped`: before anything was sent, a chat is free again after Stop, and the next message starts over."""
+        from cloud_tasks import VIA
         pick = self.db.get()
-        if not pick.get("locked_at"):
+        if not pick.get("locked_at") and not stopped:
             raise cs.Conflict("stale")  # The session was of no use to the chat, which is free to choose again.
         run = self.db.accept(pick, pick["revision"], items[0]["client_id"] if items else uuid.uuid4().hex)
         if run.get("duplicate"):
             raise cs.Conflict("request")
-        self.db.record(run["run_id"], "steer", {"own": [i["client_id"] for i in items]})
+        self.db.record(run["run_id"], "steer", {"own": [i["client_id"] for i in items], "rest": self.rest,
+                                                "sent": [i["client_id"] for i in self.gone]})
         self.db.store.move_to_end(self.db.sid, [i["message_id"] for i in items + INBOX.held(self.db.sid)])
         if since:
+            self.db.record(run["run_id"], "turn", {"via": VIA, "since": since, "joined": True}, status="running")
             run["joined"] = since
         else:
             run["upload_text"], run["upload_images"] = items[0]["files"]
-        return pick, run
+        return self.db.get(), run
 
     def waiting(self):
         """What the page shows under each message that waits, as in SteerInbox.held."""
@@ -170,6 +230,9 @@ class Extras:
                               mode="live" if live else "after",
                               can_now=can_stop(self.db.sid) and not stopping(self.db.sid)))
         return found
+
+
+_telling = set()
 
 
 def of(sid):
@@ -186,55 +249,69 @@ def waiting(sid):
 
 def send_now(sid, item_id):
     """Cut the running turn short, so that the next one starts with what waits."""
-    from cloud_process import interrupt, stopping
+    from cloud_process import can_stop, stopping
     if not any(item["id"] == item_id for item in INBOX.held(sid)):
         return {"ok": False, "code": "late"}
+    if not can_stop(sid):
+        return {"ok": False}
     if not stopping(sid):
-        if not interrupt(sid):
-            return {"ok": False}
-        _chats[sid].cut = True
+        _chats[sid].hurry = True
+        _chats[sid].shorten()
     return {"ok": True}
 
 
-_telling = set()
+def lost(store, sid):
+    """[{text, failed}] of what was not done after the latest turn, for a page that was not there to hear of it."""
+    found = []
+    for row in store._read("SELECT payload FROM cloud_events WHERE type='steer' AND run_id=(SELECT run_id FROM cloud_runs "
+                           "WHERE sid=? ORDER BY created_at DESC LIMIT 1) ORDER BY seq", (sid,)):
+        data = json.loads(row["payload"])
+        for client_id in data.get("dropped", ()):
+            message = store.message_by_client_id(sid, client_id)
+            if message:
+                found.append(dict(text=cloud_uploads.typed(message["content"]), failed=bool(data.get("failed"))))
+    return found
 
 
-def stopped(sid):
-    """Stop also ends what was to come after the turn, as in every other chat. What is sent from now on still comes."""
-    if sid in _chats:
-        task = asyncio.get_running_loop().create_task(_chats[sid].drop(INBOX.drop(sid), stopped=True))
-        _telling.add(task)
-        task.add_done_callback(_telling.discard)
-
-
-def left(store, run, pick):
-    """After a restart: (question, what still waits, what Claude has) of a turn that was under way."""
-    done, sent = set(), {}  # `sent`: message -> the turn that gave it to Claude
+def left(store, run, pick, over):
+    """After a restart, what there is to do in the chat of `run`, its latest turn: `question` of that turn, `waiting`,
+    `gone`, `since`, `own`, `rest` and `cut`, see Extras. All of it follows from the messages and the `steer` events.
+    `over`: the turn has its answer. Else its log is read again, and tells once more what became of the messages."""
+    done, sent, last = set(), {}, {}  # `sent`: message -> the turn that gave it to Claude
     for row in store._read("SELECT r.run_id,r.request_id,e.payload FROM cloud_runs r LEFT JOIN cloud_events e ON "
                            "e.run_id=r.run_id AND e.type='steer' WHERE r.sid=? ORDER BY r.created_at,e.seq", (run["sid"],)):
         data = json.loads(row["payload"] or "{}")
-        done.update([row["request_id"]], data.get("own", ()))
+        done.update([row["request_id"]], data.get("own", ()), data.get("dropped", ()))
         sent.update(dict.fromkeys(data.get("sent", ()), row["run_id"]))
         for client_id in data.get("kept", ()):
             sent.pop(client_id, None)
+        if row["run_id"] == run["run_id"]:
+            last.update(data)
+    state = store._read("SELECT json_extract(payload,'$.cut') AS cut FROM cloud_events WHERE run_id=? AND type='status' "
+                        "ORDER BY seq DESC LIMIT 1", (run["run_id"],))
+    found = dict(question="", waiting=[], gone=[], own=[], since=last.get("next", "") if over else "", rest=last.get("rest", 0),
+                 cut=bool(state and state[0]["cut"]))
     rows = store._read("SELECT id,content,client_msg_id AS client_id FROM messages WHERE session_id=? AND role='user' "
                        "ORDER BY id", (run["sid"],))
-    asked = next((n for n, row in enumerate(rows) if row["client_id"] == run["request_id"]), None)
-    from cloud_uploads import names, prepare, typed
-    if asked is None:  # Sent by a version that did not note it.
-        return typed(rows[-1]["content"]) if rows else "", [], []
-    waiting, gone = [], []
-    for row in rows[asked + 1:]:
-        if not row["client_id"] or row["client_id"] in done:
+    known = [n for n, row in enumerate(rows) if row["client_id"] in done or row["client_id"] in sent]
+    if not known:  # Sent by a version that did not note it.
+        return dict(found, question=cloud_uploads.typed(rows[-1]["content"]) if rows else "")
+    for n, row in enumerate(rows):
+        client_id = row["client_id"]
+        item = dict(text=cloud_uploads.typed(row["content"]), client_id=client_id, message_id=row["id"])
+        if client_id == run["request_id"]:
+            found["question"] = item["text"]
+        elif not client_id:
             continue
-        item = dict(text=typed(row["content"]), client_id=row["client_id"], message_id=row["id"])
-        if row["client_id"] in sent:
-            if sent[row["client_id"]] == run["run_id"]:
-                gone.append(item)
-            continue
-        try:
-            files = names(row["content"])
-            waiting.append(dict(item, files=prepare(files, pick, item["text"])) if files else item)
-        except cs.Conflict:
-            pass  # Its files are gone from the upload folder. The message is in the chat, to be sent again.
-    return typed(rows[asked]["content"]), waiting, gone
+        elif found["since"] and client_id in last["own"]:
+            found["own"].append(item)
+        elif client_id in last["due"] if found["since"] else sent.get(client_id) == run["run_id"]:
+            found["gone"].append(item)
+        elif n > known[-1]:  # They are taken in the order in which they came.
+            try:
+                files = cloud_uploads.names(row["content"])
+                found["waiting"].append(
+                    dict(item, files=cloud_uploads.prepare(files, pick, item["text"])) if files else item)
+            except cs.Conflict:
+                pass  # Its files are gone from the upload folder. The message is in the chat, to be sent again.
+    return found

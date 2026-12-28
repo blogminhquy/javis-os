@@ -268,7 +268,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
 
     async def stopping():
         await stop.asked.wait()
-        await emit("status", {"status": stage, "stopping": True})
+        await emit("status", {"status": stage, "stopping": True, **({"cut": True} if extras and extras.cut else {})})
 
     async def queue():
         nonlocal slot
@@ -292,6 +292,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
                     await emit(kind, payload, remote_id=parser.remote, status="running")
                 else:
                     await emit(kind, payload)
+                if kind == "turn" and extras:
+                    extras.begun()
 
         argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
         if images:
@@ -306,6 +308,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
         """The connection broke, or Javis restarted, while the thread worked on. Wait until it is free, then ask it for
         the answer. While it works the CLI refuses the question, which costs nothing."""
         nonlocal error, detail, slot
+        if extras:
+            extras.begun()
         await emit("status", {"status": "running", "recovering": True, "stopping": stop.asked.is_set()},
                    status="running")
         wait, asks, end = RECOVER_WAIT, 0, time.monotonic() + TURN_LIMIT
@@ -453,7 +457,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
         nonlocal status, error
         if direct and not reached and status == "unknown":
             status, error = "failed", "notStarted"
-        if resumed and not submitted:
+        if under_way and not submitted:
             # Only the way to the answer is closed. The turn itself may be done, or may go on.
             status, error = "unknown", "stopUnsure" if status == "canceled" else error
         try:
@@ -513,6 +517,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
 
     status, answer, error, detail = "unknown", "", None, ""
     closing = False
+    under_way = resumed or bool(run.get("joined"))  # The provider works on it already, whatever happens here.
     direct = pick["env_ref"] == policy.DIRECT
     submitted = ended = refused = slot = False
     reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
@@ -524,8 +529,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())
     try:
-        if resumed:
-            await pause(RESUME_DELAY)
+        if under_way:
+            if resumed:
+                await pause(RESUME_DELAY)
             binary, flag, environment = await patient_checks()  # `recover` takes a slot when it needs one.
             if claude_direct:
                 await working()  # The line about the lost connection is over.
@@ -550,7 +556,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
                 await asyncio.to_thread(codex.context, cwd, origin)
             elif not direct and not run["remote_id"] and not environment.startswith("env_"):
                 await asyncio.to_thread(claude.context, cwd, pick)
-            if not resumed:
+            if not under_way:
                 await emit("status", {"status": "submitted"}, status="submitted")
             submitted = True
             if resumed and not claude_direct:

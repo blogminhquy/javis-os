@@ -4,10 +4,12 @@ The stand-ins for the two CLIs are those of test_cloud_tasks and test_cloud_dire
 from _paths import ROOT  # noqa: F401 - initialize test paths
 import asyncio
 import os
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import cloud_extras
+import cloud_policy
 import cloud_runner
 import cloud_store as cs
 import cloud_tasks
@@ -56,6 +58,23 @@ class Claude(More, tasks.Chat):
 
     def messages(self):
         return [c["text"] for c in self.calls("message")]
+
+    async def down(self):
+        """Javis ends and starts again."""
+        for task in cloud_runner._tasks:
+            task.cancel()
+        await asyncio.gather(*cloud_runner._tasks, return_exceptions=True)
+        self.frames.clear()
+        with patch("cloud_uploads.prepare", return_value=("", [PNG])):
+            await cloud_runner.resume(self.store, self.publish)
+
+    async def turn_of(self, *requests):
+        """Until the last of these turns is with Claude."""
+        await self.until(lambda: [r for r, _ in self.runs()] == list(requests) and self.turns(self.db.recent()["run_id"]))
+
+    def words(self):
+        """The chat, without the lists of files."""
+        return [m.splitlines()[-1] for m in self.said()]
 
     async def begun(self):
         """A first turn that is at work."""
@@ -140,9 +159,10 @@ class Claude(More, tasks.Chat):
         self.log(self.done("First."))
         await self.until(lambda: len(self.runs()) == 2 and self.turns(self.db.recent()["run_id"]))
         self.assertEqual(self.calls("run")[-1]["given"]["trigger_id"], "trig_2")
+        self.log("user: look")
         await self.until(lambda: self.messages())
         self.assertEqual(self.messages(), ["and this"], "the session is at work, so the text goes in now")
-        self.log("user: look", self.done("I see."))
+        self.log(self.done("I see."))
         await self.over()
         self.assertEqual([m.splitlines()[-1] for m in self.said()], ["one", "First.", "look", "and this", "I see."])
 
@@ -263,34 +283,269 @@ class Claude(More, tasks.Chat):
         with self.assertRaisesRegex(cs.Conflict, "stale"):
             await self.more("two")
 
+    async def test_a_turn_of_somebody_else_is_none_of_the_chat(self):
+        """Nothing was sent meanwhile. The owner types on claude.ai, and CI wakes Claude."""
+        await self.begun()
+        self.log(DONE, self.done("First."), "user: typed there", "init: model=opus", "assistant: Sure.",
+                 self.done("Only for that page."), "init: model=opus", self.done("CI is green."))
+        await self.over()
+        self.assertEqual((self.said(), self.runs()), (["one", "First."], [("one", "completed")]))
+        # The same after one that Claude has read in time.
+        self.send("two")
+        await self.turn_of("one", "two")
+        self.log("user: two", STEP)
+        await self.more("three")
+        await self.until(lambda: self.told("steer_sent"))
+        self.log(DONE, "assistant: Both.", self.done("Second."), "init: model=opus", "assistant: CI is red.")
+        await self.over()
+        self.assertEqual(self.said(), ["one", "First.", "two", "three", "Second."])
+
+    async def test_each_can_get_a_turn_of_its_own(self):
+        await self.begun()
+        await self.more("two")
+        await self.more("three")
+        await self.until(lambda: len(self.told("steer_sent")) == 2)
+        self.log(DONE, self.done("First."), "init: model=opus", self.done("Second."), "init: model=opus", "assistant: On it.")
+        await self.until(lambda: len(self.runs()) == 3 and self.turns(self.db.recent()["run_id"]))
+        await self.more("look", files=["a.png"])
+        await self.down()  # No message belongs to the turn that runs, and one waits behind it.
+        await self.until(lambda: cloud_extras.waiting(self.db.sid))
+        self.log(self.done("Third."), "init: model=opus", self.done("Only for the page."))
+        await self.until(lambda: len(self.runs()) == 4 and self.turns(self.db.recent()["run_id"]))
+        self.log("user: look", self.done("I see."))
+        await self.over()
+        self.assertEqual(self.words(), ["one", "First.", "two", "three", "Second.", "Third.", "look", "I see."])
+
+    async def test_its_line_can_come_long_after_the_result(self):
+        await self.begun()
+        with patch("cloud_tasks.queue"):
+            await self.more("two")
+            await self.until(lambda: self.told("steer_sent"))
+        self.log(self.done("First."))
+        await asyncio.sleep(0.3)
+        self.log("user: two")
+        await asyncio.sleep(0.3)  # Longer than SETTLE. Its turn is sure to come.
+        self.log("init: model=opus", "assistant: Yes.", self.done("Second."))
+        await self.over()
+        self.assertEqual(self.said(), ["one", "First.", "two", "Second."])
+
+    async def test_send_now_never_loses_the_message_that_was_about_to_leave(self):
+        await self.first()
+        (self.home / "rows.json").unlink()
+        slots = asyncio.Semaphore(0)
+        with patch("cloud_process._slots", slots):
+            self.send("two")
+            await self.until(lambda: cloud_extras.of(self.db.sid))
+            held = await self.more("look", files=["a.png"])
+            self.assertEqual(cloud_extras.send_now(self.db.sid, held["steer_id"]), {"ok": True})
+            self.assertEqual(self.messages(), [])
+            slots.release()
+            await self.until(lambda: len(self.messages()) == 2)
+            self.assertEqual(self.messages(), ["two", cloud_tasks.STOP])
+            slots.release()
+            self.log("user: two", "user: " + cloud_tasks.STOP, self.done("Stopped."))
+            await self.turn_of("one", "two", "look")
+        self.log("user: " + " ".join(("look" + cloud_extras.CUT).split()), self.done("Both."))
+        await self.over()
+        self.assertEqual(self.words(), ["one", "Done.", "two", "look", "Both."])
+
+    async def test_stop_before_anything_left_and_then_another(self):
+        slots, real = asyncio.Semaphore(0), cs.Execution.unlock
+
+        def unlock(*args):
+            time.sleep(0.2)  # The other one arrives before the chat is free again.
+            return real(*args)
+        with patch("cloud_process._slots", slots), patch.object(cs.Execution, "unlock", unlock):
+            self.send("one")
+            await self.until(lambda: cloud_extras.of(self.db.sid))
+            cloud_runner.stop(self.db.sid)
+            await self.more("two")
+            slots.release()
+            await self.turn_of("one", "two")
+        self.log("user: two", self.done("Second."))
+        await self.over()
+        self.assertEqual((self.said(), self.runs()), (["one", "two", "Second."], [("one", "canceled"), ("two", "completed")]))
+        self.assertTrue(self.db.get()["locked_at"])
+
+    async def test_stop_after_send_now(self):
+        await self.begun()
+        held = await self.more("look", files=["a.png"])
+        cloud_extras.send_now(self.db.sid, held["steer_id"])
+        self.assertTrue(cloud_runner.stop(self.db.sid))
+        await self.until(lambda: self.messages())
+        self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+        await self.over()
+        self.assertEqual((self.runs(), self.told()),
+                         ([("one", "canceled")], [("steer_dropped", "look"), ("turn_done",)]))
+
+    async def test_an_answer_that_was_ready_when_stop_came(self):
+        """STOP then gets a turn of its own. What Claude says there is no answer to anything."""
+        await self.begun()
+        held = await self.more("look", files=["a.png"])
+        cloud_extras.send_now(self.db.sid, held["steer_id"])
+        await self.until(lambda: self.messages())
+        self.log("user: " + cloud_tasks.STOP, self.done("First."), "init: model=opus")
+        await asyncio.sleep(0.3)  # Longer than SETTLE.
+        self.assertEqual(len(self.runs()), 1)
+        self.log("assistant: Stopped.", self.done("Stopped."))
+        await self.turn_of("one", "look")
+        self.log("user: look", self.done("I see."))
+        await self.over()
+        self.assertEqual(self.words(), ["one", "First.", "look", "I see."])
+        self.assertEqual(self.runs(), [("one", "completed"), ("look", "completed")])
+
+    async def test_refused_while_stop_is_pressed(self):
+        await self.begun()
+        real, reached, go = cloud_tasks.queue, asyncio.Event(), asyncio.Event()
+
+        async def queue(*args):
+            if args[-1] == "two":
+                reached.set()
+                await go.wait()
+                raise cloud_tasks.SendError("failed", "busy")
+            return await real(*args)
+        with patch("cloud_tasks.queue", queue):
+            await self.more("two")
+            await reached.wait()
+            cloud_runner.stop(self.db.sid)
+            go.set()
+            await self.until(lambda: self.messages())
+        self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+        await self.over()
+        self.assertEqual((self.runs(), self.told("steer_dropped")), ([("one", "canceled")], [("steer_dropped", "two")]))
+
+    async def test_not_before_the_message_of_the_turn(self):
+        await self.begun()
+        await self.more("look", files=["a.png"])
+        await self.more("three")
+        with patch("cloud_tasks.start", AsyncMock(return_value=tasks.SID)):
+            self.log(self.done("First."))
+            await self.turn_of("one", "look")
+            await asyncio.sleep(0.2)
+            self.assertEqual(self.messages(), [])
+            self.log("user: look", STEP)
+            await self.until(lambda: self.messages())
+        self.log(DONE, "assistant: Both.", self.done("Second."))
+        await self.over()
+        self.assertEqual(self.words(), ["one", "First.", "look", "three", "Second."])
+
+    async def test_a_turn_that_runs_already_outlives_a_failed_check(self):
+        await self.begun()
+        await self.more("two")
+        await self.until(lambda: self.told("steer_sent"))
+        good, tries = cloud_policy.verified, []
+
+        def verified(*args, **how):
+            tries.append(1)
+            if len(tries) < 3:
+                raise cs.Conflict("unavailable")
+            return good(*args, **how)
+        with patch("cloud_policy.verified", verified), patch("cloud_process.RESUME_CHECKS", (0.05,) * 4):
+            self.log(self.done("First."), "init: model=opus", self.done("Second."))
+            await self.over()
+        self.assertEqual((self.said(), len(tries)), (["one", "First.", "two", "Second."], 3))
+
+    async def test_one_that_comes_back_can_fill_the_last_place(self):
+        await self.begun()
+        reached, go, real = asyncio.Event(), asyncio.Event(), self.store.append_message
+
+        async def queue(*_):
+            reached.set()
+            await go.wait()
+            raise cloud_tasks.SendError("failed", "busy")
+
+        def slow(*args, **how):
+            row = real(*args, **how)
+            time.sleep(0.2)
+            return row
+        with patch("cloud_tasks.queue", queue):
+            await self.more("m0")
+            await reached.wait()
+            for n in range(1, 10):
+                await self.more(f"m{n}")
+            with patch.object(self.store, "append_message", slow):
+                late = asyncio.create_task(self.more("m10"))
+                await asyncio.sleep(0.05)
+                go.set()
+                with self.assertRaisesRegex(cs.Conflict, "tooMany"):
+                    await late
+        self.assertNotIn("m10", self.said())
+        for task in cloud_runner._tasks:
+            task.cancel()
+        await asyncio.gather(*cloud_runner._tasks, return_exceptions=True)
+
     async def test_after_a_restart(self):
         await self.begun()
         await self.more("two")
         await self.until(lambda: self.told("steer_sent"))
         await self.more("look", files=["a.png"])
-        for task in cloud_runner._tasks:
-            task.cancel()
-        await asyncio.gather(*cloud_runner._tasks, return_exceptions=True)
-        self.frames.clear()
-        with patch("cloud_uploads.prepare", return_value=("", [PNG])):
-            await cloud_runner.resume(self.store, self.publish)
+        await self.down()
         await self.until(lambda: cloud_extras.waiting(self.db.sid))
         self.assertEqual([i["text"] for i in cloud_extras.waiting(self.db.sid)], ["look"])
         self.log(self.done("First."), "init: model=opus", "assistant: Yes.")
-        await self.until(lambda: len(self.runs()) == 2 and self.turns(self.db.recent()["run_id"]))
+        await self.turn_of("one", "two")
         # Once more, in the middle of the turn that Claude began by itself. Nothing in the log carries its message.
-        for task in cloud_runner._tasks:
-            task.cancel()
-        await asyncio.gather(*cloud_runner._tasks, return_exceptions=True)
-        with patch("cloud_uploads.prepare", return_value=("", [PNG])):
-            await cloud_runner.resume(self.store, self.publish)
+        await self.down()
         self.log(self.done("Second."))
-        await self.until(lambda: len(self.runs()) == 3 and self.turns(self.db.recent()["run_id"]))
+        await self.turn_of("one", "two", "look")
         self.log("user: look", self.done("Third."))
         await self.over()
-        self.assertEqual([m.splitlines()[-1] for m in self.said()], ["one", "First.", "two", "Second.", "look", "Third."])
+        self.assertEqual(self.words(), ["one", "First.", "two", "Second.", "look", "Third."])
         self.assertEqual(self.runs(), [("one", "completed"), ("two", "completed"), ("look", "completed")])
         self.assertEqual(self.messages(), ["two"])
+
+    async def test_a_restart_right_after_the_answer(self):
+        await self.begun()
+        await self.more("two")
+        await self.until(lambda: self.told("steer_sent"))
+        await self.more("look", files=["a.png"])
+        never = asyncio.Event()
+
+        async def track(*_):
+            await never.wait()
+        with patch("cloud_process.track_branch", track):
+            self.copy(("user", "one"), ("assistant", "First.\nJAVIS_BRANCH: claude/x"))
+            self.log(self.done("First. JAVIS_BRANCH: claude/x"), "init: model=opus", "assistant: Yes.")
+            await self.until(lambda: self.told("response"))
+            await self.down()
+        (self.home / "rows.json").unlink()
+        await self.turn_of("one", "two")
+        self.log(self.done("Second."))
+        await self.turn_of("one", "two", "look")
+        self.log("user: look", self.done("Third."))
+        await self.over()
+        self.assertEqual(self.words(), ["one", "First.", "two", "Second.", "look", "Third."])
+
+    async def test_a_restart_while_the_next_turn_starts(self):
+        """Whether that one left is not known, so those behind it do not run by themselves. The page can ask for them."""
+        await self.begun()
+        await self.more("look", files=["a.png"])
+        await self.more("three")
+        never = asyncio.Event()
+
+        async def start(*_):
+            await never.wait()
+        with patch("cloud_tasks.start", start):
+            self.log(self.done("First."))
+            await self.until(lambda: self.runs()[1:] == [("look", "submitted")])
+            await self.down()
+            await self.over()
+        self.assertEqual((self.runs()[1], self.told()), (("look", "unknown"), [("steer_dropped", "three"), ("turn_done",)]))
+        self.assertEqual(cloud_extras.lost(self.store, self.db.sid), [dict(text="three", failed=True)])
+        await self.down()
+        self.assertFalse(cloud_runner._tasks, "said once")
+
+    async def test_a_restart_while_it_stops(self):
+        await self.begun()
+        await self.more("look", files=["a.png"])
+        cloud_runner.stop(self.db.sid)
+        await self.more("three")
+        await self.until(lambda: self.messages() and self.told("steer_dropped"))
+        await self.down()
+        await self.turn_of("one", "three")
+        self.log("user: three", self.done("Third."))
+        await self.over()
+        self.assertEqual((self.words(), self.runs()[0][1]), (["one", "look", "three", "Third."], "unknown"))
 
 
 class Codex(More, unittest.IsolatedAsyncioTestCase):
@@ -327,6 +582,43 @@ class Codex(More, unittest.IsolatedAsyncioTestCase):
         cloud_runner.stop(self.db.sid)
         await self.over()
         self.assertEqual((len(self.calls()), self.told("steer_dropped", "steer_turn")), (1, [("steer_dropped", "two")]))
+
+    async def waits(self, *plan):
+        """A second turn whose message has not left yet: all places are taken."""
+        self.plan(dict(thread=direct.A, answer="first"), *plan)
+        self.publish = self.sent
+        b, gate = self.db.select(self.pick, 0), asyncio.Semaphore(0)
+        await cloud_runner.start_remote(self.db, b, self.db.accept(b, 1, "one", prompt="one"), "one", self.sent)
+        b = self.db.get()
+        ctx = patch("cloud_process._slots", gate)
+        ctx.start()
+        self.addCleanup(ctx.stop)
+        cloud_runner.start_remote(self.db, b, self.db.accept(b, b["revision"], "two", prompt="two"), "two", self.sent)
+        await self.until(lambda: cloud_extras.of(self.db.sid))
+        return gate
+
+    @unittest.skipIf(os.name == "nt", "needs SIGINT")
+    async def test_send_now_never_loses_the_message_that_was_about_to_leave(self):
+        gate = await self.waits(dict(thread=direct.A, hang=True), dict(thread=direct.A, answer="all"))
+        held = await self.more("three")
+        self.assertEqual(cloud_extras.send_now(self.db.sid, held["steer_id"]), {"ok": True})
+        gate.release()
+        await self.over()
+        self.assertEqual([c["text"] for c in self.calls()[1:]], ["two", "three" + cloud_extras.CUT])
+        self.assertEqual(self.chat(), ["one", "first", "two", "three", "all"])
+
+    async def test_stop_between_two_turns(self):
+        gate = await self.waits(dict(thread=direct.A, answer="second"), dict(thread=direct.A, answer="never"))
+        await self.more("three")
+
+        async def publish(frame):
+            if frame["type"] == "turn_done":
+                self.assertTrue(cloud_runner.stop(self.db.sid))
+        self.sent.side_effect = publish
+        gate.release()
+        await self.over()
+        await self.until(lambda: self.told("steer_dropped"))
+        self.assertEqual((self.chat(), len(self.calls())), (["one", "first", "two", "three", "second"], 2))
 
     async def test_right_after_the_answer(self):
         self.plan(dict(thread=direct.A, answer="first"), dict(thread=direct.A, answer="second"))

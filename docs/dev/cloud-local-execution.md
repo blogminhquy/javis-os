@@ -61,7 +61,7 @@ Với nhiều repo, từ nút nơi chạy trong chat mới chọn **Làm nhiều
 
 ### Gửi thêm lúc đang chạy
 
-Từ 28/12/2026, tin gửi khi lượt trên cloud chưa xong đi thẳng lên máy chủ qua `POST /github/session/{sid}/execution/more` và vào chat ngay, kèm dòng trạng thái như chat trên máy. Trang gửi lại cùng `client_id` khi rớt mạng, máy chủ nhận ra nên tin không vào hai lần. Phần máy chủ là `cloud_extras.py`, một `Extras` cho mỗi chat từ lúc lượt bắt đầu tới khi không còn gì phải làm.
+Từ 28/12/2026, tin gửi khi lượt trên cloud chưa xong đi thẳng lên máy chủ qua `POST /github/session/{sid}/execution/more` và vào chat ngay, kèm dòng trạng thái như chat trên máy. Trang gửi lại cùng `client_id` khi rớt mạng, máy chủ nhận ra nên tin không vào hai lần. Tin chưa có trả lời của máy chủ được giữ trong tab và gửi lại sau khi tải lại trang. Máy chủ từ chối thì chữ quay về ô nhập kèm lý do. Phần máy chủ là `cloud_extras.py`, một `Extras` cho mỗi chat từ lúc lượt bắt đầu tới khi không còn gì phải làm.
 
 | | Claude | Codex |
 | --- | --- | --- |
@@ -70,11 +70,13 @@ Từ 28/12/2026, tin gửi khi lượt trên cloud chưa xong đi thẳng lên m
 | Thu hồi | Không được khi tin đã vào phiên. Tin còn chờ thì được. | Được, tới khi lượt của tin bắt đầu. |
 | **Gửi ngay** | Chỉ có ở tin còn chờ. | Ngắt lượt đang chạy rồi chạy tin đó, kèm lời dặn làm tiếp phần dở (`cloud_extras.CUT`). Cần Linux hoặc macOS. |
 
+**Gửi ngay** chỉ ngắt khi tin của lượt đang chạy đã tới Claude hoặc Codex (`Extras.begun`). Ngắt sớm hơn thì tin đó mất mà không ai biết.
+
 - **Tin chờ** nằm trong `steer_inbox`, hộp mà chat trên máy cũng dùng, tối đa 10 tin. Các tin chữ liền nhau gộp thành một lượt tới 32.000 ký tự, tin có tệp chạy riêng. Khi lượt của tin bắt đầu, tin chuyển xuống dưới câu trả lời trước nó (`sessions.move_to_end`).
-- **Một câu trả lời hay hai**: sau kết quả của lượt có tin gửi thêm, Javis đọc nhật ký thêm 5 giây (`cloud_tasks.SETTLE`), hoặc tới 60 giây nếu tin chưa hiện trong nhật ký (`ARRIVE`). Claude bắt đầu làm tiếp thì đó là lượt kế tiếp của chat (`joined`), không thì câu trả lời đó tính cho cả các tin gửi thêm.
-- **Dừng** bỏ luôn các tin đang chờ, và tin ghi rõ là chưa làm. Tin gửi sau khi bấm Dừng vẫn chạy. Claude đang giữ tin gửi thêm thì lệnh Dừng cũng vào phiên để tin đó không tự chạy.
+- **Một câu trả lời hay hai**: sau kết quả của lượt có tin gửi thêm, Javis đọc nhật ký thêm 5 giây (`cloud_tasks.SETTLE`), hoặc tới 60 giây nếu tin chưa hiện trong nhật ký (`ARRIVE`). Claude bắt đầu làm tiếp thì đó là lượt kế tiếp của chat (`joined`), không thì câu trả lời đó tính cho cả các tin gửi thêm. Không có tin nào chưa đọc thì các lượt sau đó là của việc khác, như chủ gõ trên trang Claude hay CI đánh thức, và không vào chat.
+- **Dừng** bỏ luôn các tin đang chờ, và tin ghi rõ là chưa làm. Tin gửi sau khi bấm Dừng vẫn chạy. Claude đang giữ tin gửi thêm thì lệnh Dừng cũng vào phiên để tin đó không tự chạy. Claude vừa viết xong câu trả lời thì câu đó được giữ, còn câu Claude đáp lệnh Dừng bị bỏ qua, để không thành câu trả lời của tin kế tiếp.
 - **Lượt lỗi**: tin đang chờ không tự chạy, dòng dưới tin nhắc gửi lại. Riêng tin không vào được phiên Claude thì chuyển sang chờ và chạy sau lượt này.
-- **Javis khởi động lại**: tin chờ không mất. `cloud_extras.left` tìm lại từ lịch sử chat và các sự kiện `steer` trong `cloud_events` (`sent`: đã đưa cho Claude, `kept`: chưa vào được, `own`: đã có lượt riêng). `record` không dọn loại sự kiện này.
+- **Javis khởi động lại**: `cloud_extras.left` tìm lại các tin từ lịch sử chat và các sự kiện `steer` trong `cloud_events` (`sent`: đã đưa cho Claude, `kept`: chưa vào được, `own`: đã có lượt riêng, `next`: Claude đang tự làm tiếp, `dropped`: không làm). `record` không dọn loại sự kiện này. Tin chờ sau một lượt đã xong hoặc đã dừng thì chạy tiếp. Lượt trước không rõ kết quả thì tin không tự chạy, và `GET /sessions/{sid}/steer` trả về trong `dropped` để trang ghi là chưa làm.
 - Gửi thêm không mở phiên mới và không chạy model nào trên máy cài Javis. Hạn mức tính như một tin bình thường trong cùng phiên.
 
 ## Cấu hình tùy chọn cho quản trị viên

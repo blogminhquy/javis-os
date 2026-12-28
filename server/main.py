@@ -40527,7 +40527,8 @@ async def sessions_steer(session_id: str):
     """The messages sent while Javis works that nothing has read yet, so a reloaded page can draw their buttons again."""
     held = cloud_extras.waiting(session_id)
     return {"items": [{"id": i["id"], "text": i["text"], "mode": i["mode"], "goal": bool(i.get("goal")),
-                       "can_now": i["can_now"]} for i in (steer_inbox.INBOX.held(session_id) if held is None else held)]}
+                       "can_now": i["can_now"]} for i in (steer_inbox.INBOX.held(session_id) if held is None else held)],
+            "dropped": await asyncio.to_thread(cloud_extras.lost, get_store(), session_id)}
 
 
 @app.post("/sessions/{session_id}/steer/{steer_id}/recall")

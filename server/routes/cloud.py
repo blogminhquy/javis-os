@@ -174,9 +174,9 @@ def register(app, brain_key, resolve, ready, busy, codex_model, publish):
         try:
             if not isinstance(files, list) or any(not isinstance(data.get(k), str) for k in ("message", "client_id")):
                 raise cs.Conflict("request")
+            store, brain = await asyncio.to_thread(lambda: (get_store(), brain_key(data.get("brain") or "brain")))
             return dict(ok=True, **await cloud_runner.more(
-                get_store(), sid, brain_key(data.get("brain") or "brain"), data["message"].strip(),
-                data["client_id"], files, publish))
+                store, sid, brain, data["message"].strip(), data["client_id"], files, publish))
         except cs.Conflict as exc:
             return error(exc)
 

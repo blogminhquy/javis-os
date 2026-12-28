@@ -82,11 +82,11 @@
       else sessionStorage.removeItem(draftKey());
     } catch (_) {}
   }
-  async function json(url, data, method = "PUT") {
+  async function json(url, data, method = "PUT", signal) {
     let response, body;
     try {
       const sent = data && JSON.stringify(data);  // A small one gets there also when the page is closed right away.
-      response = await fetch(url, data ? {method, headers: {"Content-Type": "application/json"}, body: sent,
+      response = await fetch(url, data ? {method, headers: {"Content-Type": "application/json"}, body: sent, signal,
         keepalive: sent.length < 20000} : {});
       body = await response.json();
     } catch (_) { throw Error("network"); }  // The browser's own words are no code of ours.
@@ -123,7 +123,9 @@
     if (cursor) previousRuns.add(cursor);
     if (previousRuns.size > 16) previousRuns.delete(previousRuns.values().next().value);
     cursor = id; last = 0;
-    run = {run_id: id};
+    // The next turn goes on in the same session, as cloud_store.accept has it.
+    const {url, branch, head_sha, pr, ci} = run;
+    run = {run_id: id, url, branch, head_sha, pr, ci};
   }
   function consume(e) {
     if (!e || e.sid !== sid() || !active()) return;
@@ -137,6 +139,7 @@
       const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
       Object.assign(run, {status, error, detail, stopping, recovering, queued});
     }
+    if (e.payload.url) run.url = e.payload.url;  // The session has just been opened.
     if (e.type === "github") Object.assign(run, e.payload);
   }
   async function refresh(force) {
@@ -166,6 +169,7 @@
         if (canStop !== !!state.stop) { canStop = !!state.stop; window.JavisSyncActiveUI?.(); }
         // A project group offers its repository before anything is saved: apply the last choice there too.
         if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
+        if (status === "checking") status = "";
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           // The reason text and these states arrive with events only, so keep them when the same turn is read again.
@@ -196,6 +200,7 @@
     } finally {
       if (k === key() && n === epoch) {
         loading = false; repaint(); render();
+        if (binding.locked_at && where() === "cloud") resend();
         if (active() && !binding.locked_at) await check();
       }
     }
@@ -262,7 +267,8 @@
     const note = $("executionNote");
     if (!note) return;
     const chip = $("ghChip");
-    $("executionPlace")?.remove(); $("executionOpen")?.remove();
+    $("executionPlace")?.remove();
+    let page = "";
     if (active() && chip) {
       const b = document.createElement("button");
       b.type = "button"; b.id = "executionPlace"; b.setAttribute("aria-haspopup", "dialog");
@@ -273,15 +279,20 @@
       b.onclick = e => { e.stopPropagation(); dialog(); };
       chip.querySelector(".cp-pin-x")?.before(b);
       if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
-      const page = binding.locked_at && where() === "cloud" && (run.url || !claude() && CODEX);
-      if (page) {
-        const a = document.createElement("a");
-        a.id = "executionOpen"; a.href = page; a.target = "_blank"; a.rel = "noopener noreferrer";
-        a.title = t(claude() ? "openClaude" : "openChatgpt"); a.setAttribute("aria-label", a.title);
+      page = binding.locked_at && where() === "cloud" && (run.url || !claude() && CODEX);
+    }
+    // Every step of a turn comes by here, so the link stays as it is, and with it the focus of a keyboard.
+    let a = $("executionOpen");
+    if (!page || a && a.parentNode !== chip) { a?.remove(); a = null; }
+    if (page) {
+      if (!a) {
+        a = document.createElement("a");
+        a.id = "executionOpen"; a.target = "_blank"; a.rel = "noopener noreferrer";
         a.innerHTML = window.ic?.("external-link") || "";
         a.onclick = e => e.stopPropagation();  // The tray opens the dialog.
         chip.append(a);
       }
+      a.href = page; a.title = t(claude() ? "openClaude" : "openChatgpt"); a.setAttribute("aria-label", a.title);
     }
     const code = active() ? reason() : "", why = failure || run;
     note.textContent = code ? say(code) : "";
@@ -472,24 +483,85 @@
     document.body.append(a); a.click(); a.remove();
   }
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
+  // What is on its way to the server, also over a reload: a phone may close the page while the network is slow.
+  const OUTBOX = "javis.execution.outbox.", posted = new Set(), lines = new Map();
+  function outbox(id, change) {
+    try {
+      const list = JSON.parse(sessionStorage.getItem(OUTBOX + id) || "[]");
+      if (!change) return list;
+      const next = change(list);
+      if (next.length) sessionStorage.setItem(OUTBOX + id, JSON.stringify(next));
+      else sessionStorage.removeItem(OUTBOX + id);
+    } catch (_) {}
+    return [];
+  }
+  /** One after the other in each chat, also when the images of the first are still being made smaller (`uploads`). */
+  function post(id, entry, uploads) {
+    posted.add(entry.client_id);
+    const line = (lines.get(id) || Promise.resolve()).catch(() => {}).then(async () => {
+      const body = {...entry, uploads: uploads ? await uploads() : entry.uploads};
+      for (const wait of [1500, 4000, 0]) {  // The server knows the message by its ID, so asking again is safe.
+        try { return await json(endpoint(id) + "/more", body, "POST", AbortSignal.timeout?.(30000)); }
+        catch (e) { if (e.message !== "network" || !wait) throw e; }
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
+    }).finally(() => outbox(id, list => list.filter(e => e.client_id !== entry.client_id)));
+    lines.set(id, line);
+    return line;
+  }
+  /** After a reload: what had not arrived goes out again. */
+  function resend() {
+    const id = sid(), list = outbox(id).filter(e => !posted.has(e.client_id));
+    let back = "", code = "";
+    try {  // Kept by the version before 2026-12-28, which sent it only after the turn.
+      back = sessionStorage.getItem("javis.execution.waiting." + id) || "";
+      sessionStorage.removeItem("javis.execution.waiting." + id);
+    } catch (_) {}
+    const jobs = list.map(e => post(id, e).catch(error => { back += (back && "\n") + e.message; code = error.message; }));
+    Promise.all(jobs).then(() => {
+      if (id !== sid()) return;
+      if (back) {
+        const input = $("chatInput");
+        input.value = back + (input.value ? "\n" + input.value : "");
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+      }
+      if (code) show(code);
+      if (jobs.length) window.JavisSessions?.open(id);  // Drawn from the server: what arrived, and what did not.
+    });
+  }
   /** A message for the turn that runs (app.js guiBoSung): the server hands it to Claude, or runs it right after
    * (cloud_extras.py). Returns what sends it, false when it cannot go (the line says why), null when no Cloud turn is meant. */
-  let order = Promise.resolve();  // One after the other, also when the images of the first are still being made smaller.
-  function more(refusal, text, running) {
-    if (!active() || !(running || stopping()) || !binding.locked_at || where() !== "cloud" || pending) return null;
+  function more(refusal, text, turn) {
+    // Opened a moment ago: where it runs is not here yet, only that a Cloud turn does (app.js, `hello`).
+    if (loading && !binding.revision && turn?.running && "cloudStep" in turn) { show("checking"); return false; }
+    if (!active() || !(turn?.running || stopping()) || !binding.locked_at || where() !== "cloud" || pending) return null;
     status = "";
     if (carriesSecret(text)) refusal = "sensitive";  // While the text is still in the box.
     if (refusal) { show(refusal); return false; }
     render();
-    const url = endpoint(sid()) + "/more", to = brain(), images = binding.provider === "anthropic-cli";
-    return (message, atts, client_id) => order = order.catch(() => {}).then(async () => {
-      const uploads = atts.length && images ? await window.JavisUpload.fit(atts, to) : atts.map(a => a.name);
-      for (const wait of [1500, 4000, 0]) {  // The server knows the message by its ID, so asking again is safe.
-        try { return await json(url, {brain: to, message, client_id, uploads}, "POST"); }
-        catch (e) { if (e.message !== "network" || !wait) throw e; }
-        await new Promise(resolve => setTimeout(resolve, wait));
-      }
+    const id = sid(), to = brain(), images = binding.provider === "anthropic-cli";
+    return (message, atts, client_id) => {
+      const entry = {brain: to, message, client_id, uploads: atts.map(a => a.name)};
+      outbox(id, list => [...list, entry]);
+      return post(id, entry, atts.length && images && (() => window.JavisUpload.fit(atts, to)))
+        .then(reply => ({...reply, session_id: id, client_ids: [client_id]}));
+    };
+  }
+  /** These messages get a turn of their own, so they go below the answer they waited behind, as after a reload. */
+  function below({session_id, ids = [], client_ids = []}, notes, add, convo, save) {
+    if (session_id !== sid() || !client_ids.length) return;
+    const plain = text => String(text || "").replace(/\s+/g, " ").trim();
+    client_ids.forEach((client, n) => {
+      const note = [ids.length === client_ids.length && notes["s" + ids[n]], notes[client]].find(el => el?.isConnected);
+      if (!note) return;
+      add(note.parentNode);
+      let at = convo.length;
+      while (--at >= 0 && !(convo[at].role === "user" && plain(convo[at].text) === plain(note.parentNode.dataset.text)));
+      if (at >= 0) convo.push(convo.splice(at, 1)[0]);
     });
+    const busy = document.querySelector("#chatArea .msg-activity");
+    if (busy) add(busy);
+    save();
   }
   async function done(id) {
     if (id !== sid()) return;
@@ -573,7 +645,7 @@
     if (!active() || where() !== "cloud" || !canStop || !inFlight()) return;
     run.stopping = true; render();
   }
-  window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, more, done, remote: () => active() && where() === "cloud",
+  window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, more, below, done, remote: () => active() && where() === "cloud",
     unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, release,
     check: () => {
       // The model bar calls this at every redraw. Only another model makes the last failure pointless.

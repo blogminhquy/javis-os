@@ -36,7 +36,7 @@ check("status frames handled and never revive a turn",
 const tb = app.slice(app.indexOf("function trangThaiBoSung(data) {"), app.indexOf("function moveTurnBelow(t) {"));
 check("steer_dropped relabels the message by steer id and by client id",
   /data\.type === "steer_dropped" \? \(data\.failed \? "app\.steer_failed" : "app\.steer_dropped"\)/.test(tb) && /_boSungEl\["s" \+ id\], key/.test(tb)
-  && /\(data\.client_ids \|\| \[\]\)\.forEach\(c => \{\s*const el = _boSungEl\[c\];\s*ghi\(el, key\);/.test(tb));
+  && /\(data\.client_ids \|\| \[\]\)\.forEach\(c => \{ ghi\(_boSungEl\[c\], key\);/.test(tb));
 const keys = ["app.steer_send", "app.steer_sent", "app.steer_live", "app.steer_after", "app.steer_goal", "app.steer_read", "app.steer_turn",
   "app.steer_dropped", "app.steer_failed"];
 check("strings in both languages", keys.every((k) => vi[k] && en[k]));

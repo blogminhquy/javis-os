@@ -2142,11 +2142,10 @@ function sendMessage(text, opts) {
     _quote = null;
     renderChips();
   }
-  // Only uploads staged by this composer can travel with a Cloud message. voiceMode is the saved call engine,
-  // so it says nothing about a call being on.
+  // Only uploads staged by this composer can go to the Cloud. voiceMode is the saved call engine, not a call.
   const cloudRefusal = atts.some(a => !a.name || !a.url?.startsWith("/upload/raw?name=")) ? "context" : _tuGiong || handsFree ? "voice"
     : _slash.type !== "passthrough" ? "command" : "";
-  const toCloud = window.JavisExecution?.more(cloudRefusal, msg, turns[savedSessionId]?.running);
+  const toCloud = window.JavisExecution?.more(cloudRefusal, msg, turns[savedSessionId]);
   if (toCloud) guiBoSung(msg, atts, false, toCloud);
   if (toCloud || toCloud === false) return;
   const skippedRepo = window.JavisExecution?.skipped();
@@ -3302,7 +3301,7 @@ const _steerSent = {};  // by client_id, until steer_ack
 // `goal`: a /goal runs in this chat, so the message joins the goal (server never runs it as its own turn).
 // `toCloud`: sends it to a Cloud turn (cloud-execution.js more).
 function guiBoSung(msg, atts, goal, toCloud) {
-  const sid = savedSessionId;
+  const sid = savedSessionId, brain = currentBrainPath();
   const tep = (atts || []).filter(a => a.path);
   let chu = String(msg || "");
   if (toCloud) chu = chu || window.t("execution.readUploads");
@@ -3325,7 +3324,7 @@ function guiBoSung(msg, atts, goal, toCloud) {
   }
   if (toCloud) {
     toCloud(chu, atts, cid).then(d => trangThaiBoSung({ ...d, type: "steer_ack", client_id: cid }), e => {
-      if (savedSessionId !== sid) return keepUnsentDraft(sid, currentBrainPath(), msg, atts, false);
+      if (savedSessionId !== sid) return keepUnsentDraft(sid, brain, msg, atts, false);
       if (div) div.remove();
       convo = convo.filter(m => m !== entry); persistSession();
       chatInput.value = msg + (chatInput.value ? "\n" + chatInput.value : "");
@@ -3358,12 +3357,9 @@ function trangThaiBoSung(data) {
       data.type === "steer_dropped" ? (data.failed ? "app.steer_failed" : "app.steer_dropped") : "app.steer_turn";
     (data.ids || []).forEach(id => ghi(_boSungEl["s" + id], key));
     // A message that waited without a steer id (too many queued) is named by the client_id it was sent with.
-    (data.client_ids || []).forEach(c => {
-      const el = _boSungEl[c];
-      ghi(el, key); if (_steerSent[c]) _steerSent[c].over = true;
-      if (el && data.type === "steer_turn") chatAppend(el.parentNode);  // below the answer it waited behind
-    });
+    (data.client_ids || []).forEach(c => { ghi(_boSungEl[c], key); if (_steerSent[c]) _steerSent[c].over = true; });
   }
+  if (data.type === "steer_turn" || data.mode === "now") window.JavisExecution?.below(data, _boSungEl, chatAppend, convo, persistSession);
 }
 // Buttons of a message not read yet (steer-acts.js, fetched with the first one). Calls keep their order.
 let _steerActs = null;
