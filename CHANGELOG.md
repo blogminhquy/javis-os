@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.813.1] - 2026-12-28
+### Sửa lỗi
+- **Gọi ChatGPT Live không còn kẹt ở lỗi 404.** Khi OpenAI không nhận cuộc gọi theo cách cũ, Javis tự thử thêm hai cách mở khác. Vẫn không được thì cuộc gọi chuyển ngay sang đường kế tiếp, và khoảng 30 phút sau Javis thử lại ChatGPT Live.
+- **Lỗi cuộc gọi báo bằng câu dễ hiểu.** Màn hình không còn hiện địa chỉ và dãy mã dài của OpenAI.
+
 ## [0.813.0] - 2026-12-28
 ### Thêm mới
 - **Gửi thêm lệnh khi chat trên cloud đang chạy.** Với Claude, tin vào thẳng phiên đang làm: Claude đọc ở bước kế tiếp, hoặc làm ngay sau đó. Codex chưa nhận tin giữa chừng, nên Javis giữ tin lại rồi chạy ngay khi xong lượt. Bấm **Gửi ngay** để ngắt lượt đang chạy và làm tin đó trước.
