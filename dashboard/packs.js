@@ -404,7 +404,11 @@
       }
       dong();
       if (typeof tuy.sauKhiCai === "function") tuy.sauKhiCai(r);
-      else veLai(el);
+      else {
+        // Updated from the update list: come back to it, for the packs still waiting.
+        _openUpdatesNext = !!d._tin && coBanMoi(d._tin) && inUpdatesGroup();
+        veLai(el);
+      }
       baoDoiTen(d, r);
     };
   }
@@ -624,7 +628,7 @@
     const close = () => {
       if (running) return;
       dong();
-      if (finished) veKho(el, host, false, _kho.loai);
+      if (finished) redrawGrid(el, host);
     };
     m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
     m.onclick = (e) => { if (e.target === m) close(); };
@@ -1002,7 +1006,7 @@
   let _storeView = null;
   function redrawStore() {
     if (_storeView && _storeView.host && _storeView.host.isConnected !== false) {
-      veKho(_storeView.el, _storeView.host, false, _kho.loai);
+      redrawGrid(_storeView.el, _storeView.host);
     } else if (window.Alpine && Alpine.store("nav")) {
       Alpine.store("nav").go("packs");
     }
@@ -1429,7 +1433,7 @@
   // The Store grid under the dialog learns that a code is saved now (only when it is on screen).
   function refreshCards() {
     if (_storeView && _storeView.host && _storeView.host.isConnected === true) {
-      veKho(_storeView.el, _storeView.host, false, _kho.loai);
+      redrawGrid(_storeView.el, _storeView.host);
     }
   }
 
@@ -1624,6 +1628,13 @@
     return d;
   }
 
+  // The group that lists the packs to update. Its key is stored in `_kho.nhom` like every other group.
+  const inUpdatesGroup = () => _kho.nhom === "Có bản mới";
+
+  // Draw the grid again where the user is standing: same kind, and the update list stays the update list. Updating
+  // one pack out of five, or pressing Refresh to look for new versions, must not throw the user back to the whole Store.
+  const redrawGrid = (el, host, refresh) => veKho(el, host, !!refresh, _kho.loai, "", inUpdatesGroup());
+
   async function veKho(el, host, lamMoi, loaiDau, timDau, onlyUpdates) {
     host.innerHTML = '<div class="mp-empty">' + tw("store.catalog_loading") + '</div>';
     let d;
@@ -1719,7 +1730,6 @@
     // tầng này: lưới lọc theo `_kho.loai` và tab mặc định là "Kết nối", nên một gói Kỹ năng có
     // bản mới thì không có gì trong giao diện nói ra - phải tình cờ bấm đúng tab mới thấy.
     const capNhat = ds.filter(coBanMoi);
-    const capNhatLoai = cungLoai.filter(coBanMoi);
 
     // Nhóm chỉ liệt kê nhóm THẬT SỰ có hàng trong loại đang xem. Một hàng bấm vào ra lưới rỗng
     // làm người ta tưởng kho hỏng, trong khi sự thật chỉ là loại đó chưa có mục nào thuộc nhóm.
@@ -1738,14 +1748,14 @@
     const congDong = cungLoai.filter(g => !g.verified);
     const laDaCai = _kho.nhom === "Đã cài";
     const laCongDong = _kho.nhom === "Cộng đồng";
-    const laMoi = _kho.nhom === "Có bản mới";
+    const showingUpdates = inUpdatesGroup();
     const q = _kho.tim.trim().toLowerCase();
     if (!SAP[_kho.sap]) _kho.sap = docSap();
     const matches = g => !q || (nn(g.name, g.id) + " " + nn(g.description) + " " + g.id).toLowerCase().includes(q);
     const hop = sapXep(cungLoai, _kho.sap).filter(g =>
       (_kho.nhom === "Tất cả"
         || (laDaCai ? g.installed
-            : laMoi ? coBanMoi(g)
+            : showingUpdates ? coBanMoi(g)
             : laCongDong ? !g.verified
             : (g.nhom || "Khác") === _kho.nhom))
       && matches(g));
@@ -1791,9 +1801,11 @@
         + '</button>';
     }).join("");
 
-    const hangNhom = (ten, so, on, ngan, nhan) =>
+    // `badge`: the count drawn as the accent pill the tabs use for new versions, so work waiting stands out.
+    const hangNhom = (ten, so, on, ngan, nhan, badge) =>
       '<button class="kho-nav' + (on ? " on" : "") + (ngan ? " ngan" : "") + '" data-kho-nhom="'
-      + esc(ten) + '"><span>' + esc(nhan || ten) + '</span><span class="kho-navdem">' + so + '</span></button>';
+      + esc(ten) + '"><span>' + esc(nhan || ten) + '</span><span class="'
+      + (badge ? "kho-dem moi" : "kho-navdem") + '">' + so + '</span></button>';
 
     // Băng báo bản mới, đặt TRÊN tabs vì nó nói chuyện của cả kho chứ không riêng tab nào.
     // Mỗi chip nhảy thẳng sang đúng tab và lọc sẵn, nên từ lúc thấy tới lúc bấm Cập nhật là
@@ -1818,9 +1830,11 @@
     // Group filter as a native <select> in the pinned bar, shown on phones in place of the column:
     // a wrapped row of ten pills pushed the cards a full screen down, and a sideways strip hides
     // the groups at its end. The select shows every group and costs one row.
-    // One list feeds both: [filter key, count, label, starts the field groups].
-    const dsNhom = [["Tất cả", cungLoai.length, tw("studio.all")], ["Đã cài", daCai.length, tw("ol.installed")]]
-      .concat(capNhatLoai.length ? [["Có bản mới", capNhatLoai.length, tw("cs.upd_have_new")]] : [])
+    // One list feeds both: [filter key, count, label, starts the field groups, count drawn as a badge].
+    // The update row (owner, 2026-12-28) is always there and counts every kind, whatever tab is open: it used to
+    // show only when the open tab had an update, so there was no fixed place to look. Pressing it lists what it counts.
+    const dsNhom = [["Tất cả", cungLoai.length, tw("studio.all")], ["Đã cài", daCai.length, tw("ol.installed")],
+        ["Có bản mới", capNhat.length, tw("store.updates_group"), false, capNhat.length > 0]]
       .concat(congDong.length ? [["Cộng đồng", congDong.length, tw("store.community")]] : [])
       .concat(tenNhom.map((t, i) => [t, dem[t], labels.get(t), i === 0]));
     const chonNhom = dsNhom.map(([ten, so, nhan]) => '<option value="' + esc(ten) + '"'
@@ -1869,14 +1883,17 @@
       + '</select></label>'
       + '<span class="prov-meta kho-so-muc">'
       + (laDaCai ? tw("store.count_installed", { count: hop.length })
-         : laMoi ? tw("store.count_updates", { count: hop.length })
+         : showingUpdates ? tw("store.count_updates", { count: hop.length })
          : laCongDong ? tw("store.count_community", { count: hop.length })
          : tw("store.count_items", { count: hop.length })) + '</span>'
       + '</div>'
       + '<div class="cat-grid" id="pkGrid">' + hienThi.map(g => theKho(g, _kho.loai === "all")).join("") + '</div>'
       + (hienThi.length ? "" : '<div class="mp-empty">'
           + (laDaCai ? tw("store.empty_installed", { loai: esc(tw(LOAI[_kho.loai].nhan)) })
-             : laMoi ? tw("store.empty_updates", { loai: esc(tw(LOAI[_kho.loai].nhan)) })
+             // Typed words that match none of the updates do not mean everything is up to date.
+             : (showingUpdates && !q)
+                 ? (_kho.loai === "all" ? tw("store.empty_updates_all")
+                                        : tw("store.empty_updates", { loai: esc(tw(LOAI[_kho.loai].nhan)) }))
              : tw("store.empty_filter"))
           + (elsewhere
               ? '<div class="kho-search-all"><button class="kho-btn kho-btn-phu" data-kho-search-all="1">'
@@ -1903,7 +1920,7 @@
       // and two menus side by side read as one long menu.
       + '<div class="kho-cot">'
       + '<div class="kho-cot-tieu">' + tw("studio.groups") + '</div>'
-      + dsNhom.map(([ten, so, nhan, ngan]) => hangNhom(ten, so, _kho.nhom === ten, !!ngan, nhan)).join("")
+      + dsNhom.map(([ten, so, nhan, ngan, badge]) => hangNhom(ten, so, _kho.nhom === ten, !!ngan, nhan, badge)).join("")
       + '</div>'
       + '</div>';
 
@@ -1918,9 +1935,14 @@
     host.querySelectorAll("[data-kho-loai]").forEach(b => b.onclick = () => doiLoai(b.dataset.khoLoai));
     const sl = host.querySelector ? host.querySelector("#pkLoai") : null;
     if (sl) sl.onchange = () => doiLoai(sl.value);
-    host.querySelectorAll("[data-kho-nhom]").forEach(b => b.onclick = () => {
-      _kho.nhom = b.dataset.khoNhom; _kho.trang = 1; lai();
-    });
+    // The update group spans every kind, so choosing it moves to the All tab and drops the typed words: the grid
+    // then holds exactly the packs its number counts.
+    const chooseGroup = (group) => {
+      _kho.nhom = group; _kho.trang = 1;
+      if (inUpdatesGroup()) { _kho.loai = "all"; _kho.tim = ""; }
+      lai();
+    };
+    host.querySelectorAll("[data-kho-nhom]").forEach(b => b.onclick = () => chooseGroup(b.dataset.khoNhom));
     // Chip trên băng báo: nhảy sang tab đó VÀ lọc sẵn còn mỗi gói có bản mới.
     host.querySelectorAll("[data-kho-moi]").forEach(b => b.onclick = () => {
       _kho.loai = b.dataset.khoMoi; _kho.nhom = "Có bản mới";
@@ -1948,7 +1970,7 @@
       lai();
     };
     const sn = host.querySelector ? host.querySelector("#pkNhom") : null;
-    if (sn) sn.onchange = () => { _kho.nhom = sn.value; _kho.trang = 1; lai(); };
+    if (sn) sn.onchange = () => chooseGroup(sn.value);
     const o = document.getElementById("pkQ");
     if (o) {
       const loc = () => { _kho.tim = o.value; _kho.trang = 1; lai(); };
@@ -1958,7 +1980,7 @@
       o.oninput = (ev) => { if (!(ev && ev.isComposing)) loc(); };
       o.oncompositionend = loc;
     }
-    host.querySelectorAll("[data-kho-lammoi]").forEach(b => b.onclick = () => veKho(el, host, true, _kho.loai));
+    host.querySelectorAll("[data-kho-lammoi]").forEach(b => b.onclick = () => redrawGrid(el, host, true));
     host.querySelectorAll("[data-kho-zip]").forEach(b => b.onclick = () => manHinhChon(el, _maxMb));
     // The active tab in view: on a narrow phone the tab strip can scroll sideways.
     // Sets scrollLeft by hand: scrollIntoView would also move the page vertically.
@@ -1986,7 +2008,7 @@
                      co: tw("store.paid.remove") }).then(yes => {
           if (!yes) return;
           return saveLicenseCode("").then(r => {
-            if (r.ok) veKho(el, host, false, _kho.loai);
+            if (r.ok) redrawGrid(el, host);
             else alert(r.error);
           });
         });
@@ -1995,7 +2017,7 @@
       if (act === "go") return hopGo(el, g.id);
       if (act === "lui") {
         return rollbackPack(g).then(r => {
-          if (r.ok) veKho(el, host, false, _kho.loai);
+          if (r.ok) redrawGrid(el, host);
           else if (!r.huy) alert(r.error);
         });
       }
@@ -2005,25 +2027,25 @@
           id: g.replaces_installed || g.id,
           brain: (typeof currentBrainPath === "function" ? currentBrainPath() : "") || "brain",
         }).then(r => {
-          if (r && r.ok) veKho(el, host, false, _kho.loai);
+          if (r && r.ok) redrawGrid(el, host);
           else { b.disabled = false; alert((r && r.error) || tw("store.add_to_brain_failed")); }
         });
       }
       if (act === "bat") {
         return postJson("/packs/toggle", { id: g.id, enabled: true }).then(r => {
-          if (r && r.ok) veKho(el, host, false, _kho.loai);
+          if (r && r.ok) redrawGrid(el, host);
           else alert((r && r.error) || tw("store.toggle_failed"));
         });
       }
       // Connector của app: `core_off` ghi vào sổ, tệp trong system/ không bị đụng.
       if (act === "coreoff") {
         return goApp(nn(g.name, g.id), g.id).then(r => {
-          if (r.ok) veKho(el, host, false, _kho.loai);
+          if (r.ok) redrawGrid(el, host);
           else if (!r.huy) alert(r.error);
         });
       }
       postJson("/connect/core-toggle", { id: g.id, off: false, confirm: true }).then(r => {
-        if (r && r.ok) veKho(el, host, false, _kho.loai);
+        if (r && r.ok) redrawGrid(el, host);
         else alert((r && r.error) || tw("store.toggle_failed"));
       });
     });
