@@ -70,6 +70,7 @@ import httpx
 
 import localefmt
 import stt
+import bot_delivery
 from bot_gateway import HangLuot, parse_chat_ids, ten_tool, with_trace
 from messenger_bot import md_to_plain
 
@@ -450,6 +451,8 @@ def chunks_by_bytes(text: str, size: int = MAX_BYTES) -> list:
 
 # ---- Transport --------------------------------------------------------------------------
 class WeChatBot(HangLuot):
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, account_id="", **_ignored):
@@ -532,6 +535,7 @@ class WeChatBot(HangLuot):
         text = md_to_plain(text or localefmt.chu("(không có nội dung)", "(no content)"))
         for chunk in chunks_by_bytes(text):
             d = await self._send_one(client, chat, chunk)
+            bot_delivery.note_result(d)
             if not d.get("ok"):
                 self.last_error = d.get("error", "")
                 print(f"[wechat send] {d.get('error')}", file=sys.stderr)
@@ -772,8 +776,11 @@ class WeChatBot(HangLuot):
             for f in files:
                 fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
                 ok, err = await self.send_file(fpath, fcap, chat=chat)
-                if not ok and not self.giau_trang_thai:
-                    await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
+                bot_delivery.note(ok, err)
+                if not ok:
+                    print(f"[wechat send file] {fpath}: {err}", file=sys.stderr)
+                    if not self.giau_trang_thai:
+                        await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
         finally:
             keep.cancel()
 

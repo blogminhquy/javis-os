@@ -96,6 +96,8 @@ Tin đi qua đúng kênh của cuộc chat: bot Telegram hay Zalo Bot gửi bằ
 
 Gửi tay ở một cuộc chat đang **A.I. tự trả lời** là bạn **tiếp quản** cuộc đó: A.I. im với khách này cho tới khi bạn chọn lại A.I. tự trả lời. Không thì khách đọc hai giọng một lúc. Chọn **Tôi trả lời** làm y như vậy mà không cần gửi gì; chọn xong bạn trả lời trong app của kênh cũng được.
 
+**Câu của bot chưa tới khách thì có dấu đỏ** (từ 28/12/2026, mọi kênh có sẵn của Javis; Zalo cá nhân đã có từ trước, kênh cài từ Javis Store thì tuỳ bản của gói). Kênh từ chối thì dưới câu đó hiện **Chưa gửi được cho khách** kèm lý do; câu dài gửi dở thì **Khách mới nhận được một phần câu trả lời**; mạng đứt giữa chừng thì **Chưa rõ khách đã nhận tin này chưa** và bot không tự gửi lại, để khách khỏi nhận hai lần. Chuông cũng báo cho bạn, mỗi bot tối đa một lần trong 3 giờ, kèm số câu lỗi từ lần báo trước. Khách chặn Trang hay chặn bot thì chỉ đánh dấu, không báo chuông. Câu đã tới khách không hiện gì thêm.
+
 ## Bảng Thông tin
 
 - **Khách**: tên, nick hay Page, **số điện thoại** và **email** trên hai dòng riêng (email đánh dấu bằng @; Javis tự điền từ tin khách nhắn, bấm cây bút cạnh mỗi dòng để sửa ngay tại chỗ, Enter để lưu, Esc để thôi, xoá trắng rồi lưu là bỏ), **thẻ** (thêm, bớt, tạo thẻ mới ngay tại chỗ) và, ở chat riêng, **hồ sơ khách hàng** (từ 12/11/2026, trước đó là ô ghi chú): A.I. tự ghi những gì cần nhớ về khách sau mỗi lần chat và bot đọc nó khi trả lời, bạn vẫn sửa hay ghi thêm được (lưu khi bạn bấm ra ngoài ô; hồ sơ theo khách, sang cuộc chat khác của cùng khách vẫn thấy). Chi tiết ở [Chatbot](25-chatbot.md), mục "Bot có nhớ khách lâu dài không?". Nhóm thì vẫn là ô **ghi chú** chỉ bạn thấy.

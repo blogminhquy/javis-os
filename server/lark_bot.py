@@ -39,6 +39,7 @@ import httpx
 
 import localefmt
 import stt
+import bot_delivery
 from bot_gateway import HangLuot, dong_vet, parse_chat_ids, ten_tool, trace_wanted
 
 DOMAINS = {"feishu": "https://open.feishu.cn", "lark": "https://open.larksuite.com"}
@@ -195,6 +196,8 @@ class LarkBot(HangLuot):
     """Same contract as `TelegramBot`: start(), stop(), status, last_error, _task, send_text,
     send_file, plus the attributes `bot_gateway.HangLuot` needs."""
 
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, **_ignored):
@@ -288,6 +291,8 @@ class LarkBot(HangLuot):
         reply_to = self._reply_to.get(chat)
         for i, chunk in enumerate(_chunks(text)):
             d = await self._post(client, chat, chunk, reply_to if i == 0 else None)
+            # -1 = the call itself broke off: its message names the exception, which tells "never left" from "unsure".
+            bot_delivery.note(d.get("code") == 0, str(d.get("msg") or "") if d.get("code") == -1 else _explain(d))
             if d.get("code") != 0:
                 print(f"[lark send] {_explain(d)}", file=sys.stderr)
 
@@ -545,6 +550,7 @@ class LarkBot(HangLuot):
         for f in files:
             fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
             ok, err = await self.send_file(fpath, fcap, chat=chat)
+            bot_delivery.note(ok, err)
             if not ok:
                 print(f"[lark send file] {fpath}: {err}", file=sys.stderr)
                 if not self.giau_trang_thai:

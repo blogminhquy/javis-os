@@ -70,6 +70,7 @@ from pathlib import Path
 import httpx
 
 import bot_images
+import bot_delivery
 import bot_split
 import chat_files
 import localefmt
@@ -800,6 +801,8 @@ _IG_REGISTRY: dict = {}
 
 
 class MessengerBot(HangLuot):
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, **_ignored):
@@ -938,7 +941,8 @@ class MessengerBot(HangLuot):
             try:
                 r = await client.post(f"{GRAPH}/{path}", json=payload, params=self._params())
             except Exception as e:
-                return {"ok": False, "error": f"{type(e).__name__}: {e}", "net_error": True}
+                error = f"{type(e).__name__}: {e}"
+                return {"ok": False, "error": error, "net_error": True, "detail": error}
             META_CLOCK.note(r)
             try:
                 d = r.json() or {}
@@ -956,10 +960,23 @@ class MessengerBot(HangLuot):
                 await asyncio.sleep(2 * (attempt + 1))
                 continue
             return {"ok": False, "code": e.get("code") or r.status_code, "status": r.status_code,
-                    "subcode": e.get("error_subcode"),
+                    "subcode": e.get("error_subcode"), "detail": self._meta_detail(e, r.status_code),
                     "error": _explain_error(e.get("code"), e.get("message") or f"HTTP {r.status_code}",
                                             e.get("error_subcode"))}
         return {"ok": False, "error": _explain_error(613)}
+
+    def _meta_detail(self, e, status="") -> str:
+        """Meta's own words on a refusal, for the server log (issue #2814): one code covers several causes, and only the
+        subcode, the raw message and the trace id tell them apart. The Page token never appears, even when Meta quotes
+        it back ("Malformed access token ...")."""
+        e = e if isinstance(e, dict) else {}
+        said = " ".join(f"{k}={e.get(field)}" for k, field in (
+            ("code", "code"), ("subcode", "error_subcode"), ("type", "type"), ("trace", "fbtrace_id")) if e.get(field))
+        text = f"HTTP {status} {said} message={str(e.get('message') or '')[:300]!r}"
+        for secret in (self.token, self.app_secret):
+            if secret:
+                text = text.replace(str(secret), "***")
+        return re.sub(r"\bEAA\w{8,}", "***", text)
 
     async def _comment_mention_check(self, client, comment_id, text) -> None:
         """A tagged reply Meta posted without turning `@[id]` into the name (no Page Mentioning): put the plain text back
@@ -1025,9 +1042,11 @@ class MessengerBot(HangLuot):
                 # Only the first piece of a comment answer names the commenter (issue #1968).
                 d = await self._send_one(client, chat, chunk, mention=mention if first else "")
                 first = False
+                bot_delivery.note_result(d, quiet=_about_this_person(d))
                 if not d.get("ok"):
                     self.last_error = d.get("error", "")
-                    print(f"[messenger send] {d.get('error')}", file=sys.stderr)
+                    print(f"[messenger send] chat {raw_chat_id(chat)}: {d.get('error')} | {d.get('detail') or ''}",
+                          file=sys.stderr)
                     return
 
     async def send_text(self, chat, text, reply_comment=None):
@@ -1114,7 +1133,7 @@ class MessengerBot(HangLuot):
             print(f"[messenger album] refused, sending one by one: {result.get('error')} "
                   f"(subcode {result.get('subcode')})", file=sys.stderr)
             return {"ok": False, "fallback": True}
-        return {"ok": False, "error": result.get("error") or localefmt.chu(
+        return {"ok": False, "unsure": not result.get("code"), "error": result.get("error") or localefmt.chu(
             "Chưa xác nhận được đã gửi ảnh. Kiểm tra Messenger trước khi gửi lại.",
             "Delivery unconfirmed. Check Messenger before resending.")}
 
@@ -1134,11 +1153,13 @@ class MessengerBot(HangLuot):
                 if not r.get("fallback"):
                     if not r.get("ok"):
                         print(f"[messenger album] {r.get('error')}", file=sys.stderr)
+                    bot_delivery.note(bool(r.get("ok")), str(r.get("error") or ""), unsure=bool(r.get("unsure")))
                     # Before the captions go: the caller files the photos as sent even when it is stopped right here.
                     yield group, bool(r.get("ok")), str(r.get("error") or "")
                     captions = list(dict.fromkeys(c for c in (str(cap or "").strip() for _path, cap in pairs) if c))
                     if r.get("ok") and captions and (not ready or ready()):
                         ok, err = await self.send_text(chat, "\n".join(captions))
+                        bot_delivery.note(ok, err)
                         if not ok:
                             print(f"[messenger album] captions: {err}", file=sys.stderr)
                     continue
@@ -1180,6 +1201,8 @@ class MessengerBot(HangLuot):
                 return False, f"{type(e).__name__}: {e}"
             if d.get("error") or not d.get("message_id"):
                 e = d.get("error") or {}
+                print(f"[messenger send file] chat {raw_chat_id(chat)}: {self._meta_detail(e, r.status_code)}",
+                      file=sys.stderr)
                 return False, _explain_error(e.get("code"), e.get("message") or "upload failed", e.get("error_subcode"))
         if str(caption or "").strip():
             ok, err = await self.send_text(chat, caption)
@@ -1201,6 +1224,7 @@ class MessengerBot(HangLuot):
                 return False, f"{type(e).__name__}: {e}"
         if d.get("error") or not d.get("id"):
             e = d.get("error") or {}
+            print(f"[messenger send file] comment {root}: {self._meta_detail(e, r.status_code)}", file=sys.stderr)
             return False, _explain_error(e.get("code"), e.get("message") or "upload failed", e.get("error_subcode"))
         return True, ""
 
@@ -2237,6 +2261,11 @@ _ERRORS = {
     5258005: _APP_BLOCKED,
     1545041: _WINDOW,
     2018278: _WINDOW,
+    2018300: ("một app khác hoặc Hộp thư Trang đang giữ quyền trả lời chat này nên Meta không cho bot gửi. Muốn bot trả "
+              "lời: trong Meta Business Suite, Cài đặt, Tin nhắn nâng cao, chọn app của Javis là app nhận tin",
+              "another app or the Page inbox controls this chat, so Meta does not let the bot send. For the bot to "
+              "answer: in Meta Business Suite, Settings, Advanced messaging, make the Javis app the one that receives "
+              "messages"),
     551: ("người này hiện không nhận được tin (đã chặn Page hoặc tài khoản không còn)",
           "this person cannot receive messages right now (blocked the Page or the account is gone)"),
     190: ("Page access token hết hạn hoặc sai. Tạo lại token cho Page trong app Meta rồi dán lại",
@@ -2259,6 +2288,12 @@ _ERRORS = {
     613: ("vượt hạn mức gửi của Messenger, thử lại sau", "Messenger rate limit reached, try again later"),
     1200: ("Messenger tạm thời không gửi được, thử lại sau", "Messenger could not send for now, try again later"),
 }
+
+
+def _about_this_person(result) -> bool:
+    """A refusal about one person only (they blocked the Page, their account is gone): the inbox marks the answer, the
+    owner's bell stays quiet, because nothing on the bot needs fixing."""
+    return str((result or {}).get("code")) == "551"
 
 
 def _explain_error(code, fallback="", subcode=None) -> str:

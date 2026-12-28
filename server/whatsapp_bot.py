@@ -53,6 +53,7 @@ import httpx
 
 import localefmt
 import stt
+import bot_delivery
 from bot_gateway import HangLuot, parse_chat_ids, ten_tool, with_trace
 
 # Graph API versions are retired about two years after release. Pin a recent one and let an
@@ -261,6 +262,8 @@ async def handle_webhook(payload: dict) -> int:
 
 
 class WhatsAppBot(HangLuot):
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, **_ignored):
@@ -336,6 +339,7 @@ class WhatsAppBot(HangLuot):
         text = text or localefmt.chu("(không có nội dung)", "(no content)")
         for chunk in _chunks(text):
             d = await self._send_one(client, chat, chunk)
+            bot_delivery.note_result(d)
             if not d.get("ok"):
                 self.last_error = d.get("error", "")
                 print(f"[whatsapp send] {d.get('error')}", file=sys.stderr)
@@ -584,8 +588,11 @@ class WhatsAppBot(HangLuot):
             for f in files:
                 fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
                 ok, err = await self.send_file(fpath, fcap, chat=chat)
-                if not ok and not self.giau_trang_thai:
-                    await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
+                bot_delivery.note(ok, err)
+                if not ok:
+                    print(f"[whatsapp send file] {fpath}: {err}", file=sys.stderr)
+                    if not self.giau_trang_thai:
+                        await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
         finally:
             keep.cancel()
 

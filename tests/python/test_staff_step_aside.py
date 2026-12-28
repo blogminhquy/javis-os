@@ -346,6 +346,53 @@ check("an identified group member triggers handoff even without prior customer h
       rt.staff_yielding(CFG, page, T0 + 1) and not rt.staff_yielding(CFG, page, T0 + 601))
 check("the inbox keeps the staff member's name", conversations.tin_gan_day(*key)[-1]["sender_name"] == "Lan")
 
+# ============================================================
+# A restart in the middle of a staff member's chat (issue #2832): the marks are in memory, the inbox is not
+# ============================================================
+def restart():
+    for store in (rt._STAFF_AT, rt._STAFF_HELD, rt._CONFIRMED_STAFF, rt._STAFF_RESTORED):
+        store.clear()
+    rt._STARTED_AT = time.time()
+
+
+NOW = time.time()
+customer_row("r-staff", "Cho em xin báo giá", NOW - 200, "r1")
+staff("r-staff", mid="r-oa1", ts=NOW - 100)
+staff("r-welcome", text="Cảm ơn bạn đã quan tâm OA!", mid="r-oa2", ts=NOW - 100)
+staff("r-old", mid="r-oa3", ts=NOW - 700)
+customer_row("r-auto", "Chào shop", NOW - 100, "r4")
+staff("r-auto", text="Shop sẽ trả lời ngay ạ", mid="r-oa4", ts=NOW - 98)
+customer_row("r-both", "Chào shop", NOW - 300, "r5")
+staff("r-both", mid="r-oa5", ts=NOW - 200)
+customer_row("r-both", "Dạ vâng", NOW - 100, "r6")
+staff("r-both", text="Shop sẽ trả lời ngay ạ", mid="r-oa6", ts=NOW - 98)
+time.sleep(0.01)
+restart()
+out, calls = turn("r-staff", "Còn hàng không shop?")
+check("after a restart the bot still stays out of the chat a staff member was in", out.get("im_lang") is True and calls == 0,
+      (out, calls))
+check("the mark is back with the time the staff member wrote, not the time of the restart",
+      abs(rt._STAFF_AT.get(rt._staff_key(CFG, meta_of("r-staff")), 0) - (NOW - 100)) < 1)
+for chat, why in (("r-welcome", "a welcome message"), ("r-old", "a staff message older than the step-aside time"),
+                  ("r-auto", "the channel's automatic reply")):
+    check(f"after a restart {why} does not silence the bot", turn(chat, "Shop ơi")[1] == 1)
+check("an automatic reply after a person's message does not hide the person", turn("r-both", "Shop ơi")[1] == 0)
+check("a confirmed staff member in a group is remembered too", rt.staff_yielding(CFG, page, T0 + 5)
+      and not rt.staff_yielding(CFG, page, T0 + 601))
+
+reads = []
+real_read = conversations.tin_gan_day
+conversations.tin_gan_day = lambda *a, **k: reads.append(a) or real_read(*a, **k)
+try:
+    rt.staff_yielding(CFG, meta_of("r-staff"), NOW)
+    rt.staff_yielding(dict(CFG, nhuong_tay_phut=""), meta_of("r-new"), NOW)
+    rt.staff_yielding(CFG, meta_of("r-new"), rt._STARTED_AT + 601)
+    check("the inbox is asked once per chat, never for a bot that does not step aside, nor once the time has passed",
+          reads == [], reads)
+finally:
+    conversations.tin_gan_day = real_read
+restart()
+
 # The store of marks cannot grow without end.
 for i in range(rt._STAFF_AT_MAX + 50):
     rt.note_staff_message(CFG, meta_of(f"many-{i}"), T0 + i, T0 - 100)
