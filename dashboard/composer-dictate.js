@@ -406,8 +406,8 @@
         var D = window.JavisDictate;
         return D && D.recentMessages ? D.recentMessages($("chatArea"), ".msg-user:not(.msg-nhap-giong) .utext, .msg-javis > .bubble", 4) : [];
       },
-      // The open chat: a partner's chat (or one pinned to a model) is heard by that model's vendor (2026-11-08).
-      session: sid,
+      // The open chat is heard and rewritten by its own model's vendor; a chat not started yet by the picker's.
+      session: function () { return sid() || "on:" + window.JavisModelBar.selection().provider; },
       busy: function () {
         var v = $("voiceBtn");
         return v && (v.classList.contains("handsfree") || v.classList.contains("in-call")) ? "dict.in_call" : "";

@@ -254,6 +254,20 @@ check("customer box: no recording on top of a message still on its way out", /bu
 check("Send while recording stops first, on every screen", /if \(dict && dict\.on\(\)\) \{ dict\.sendNow\(\); return; \}/.test(read("teams.js"))
   && /if \(dictOn\(c\)\) \{ _dict\.sendNow\(\); return; \}/.test(read("conversations.js"))
   && /if \(dictOn\(c\.id\)\) dict\.sendNow\(\);/.test(read("inbox-agent-chat.js")));
+// The `session` function each screen hands over, run with what the screen would know at that moment.
+const sessionOf = (file, names, values) => {
+  const m = /\n      session: (function \(\) \{[\s\S]*?\}),?\n(?=      (?:busy|context|\/\/)|    \}\))/.exec(read(file));
+  return m ? String(new Function(...names, "return (" + m[1] + ")();")(...values)) : "no session function in " + file;
+};
+const win = { JavisModelBar: { selection: () => ({ provider: "anthropic-cli", model: "sonnet" }) } };
+const mainOf = sid => sessionOf("composer-dictate.js", ["sid", "window"], [() => sid, win]);
+const talkOf = state => sessionOf("inbox-agent-chat.js", ["st", "dictFor"], [() => state, 7]);
+check("the main chat names itself, so its own model hears and rewrites", mainOf("chat-1") === "chat-1", mainOf("chat-1"));
+check("... with no message yet: the vendor in the model picker", mainOf("") === "on:anthropic-cli", mainOf(""));
+const RUNS = { provider: "anthropic-cli", model: "sonnet", own_model: false };
+check("the agent discussion names the vendor it runs on, also once it has messages",
+  talkOf({ sid: "", mode: RUNS }) === "on:anthropic-cli" && talkOf({ sid: "talk-1", mode: RUNS }) === "on:anthropic-cli", talkOf({ sid: "talk-1", mode: RUNS }));
+check("... and nothing when there is no agent", talkOf({ sid: "", mode: null }) === "" && talkOf({ sid: "", mode: {} }) === "");
 const css = read("style.css");
 check("CSS: one rule shows the bar, the text takes the first line and every other button steps aside", /\n\.dictating \.dict-bar \{ display: flex; \}/.test(css)
   && /\.tm-row\.dictating > textarea, \.ib-cin\.dictating > textarea \{ order: -1; flex: 1 0 100%; \}/.test(css)
