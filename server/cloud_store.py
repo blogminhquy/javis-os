@@ -10,7 +10,6 @@ CREATE TABLE IF NOT EXISTS cloud_setup (
  created REAL NOT NULL, remote TEXT, nonce TEXT, sid TEXT REFERENCES sessions(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS cloud_links (id TEXT PRIMARY KEY, trigger TEXT, token TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS cloud_tasks (id TEXT PRIMARY KEY, trigger TEXT NOT NULL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
@@ -84,9 +83,53 @@ def blocks_local(store, sid):
     return bool(row.get("full_name") and (not row["locked_at"] or row["effective_target"] == "cloud"))
 
 
+LOST_AGE = 7 * 24 * 3600
+
+
+def retire_links(c):
+    """Once, on the first start after an update from before 2026-12-28. Until then a project could be linked to Claude by
+    hand, and its sessions had to report to Javis. Now every session is read (cloud_tasks), those included."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cloud_links'").fetchone():
+        return []
+    for key, trigger in c.execute("SELECT id,trigger FROM cloud_links").fetchall():
+        kind, _, name = key.rpartition(":")
+        # The task Javis made may run in the environment of the link, see cloud_tasks.environment. The next chat makes a
+        # new one. The old ones still tell whether a session of theirs is at work.
+        c.execute("UPDATE cloud_tasks SET id='old/'||id WHERE substr(id,-length(?))=? AND id NOT GLOB 'old/*'",
+                  ("/" + name, "/" + name))
+        if not kind:
+            c.execute("INSERT OR REPLACE INTO cloud_tasks VALUES(?,?,?)", (f"old/link/{name}", trigger, time.time()))
+    c.execute("DROP TABLE cloud_links")  # With the tokens.
+    # Claude got these messages, but its session never managed to report. The answer is in there.
+    c.execute("UPDATE cloud_runs SET status='running',error=NULL,updated_at=? WHERE (status='unknown' "
+              "AND error IN ('noReport','silent') OR status='needs_input') AND remote_id IS NOT NULL AND created_at>? "
+              "AND binding_id IN (SELECT binding_id FROM cloud_bindings WHERE provider='anthropic-cli' AND env_ref='direct') "
+              "AND EXISTS (SELECT 1 FROM cloud_events e WHERE e.run_id=cloud_runs.run_id AND e.type='turn') "
+              "AND NOT EXISTS (SELECT 1 FROM cloud_runs n WHERE n.binding_id=cloud_runs.binding_id "
+              "AND n.created_at>cloud_runs.created_at)", (time.time(), time.time() - LOST_AGE))
+    c.execute("UPDATE cloud_runs SET error=CASE error WHEN 'noReport' THEN 'silent' WHEN 'taskModel' THEN 'chooseModel' "
+              "ELSE 'notStarted' END WHERE error IN ('noReport','taskModel','unlinked','linkToken','linkGone',"
+              "'linkBranch','linkFile')")
+    # Stop reached such a session with its next report. Those that may still not know of it are told now.
+    halting = [row["run_id"] for row in c.execute(
+        "SELECT r.run_id FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) WHERE r.remote_id IS NOT NULL "
+        "AND b.provider='anthropic-cli' AND b.env_ref='direct' AND r.created_at>? AND (r.error='stopUnsure' OR "
+        "r.status IN ('submitted','running') AND (SELECT json_extract(e.payload,'$.stopping') FROM cloud_events e "
+        "WHERE e.run_id=r.run_id AND e.type='status' ORDER BY e.seq DESC LIMIT 1)) "
+        "AND EXISTS (SELECT 1 FROM cloud_events e WHERE e.run_id=r.run_id AND e.type='turn' "
+        "AND json_extract(e.payload,'$.via') IS NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM cloud_runs n WHERE n.binding_id=r.binding_id AND n.created_at>r.created_at)",
+        (time.time() - RESUME_AGE,))]
+    c.executemany("UPDATE cloud_runs SET status='running',error=NULL,updated_at=? WHERE run_id=?",
+                  [(time.time(), run_id) for run_id in halting])
+    return halting
+
+
 def recover(store):
     # Run once at server startup, never when a client reconnects.
     def save(c):
+        halting = retire_links(c)
+        told = ",".join("?" * len(halting)) or "''"
         # No thread or session yet: nothing was sent, so the chat is free again. A Claude session may have been started
         # in the last moment, and then its address is lost.
         lost = c.execute("SELECT r.run_id,b.sid,b.provider='anthropic-cli' AND r.status<>'preparing' "
@@ -100,7 +143,8 @@ def recover(store):
         c.execute("UPDATE cloud_runs SET status='unknown',error='stopUnsure',updated_at=? WHERE status IN "
                   "('preparing','submitted','running') AND run_id IN (SELECT e.run_id FROM cloud_events e WHERE "
                   "e.type='status' AND json_extract(e.payload,'$.stopping') AND e.seq=(SELECT MAX(l.seq) FROM "
-                  "cloud_events l WHERE l.run_id=e.run_id AND l.type='status'))", (time.time(),))
+                  "cloud_events l WHERE l.run_id=e.run_id AND l.type='status')) "
+                  f"AND run_id NOT IN ({told})", (time.time(), *halting))
         # A thread that confirmed the turn works on without Javis: its answer is fetched later (cloud_runner.resume).
         # Without that word the message may never have arrived.
         for run_id in [row["run_id"] for row in c.execute(RESUMABLE, (time.time() - RESUME_AGE,))]:

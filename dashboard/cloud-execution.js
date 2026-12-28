@@ -14,7 +14,6 @@
   const $ = id => document.getElementById(id);
   const t = (key, vars) => window.t(`execution.${key}`, vars);
   const CODEX = "https://chatgpt.com/codex";
-  const TASKS = "https://claude.ai/code/routines";
   // States and problems whose text names the provider. Codex has the plain key.
   const CLAUDE = ["submitted", "preparing", "running", "stopping", "stopUnsure", "needs_input", "login", "cli",
     "notStarted", "unconfirmed", "noBranch"];
@@ -134,8 +133,8 @@
     if (e.seq <= last) return;
     last = e.seq;
     if (e.payload.status) {
-      const {status, error = "", detail = "", stopping = false, recovering = false, queued = false, asking = false} = e.payload;
-      Object.assign(run, {status, error, detail, stopping, recovering, queued, asking});
+      const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
+      Object.assign(run, {status, error, detail, stopping, recovering, queued});
     }
     if (e.type === "github") Object.assign(run, e.payload);
   }
@@ -170,9 +169,9 @@
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           // The reason text and these states arrive with events only, so keep them when the same turn is read again.
-          const {detail = "", recovering, queued, asking} = run.run_id === state.run.run_id ? run : {};
+          const {detail = "", recovering, queued} = run.run_id === state.run.run_id ? run : {};
           // Whether it is stopping is asked from the server: a Stop pressed on a dead connection never got there.
-          run = {...state.run, detail, stopping: !!state.stopping, recovering, queued, asking};
+          run = {...state.run, detail, stopping: !!state.stopping, recovering, queued};
           const missed = (state.events || []).filter(e => e.seq > last);
           missed.forEach(consume);
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
@@ -252,8 +251,7 @@
       if (binding.provider === "anthropic-cli" && run.status === "unknown" && !run.error) return "look";
       if (run.error && ["failed", "unknown"].includes(run.status)) return run.error;
       if (run.status === "queued") return "ack";
-      if (inFlight()) return run.stopping ? "stopping" : run.asking ? "needs_input"
-        : ["recovering", "queued"].find(k => run[k]) || run.status;
+      if (inFlight()) return run.stopping ? "stopping" : ["recovering", "queued"].find(k => run[k]) || run.status;
       return run.status === "completed" ? "" : run.status || "";
     }
     if (failure) return failure.error || "failed";
@@ -295,7 +293,7 @@
       input.dispatchEvent(new Event("input", {bubbles: true})); render();
     });
     if (active() && why.detail && (code === "failed" || code === "quota" && code === why.error)) note.append(" " + why.detail);
-    const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input", "unlinked"].includes(code) || code === run.error ? code : "" : cap.reason));
+    const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
     const [, name, fn] = known && fix(known, why.detail) || [];
     if (fn && name !== "retry") noteButton(note, name, fn);
     if (active() && run.url) link(note, claude() ? "openClaude" : "open", run.url);
@@ -399,7 +397,6 @@
     if (binding.locked_at && ["model", "chooseModel", "cloudModel"].includes(code)) return ["plus", "another", fork];
     if (["model", "chooseModel", "cloudModel"].includes(code)) return ["sparkles", "models", () => $("mbOpen").click()];
     if (code === "repo") return ["git-branch", "githubAccess", () => window.JavisExecution.connect()];
-    if (["unlinked", "linkToken", "linkGone", "noReport", "taskModel"].includes(code)) return ["plug", "linkAgain", linkPanel];
     if (code === "claudeRepo") return ["git-branch", "claudeRepoOpen",
       () => openTab(String(detail || "").startsWith("https://claude.ai/") ? detail : CLAUDE_GITHUB)];
     if (code === "claudeSetup") return ["external-link", "claudeSetupOpen", () => openTab(CLAUDE_CODE)];
@@ -462,8 +459,6 @@
         d.append(node("p", say(code), "ex-why"));
         const [name, label, fn] = fix(code) || [];
         if (fn) row(d, name, t(label), fn, "ex-main");
-      } else if (where() === "cloud" && claude() && cap.account_ref) {
-        row(d, "plug", t(cap.linked ? "linkDone" : "linkStart"), linkPanel);
       }
       row(d, "git-branch", t("branch"), () => setTimeout(menu, 0));
       if (!sid()) row(d, "plus", t("multi"), async () => {
@@ -485,139 +480,6 @@
       await sessions().open(id, null, {empty: true});
       await refresh(true);
     } catch (e) { if (k === key()) show(e.message); }
-  }
-  // Optional: Claude answers here without it. A linked project reports each step by itself, instead of being asked every
-  // few seconds. It takes a file in the project, a task on claude.ai that Javis may start, and an environment that may
-  // call Javis. Three of the steps happen on claude.ai, so each has its button to copy.
-  async function linkPanel() {
-    const k = key(), repo = binding.full_name, d = shell(t("linkTitle")), body = node("div", "", "ex-steps");
-    d.append(node("p", repo, "ex-repo"));
-    d.append(body);
-    // Keep the two inputs only for the lifetime of this dialog, including a refresh after merging the hook PR.
-    let address, token;
-    d.addEventListener("close", () => { if (token) token.value = ""; }, {once: true});
-    const api = "/github/claude-link", gone = () => body.isConnected === false || k !== key();
-    const fail = (box, e) => box.replaceChildren(node("p", say(e.message)));
-    // What Claude said about the link that is there now. It says "linked" as well, and a new one is what helps.
-    const said = (failure || run).error, broken = ["linkToken", "linkGone", "noReport", "taskModel"].includes(said) ? said : "";
-    async function act(box, url, data, method, then) {
-      try {
-        const response = await fetch(url, {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
-        const reply = await response.json();
-        if (gone()) return;
-        if (!response.ok || reply.ok === false) throw Error(reply.code || "network");
-        await then(reply);
-      } catch (e) { if (!gone()) fail(box, e.name === "Error" ? e : Error("network")); }
-    }
-    // `old`: the file is there but an earlier Javis made it, so the pull request brings it up to date.
-    function fileButton(box, reply, again) {
-      if (info.pull) { rowLink(box, "external-link", t("linkFilePull"), info.pull); return; }
-      stepButton(box, "git-branch", info.old ? "linkFileUpdate" : "linkFileAdd", b => {
-        b.disabled = true;
-        return act(reply, api + "/file", {full_name: repo}, "POST", () => draw(again)).finally(() => { b.disabled = false; });
-      });
-    }
-    let info = {};
-    async function draw(again) {
-      body.replaceChildren(node("p", t("checking")));
-      try { info = await json(api + params({repo})); } catch (e) {
-        if (gone()) return;
-        fail(body, e);
-        if (e.message === "network") stepButton(body, "refresh-cw", "retry", () => draw(again));
-        return;
-      }
-      if (gone()) return;
-      body.replaceChildren();
-      if (broken) body.append(node("p", say(broken), "ex-why"));
-      if (info.linked && info.file === "ready" && !again && !["linkToken", "linkGone"].includes(broken)) {
-        const done = node("p", "", "ex-ok");
-        done.innerHTML = icon("circle-check"); done.append(node("span", t("linkDone")));
-        body.append(done);
-        if (info.old) {
-          const reply = node("div", "", "ex-why");
-          fileButton(body, reply, again);
-          body.append(reply);
-        }
-        stepButton(body, "list-checks", "linkTaskOpen", () => openTab(TASKS));
-        stepButton(body, "refresh-cw", "linkAgain", () => draw(true));
-        const why = node("div", "", "ex-why");
-        let sure = false;
-        stepButton(body, "unplug", "linkRemove", b => {
-          if (!sure) {  // Chats that run there stop hearing from Claude, so one more tap.
-            sure = true;
-            b.innerHTML = icon("unplug"); b.append(node("span", t("linkRemoveSure")));
-            return;
-          }
-          return act(why, api, {full_name: repo, remove: true}, "PUT", () => { d.close(); check(); });
-        });
-        body.append(why);
-        return;
-      }
-      body.append(node("p", t("linkIntro")));
-      const file = step("file-code", 1, "linkFileTitle", "linkFileText"), filed = node("div", "", "ex-why");
-      if (info.file === "ready") {
-        const ok = node("p", "", "ex-ok");
-        ok.innerHTML = icon("circle-check"); ok.append(node("span", t("linkFileReady"))); file.append(ok);
-        if (info.old) fileButton(file, filed, again);
-      } else if (info.file === "pull") {
-        rowLink(file, "external-link", t("linkFilePull"), info.pull);
-        stepButton(file, "refresh-cw", "retry", () => draw(again));
-      } else {
-        fileButton(file, filed, again);
-      }
-      file.append(filed);
-      const task = step("list-checks", 2, "linkTaskTitle", "linkTaskText");
-      stepButton(task, "external-link", "linkTaskOpen", () => openTab(TASKS));
-      copyButton(task, "linkCopyPrompt", info.prompt);
-      const env = step("cloud", 3, "linkEnvTitle", "linkEnvText");
-      copyButton(env, "linkCopyDomain", info.domain);
-      copyButton(env, "linkCopyVars", info.variables);
-      const last = step("key-round", 4, "linkKeyTitle", "linkKeyText"), reply = node("div", "", "ex-why");
-      address = field(last, "linkUrlLabel", "url", address);
-      token = field(last, "linkTokenLabel", "password", token);
-      last.append(reply);
-      stepButton(last, "plug", "linkSave", b => {
-        b.disabled = true;
-        return act(reply, api, {full_name: repo, address: address.value, token: token.value}, "PUT", async () => {
-          token.value = "";
-          d.close();
-          failure = null; status = "";
-          if (broken) Object.assign(run, {error: "", status: ""});
-          render();
-          await check();
-        }).finally(() => { b.disabled = false; });
-      }, "ex-main");
-    }
-    function step(name, number, title, hint) {
-      const box = node("section", "", "ex-step"), head = node("h3");
-      head.innerHTML = icon(name); head.append(node("span", number + ". " + t(title)));
-      box.append(head, node("p", t(hint)));
-      body.append(box);
-      return box;
-    }
-    if (!d.open) d.showModal();
-    await draw(false);
-  }
-  function stepButton(box, name, label, fn, cls = "ex-row") {
-    const b = node("button", "", cls);
-    b.type = "button"; b.innerHTML = icon(name); b.append(node("span", t(label)));
-    b.onclick = () => fn(b);
-    box.append(b);
-    return b;
-  }
-  function copyButton(box, label, value) {
-    const b = stepButton(box, "copy", label, async () => {
-      const ok = await window.JavisActs.copy(value);
-      b.innerHTML = icon(ok ? "check" : "x"); b.append(node("span", t(ok ? "copied" : "copyFailed")));
-      setTimeout(() => { b.innerHTML = icon("copy"); b.append(node("span", t(label))); }, 2000);
-    });
-  }
-  function field(box, label, type, previous) {
-    const wrap = node("label", "", "ex-field"), input = previous || node("input");
-    input.type = type; input.autocomplete = "off"; input.spellcheck = false;
-    wrap.append(node("span", t(label)), input);
-    box.append(wrap);
-    return input;
   }
   function openTab(url) {
     const a = node("a");
