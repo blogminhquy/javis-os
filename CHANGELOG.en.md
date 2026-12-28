@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.812.1] - 2026-12-28
+### Fixed
+- **Pictures and files you sent stay visible when you reopen a cloud chat.** Until now a reload left only the words. Files stay for 3 days, as in chats on this machine. Messages sent before this version cannot get theirs back.
+- **Javis says so when a project blocks a message.** When a hook in the project refuses a message to Claude in the cloud, the chat gives the reason of the hook and a button for a new chat, instead of an English line that looked like an answer of Claude.
+- **The "New chat with this project" button under the message box no longer moves the chat to this machine.**
+
 ## [0.812.0] - 2026-12-28
 ### Added
 - **Scripts of one brain can read the bots of another, when you allow it.** In the menu of the brain with the bots, under "Let coworkers of other brains read this one", there is now "Customer chats and bot logs too". Off by default, read only, and closed at once when you untick it (#2743).

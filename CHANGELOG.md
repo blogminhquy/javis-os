@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.812.1] - 2026-12-28
+### Sửa lỗi
+- **Mở lại chat chạy trên cloud vẫn thấy ảnh và tệp đã gửi.** Trước đây tải lại trang thì tin chỉ còn chữ. Tệp giữ 3 ngày như chat trên máy. Tin gửi trước bản này không lấy lại được.
+- **Dự án tự chặn tin thì Javis nói rõ.** Khi một hook trong dự án chặn tin gửi cho Claude trên cloud, chat ghi lý do hook đưa ra và có nút mở chat mới, thay vì hiện một câu tiếng Anh như thể Claude trả lời.
+- **Nút "Mở chat mới cùng dự án" dưới ô nhập không còn chuyển chat sang chạy trên máy.**
+
 ## [0.812.0] - 2026-12-28
 ### Thêm mới
 - **Script ở bộ não này đọc được bot ở bộ não khác, khi bạn cho phép.** Trong menu của bộ não có bot, dưới ô "Cho cộng sự ở bộ não khác đọc" có thêm ô "Kèm hội thoại khách và nhật ký bot". Mặc định tắt, chỉ đọc, bỏ tích là đóng lại ngay (#2743).
