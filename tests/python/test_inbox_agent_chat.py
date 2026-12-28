@@ -691,6 +691,45 @@ sent, res, events, answers = asyncio.run(steer_case(live=False, stop_it=True))
 check("Stop: what was sent meanwhile is not run, and the page is told",
       res.get("code") == "stopped" and res.get("dropped") == [sent.get("id")] and not answers, (res, answers))
 iac._DEPS.cancel = _real_cancel
+
+async def cut_case(op):
+    """One message is sent while the agent answers, then `op` (iac.recall / iac.send_now) is used on it."""
+    STEP.update(go=asyncio.Event(), started=False, read="", live=True)
+    events, answers = [], []
+
+    async def on_answer(r):
+        answers.append(r)
+    task = asyncio.create_task(iac.turn_and_follow(conv, "Soạn câu trả lời dài", None, None, events.append, on_answer))
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if STEP["started"]:
+            break
+    sent = iac.steer(conv, "Nhớ ghi phí ship")
+    done = op(conv, sent["id"])
+    if op is iac.recall:
+        STEP["go"].set()
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if task.done():
+            break
+        if "Nhớ ghi phí ship" in CALLS[-1]["text"]:
+            STEP["go"].set()
+    late = op(conv, sent["id"])
+    return done, late, await task, answers
+
+
+calls_before = len(CALLS)
+done, late, res, answers = asyncio.run(cut_case(iac.recall))
+check("take back: the agent never reads it, the answer goes on, a second press is too late",
+      done == {"ok": True} and late == {"ok": False, "code": "late"} and res.get("ok") and STEP["read"] == ""
+      and len(CALLS) - calls_before == 1 and not answers, (done, late, res, STEP["read"], answers))
+calls_before = len(CALLS)
+done, late, res, answers = asyncio.run(cut_case(iac.send_now))
+check("send now: the answer in progress is cut, the next turn reads the message and knows of the cut",
+      done == {"ok": True} and late == {"ok": False, "code": "late"} and len(CALLS) - calls_before == 2
+      and "cut short" in CALLS[-1]["text"] and res.get("ok") and not answers,
+      (done, late, res, answers, len(CALLS) - calls_before))
+check("and the chat is free after it", conv not in iac._busy and conv not in iac._cutting)
 main._tg_answer_engine = fake_engine
 
 # ============================================================

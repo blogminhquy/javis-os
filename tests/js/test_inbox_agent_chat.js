@@ -206,7 +206,7 @@ check("its bubble says what became of it: read, run next, being done, or dropped
   /'<div class="ag-steer-note">'/.test(AG) && /\.ag-steer-note \{/.test(CSS));
 check("an answer the server gives before running what was sent meanwhile is drawn above those messages",
   /if \(ev\.type === "answer" && ev\.body && ev\.body\.message\) \{ placeAnswer\(s, ev\.body\.message\);/.test(sd) &&
-  /\["sent", "live", "after"\]\.indexOf\(m\.steer\.state\) < 0/.test(fn(AG, "  function placeAnswer(s, msg) {")));
+  /\["sent", "live", "after", "now"\]\.indexOf\(m\.steer\.state\) < 0/.test(fn(AG, "  function placeAnswer(s, msg) {")));
 check("sent in the moment the answer ended: it goes next as its own message, never lost",
   /s\.later\.push\(m\);/.test(AG) && /send\(c, later\.map\(function \(m\) \{ return m\.steer\.body; \}\)\.join\("\\n\\n"\), later\);/.test(sd));
 const sk = ["ib.ag_steer_send", "ib.ag_steer_sent", "ib.ag_steer_live", "ib.ag_steer_after", "ib.ag_steer_read", "ib.ag_steer_turn",

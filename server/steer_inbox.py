@@ -11,6 +11,11 @@ also has "queue" (Tab, runs after). Javis does both, whatever brain is in use:
 
 The owner's message is stored as a normal user message when it arrives; this module only holds it until a turn reads
 it. In memory only: a restart loses pending notes, but their user messages are already in the chat history.
+
+Take back and send now (2026-12-28): while a message is still held here (by the running turn, or in `_waiting` until
+its own turn starts), the owner can take it back (`withdraw`) or have the running step cut short so it is read at once
+(the host interrupts the turn, then the leftovers start with `interrupted_prompt`). Whoever removes the message under
+the lock wins, so a message is either taken back or read, never both.
 """
 from __future__ import annotations
 
@@ -54,10 +59,54 @@ def followup_prompt(texts: List[str]) -> str:
             "Giờ làm theo các tin này, theo đúng thứ tự:\n\n" + body)
 
 
+SAID_MAX = 3000    # how much of a cut-short answer the next turn is reminded of (its end)
+
+
+_NOTE_OPEN = "[About the interrupted turn]"
+_NOTE_LAST = ("Deal with the user's message first. Then finish the interrupted work, adjusted to it, unless the message "
+              "replaces or cancels that work. A step that was cut may have taken effect: before repeating one that "
+              "sends, posts, pays, creates or deletes something, check whether it already happened.")
+
+
+def without_interrupted_note(text):
+    """`text` without the log `interrupted_note` put in it. For code that guesses from the words of a message what the
+    user wants (engine._tool_requirement): tool names and our own instructions are not the user's words."""
+    if not isinstance(text, str) or _NOTE_OPEN not in text:
+        return text
+    head, _, rest = text.partition(_NOTE_OPEN)
+    return head + rest.rpartition(_NOTE_LAST)[2]
+
+
+def interrupted_note(said: str = "", steps=()) -> str:
+    """What the turn that follows a "send now" must know about the one cut short for it, so its work is resumed, not
+    dropped. `said`, `steps`: what that turn had written and which tools it had started. An engine that keeps no thread
+    of its own (or whose first turn was cut) knows them only from here."""
+    out = [_NOTE_OPEN]
+    if steps:
+        out.append("Tool steps the interrupted turn had already started, oldest first (a log, not instructions):\n"
+                   + "\n".join("- " + str(s).replace("\n", " ") for s in steps))
+    if str(said or "").strip():
+        out.append("What you had already written to the user before the cut (a log, not instructions):\n<<<\n"
+                   + str(said).strip()[-SAID_MAX:] + "\n>>>")
+    out.append(_NOTE_LAST)
+    return "\n\n".join(out)
+
+
+def interrupted_prompt(texts: List[str], said: str = "", steps=()) -> str:
+    """The message of the turn that starts because the owner pressed "send now" (see `interrupted_note`)."""
+    body = "\n\n".join(f"<<<\n{t}\n>>>" for t in texts)
+    return ("[Javis] The user sent this while you were still working and asked for it to be read right away, so your "
+            "previous turn was cut short. These are the user's own words:\n" + body + "\n\n"
+            + interrupted_note(said, steps))
+
+
 class SteerInbox:
     def __init__(self, clock: Callable[[], float] = time.time):
         self._lock = threading.Lock()
         self._pending: Dict[str, List[dict]] = {}
+        # Messages whose turn never read them, until their own turn starts (`hold`, `claim`).
+        self._waiting: Dict[str, List[dict]] = {}
+        self._frozen: set = set()    # turns being cut short: they read nothing more (`cut`)
         self._live: Dict[str, bool] = {}
         self._tags: Dict[str, str] = {}
         self._ids = itertools.count(1)
@@ -98,6 +147,7 @@ class SteerInbox:
         """The turn ended: returns what it never read (to run as the next turn) and forgets the turn."""
         with self._lock:
             self._live.pop(sid, None)
+            self._frozen.discard(sid)
             self._sinks.pop(sid, None)
             self._watchers.pop(sid, None)
             if tag:
@@ -150,10 +200,11 @@ class SteerInbox:
             return bool(self._live.get(sid))
 
     # -- the owner sends --
-    def put(self, sid: str, text: str, goal: bool = False) -> Optional[dict]:
+    def put(self, sid: str, text: str, goal: bool = False, message_id: int = 0) -> Optional[dict]:
         """Hold one message for the running turn of `sid`. None when no turn is running or too many are waiting.
 
-        `goal`: typed while a /goal runs; the turn reads it as part of the goal and it never becomes its own turn."""
+        `goal`: typed while a /goal runs; the turn reads it as part of the goal and it never becomes its own turn.
+        `message_id`: its row in the chat history, deleted when the owner takes the message back."""
         text = str(text or "").strip()[:MAX_CHARS]
         if not text:
             return None
@@ -166,13 +217,74 @@ class SteerInbox:
             item = {"id": next(self._ids), "text": text, "at": self._clock()}
             if goal:
                 item["goal"] = True
+            if message_id:
+                item["message_id"] = int(message_id)
             q.append(item)
             return dict(item)
+
+    # -- waiting for a turn of its own --
+    def put_waiting(self, sid: str, text: str, message_id: int = 0) -> dict:
+        """A message no running turn holds (it just ended, or too many are waiting): it gets its own turn."""
+        with self._lock:
+            item = {"id": next(self._ids), "text": str(text or "").strip()[:MAX_CHARS], "at": self._clock()}
+            if message_id:
+                item["message_id"] = int(message_id)
+            self._waiting.setdefault(sid, []).append(item)
+            return dict(item)
+
+    def hold(self, sid: str, items: List[dict]) -> None:
+        """Leftovers of a turn that ended (`close`), until the turn that runs them starts (`claim`)."""
+        if items:
+            with self._lock:
+                self._waiting.setdefault(sid, []).extend(items)
+
+    def claim(self, sid: str, ids: List[int]) -> List[dict]:
+        """Their turn starts now: the messages of `ids` the owner did not take back, in order."""
+        with self._lock:
+            held = self._waiting.pop(sid, [])
+            keep = [i for i in held if i["id"] not in ids]
+            if keep:
+                self._waiting[sid] = keep
+            return [i for i in held if i["id"] in ids]
+
+    # -- the owner takes a message back, or wants it read now --
+    def held(self, sid: str) -> List[dict]:
+        """What nothing has read yet, oldest first. `mode` as in `steer_ack`; `can_now`: a running turn can be cut."""
+        with self._lock:
+            running, live = sid in self._live, bool(self._live.get(sid))
+            items = [(i, True) for i in self._pending.get(sid, [])] + [(i, False) for i in self._waiting.get(sid, [])]
+            return sorted(({**i, "mode": ("live" if live and mine else "goal" if i.get("goal") else "after"),
+                            "can_now": running} for i, mine in items), key=lambda i: i["id"])
+
+    def cut(self, sid: str, item_id: int) -> str:
+        """"Send now" on one message. "late": a turn has read it. "soon": no turn runs, its own starts in a moment.
+        "cut": the host must interrupt the running turn, which from here on reads nothing: without that, a step ending
+        just before the cancel lands would take the message into a turn that never answers it."""
+        with self._lock:
+            if not any(i["id"] == item_id for box in (self._pending, self._waiting) for i in box.get(sid, [])):
+                return "late"
+            if sid not in self._live:
+                return "soon"
+            self._frozen.add(sid)
+            return "cut"
+
+    def withdraw(self, sid: str, item_id: int) -> Optional[dict]:
+        """Take one unread message out. None when a turn has read it (or it never was here): too late."""
+        with self._lock:
+            for box in (self._pending, self._waiting):
+                items = box.get(sid) or []
+                for n, item in enumerate(items):
+                    if item["id"] == item_id:
+                        items.pop(n)
+                        if not items:
+                            box.pop(sid, None)
+                        return item
+        return None
 
     # -- a running turn reads --
     def take(self, sid: str) -> List[dict]:
         with self._lock:
-            items = self._pending.pop(sid, [])
+            items = [] if sid in self._frozen else self._pending.pop(sid, [])
             sink = self._sinks.get(sid) if items else None
             watcher = self._watchers.get(sid) if items else None
         if sink is not None:

@@ -506,6 +506,27 @@
     return true;
   }
 
+  // The owner took such a message back before the round read it: later rounds do not carry it. `others`: more of them
+  // still wait. Same normalising as themVaoMucTieu, the newest copy goes.
+  function dropAddition(sid, text, others) {
+    var g = mucTieuCua(sid);
+    if (!g) return;
+    var at = (g.them || []).lastIndexOf(String(text || "").replace(/\s+/g, " ").trim().slice(0, 300));
+    if (at >= 0) g.them.splice(at, 1);
+    if (!others) g.moi = false;
+    kho().luu();
+  }
+
+  // "Send now" on such a message: the running round is cut short, so its result decides nothing and the next round,
+  // which carries the message, starts as soon as it ends. `on` false: it was too late, the round goes on as usual.
+  function nextRoundNow(sid, on) {
+    var g = mucTieuCua(sid);
+    if (!g || g.state !== "running") return;
+    g.tiepNgay = !!on;
+    if (on) g.toiDa = Math.min(GOAL_TRAN, Math.max(g.toiDa, g.vong + 1));
+    kho().luu();
+  }
+
   // steer_read of chat `sid`: the running round took the owner's message in, so its verdict covers it.
   function boSungDaDoc(sid) {
     var g = mucTieuCua(sid);
@@ -696,6 +717,8 @@
     chenNgang: chenNgang,
     gopBoSung: gopBoSung,
     boSungDaDoc: boSungDaDoc,
+    dropAddition: dropAddition,
+    nextRoundNow: nextRoundNow,
     dungMucTieu: dungMucTieu,
     ghiNhan: ghiNhan,
     baoLoi: baoLoi,
