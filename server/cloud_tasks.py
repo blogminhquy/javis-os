@@ -4,13 +4,14 @@ The CLI opens a hosted session only from a terminal. Its RemoteTrigger tool can:
 scheduled tasks of claude.ai. `claude mcp serve` hands that tool to other programs, so no model runs here and nothing
 counts against the plan. Javis keeps one task per project and account, without a schedule. For a new chat it writes the
 message into the task and runs it once, which opens a session. Later messages go in with `claude -p --cloud`
-(cloud_watch.queue). That command takes no image, so a later message with images goes through a second task, one that is
+(`queue`). That command takes no image, so a later message with images goes through a second task, one that is
 made for this session. The session's log tells what Claude does and when the turn ends.
 
 The log cuts long texts and drops the line breaks. So the answer itself is read from the conversation that
 `claude --teleport` copies to this machine, together with a command that needs no model.
 
-A project that is linked by hand (cloud_link) reports through its own hooks instead, see cloud_watch."""
+Until 2026-12-28 a project could also be linked by hand: a task of the owner opened its sessions, and hooks in the project
+reported to Javis. Those chats go on here (`_since`), and no new one begins that way."""
 import asyncio
 import base64
 import contextlib
@@ -24,11 +25,12 @@ import time
 import uuid
 from pathlib import Path
 
+import cloud_claude
 import winproc
-from cloud_claude import SESSION
+from cloud_claude import SESSION, SendError
 from cloud_codex import clean, reopens
 from cloud_codex import answer as tidy
-from cloud_link import SendError
+from cloud_store import Conflict
 
 VIA = "task"  # In the `turn` event of a chat that is read this way.
 CALL_LIMIT = 60  # seconds for one request
@@ -38,6 +40,7 @@ TURN_LIMIT = 6 * 3600
 START_LIMIT, QUIET_LIMIT, STOP_LIMIT = 600, 1800, 300  # seconds without a new line in the log
 PACE = ((120, 3), (900, 6), (TURN_LIMIT, 15))  # (seconds since the start, seconds between two looks)
 RETRIES = 5  # looks at the log that fail for the same reason
+FIND_WAITS = (5, 30, 120, 600)  # seconds between the tries to find a message in the log after a restart
 
 RULES = """This session was started by Javis, the owner's own assistant, from a chat about the repository {repo}. Every user message is typed by the owner in that chat.
 
@@ -266,21 +269,30 @@ def _environment_of(task):
         return ""
 
 
+# In the saved prompt of a task that was made to link a project by hand. The environment of such a task lets the hooks
+# of the project report to Javis. When they cannot reach it, they hold back the end of each turn for ten minutes.
+LINKED = "started by Javis, the owner's own assistant, each time the owner opens a new chat"
+
+
 async def environment(api, process, binary, env, cwd, repo):
     """Where the first task of a project runs. Later the task itself tells, so the owner can change it on claude.ai."""
     status, data, _ = await api.call("list")
     check(status, data)
     tasks = [t for t in data.get("data") or [] if isinstance(t, dict)]
-    same = [e for e in (_environment_of(t) for t in tasks if _repo_of(t) == repo.lower()) if e]
-    if same:
-        return same[0]
+    linked = {_environment_of(t) for t in tasks if LINKED in json.dumps(t.get("job_config"), ensure_ascii=False)}
+
+    def first(found):
+        return next((e for e in found if e and e not in linked), "")
+    same = [_environment_of(t) for t in tasks if _repo_of(t) == repo.lower()]
+    if first(same):
+        return first(same)
 
     def read():
         base = Path(env.get("CLAUDE_CONFIG_DIR") or Path(env.get("HOME") or Path.home(), ".claude"))
         return json.loads((base / "settings.json").read_text(encoding="utf-8"))["remote"]["defaultEnvironmentId"]
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         chosen = await asyncio.to_thread(read)
-        if re.fullmatch(r"env_[\w-]+", chosen):
+        if re.fullmatch(r"env_[\w-]+", chosen) and first([chosen]):
             return chosen
 
     def plain(name):
@@ -288,11 +300,11 @@ async def environment(api, process, binary, env, cwd, repo):
     known = await environments(process, binary, env, cwd)
     for wanted in (plain(repo.partition("/")[2]), "default"):
         for key, name in known:
-            if plain(name) == wanted:
+            if plain(name) == wanted and first([key]):
                 return key
-    used = [e for e in map(_environment_of, tasks) if e]
-    if known or used:
-        return known[0][0] if known else used[0]
+    rest = [e for e in ([key for key, _ in known] or map(_environment_of, tasks)) if e]
+    if rest:
+        return first(rest) or rest[0]
     raise SendError("claudeSetup")
 
 
@@ -557,11 +569,13 @@ async def full(process, binary, env, cwd, remote, repo, prompt, short):
         for wait in (0, 3):
             await asyncio.sleep(wait)
             found = None
-            for row in await _transcript(process, argv, env, cwd):
+            rows = [r for r in await _transcript(process, argv, env, cwd) if not (r.get("isMeta") or r.get("isSidechain"))]
+            typed = [_plain(_text(r["message"])) for r in rows if r.get("type") == "user"]
+            # The first message of a linked project stands behind lines Javis put before it.
+            whole = any(text.startswith(asked) for text in typed)
+            for row in rows:
                 message, text = row["message"], _text(row["message"])
-                if row.get("isMeta") or row.get("isSidechain"):
-                    continue
-                if row.get("type") == "user" and _plain(text).startswith(asked):
+                if row.get("type") == "user" and (_plain(text).startswith(asked) if whole else asked in _plain(text)):
                     found = ""  # The latest message with these words is the one.
                 elif row.get("type") == "assistant" and message.get("stop_reason") == "end_turn" and found == "":
                     found = text.strip()
@@ -576,37 +590,53 @@ async def full(process, binary, env, cwd, remote, repo, prompt, short):
 
 # ---- one turn ----
 
-def reports(store, repo, remote, resumed):
-    """Does this chat hear from the session through its own hooks? Only a project linked by hand has them. A chat that
-    was read here once stays that way."""
-    if remote and used(store, remote):
-        return False
-    import cloud_link
-    return resumed or cloud_link.linked(store, repo)
+async def queue(process, binary, env, cwd, remote, prompt):
+    """A follow-up message, through the CLI."""
+    try:
+        code, out, err = await process(cloud_claude.follow_up(binary, remote), env, cwd, prompt)
+    except (OSError, asyncio.TimeoutError):
+        raise SendError("claudeUnsure") from None
+    if code and not out.strip():  # Refused before anything was sent: a policy, a login, an unknown option.
+        raise SendError("failed", clean(" ".join(err.split()))[:300])
+    try:
+        cloud_claude.receipt(out, remote)
+    except Conflict as exc:
+        if str(exc) != "failed":
+            raise SendError("claudeUnsure") from None
+        raise SendError("failed", clean(str(json.loads(out).get("error") or ""))[:300]) from None
 
 
-def used(store, remote):
-    """Is this session read here? Then its hooks, if it has any, are not needed (cloud_watch)."""
-    key = str(remote or "").partition("_")[2]
-    return bool(key and store._read(
-        "SELECT 1 FROM cloud_events e JOIN cloud_runs r USING(run_id) WHERE r.remote_id IN (?,?) AND e.type='turn' "
-        "AND json_extract(e.payload,'$.via')=? LIMIT 1", ("session_" + key, "cse_" + key, VIA)))
-
-
-def _left(store, run_id):
-    """(since, shown) of a turn that Javis was watching when it went down."""
+def _left(store, run):
+    """(since, shown, known) of a turn that Javis was watching when it went down. `known`: is `since` in the notes? The
+    ones of a linked project do not have it, see `_since`."""
     since = shown = ""
+    known = seen = False
     for row in store._read("SELECT type,payload FROM cloud_events WHERE run_id=? AND type IN "
-                           "('turn','tool_call','tool_result') ORDER BY seq", (run_id,)):
+                           "('turn','tool_call','tool_result') ORDER BY seq", (run["run_id"],)):
         data = json.loads(row["payload"])
-        since = data.get("since", "") if row["type"] == "turn" else since
-        shown = max(shown, data.get("at", ""))
-    return since, shown
+        if row["type"] == "turn":
+            since, known = data.get("since", ""), data.get("via") == VIA
+        else:
+            shown, seen = max(shown, data.get("at", "")), True
+    if seen and not known:  # The steps the chat shows already.
+        shown = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(run["updated_at"])) + ".000000000"
+    return since, shown, known
+
+
+async def _since(store, api, run, prompt):
+    """The time of the line before this message in the log. "": the message is the first one of the session."""
+    lines, asked = await log(api, run["remote_id"], ""), _plain(prompt)[:200]
+    mine = [at for at, kind, text in lines if kind == "user" and _plain(text).startswith(asked)]
+    if mine:
+        return max((line[0] for line in lines if line[0] < mine[-1]), default="")
+    first = not await asyncio.to_thread(
+        store._read, "SELECT 1 FROM cloud_runs WHERE remote_id=? AND created_at<? LIMIT 1",
+        (run["remote_id"], run["created_at"]))
+    return "" if first else max((line[0] for line in lines), default="0")  # It waits behind another turn.
 
 
 async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cwd, *, resumed=False):
     """Send the message, wait for the answer and bring it back. Returns (status, error, detail, answer)."""
-    from cloud_watch import queue
     remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
     images = run.get("upload_images") or ()
 
@@ -632,7 +662,19 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
 
     async with bridge(binary, env) as api:
         if resumed:
-            since, shown = await asyncio.to_thread(_left, db.store, run["run_id"])
+            since, shown, known = await asyncio.to_thread(_left, db.store, run)
+            if not known:
+                for wait in (*FIND_WAITS, None):  # Right after a start of Javis the network may still be missing.
+                    try:
+                        since = await _since(db.store, api, run, prompt)
+                        break
+                    except (Lost, SendError) as exc:
+                        logging.getLogger(__name__).info("Claude log not read (%s)", exc or "no reply")
+                        if wait is None:
+                            return "unknown", "stopUnsure" if stop.asked.is_set() else str(exc) or "silent", "", ""
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(stop.asked.wait(), wait)
+                await confirm()
         elif remote:
             try:
                 since = max((line[0] for line in await log(api, remote)), default="0")

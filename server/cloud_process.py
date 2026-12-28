@@ -13,7 +13,7 @@ import cloud_claude as claude
 import cloud_codex as codex
 import cloud_policy as policy
 import cloud_tasks
-from cloud_link import SendError
+from cloud_claude import SendError
 from cloud_store import Conflict
 
 # The CLI only relays a turn that runs on the provider's machine, so several chats can wait at once.
@@ -33,7 +33,7 @@ _stops: dict[str, "Stop"] = {}  # one entry per chat with a turn under way that 
 class Stop:
     """The Stop button of one turn. It may come before the CLI exists: during the checks or while waiting for a slot."""
     def __init__(self, remote=False):
-        self.remote = remote  # no process here to signal: the hosted session hears of it (cloud_watch)
+        self.remote = remote  # no process here to signal: the hosted session hears of it (cloud_tasks)
         self.asked = asyncio.Event()
         self.proc = None
         self.forced = False  # the CLI never confirmed, so it was ended here and the thread may go on
@@ -384,9 +384,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
         return state, text
 
     async def claude_chat(binary, env, cwd):
-        """Claude Code on the web: read from its log (cloud_tasks), or reporting by itself (cloud_watch)."""
-        nonlocal error, detail, slot, refused
-        import cloud_watch
+        """Claude Code on the web, read from the log of its session (cloud_tasks)."""
+        nonlocal error, detail, refused
 
         def sent(remote):
             nonlocal reached, slot
@@ -395,20 +394,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                 _slots.release()
                 slot = False
 
-        async def send(remote):
-            stop.check()  # Pressed during the checks: the message has not left yet.
-            await cloud_watch.queue(process, binary, env, cwd, remote, prompt)
-
-        async def ask():
-            await tell("needs_input", "")
-
-        if hooks:
-            state, error, detail, text = await cloud_watch.turn(db, pick, run, prompt, stop, emit, send, sent, ask,
-                                                                resumed=resumed)
-        else:
-            state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, process,
-                                                                binary, env, cwd, resumed=resumed)
-            refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
+        state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, process,
+                                                            binary, env, cwd, resumed=resumed)
+        refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
         return state, text
 
     async def claude_turn(binary, env, cwd):
@@ -512,23 +500,13 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     submitted = ended = refused = slot = False
     reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
     claude_direct = direct and provider == "anthropic-cli"
-    hooks = False
     stop = Stop(claude_direct)
     if provider == "openai-oauth" or claude_direct:
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())
     try:
-        # Images go in through a task of claude.ai, also in a project that was linked by hand.
-        hooks = claude_direct and not run.get("upload_images") and await asyncio.to_thread(
-            cloud_tasks.reports, db.store, pick["full_name"], reached, resumed)
-        if resumed and not hooks:
-            await pause(RESUME_DELAY)
-        if resumed and hooks:
-            submitted = True
-            status, answer = await claude_chat("", {}, "")
-            await say()
-            return
         if resumed:
+            await pause(RESUME_DELAY)
             binary, flag, environment = await patient_checks()  # `recover` takes a slot when it needs one.
             if claude_direct:
                 await working()  # The line about the lost connection is over.

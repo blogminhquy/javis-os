@@ -8,6 +8,13 @@ SESSION = r"(?:session|cse)_[a-zA-Z0-9_-]{1,160}"
 LINK = re.compile(r"(?<![\w./])https://claude\.ai/code/(" + SESSION + r")(?=[?#\s]|$)")
 
 
+class SendError(Conflict):
+    """The message was not taken. `detail` is the provider's own sentence, without secrets."""
+    def __init__(self, code, detail=""):
+        super().__init__(code)
+        self.detail = detail
+
+
 def receipt(text, expected=""):
     if expected:
         try:

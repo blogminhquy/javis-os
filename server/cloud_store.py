@@ -10,7 +10,6 @@ CREATE TABLE IF NOT EXISTS cloud_setup (
  created REAL NOT NULL, remote TEXT, nonce TEXT, sid TEXT REFERENCES sessions(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS cloud_claims (session_hash TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS cloud_links (id TEXT PRIMARY KEY, trigger TEXT, token TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS cloud_tasks (id TEXT PRIMARY KEY, trigger TEXT NOT NULL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS cloud_recipes (id TEXT PRIMARY KEY, recipe TEXT NOT NULL, verified_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_bindings (
@@ -84,9 +83,33 @@ def blocks_local(store, sid):
     return bool(row.get("full_name") and (not row["locked_at"] or row["effective_target"] == "cloud"))
 
 
+LOST_AGE = 7 * 24 * 3600
+
+
+def retire_links(c):
+    """Once, on the first start after an update from before 2026-12-28. Until then a project could be linked to Claude by
+    hand, and its sessions had to report to Javis. Now every session is read (cloud_tasks), those included."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cloud_links'").fetchone():
+        return
+    for key, in c.execute("SELECT id FROM cloud_links").fetchall():
+        name = "/" + key.rpartition(":")[2]
+        # Its task may run in the environment of the link, see cloud_tasks.environment. The next chat makes a new one.
+        c.execute("DELETE FROM cloud_tasks WHERE substr(id,-length(?))=?", (name, name))
+    c.execute("DROP TABLE cloud_links")  # With the tokens.
+    # Claude got these messages, but its session never managed to report. The answer is in there.
+    c.execute("UPDATE cloud_runs SET status='running',error=NULL,updated_at=? WHERE status='unknown' "
+              "AND error IN ('noReport','silent') AND remote_id IS NOT NULL AND created_at>? "
+              "AND NOT EXISTS (SELECT 1 FROM cloud_runs n WHERE n.binding_id=cloud_runs.binding_id AND n.created_at>cloud_runs.created_at)",
+              (time.time(), time.time() - LOST_AGE))
+    c.execute("UPDATE cloud_runs SET error=CASE error WHEN 'noReport' THEN 'silent' WHEN 'taskModel' THEN 'chooseModel' "
+              "ELSE 'notStarted' END WHERE error IN ('noReport','taskModel','unlinked','linkToken','linkGone',"
+              "'linkBranch','linkFile')")
+
+
 def recover(store):
     # Run once at server startup, never when a client reconnects.
     def save(c):
+        retire_links(c)
         # No thread or session yet: nothing was sent, so the chat is free again. A Claude session may have been started
         # in the last moment, and then its address is lost.
         lost = c.execute("SELECT r.run_id,b.sid,b.provider='anthropic-cli' AND r.status<>'preparing' "

@@ -81,9 +81,7 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
 
     async def over(status, answer):
         if turn_over:
-            # A question while the turn goes on rings on its own, or the bell would take the answer for a repeat.
-            tag = run["run_id"] + (f"-ask{int(time.time())}" if status == "needs_input" else "")
-            await turn_over(db.sid, db.brain, tag, prompt, status, answer, time.time() - began)
+            await turn_over(db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)
 
     task = asyncio.create_task(execute(db, pick, run, prompt, publish, resumed=resumed, over=over))
     _tasks[task] = db.sid
@@ -92,57 +90,8 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
     return task
 
 
-async def settle(store, run, status, error, detail, publish):
-    """A turn that waited for the owner on the page of Claude ended there without an answer."""
-    db = cs.Execution(store, run["sid"], run["brain"])
-    event = await asyncio.to_thread(db.record, run["run_id"], "status",
-                                    {"status": status, "error": error or "", "detail": detail},
-                                    status=status, error=error)
-    if publish:
-        await publish({"type": "execution", "session_id": run["sid"], "event": event})
-
-
-async def extra_answer(store, run, text, publish, ring=True, final=False, kept=None):
-    """An answer of a hosted session that no waiting message gets. It joins the chat as a message of its own.
-    `final`: it most likely answers the message under way, so nothing is left to wait for after a restart. `kept` is
-    called as soon as it is stored: what fails after that is no reason to send it again."""
-    from cloud_process import lasting, split_branch, track_branch
-    sid, rid = run["sid"], run["run_id"]
-    db = cs.Execution(store, sid, run["brain"])
-    branch, text = split_branch(text)
-
-    def keep():
-        asked = [m["content"] for m in store.get_messages(sid) if m["role"] == "user"]
-        mid = store.append_message(sid, "assistant", text)
-        if kept:
-            kept()
-        if final:
-            lasting(db.record, rid, "response", {"content": text[:30000]})
-        # Javis had given up on this turn. Now it is known how it ended.
-        late = db.recent()["status"] in ("unknown", "needs_input")
-        return (asked or [""])[-1], mid, late and lasting(db.record, rid, "status", {"status": "completed"},
-                                                         status="completed", error=None)
-
-    question, mid, event = await asyncio.to_thread(keep)
-    if publish:
-        if event:
-            await publish({"type": "execution", "session_id": sid, "event": event})
-        await publish(dict(type="push", session_id=sid, content=text, message_id=mid))
-    if branch:
-        await track_branch(db, rid, branch)
-    if ring and turn_over:
-        try:
-            await turn_over(sid, db.brain, f"{rid}-{mid}", question, "completed", text,
-                            time.time() - run["created_at"], extra=not event)
-        except Exception as exc:  # noqa: BLE001 - a missed notice never fails the answer
-            logging.getLogger(__name__).info("Cloud turn notice not sent (%s)", type(exc).__name__)
-
-
 async def resume(store, publish):
     """After a start of Javis: go and get the answers of the turns that were under way (cloud_store.recover)."""
-    import cloud_watch
-    cloud_watch.publish = publish
-
     def left():
         """(run, binding, question) of each turn, without those whose answer is already in the chat."""
         found = []
@@ -152,7 +101,8 @@ async def resume(store, publish):
                                        "WHERE run_id=?", (run_id,))[0])
                 said = [m for m in store.get_messages(row["sid"]) if m["role"] in ("user", "assistant")]
                 pick = cs.binding(store, row["sid"])
-                # A Claude session can add answers that belong to another turn, so there the run itself has to know.
+                # A Claude chat can hold answers of another turn (those of a linked project came at any time, until
+                # 2026-12-28), so there the run itself has to know.
                 kept = pick["provider"] != "anthropic-cli" or store._read(
                     "SELECT 1 FROM cloud_events WHERE run_id=? AND type='response'", (run_id,))
                 if said and said[-1]["role"] == "assistant" and kept:

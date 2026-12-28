@@ -111,15 +111,6 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.deepEqual(delivered.pop(), ["after the stop", true]);
   assert.equal(ui.stopping(), false);
 
-  // Claude asks for a permission on its own page. The turn goes on, so it can still be stopped.
-  Object.assign(state.binding, {provider:"anthropic-cli"});
-  state.run = {run_id:"P", status:"running", last_seq:0};
-  await ui.reconnect();
-  ui.event({session_id:"s",event:{sid:"s",run_id:"P",seq:1,type:"status",payload:{status:"running",asking:true}}});
-  assert.equal(note.textContent, "execution.claude_needs_input");
-  assert.ok(!ui.unstoppable());
-  Object.assign(state.binding, {provider:"openai-oauth"});
-
   // Stop on a dead connection: the server never heard of it, so the turn is shown as running and can be stopped again.
   state.run = {run_id:"Q", status:"running", last_seq:1};
   await ui.reconnect();
@@ -244,8 +235,8 @@ async function places() {
   const vi = require("../../dashboard/i18n/vi.json");
   const store = initial => { const m = new Map(Object.entries(initial)); return {
     getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
-  async function open(provider, local, cap = {}, link = {}) {
-    const opened = [], copied = [], asked = [], server = {ok: true, run: {}, binding: {}, events: []};
+  async function open(provider, local, cap = {}) {
+    const opened = [], copied = [], server = {ok: true, run: {}, binding: {}, events: []};
     let id = "";
     const element = tag => ({ tag, children: [], dataset: {}, style: {}, textContent: "", lastChild: {},
       setAttribute(){}, addEventListener(){}, insertAdjacentHTML(){}, remove(){}, dispatchEvent(){}, close(){ this.open = false; },
@@ -262,13 +253,7 @@ async function places() {
     const sandbox = { window: page, URLSearchParams, JSON, Event: class {}, localStorage: local, sessionStorage: store({}),
       navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
       setTimeout: () => 0,
-      fetch: async (url, opts = {}) => {
-        if (url.startsWith("/github/session/")) return {ok: true, json: async () => server};
-        if (!url.startsWith("/github/claude-link")) return {ok: true, json: async () => ({...info})};
-        if (opts.method) asked.push([opts.method, url, JSON.parse(opts.body)]);
-        const reply = link.answer?.(url, opts) || {ok: true, ...link};
-        return {ok: reply.ok !== false, json: async () => reply};
-      },
+      fetch: async url => ({ok: true, json: async () => url.startsWith("/github/session/") ? server : {...info}}),
       document: {readyState: "complete", addEventListener(){}, createElement: element, body: element("body"),
         getElementById: id => elements[id] ??= element(id)} };
     const under = sandbox.document.getElementById("cpUnder");
@@ -282,9 +267,8 @@ async function places() {
     const all = n => [n, ...(n?.children || []).flatMap(c => typeof c === "string" ? [] : all(c))];
     const find = label => all(dialog()).find(n => n?.onclick && n.children.some(c => c.textContent === vi["execution." + label]));
     const press = async label => { await find(label).onclick(); await tick(); };
-    const says = label => all(dialog()).some(n => n?.textContent === vi["execution." + label]);
-    return {sandbox, tick, ui: page.JavisExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, info,
-      server, link, sid: value => { id = value; }};
+    return {sandbox, tick, ui: page.JavisExecution, note: elements.executionNote, opened, copied, dialog, all, find, press, info,
+      server, sid: value => { id = value; }};
   }
   const PLACES = "javis.execution.place";
   const text = key => vi["execution." + key];
@@ -345,9 +329,9 @@ async function places() {
   assert.equal(page.note.textContent, "");
   const sent = page.ui.beforeSend("", false, "x".repeat(9000));
   assert.deepEqual([sent.effective_target, sent.base_ref], ["cloud", "dev"]);
-  assert.equal(page.opened.length + page.copied.length + page.asked.length, 0);
+  assert.equal(page.opened.length + page.copied.length, 0);
 
-  // A tap on Cloud is all it takes: the dialog closes by itself. Reopened, it offers the link as an extra.
+  // A tap on Cloud is all it takes: the dialog closes by itself. Reopened, it asks for nothing more.
   page = await open("anthropic-cli", store({}));
   await page.ui.choose("org/app", "main");
   assert.equal(page.ui.remote(), false);
@@ -357,12 +341,8 @@ async function places() {
   assert.ok(page.ui.remote());
   assert.equal(page.dialog().open, false);
   page.ui.dialog();
-  assert.equal(page.find("linkStart").className, "ex-row");
-  assert.equal(page.find("linkDone"), undefined);
-  page.info.linked = true;
-  await page.ui.check();
-  page.ui.dialog();
-  assert.ok(page.find("linkDone") && !page.find("linkStart"));
+  assert.deepEqual(page.all(page.dialog()).filter(n => n?.onclick && /ex-(row|main)/.test(n.className))
+    .map(n => n.children.at(-1).textContent), [text("branch"), text("multi")]);
 
   // A pull request from Cloud merges by one press here, on the commit whose checks are on screen.
   for (const ci of ["green", "no_ci", "none", "running", "red", "merged", "stale"]) {
@@ -416,41 +396,6 @@ async function places() {
     if (target) { button.onclick(); assert.deepEqual(page.opened, [target]); }
   }
 
-  // Linking: the four steps, the values to copy, and what the server says when a pasted value is wrong.
-  const setup = {file: "missing", pull: "", linked: false, domain: "javis.example", variables: "JAVIS_CLOUD_URL=u\nJAVIS_CLOUD_KEY=k",
-    prompt: "Carry it out"};
-  page = await open("anthropic-cli", store(claude), {}, setup);
-  await page.ui.choose("org/app", "main");
-  page.ui.dialog();
-  await page.press("linkStart");
-  for (const [label, value] of [["linkCopyDomain", setup.domain], ["linkCopyVars", setup.variables], ["linkCopyPrompt", setup.prompt]]) {
-    await page.press(label);
-    assert.equal(page.copied.pop(), value);
-  }
-  const beforeRefresh = page.all(page.dialog()).filter(n => n?.tag === "input");
-  beforeRefresh[0].value = "address";
-  beforeRefresh[1].value = "test-key";
-  setup.file = "pull"; setup.pull = "https://github.com/org/app/pull/1";
-  await page.press("linkFileAdd");
-  assert.deepEqual(page.asked.pop(), ["POST", "/github/claude-link/file", {full_name: "org/app"}]);
-  assert.ok(page.all(page.dialog()).some(n => n?.href === setup.pull));
-  setup.answer = (url, opts) => opts.method === "PUT" ? {ok: false, code: "linkKey"} : null;
-  const fields = page.all(page.dialog()).filter(n => n?.tag === "input");
-  assert.deepEqual(fields.map(f => f.type), ["url", "password"]);
-  assert.deepEqual(fields.map(f => f.value), ["address", "test-key"]);
-  fields[0].value = "address"; fields[1].value = "wrong";
-  await page.press("linkSave");
-  assert.deepEqual(page.asked.pop(), ["PUT", "/github/claude-link", {full_name: "org/app", address: "address", token: "wrong"}]);
-  assert.ok(page.says("linkKey") && page.dialog().open);
-  setup.answer = null;
-  page.info.linked = true;
-  await page.press("linkSave");
-  assert.equal(page.dialog().open, false);
-  assert.equal(fields[1].value, "");
-  assert.equal(page.note.textContent, "");
-  assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "cloud");
-  assert.equal(page.opened.length, 0);
-
   // A secret or an attached file never leaves this machine, and each refusal names its own cause.
   page = await open("anthropic-cli", store(claude));
   await page.ui.choose("org/app", "main");
@@ -488,35 +433,18 @@ async function places() {
     }
   }
 
-  // Why a model bar redraw does not hide the reason, and what linking again looks like after Claude refused the token.
-  page = await open("anthropic-cli", store(claude), {mode: "chat", linked: true}, {file: "ready", linked: true, domain: "d", variables: "v", prompt: "p"});
+  // A model bar redraw does not hide the reason.
+  page = await open("anthropic-cli", store(claude));
   await page.ui.choose("org/app", "main");
-  page.server.run = {run_id: "A", status: "failed", error: "linkToken", last_seq: 1};
+  page.server.run = {run_id: "A", status: "failed", error: "claudeLimit", last_seq: 1};
   page.server.binding = {full_name: "org/app", base_ref: "main", revision: 3, target_preference: "cloud"};
   page.sid("s");
   await page.ui.reconnect();
   await page.tick();
-  assert.ok(page.note.textContent.startsWith(text("linkToken")));
+  assert.ok(page.note.textContent.startsWith(text("claudeLimit")));
   page.ui.check();
   await page.tick();
-  assert.ok(page.note.textContent.startsWith(text("linkToken")));
-  page.note.children.find(c => c.onclick).onclick();
-  await page.tick();
-  assert.ok(page.says("linkToken") && page.find("linkSave") && !page.says("linkDone"));
-  await page.press("linkSave");
-  assert.equal(page.note.textContent, "");
-  // A report file from an earlier Javis is offered an update, also while everything is linked.
-  page.link.old = true;
-  page.ui.dialog();
-  await page.press("linkDone");
-  await page.press("linkFileUpdate");
-  assert.deepEqual(page.asked.pop(), ["POST", "/github/claude-link/file", {full_name: "org/app"}]);
-  // Unlinking takes a second tap.
-  page.asked.length = 0;
-  await page.press("linkRemove");
-  assert.equal(page.asked.length, 0);
-  await page.press("linkRemoveSure");
-  assert.deepEqual(page.asked.pop(), ["PUT", "/github/claude-link", {full_name: "org/app", remove: true}]);
+  assert.ok(page.note.textContent.startsWith(text("claudeLimit")));
 
   // Plain typed text goes to the cloud even when the saved call engine is live and no call is on.
   const shell = fs.readFileSync(require.resolve("../../dashboard/app.js"), "utf8");
