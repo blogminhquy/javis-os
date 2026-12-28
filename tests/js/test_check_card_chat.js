@@ -176,14 +176,14 @@ const WAITING = { ok: true, id: "t_7", title: "Đăng gói bài", state: "waitin
   check("the Tasks page announces its acceptance picks", /case "accok":[^\n]*\.then\(jobsChanged\)/.test(TASKS)
     && /case "accfix":[^\n]*\.then\(jobsChanged\)/.test(TASKS) && /function jobsChanged[\s\S]{0,120}javis:agent-jobs-changed/.test(TASKS));
   check("the Jobs tab announces them too (changed())", /function changed\(\)[\s\S]{0,120}javis:agent-jobs-changed/.test(AJ));
-  check("a card landing in another chat leaves a line here with a button to it",
-    /\} else \{\s*try \{ nudgeCheck\(data\.session_id, data\.content \|\| ""\); \} catch \(e\) \{\}/.test(APP)
-    && /function nudgeCheck\(sid, content\) \{[\s\S]{0,900}v\.status !== "kiem"[\s\S]{0,900}openStoredSession\(sid\)/.test(APP), "");
+  const push = APP.slice(APP.indexOf('data.type === "push"'), APP.indexOf('data.type === "steer_ack"'));
+  check("a card landing in another chat writes nothing into the open one, the chat list still refreshes",
+    push.length > 500 && !/\}\s*else\s*\{/.test(push) && /notifySessions\(\);/.test(push) && !/kiem-nudge|nudgeCheck/.test(APP + CSS), push);
   check("new code reaches the browser (cache versions bumped)", /chat-viec\.js\?v=8"/.test(HTML)
     && Number((HTML.match(/\/static\/app\.js\?v=(\d+)"/) || [])[1]) >= 168
     && Number((HTML.match(/style\.css\?v=(\d+)"/) || [])[1]) >= 189 && Number((HTML.match(/\/static\/tasks\.js\?v=(\d+)"/) || [])[1]) >= 13);
   const keys = ["viec.kiem_s_accepted", "viec.kiem_s_redo", "viec.kiem_s_done", "viec.kiem_s_other", "viec.kiem_s_closed",
-    "viec.kiem_note_ph", "viec.kiem_nudge", "viec.kiem_nudge_open"];
+    "viec.kiem_note_ph"];
   check("every new line has Vietnamese and English", keys.every((k) => VI[k] && EN[k]), keys.filter((k) => !VI[k] || !EN[k]));
   check("no em or en dash in the new lines", keys.every((k) => !/[\u2013\u2014]/.test(VI[k] + EN[k])));
 
