@@ -225,9 +225,9 @@ def _image_args(cwd, images):
     return args
 
 
-async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
+async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False, over=None):
     """One Cloud turn, from the checks to the answer. `resumed`: the message was sent before Javis restarted, so only
-    the answer is still to be fetched. `over(status, answer)` hears how it ended."""
+    the answer is still to be fetched. `halted`: Stop was pressed then, and Claude has not heard of it. `over(status, answer)` hears how it ended."""
     rid = run["run_id"]
     provider = pick["provider"]
     stage = run["status"]
@@ -394,7 +394,11 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                 _slots.release()
                 slot = False
 
-        state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, process,
+        async def push(text):
+            mid = await asyncio.to_thread(db.store.append_message, db.sid, "assistant", split_branch(text)[1])
+            await publish(dict(type="push", session_id=db.sid, content=split_branch(text)[1], message_id=mid))
+
+        state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, push, process,
                                                             binary, env, cwd, resumed=resumed)
         refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
         return state, text
@@ -502,6 +506,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
     reached = run["remote_id"] or ""  # The chat knows the provider thread, from this turn or an earlier one.
     claude_direct = direct and provider == "anthropic-cli"
     stop = Stop(claude_direct)
+    if halted:
+        stop.asked.set()
     if provider == "openai-oauth" or claude_direct:
         _stops[db.sid] = stop
     notice = asyncio.create_task(stopping())

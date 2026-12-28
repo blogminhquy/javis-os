@@ -74,7 +74,7 @@ def snapshot():
             for task, sid in _tasks.items() if not task.done() and not stopping(sid)]
 
 
-def start_remote(db, pick, run, prompt, publish, *, resumed=False):
+def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False):
     from cloud_process import execute
 
     began = (run or {}).get("created_at") or time.time()
@@ -83,7 +83,8 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
         if turn_over:
             await turn_over(db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)
 
-    task = asyncio.create_task(execute(db, pick, run, prompt, publish, resumed=resumed, over=over))
+    task = asyncio.create_task(execute(db, pick, run, prompt, publish, resumed=resumed, halted=halted,
+                                       over=over))
     _tasks[task] = db.sid
     _since[db.sid] = began
     task.add_done_callback(_tasks.pop)
@@ -93,7 +94,7 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False):
 async def resume(store, publish):
     """After a start of Javis: go and get the answers of the turns that were under way (cloud_store.recover)."""
     def left():
-        """(run, binding, question) of each turn, without those whose answer is already in the chat."""
+        """(run, binding, question, halted) of each turn, without those whose answer is already in the chat."""
         found = []
         for run_id in cs.recover(store):
             try:
@@ -110,13 +111,18 @@ async def resume(store, publish):
                         run_id, "status", {"status": "completed"}, status="completed")
                 else:
                     asked = [m["content"] for m in said if m["role"] == "user"]
-                    found.append((row, pick, (asked or [""])[-1]))
+                    # A Stop that a linked session did not hear of (cloud_store.retire_links). Others are not here.
+                    state = store._read("SELECT json_extract(payload,'$.stopping') OR "
+                                        "json_extract(payload,'$.error')='stopUnsure' AS halted FROM cloud_events "
+                                        "WHERE run_id=? AND type='status' ORDER BY seq DESC LIMIT 1", (run_id,))
+                    found.append((row, pick, (asked or [""])[-1], bool(state and state[0]["halted"])))
             except Exception as exc:  # noqa: BLE001 - one broken chat must not keep Javis from starting
                 logging.getLogger(__name__).warning("Cloud turn not resumed (%s)", type(exc).__name__)
         return found
 
-    for row, pick, question in await asyncio.to_thread(left):
-        start_remote(cs.Execution(store, row["sid"], row["brain"]), pick, row, question, publish, resumed=True)
+    for row, pick, question, halted in await asyncio.to_thread(left):
+        start_remote(cs.Execution(store, row["sid"], row["brain"]), pick, row, question, publish, resumed=True,
+                     halted=halted)
 
 
 def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None):

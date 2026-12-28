@@ -56,6 +56,10 @@ RULES = """This session was started by Javis, the owner's own assistant, from a 
 # A question box there would wait for ever. A pull request it watches starts turns that no chat shows.
 DENIED = ("AskUserQuestion", "ExitPlanMode", "mcp__claude-code-remote__subscribe_pr_activity")
 
+# Goes with the first message into a session of a linked project, which was never told so (see RULES).
+FINISH = ("\n\n(Note from Javis: from now on finish all work before you answer, also what runs in the background. Nobody "
+          "reads a message that comes later on its own.)")
+
 STOP = ("The owner pressed Stop in Javis. Stop the current work now: end every command and helper that still runs, "
         "start nothing new and change nothing more. Reply with one short sentence and wait for the next message.")
 
@@ -468,16 +472,19 @@ class Watch:
     """One message whose answer Javis waits for. Not every turn of a session comes from Javis: the owner can type on
     claude.ai, and work left in the background starts a turn by itself. So the answer is the first result after the
     line that carries the message."""
-    def __init__(self, api, remote, prompt, emit, *, since="", shown="", begun=False, confirm=None, sent=0):
+    def __init__(self, api, remote, prompt, emit, *, since="", shown="", begun=False, confirm=None, sent=0, place=None):
         self.api, self.remote, self.emit, self.confirm = api, remote, emit, confirm
         self.asked, self.since, self.shown, self.begun = _plain(prompt)[:200], since, shown, begun
         self.mine = not since  # A new session starts with it.
         self.halted, self.seen, self.last, self.said, self.thought = False, set(), since, "", ""
-        self.sent = sent  # After a restart: when the message left.
+        self.sent, self.place = sent, place  # After a restart: when the message left, and what finds it in the log.
 
     async def look(self):
         """Take the new lines. Returns whether there were any, and the end of the turn once it is there."""
         fresh, over = False, None
+        if self.place:
+            self.since = self.last = await self.place(await log(self.api, self.remote, ""))
+            self.mine, self.place = not self.since, None
         for entry in await log(self.api, self.remote, self.last):
             if entry[0] <= self.since or entry in self.seen:
                 continue
@@ -500,7 +507,7 @@ class Watch:
         elif kind == "result":
             if self.mine:
                 return ("canceled", None, "", "") if self.halted else ending(text, self.said)
-            self.said = self.thought = ""
+            self.said, self.thought, self.halted = "", "", False
         if not self.mine:
             return None
         if not self.begun and kind in ("user", "init", "assistant") and (self.since or kind != "user"):
@@ -532,6 +539,8 @@ class Watch:
                 logging.getLogger(__name__).info("Claude log not read (%s)", exc or "no reply")
                 if failed >= RETRIES and str(exc) in ("login", "cli", "claudeTool"):
                     return "unknown", str(exc), "", ""
+                if failed >= RETRIES and self.sent and str(exc) == "failed":  # The session is not there any more.
+                    return "unknown", "silent", "", ""
             if over:
                 return over
             now = time.monotonic()
@@ -632,20 +641,65 @@ def _left(store, run):
     return since, shown, known
 
 
-def _since(store, run):
-    """A time in the log after which this message of a linked session stands, "" when it is the first one there. The
-    turn before it ended first, so the same words in an older message are not taken for this one. The clocks of the two
-    machines may differ a little."""
-    rows = store._read("SELECT updated_at FROM cloud_runs WHERE remote_id=? AND created_at<? ORDER BY created_at DESC "
-                       "LIMIT 1", (run["remote_id"], run["created_at"]))
-    sent = run["created_at"]
-    return _stamp(max(sent - 600, min(rows[0]["updated_at"], sent - 10))) if rows else ""
+def _known(store, sid, lines):
+    """The time in the log of the last answer the chat has, "" when it is not found. A linked chat got every answer of
+    its session, those to messages typed on claude.ai too, so what comes after this one is new."""
+    said = [_plain(m["content"]) for m in store.get_messages(sid) if m["role"] == "assistant"]
+    if not said:
+        return ""
+
+    def same(text, answer):
+        text = _plain(_CUT.sub("", text.partition(" \u2014 ")[2]))[:80]
+        return bool(text) and answer.startswith(text)
+    found = [at for at, kind, text in lines if kind == "result" and same(text, said[-1])]
+    # The same words can be the new answer as well ("Done."), so count how many of them the chat has.
+    many = sum(answer[:80] == said[-1][:80] for answer in said)
+    return found[min(many, len(found)) - 1] if found else ""
 
 
-async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cwd, *, resumed=False):
-    """Send the message, wait for the answer and bring it back. Returns (status, error, detail, answer)."""
+def _since(store, run, prompt, lines):
+    """The time in the log after which this message of a linked session stands, "" when it is the first one there."""
+    if not store._read("SELECT 1 FROM cloud_runs WHERE remote_id=? AND created_at<? LIMIT 1",
+                       (run["remote_id"], run["created_at"])):
+        return ""
+    known = _known(store, run["sid"], lines)
+    if known:
+        return known
+    # By the clock, which can differ on the two machines.
+    start, asked = _stamp(run["created_at"] - 600), _plain(prompt)[:200]
+    mine = [at for at, kind, text in lines if kind == "user" and at > start and _plain(text).startswith(asked)]
+    return max((line[0] for line in lines if line[0] < mine[-1]), default=start) if mine else start
+
+
+async def _missed(db, api, remote, push):
+    """Before the first message that goes into a linked session from here: what its hooks had no chance to report since
+    the update joins the chat."""
+    lines = await log(api, remote, "")
+    known = await asyncio.to_thread(_known, db.store, db.sid, lines)
+    for at, kind, text in lines:
+        status, _, _, answer = ending(text, "") if known and kind == "result" and at > known else ("", "", "", "")
+        if status == "completed":
+            answer = tidy(_CUT.sub("\u2026", answer) + ("\n\nhttps://claude.ai/code/" + remote if _CUT.search(answer) else ""))
+            await push(answer)
+
+
+def _read_here(store, remote):
+    """Was a message of this session followed in the log before?"""
+    return bool(store._read("SELECT 1 FROM cloud_events e JOIN cloud_runs r USING(run_id) WHERE r.remote_id=? AND "
+                            "e.type='turn' AND json_extract(e.payload,'$.via')=? LIMIT 1", (remote, VIA)))
+
+
+async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, env, cwd, *, resumed=False):
+    """Send the message, wait for the answer and bring it back. `push`: takes an answer that belongs to no message.
+    Returns (status, error, detail, answer)."""
     remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
-    images = run.get("upload_images") or ()
+    images, unplaced = run.get("upload_images") or (), False
+
+    async def place(lines):
+        nonlocal since
+        since = await asyncio.to_thread(_since, db.store, run, prompt, lines)
+        await confirm()
+        return since
 
     async def confirm():
         await emit("turn", {"via": VIA, "since": since})
@@ -674,20 +728,22 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
     async with bridge(binary, env) as api:
         if resumed:
             since, shown, known = await asyncio.to_thread(_left, db.store, run)
-            if not known:
-                since = await asyncio.to_thread(_since, db.store, run)
-                await confirm()
+            unplaced = not known
         elif remote:
+            text = prompt
             try:
+                if not await asyncio.to_thread(_read_here, db.store, remote):
+                    await _missed(db, api, remote, push)
+                    text += FINISH
                 since = max((line[0] for line in await log(api, remote)), default="0")
             except Lost:
                 raise SendError("claudeOffline") from None
             stop.check()
             try:
                 if images:
-                    await start(db.store, api, pick, prompt, stop, find, images, remote)
+                    await start(db.store, api, pick, text, stop, find, images, remote)
                 else:
-                    await queue(process, binary, env, cwd, remote, prompt)
+                    await queue(process, binary, env, cwd, remote, text)
             except SendError as exc:
                 if str(exc) != "claudeUnsure":
                     raise
@@ -701,7 +757,8 @@ async def turn(db, pick, run, prompt, stop, emit, sent, process, binary, env, cw
             await confirm()
         sent(remote)
         watch = Watch(api, remote, prompt, emit, since=since, shown=shown, begun=resumed,
-                      confirm=None if sure else confirm, sent=run["created_at"] if resumed else 0)
+                      confirm=None if sure else confirm, sent=run["created_at"] if resumed else 0,
+                      place=place if unplaced else None)
         status, error, detail, answer = await watch.follow(stop, halt, working)
     if error == "silent" and not sure and not watch.mine:
         error = "claudeUnsure"

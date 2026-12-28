@@ -667,11 +667,70 @@ class Linked(Chat):
         await self.update()
         self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Allowed and done."))
 
-    async def test_a_stop_before_the_update_holds(self):
+    async def halted(self, *left, **how):
+        """Stop went out with the next report of the session, which has no reader any more."""
         self.link()
-        self.was("one", "running", stopping=True)
+        self.was("one", *left, **how)
+        self.log("user: " + self.OPENING + "one")
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: self.calls("message"))
+        self.assertEqual(self.calls("message")[0]["text"], cloud_tasks.STOP)
+        self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+        await asyncio.wait_for(asyncio.gather(*cloud_runner._tasks), 20)
+        self.assertEqual((self.last(), self.said()), (("canceled", None), ["one"]))
+
+    async def test_a_stop_right_before_the_update_reaches_claude(self):
+        await self.halted("running", stopping=True)
+
+    async def test_a_stop_javis_was_not_sure_of_reaches_claude(self):
+        await self.halted("unknown", "stopUnsure")
+
+    async def test_clocks_that_differ(self):
+        """The place comes from the last answer the chat has, one to a message typed on claude.ai included."""
+        self.link()
+        self.was("start", "completed", answer="Started.", ago=900, took=100)
+        self.store.append_message(self.db.sid, "assistant", "Done.")
+        self.was("go on", "running", ago=100)
+        # The log is two minutes behind.
+        self.at(1010, "user: " + self.OPENING + "start", self.done("Started."))
+        self.at(500, "user: go on", self.done("Done."))
+        self.at(220, "user: go on", self.done("Done."))
         await self.update()
-        self.assertEqual((self.last(), self.calls()), (("unknown", "stopUnsure"), []))
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["start", "Started.", "Done.", "go on", "Done."]))
+
+    async def test_an_answer_the_log_shows_differently(self):
+        self.link()
+        self.was("start", "completed", answer="Key [hidden].", ago=3000, took=100)
+        self.was("go on", "running", ago=100)
+        self.at(2990, "user: " + self.OPENING + "start")
+        self.at(2900, self.done("The key x."))
+        self.at(2000, "user: go on", self.done("For the page."))
+        self.at(99, "user: go on", self.done("Second."))
+        await self.update()
+        self.assertEqual(self.said()[-1], "Second.")
+
+    async def test_a_session_that_is_gone(self):
+        self.link()
+        self.was("one", "unknown", "noReport", ago=5 * 86400)
+        self.refuse(get_run_log=[404, dict(error=dict(message="not found"))])
+        await self.update()
+        self.assertEqual(self.last(), ("unknown", "silent"))
+
+    async def test_what_came_after_the_answer_is_not_lost(self):
+        """Linked sessions answered "I report later". The next message brings that report and tells them to wait."""
+        self.link()
+        self.was("one", "completed", answer="Started, I report later.", ago=600, took=100)
+        self.at(590, "user: " + self.OPENING + "one", self.done("Started, I report later."))
+        self.at(300, self.done("The build is broken."))
+        await self.update()
+        for text in ("two", "three"):
+            task = self.send(text)
+            await self.sent()
+            self.log("user: " + text, self.done("Fixed " + text))
+            await task
+        self.assertEqual(self.said(), ["one", "Started, I report later.", "two", "The build is broken.", "Fixed two",
+                                       "three", "Fixed three"])
+        self.assertEqual([c["text"] for c in self.calls("message")], ["two" + cloud_tasks.FINISH, "three"])
 
     async def test_what_is_left_alone(self):
         self.link()
@@ -703,7 +762,7 @@ class Linked(Chat):
         await self.sent()
         self.log("user: two", self.done("Second."))
         await task
-        self.assertEqual((self.said()[-1], len(self.calls("message"))), ("Second.", 1))
+        self.assertEqual((self.said(), len(self.calls("message"))), (["one", "First.", "two", "Second."], 1))
         self.db = self.chat()
         task = self.send("new")
         await self.sent()
