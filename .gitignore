@@ -140,6 +140,8 @@ server/web_watch.sqlite3*
 server/improvement/
 # login_vault.sqlite3 (0.251.0): the owner's encrypted sign-ins. Never commit it.
 server/login_vault.sqlite3*
+# key_box.sqlite3: keys the owner saved for coding, encrypted. Never commit it.
+server/key_box.sqlite3*
 # workflow_runs.sqlite3: kho lịch sử chạy quy trình (Task 2 Cộng sự), cùng lớp với
 # kanban.sqlite3* trên - test không đặt JAVIS_STATE_DIR sẽ ghi rơi vào server/ vì
 # execute_workflow giờ luôn chạm workflow_runs.get_store().

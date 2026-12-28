@@ -1,0 +1,86 @@
+/* Key box (key-box.js, 2026-12-28): the box that asks for a private key, its bar on top of the composer, and the
+   "Private keys" card of the Apps page. The box borrows the .ted-* dialog of style.css: centred on a computer, a sheet
+   from the bottom on a phone that follows the keyboard. Below .info-pop (3400), so the (i) of the box opens over it. */
+.kb-wrap { z-index: 3390; }
+.kb-box { width: min(520px, 100%); overflow-y: auto; gap: 14px; }
+.kb-badge { flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center;
+  justify-content: center; background: var(--accent-wash-2); color: var(--accent-ink); }
+.kb-badge .ic { width: 19px; height: 19px; }
+.kb-box .ted-title { flex: 0 1 auto; }
+.kb-box .ted-x { margin-left: auto; }
+.kb-box .ted-foot { justify-content: flex-end; }
+.kb-box .ted-cancel, .kb-box .ted-save { font-size: 16px; white-space: nowrap; }
+.kb-why { font-size: 16px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.kb-fields { display: flex; flex-direction: column; gap: 14px; }
+.kb-field { min-width: 0; }
+.kb-label { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 16px; font-weight: 600; color: var(--text); }
+.kb-label .ic { width: 16px; height: 16px; flex: none; color: var(--text3); }
+.kb-label code { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.kb-has { flex: none; margin-left: auto; font-size: 14px; font-weight: 400; color: var(--text3); white-space: nowrap; }
+.kb-line { position: relative; }
+.kb-in { display: block; width: 100%; box-sizing: border-box; min-height: 48px; padding: 11px 14px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--field-bg); color: var(--text); font-family: inherit; font-size: 16px;
+  line-height: 1.5; outline: none; }
+.kb-line .kb-in { padding-right: 52px; }
+.kb-in:focus { border-color: var(--info-line); box-shadow: 0 0 0 3px var(--info-wash); }
+.kb-area { resize: none; overflow-wrap: anywhere; }
+.kb-area:not([data-secret="shown"]) { -webkit-text-security: disc; }
+.kb-eye { position: absolute; right: 4px; top: 4px; width: 40px; height: 40px; display: inline-flex; align-items: center;
+  justify-content: center; border: 0; border-radius: 9px; background: transparent; color: var(--text2); cursor: pointer; }
+.kb-eye:hover { background: var(--bg3); color: var(--text); }
+.kb-eye .ic { width: 19px; height: 19px; }
+.kb-note { display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 1.45; color: var(--text2); }
+.kb-note .ic { width: 16px; height: 16px; flex: none; color: var(--green); }
+
+/* The bar while a box waits: hangs above the card like the folder tray (.cp-ctx) and above that tray when both show. */
+.hud-voice { --kb-bar-h: 48px; }
+.hud-voice > .kb-bar { position: absolute; grid-column: auto; grid-row: auto; left: -1px; right: -1px; bottom: calc(100% + 8px); height: var(--kb-bar-h); box-sizing: border-box;
+  display: flex; align-items: center; gap: 2px; padding: 0 3px 0 4px; border: 1px solid var(--accent-line); border-radius: 14px;
+  background: var(--bg2); z-index: 1; }
+.hud-voice:has(> .kb-bar) { margin-top: calc(12px + var(--kb-bar-h)); }
+.hud-voice:has(> .cp-ctx:not([hidden])) > .kb-bar { bottom: calc(100% + 8px + var(--cp-ctx-h)); }
+.hud-voice:has(> .cp-ctx:not([hidden])):has(> .kb-bar) { margin-top: calc(12px + var(--cp-ctx-h) + var(--kb-bar-h)); }
+.hud-voice:has(> .kb-bar) > .voice-focus-resume { bottom: calc(100% + 14px + var(--kb-bar-h)); }
+.kb-bar-open { flex: 1 1 auto; min-width: 0; height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 4px 0 10px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.kb-bar-open > .ic { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.kb-bar-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-bar-go { flex: none; padding: 5px 13px; border-radius: 9px; background: var(--accent-solid); color: var(--on-accent); font-size: 15px;
+  font-weight: 600; white-space: nowrap; }
+.kb-bar-x { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0;
+  border-radius: 10px; background: transparent; color: var(--text2); cursor: pointer; }
+.kb-bar-x:hover { background: var(--bg3); color: var(--text); }
+.kb-bar-x .ic { width: 18px; height: 18px; }
+
+/* The card on the Apps page. */
+#mcpKeys { margin-top: 10px; }
+.kb-card .conn-ico .ic { width: 24px; height: 24px; color: var(--accent); }
+.kb-card .prov-name { display: flex; align-items: center; gap: 4px; }
+.kb-card .acc-add { margin-left: 0; }
+.kb-warn { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.kb-keys { margin: 14px -16px -14px; border-top: 1px solid var(--glass-brd); }
+.kb-key + .kb-key { border-top: 1px solid var(--hairline); }
+.kb-key-row { display: flex; align-items: center; gap: 4px; padding: 8px 12px 8px 16px; min-height: 60px; box-sizing: border-box; }
+.kb-key-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kb-key-main code { font-size: 16px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.kb-key-sub { font-size: 15px; line-height: 1.4; color: var(--text3); overflow-wrap: anywhere; }
+.kb-key.bad .kb-key-sub { color: var(--danger-ink); }
+.kb-act { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0;
+  border-radius: 10px; background: transparent; color: var(--text2); cursor: pointer; }
+.kb-act:hover, .kb-act[aria-expanded="true"] { background: var(--surface-3); color: var(--text); }
+.kb-act.danger { color: var(--danger-ink); }
+.kb-act .ic { width: 18px; height: 18px; }
+.kb-open { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.kb-open .kb-warn { margin-top: 0; }
+.kb-add-form { margin: 14px -16px -14px; padding-top: 14px; border-top: 1px solid var(--glass-brd); }
+.kb-add-form + .kb-keys { margin-top: 14px; }
+.kb-row-err { font-size: 16px; line-height: 1.45; color: var(--danger-ink); }
+.kb-row-err[hidden] { display: none; }
+.kb-btns { display: flex; justify-content: flex-end; gap: 10px; }
+.kb-btns .mp-btn { margin-left: 0; min-height: 44px; white-space: nowrap; }
+:is(.kb-eye, .kb-act, .kb-bar-open, .kb-bar-x):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 600px) {
+  .kb-box { padding-left: 18px; padding-right: 18px; }
+  .kb-box .ted-foot > button { flex: 1 1 0; min-height: 48px; }
+  .kb-btns .mp-btn { flex: 1 1 0; padding: 8px 10px; }
+}

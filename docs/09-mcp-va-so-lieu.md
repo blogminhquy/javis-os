@@ -208,6 +208,17 @@ Loop chạy nền còn bị siết thêm theo mode của loop: loop `suggest` ch
 
 Dịch vụ chưa có trong Kho? Bấm thẻ **Tự thêm (nâng cao)** - form kỹ thuật như bản cũ (URL/lệnh + header/env, hỗ trợ HTTP, SSE, stdio). Dịch vụ đăng nhập kiểu OAuth chuẩn MCP thì Javis tự mở trang đăng nhập và tự giữ token, chạy được cả trên VPS.
 
+### 8b. Khoá riêng: nhập khoá và token mà không dán vào khung chat
+
+Khi code hay kết nối dịch vụ cần một khoá (API key, token, mật khẩu, biến môi trường bí mật), Javis mở một ô riêng ngay trên khung chat và ghi rõ cần khoá gì, để làm gì. Bạn dán khoá vào ô đó rồi bấm **Lưu khoá**, Javis tự làm tiếp. Chưa có khoá thì bấm **Để sau**: một thanh nhỏ nằm lại phía trên ô nhập tin, bấm **Nhập** để mở lại, tải lại trang vẫn còn.
+
+- **Một danh sách chung.** Mọi khoá nằm ở thẻ **Khoá riêng** trong trang Ứng dụng, tab Đã kết nối, dùng chung cho mọi cuộc trò chuyện và mọi brain của bạn. Ở đó bạn thêm, thay, xoá khoá và thấy khoá nào đang dùng ở kết nối nào.
+- **Javis tự điền kết nối.** Khoá của một dịch vụ có API hoặc MCP thì Javis tự tìm cách dịch vụ đó nhận khoá rồi tạo luôn một kết nối ở trang này. Thay khoá thì kết nối dùng khoá mới, xoá khoá thì kết nối đó tắt.
+- **AI chỉ biết tên khoá.** Khoá được mã hoá khi lưu và không hiện lại ở đâu. Khi một lệnh cần khoá, Javis đưa khoá thẳng cho lệnh đó và che khoá trong kết quả trước khi AI đọc.
+- **Chỉ cuộc trò chuyện của chủ dùng được khoá**, và chạy lệnh với khoá cần mức Toàn quyền. Bot trả lời khách, tài khoản khác, nhóm, quy trình và việc chạy nền đều bị từ chối. Bot trả lời khách cũng không thấy kết nối tạo từ khoá riêng.
+- **Giới hạn cần biết.** Lệnh đã nhận khoá vẫn có thể ghi khoá ra file hoặc gửi đi nơi khác, nên hãy tạo khoá có quyền vừa đủ cho việc cần làm. Khoá riêng chưa dùng được cho code chạy trên cloud (Claude cloud, Codex cloud).
+- **Từ Telegram hay kênh khác** thì không mở ô được: Javis chỉ bạn thêm khoá ở thẻ Khoá riêng rồi nhắn lại.
+
 ### 9. Gỡ một dịch vụ khỏi Kho cho gọn
 
 Kho có 29 dịch vụ, và bình thường bạn chỉ dùng vài cái. Trỏ chuột vào một thẻ trong Kho, góc phải trên hiện dấu **×**: bấm là dịch vụ đó rời khỏi Kho, khỏi danh sách công cụ của mọi bộ não, và khỏi ngữ cảnh mỗi lượt chat.

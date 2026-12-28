@@ -38,6 +38,15 @@ _DB_CONN_RE = re.compile(
     r"((?i:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:/@\s]{0,200}:)"
     r"(?!\$\{\w+\}@|\{\w+\}@|\$[A-Z_][A-Z0-9_]*@|<[^<>@\s]*>@)([^@\s]{1,500})(@)")  # ${DB_PASS} is a place, no password
 
+# Hides the values saved in the key box, set once by key_box.register: this module imports nothing of Javis.
+_saved_keys = None
+
+
+def hide_saved_keys(hide) -> None:
+    global _saved_keys
+    _saved_keys = hide
+
+
 def _mask_secret(token: str) -> str:
     """head6...tail4 nếu đủ dài, ngược lại '***' để không leak token ngắn."""
     if not token or len(token) < 18:
@@ -62,7 +71,9 @@ def redact_secrets(text: str) -> str:
 
 
 def _known(text: str) -> str:
-    """The formats that are a secret wherever they stand."""
+    """The owner's saved keys and the formats that are a secret wherever they stand."""
+    if _saved_keys is not None:
+        text = _saved_keys(text)
     if "eyJ" in text:
         text = _JWT_RE.sub(lambda m: _mask_secret(m.group(0)), text)
     if any(s in text for s in ("sk-", "xai-", "gsk_", "ghp_", "gho_", "github_pat_", "AIza", "hf_", "tvly-",

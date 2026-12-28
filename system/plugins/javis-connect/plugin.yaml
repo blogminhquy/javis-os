@@ -1,7 +1,7 @@
 name: Kết nối MCP và API
 name_en: "Connect MCP servers and APIs"
 slug: javis-connect
-version: 1.1.0
+version: 1.2.0
 description: Thêm máy chủ MCP hoặc kết nối bằng API key từ chat vào trang Ứng dụng.
 description_en: "Add MCP servers and API key connections to Apps from chat."
 author: Javis (bundled)

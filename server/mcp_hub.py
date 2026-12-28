@@ -272,6 +272,8 @@ OWNER_ONLY_TOOLS = frozenset({"javis_reply_policy", "javis_reply_policy_tune", "
                               # 2026-12-23: queues work in the owner's chats with a repo, reruns CI and merges a PR over
                               # open review findings. Not a customer's call (plugin javis-github).
                               "javis_github",
+                              # 2026-12-28: runs commands with the owner's saved keys. Never a customer's call.
+                              "javis_key",
                               # 2026-12-22: lists the windows open on the owner's computer, opens apps, files and
                               # addresses on it. Not a customer's call (plugin desktop-apps).
                               "javis_app_list", "javis_app_open", "javis_app_close"})
@@ -2948,6 +2950,8 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         if owner_browser and browser_login.is_browser_spec(raw.get("spec")):
             continue
         conn = raw["conn"]
+        if for_bot and conn.get("owner_only"):
+            continue             # made from a key of the owner's key box (key_box.py)
         if who:
             if conn["id"] not in levels:
                 levels[conn["id"]] = _account_level(who, conn)

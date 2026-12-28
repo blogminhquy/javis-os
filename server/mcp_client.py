@@ -1430,7 +1430,8 @@ async def discover_resolved(conns, bo_qua=None):
             route[fn] = {"spec": spec, "tool": tname,
                          "conn": {"id": conn["id"], "namespace": ns, "perm": conn.get("perm") or "full",
                                   "deny_tools": conn.get("deny_tools") or [], "label": conn.get("label", ""),
-                                  "connector_id": conn.get("connector_id", "custom")}}
+                                  "connector_id": conn.get("connector_id", "custom"),
+                                  "owner_only": bool(conn.get("owner_only"))}}
             tools_spec.append({
                 "fn": fn, "server": ns, "name": tname,
                 "description": (t.get("description") or tname),

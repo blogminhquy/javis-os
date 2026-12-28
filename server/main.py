@@ -27918,6 +27918,8 @@ async def _chat_socket(ws):
         "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),
         # Lượt đang chờ gói thuê bao mở lại hạn mức, để F5 xong thẻ "tự chạy lại" còn dựng được.
         "resumes": limit_resume.REGISTRY.snapshot(),
+        # Boxes still waiting for a key (key_box.py), so a reload shows them again. None keeps key-box.js unloaded.
+        "key_box": key_box.current().asks() or None,
     })
 
     async def send_raw(obj):
@@ -28399,6 +28401,7 @@ async def _chat_socket(ws):
                 pass
             elif prov == "grok-cli":
                 steer_inbox.INBOX.set_live(conv_sid, False)   # 0.206.0: one-shot CLI, messages wait for the end
+                luot_dang_chay.mark_no_turn_key(f"{WEB_CHAT_PREFIX}{conv_sid}")
                 # ===== Gói SuperGrok / X Premium+ qua GROK BUILD CLI - tool native + MCP hub =====
                 #
                 # CÓ nối lại mạch như nhánh Gemini/Codex, khác nhánh `agy` ngay dưới: `grok`
@@ -28513,6 +28516,7 @@ async def _chat_socket(ws):
                         **_ctx_frame(runtime_trace, _ctx_in, _ctx_cache)}))
             elif prov == "antigravity-cli":
                 steer_inbox.INBOX.set_live(conv_sid, False)   # 0.206.0: one-shot CLI, messages wait for the end
+                luot_dang_chay.mark_no_turn_key(f"{WEB_CHAT_PREFIX}{conv_sid}")
                 # ===== Gói Google qua ANTIGRAVITY CLI (`agy`) - tool native + MCP hub =====
                 #
                 # 2026-11-24 (agy 1.5.15, measured): the chat resumes agy's own conversation
@@ -45168,6 +45172,18 @@ def _view_as_brain_name(key: str) -> str:
 import routes.view_as as view_as_routes   # noqa: E402
 view_as_routes.register(app, view_as_routes.ViewAsDeps(store=get_store, brain_name=_view_as_brain_name,
                                                        member_send=_member_send, page=_view_as_page))
+
+
+# 2026-12-28: the owner's keys for coding (key_box.py), asked for in a box over the chat instead of in the chat. Near
+# the end, so the order of every route registered before stays as it was.
+import key_box   # noqa: E402
+
+key_box.register(app, key_box.KeyBoxDeps(
+    state_dir=lambda: cfgmod.STATE_DIR,
+    has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
+    publish=_CHAT_RUNTIME.publish,
+    workspace=lambda sid, root, chat: _coding_ctx_luot(get_store().get_session(sid), root, sid, chat),
+))
 
 
 @app.get("/callback")
