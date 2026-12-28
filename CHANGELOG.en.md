@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.812.0] - 2026-12-28
+### Added
+- **Scripts of one brain can read the bots of another, when you allow it.** In the menu of the brain with the bots, under "Let coworkers of other brains read this one", there is now "Customer chats and bot logs too". Off by default, read only, and closed at once when you untick it (#2743).
+### Fixed
+- **Scripts can read the bot logs of their own brain again.** That file was closed together with the logs of the other brains (#2743).
+
 ## [0.811.1] - 2026-12-28
 ### Fixed
 - **Invited accounts see the pictures an assistant sends.** A picture in a brain the account may read now shows in the chat; before, it was a broken picture box. Other files and the owner's private folders (customer inbox, chat logs) stay closed as before (#2763).

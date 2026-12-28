@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.812.0] - 2026-12-28
+### Thêm mới
+- **Script ở bộ não này đọc được bot ở bộ não khác, khi bạn cho phép.** Trong menu của bộ não có bot, dưới ô "Cho cộng sự ở bộ não khác đọc" có thêm ô "Kèm hội thoại khách và nhật ký bot". Mặc định tắt, chỉ đọc, bỏ tích là đóng lại ngay (#2743).
+### Sửa lỗi
+- **Script đọc lại được nhật ký bot của chính bộ não mình.** Trước đây tệp này bị đóng chung với nhật ký của các bộ não khác (#2743).
+
 ## [0.811.1] - 2026-12-28
 ### Sửa lỗi
 - **Tài khoản nhân viên thấy được ảnh cộng sự gửi.** Ảnh nằm trong bộ não mà tài khoản đó được đọc nay hiện ngay trong khung chat, trước đây chỉ hiện ô ảnh hỏng. Các tệp khác và thư mục riêng của chủ máy (hộp thư khách, nhật ký chat) vẫn đóng như cũ (#2763).
