@@ -64,7 +64,7 @@ const PACKS = () => [
   pack("javis.business", "bundle", Object.assign({ tier: "code", paid: { product: "business", buy_url: "" } }, OLD)),
 ];
 
-let catalog, asked;
+let catalog, asked, down = false;
 const store = area(), page = area(), dialog = area();
 dialog.id = "packModal";
 dialog.classList = { add() {}, remove() {}, contains: () => false };
@@ -82,7 +82,7 @@ const win = {
 const answer = (url, body) => {
   asked.push(String(url));
   if (String(url).startsWith("/packs/store")) return { ok: true, fetched_at: Math.floor(Date.now() / 1000), packs: catalog.map(g => Object.assign({}, g)) };
-  if (url === "/packs") return { ok: true, max_mb: 25 };
+  if (url === "/packs") return down ? { error: "down" } : { ok: true, max_mb: 25 };
   if (url === "/packs/install-url") {
     const g = catalog.find(x => x.download.url === body.url);
     return { ok: true, id: g.id, name: g.name, version: g.version, sha256: "aa", tier: "data", replaces: [], staging_id: g.id };
@@ -175,7 +175,49 @@ const open = async (packs, kind) => { catalog = packs; asked = []; await P.veKho
   check("after one update the list holds the other two", row().on && row().count === 2 && listed() === "javis.writer,javis.business",
     [row(), listed()]);
 
-  // ---- 6. Nothing to update: the item stays, and says it plainly ----
+  // ---- 6. A chip of the banner narrows the list to one kind: the number follows the cards ----
+  await open(PACKS(), "all");
+  await press("kho-moi", "skill");
+  check("a chip lists its kind and the item counts what is shown",
+    listed() === "javis.writer" && row().on && row().count === 1 && option().text === "Cập nhật (1)", [listed(), row(), option()]);
+  store.querySelectorAll("[data-kho-act]").find(b => b.dataset.khoAct === "cai" && b.dataset.khoId === "javis.writer").onclick();
+  await settle();
+  doc.getElementById("pkCai").onclick();
+  await settle();
+  check("after the last update of that kind the list opens whole, on the packs still waiting",
+    openTab() === "all" && row().on && row().count === 2 && listed() === "javis.zalo,javis.business", [openTab(), row(), listed()]);
+  await open(PACKS(), "all");
+  await press("kho-moi", "skill");
+  const kinds = store.byId("pkLoai");
+  kinds.value = "all"; kinds.onchange();
+  check("on the phone, All kinds widens the narrowed list", row().on && listed() === DUE, listed());
+  store.byId("pkLoai").value = "agent"; store.byId("pkLoai").onchange();
+  check("another kind leaves the list, as before", !row().on && row().count === 3 && listed() === "javis.agent-a", [row(), listed()]);
+
+  // ---- 7. "Update all": closing it comes back to the list ----
+  await press("kho-nhom", KEY);
+  await press("kho-update-all");
+  await doc.getElementById("pkUpdAllGo").onclick();
+  await settle();
+  doc.getElementById("pkUpdAllCancel").onclick();
+  await settle();
+  check("after Update all the list is open, empty and says so", row().on && row().count === 0
+    && store.innerHTML.includes(vi["store.empty_updates_all"]), row());
+
+  // ---- 8. A page that fails to load right after an update does not send a later visit to the list ----
+  await open(PACKS(), "all");
+  await press("kho-nhom", KEY);
+  store.querySelectorAll("[data-kho-act]").find(b => b.dataset.khoId === "javis.zalo").onclick();
+  await settle();
+  down = true;
+  doc.getElementById("pkCai").onclick();
+  await settle();
+  down = false;
+  await P.render(page);
+  await settle();
+  check("the next visit opens on the whole Store", !row().on && row().count === 2, row());
+
+  // ---- 9. Nothing to update: the item stays, and says it plainly ----
   await open(PACKS().map(g => Object.assign(g, g.installed ? { installed_version: g.version } : {})), "skill");
   check("at zero the item is still there, with a plain number", row() && row().count === 0 && row().cls === "kho-navdem"
     && option().text === "Cập nhật (0)", row());
@@ -187,7 +229,7 @@ const open = async (packs, kind) => { catalog = packs; asked = []; await P.veKho
   check("the same in English", row().label === "Updates" && store.innerHTML.includes(en["store.empty_updates_all"]), row());
   lang = "vi";
 
-  // ---- 7. Words: both languages, no long dash, and short: on a 360px phone the closed dropdown has about 120px for the
+  // ---- 10. Words: both languages, no long dash, and short: on a 360px phone the closed dropdown has about 120px for the
   // label and its number, which is what "Cập nhật (12)" takes at 16px ----
   const keys = ["store.updates_group", "store.empty_updates_all"];
   check("both dictionaries carry the words, without a long dash", keys.every(k => vi[k] && en[k] && vi[k] !== en[k]

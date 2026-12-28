@@ -1631,8 +1631,9 @@
   // The group that lists the packs to update. Its key is stored in `_kho.nhom` like every other group.
   const inUpdatesGroup = () => _kho.nhom === "Có bản mới";
 
-  // Draw the grid again where the user is standing: same kind, and the update list stays the update list. Updating
-  // one pack out of five, or pressing Refresh to look for new versions, must not throw the user back to the whole Store.
+  // Draw the grid again where the user is standing: same kind, and the update list stays the update list (whole, see
+  // `veKho`). Updating one pack out of five, or pressing Refresh to look for new versions, must not throw the user back
+  // to the whole Store.
   const redrawGrid = (el, host, refresh) => veKho(el, host, !!refresh, _kho.loai, "", inUpdatesGroup());
 
   async function veKho(el, host, lamMoi, loaiDau, timDau, onlyUpdates) {
@@ -1658,6 +1659,8 @@
     _kho.trang = 1;
     _kho.tim = timDau || "";
     if (loaiDau && LOAI[loaiDau]) _kho.loai = loaiDau;
+    // The update list opens whole: after the last update of one kind, the packs of the other kinds are what is left.
+    if (onlyUpdates) _kho.loai = "all";
     _kho.nhom = onlyUpdates ? "Có bản mới" : "Tất cả";
     veLuoi(el, host);
 
@@ -1833,8 +1836,10 @@
     // One list feeds both: [filter key, count, label, starts the field groups, count drawn as a badge].
     // The update row (owner, 2026-12-28) is always there and counts every kind, whatever tab is open: it used to
     // show only when the open tab had an update, so there was no fixed place to look. Pressing it lists what it counts.
+    // Only a chip of the banner narrows the list to one kind; the row then counts that kind, like the cards beside it.
+    const dueCount = showingUpdates ? cungLoai.filter(coBanMoi).length : capNhat.length;
     const dsNhom = [["Tất cả", cungLoai.length, tw("studio.all")], ["Đã cài", daCai.length, tw("ol.installed")],
-        ["Có bản mới", capNhat.length, tw("store.updates_group"), false, capNhat.length > 0]]
+        ["Có bản mới", dueCount, tw("store.updates_group"), false, dueCount > 0]]
       .concat(congDong.length ? [["Cộng đồng", congDong.length, tw("store.community")]] : [])
       .concat(tenNhom.map((t, i) => [t, dem[t], labels.get(t), i === 0]));
     const chonNhom = dsNhom.map(([ten, so, nhan]) => '<option value="' + esc(ten) + '"'
@@ -1934,7 +1939,6 @@
     };
     host.querySelectorAll("[data-kho-loai]").forEach(b => b.onclick = () => doiLoai(b.dataset.khoLoai));
     const sl = host.querySelector ? host.querySelector("#pkLoai") : null;
-    if (sl) sl.onchange = () => doiLoai(sl.value);
     // The update group spans every kind, so choosing it moves to the All tab and drops the typed words: the grid
     // then holds exactly the packs its number counts.
     const chooseGroup = (group) => {
@@ -1943,6 +1947,9 @@
       lai();
     };
     host.querySelectorAll("[data-kho-nhom]").forEach(b => b.onclick = () => chooseGroup(b.dataset.khoNhom));
+    // Phone: the group box already reads "Updates" when a banner chip narrowed the list to one kind, and picking the same
+    // option again fires nothing. So "All kinds" in the box beside it widens the update list instead of leaving it.
+    if (sl) sl.onchange = () => (sl.value === "all" && inUpdatesGroup() ? chooseGroup(_kho.nhom) : doiLoai(sl.value));
     // Chip trên băng báo: nhảy sang tab đó VÀ lọc sẵn còn mỗi gói có bản mới.
     host.querySelectorAll("[data-kho-moi]").forEach(b => b.onclick = () => {
       _kho.loai = b.dataset.khoMoi; _kho.nhom = "Có bản mới";
@@ -2390,10 +2397,12 @@
     let d;
     try { d = await (await fetch("/packs")).json(); }
     catch (e) {
+      _openUpdatesNext = false;     // or a later visit from the sidebar would open on the update list
       el.innerHTML = '<div class="cview-placeholder">' + tw("cs.cn_load_err") + '</div>';
       return;
     }
     if (d && d.error) {
+      _openUpdatesNext = false;
       el.innerHTML = '<div class="cview-placeholder">' + esc(d.error) + '</div>';
       if (d.need_password) showNeedPassword(el);
       return;
