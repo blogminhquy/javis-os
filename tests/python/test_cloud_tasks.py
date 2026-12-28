@@ -929,10 +929,10 @@ class Refused(Chat):
         self.log(self.done("Done."))
         await task
         refused = "UserPromptSubmit operation blocked by hook: "
-        for turn, (typed, copy) in enumerate((("two\nlines", "two lines"), ("three\nlines", "three \u2026 [+6 chars]")), 1):
+        for turn, (typed, copy) in enumerate((("two\nlines", "two lines Attachment 1: notes.txt"), ("three\nlines", "three \u2026 [+6 chars]")), 1):
             task = self.send(typed)
             await self.until(lambda: len(self.calls("message")) == turn)
-            self.log(self.done(refused + "Not yours Original prompt: " + " ".join(typed.split()) + " more"),
+            self.log(self.done(refused + "Not yours Original prompt: another message"),
                      self.done(refused + "Needs a ticket Original prompt: " + copy))
             await task
             self.assertEqual((self.last(), self.detail()), (("failed", "hookBlocked"), "Needs a ticket"))

@@ -545,8 +545,9 @@ class Watch:
         """Whether a hook refused this very message. The log may lack its own line, and may cut the copy short."""
         blocked = _BLOCKED.match(_plain(text.partition(" \u2014 ")[2]))
         copy = blocked and blocked["asked"] or ""
-        kept = _plain(_CUT.sub("", copy))[:200]
-        return bool(kept) and (self.asked.startswith(kept) if _CUT.search(copy) else kept == self.asked)
+        kept = _plain(_CUT.sub("", copy))[:200]  # Javis may have added text after the typed words.
+        return bool(kept and self.asked) and (kept.startswith(self.asked) or
+                                              bool(_CUT.search(copy)) and self.asked.startswith(kept))
 
     async def follow(self, stop, halt, working):
         """(status, error, detail, answer) of the turn. `halt()` tells the session to stop, `working()` asks whether
