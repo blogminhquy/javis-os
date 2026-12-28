@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.804.1] - 2026-12-28
+### Sửa lỗi
+- **Không còn gọi model Gemini đã ngừng.** Google ngừng Gemini 2.5 Flash và 2.5 Pro từ 01/12/2026, nên cuộc gọi thoại qua OpenRouter để model mặc định bị lỗi. Nay mặc định là Gemini 3.5 Flash-Lite, cùng giá với bản cũ.
+- **Thẻ đang lưu model đã ngừng tự chạy bằng bản thay thế** mà Google chỉ định, ở cả thẻ Gemini lẫn OpenRouter; Gemini 4 Argon ở thẻ Gemini thì chạy Carbon. Thẻ vẫn ghi tên anh chị đã lưu, tên model thật nằm ở nhãn dưới câu trả lời.
+
 ## [0.804.0] - 2026-12-28
 ### Cải thiện
 - **Bot Fanpage gửi nhiều ảnh thành một album.** Khách nhắn riêng cho Trang nhận các ảnh liền nhau trong một tin, thay vì mỗi ảnh một tin. Chú thích của các ảnh gom vào một tin ngay dưới album.
