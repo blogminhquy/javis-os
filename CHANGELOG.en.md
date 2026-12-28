@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.804.1] - 2026-12-28
+### Fixed
+- **Retired Gemini models are no longer called.** Google retired Gemini 2.5 Flash and 2.5 Pro on 2026-12-01, so voice calls through OpenRouter on the default model failed. The default is now Gemini 3.5 Flash-Lite, at the same price.
+- **A card that still has a retired model saved runs its replacement by itself**, on both the Gemini and the OpenRouter card; Gemini 4 Argon on the Gemini card runs Carbon. The card keeps the name you saved, and the label under the answer names the model that really ran.
+
 ## [0.804.0] - 2026-12-28
 ### Improved
 - **Page bots send several photos as one album.** A customer in a private chat gets photos that follow each other in one message instead of one message per photo. Their captions come together in one message right under the album.
