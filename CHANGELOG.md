@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.811.1] - 2026-12-28
+### Sửa lỗi
+- **Tài khoản nhân viên thấy được ảnh cộng sự gửi.** Ảnh nằm trong bộ não mà tài khoản đó được đọc nay hiện ngay trong khung chat, trước đây chỉ hiện ô ảnh hỏng. Các tệp khác và thư mục riêng của chủ máy (hộp thư khách, nhật ký chat) vẫn đóng như cũ (#2763).
+
 ## [0.811.0] - 2026-12-28
 ### Thêm mới
 - **Xem chi tiết cho mọi gói trên Javis Store.** Bấm vào là thấy gói được làm gì, có công cụ nào và mức quyền của từng công cụ, thêm những gì vào Javis. Gói chưa cài thì hiện phần kho đã công bố; danh sách đầy đủ vẫn hiện trước khi bạn đồng ý cài.
