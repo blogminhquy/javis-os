@@ -22,6 +22,8 @@ Writer = Callable[[dict], Awaitable[None]]
 SEND_WAIT_S = 2.0
 STUCK_S = 20.0
 BACKLOG_MAX = 500
+STEPS_KEPT = 30          # tool steps a job remembers, each cut to STEP_CHARS
+STEP_CHARS = 160
 
 
 def _xep_hang(backlog: deque, event: dict) -> None:
@@ -62,6 +64,10 @@ class ChatJob:
     # per session once the job is gone.
     started: float = field(default_factory=time.time)
     stopped: bool = False
+    # Cut short by "send now" (interrupt_session): the messages waiting behind it run next, and are told what this turn
+    # had said (`text`) and which tools it had started (`steps`).
+    interrupted: bool = False
+    steps: deque = field(default_factory=lambda: deque(maxlen=STEPS_KEPT))
 
 
 class ChatRuntime:
@@ -163,6 +169,16 @@ class ChatRuntime:
             job.task.cancel()
         return job.tag
 
+    def interrupt_session(self, session_id: str) -> Optional[str]:
+        """Cancel the running turn so a message sent meanwhile is read now. Not a Stop: what waits behind it runs.
+        None when nothing runs or the turn is already being cut (a second cancel would break the way it closes)."""
+        job = self.get_job(session_id)
+        if not job or job.stopped or job.interrupted:
+            return None
+        job.interrupted = True
+        job.task.cancel()
+        return job.tag
+
     def cancel_matching(self, tag_prefix: str) -> list[str]:
         """Huỷ asyncio job theo prefix; trả tag để caller giết subprocess."""
         tags: list[str] = []
@@ -199,6 +215,10 @@ class ChatRuntime:
                 job.text += str(event.get("content") or "")
             elif kind == "response":
                 job.text = str(event.get("content") or job.text)
+            elif kind == "tool_call":
+                step = " ".join(str(event.get(k) or "").strip() for k in ("tool", "detail")).strip()
+                if step:
+                    job.steps.append(step[:STEP_CHARS])
 
         if not self._clients:
             return

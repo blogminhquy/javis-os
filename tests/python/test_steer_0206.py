@@ -179,7 +179,7 @@ check("an unread goal message never becomes its own turn, a plain one still does
       [i["text"] for i in left] == ["một việc khác"])
 check("a plain note has no goal line", "mục tiêu đang theo đuổi" not in si.note_for(["x"]))
 check("main.py: goal steer is acked as goal mode and never starts a turn",
-      '_goal = bool(payload.get("goal"))' in src and "steer_inbox.INBOX.put(_sid, _txt, goal=_goal)" in src
+      '_goal = bool(payload.get("goal"))' in src and "steer_inbox.INBOX.put(_sid, _txt, goal=_goal, message_id=_mid)" in src
       and 'elif _goal:\n                        _mode, _id = "goal", 0' in src)
 
 for f in ("steer_inbox.py",):

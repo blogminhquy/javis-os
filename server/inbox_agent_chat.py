@@ -89,6 +89,7 @@ _EMPTY_RULE_CARD_RE = re.compile(r"```[ \t]*" + RULE_FENCE + r"[ \t]*\n\s*```[ \
 _busy: set = set()
 _tasks: Dict[int, "asyncio.Task"] = {}    # customer chat id -> the task running its turn (Stop cancels it)
 _stopping: set = set()                    # chats whose turn the owner stopped: their cancel is expected
+_cutting: set = set()                     # chats whose turn "send now" cut short: expected too, what waits runs next
 
 
 @dataclass
@@ -377,10 +378,11 @@ def _message_line(m: dict, conv: dict, bot_name: str) -> str:
 
 def context_block(conv: dict, msgs: List[dict], profile: str, rules: List[str], agent: dict, full: bool,
                   chat_rules: Optional[List[str]] = None, files: Optional[List[str]] = None,
-                  only_files: bool = False) -> str:
+                  only_files: bool = False, cut_note: str = "") -> str:
     """The `[CUSTOMER CHAT: ...]` block in front of the owner's words. `full=False`: the chat did not change since the
     agent's last turn here, so it is not sent again. `files`: absolute paths the owner attached to this message
-    (already checked to be uploads); `only_files`: the owner sent them without a word."""
+    (already checked to be uploads); `only_files`: the owner sent them without a word. `cut_note`: this turn follows one
+    that "send now" cut short (steer_inbox.interrupted_note)."""
     name = str((conv or {}).get("title") or (conv or {}).get("customer_name") or "").strip() or "?"
     channel = str((conv or {}).get("channel_label") or (conv or {}).get("channel") or "")
     kind = "public comment thread" if conversations.is_comment_chat(conv or {}) else (
@@ -423,6 +425,9 @@ def context_block(conv: dict, msgs: List[dict], profile: str, rules: List[str], 
     draft = (((conv or {}).get("metadata") or {}).get("draft") or {})
     if isinstance(draft, dict) and str(draft.get("text") or "").strip():
         lines.append("Waiting in the reply box, not sent yet: " + _clip(draft.get("text"), 500))
+    if cut_note:
+        lines.append("The owner sent this message while you were still answering and asked for it to be read right "
+                     "away, so your previous answer was cut short.\n" + cut_note)
     if files:
         # Last in the block, one path per line: `files_of` reads them back from the stored turn for the owner's bubble.
         lines.append(f"{FILES_HEAD} (absolute paths on this machine; open each with your file tools before answering. "
@@ -787,15 +792,36 @@ def steer(conv_id: int, text: str) -> dict:
     return {"ok": True, "id": item["id"], "mode": "live" if steer_inbox.INBOX.live(key) else "after"}
 
 
+def recall(conv_id: int, steer_id: int) -> dict:
+    """The X on a message sent while the agent answers: taken out before any turn reads it. The discussion stores such
+    a message only once it is read, so there is nothing else to delete. Code "late" when it has been read."""
+    if steer_inbox.INBOX.withdraw(steer_key(conv_id), int(steer_id)) is None:
+        return {"ok": False, "code": "late"}
+    return {"ok": True}
+
+
+def send_now(conv_id: int, steer_id: int) -> dict:
+    """"Send now" on such a message: the answer in progress is cut short and what waits runs at once as the next turn
+    (`turn_and_follow`). Code "late" when it has been read."""
+    cid, key = int(conv_id), steer_key(conv_id)
+    how = steer_inbox.INBOX.cut(key, int(steer_id))
+    if how == "late":
+        return {"ok": False, "code": "late"}
+    if how == "cut" and cid not in _cutting and cid not in _stopping:
+        _cancel(cid, _cutting)
+    return {"ok": True}
+
+
 async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Awaitable[None]]] = None,
-               files: Optional[List[str]] = None, on_event: Optional[Callable[[dict], None]] = None) -> dict:
+               files: Optional[List[str]] = None, on_event: Optional[Callable[[dict], None]] = None,
+               cut_note: str = "") -> dict:
     """One message from the owner to the agent about customer chat `conv_id`, with the files they attached (staged
     upload paths). Returns {"ok", "message"} with the answer as `history` draws it, {"ok": False, "code": "stopped"}
     when the owner pressed Stop, or {"ok": False, "code", "error"}.
 
     Messages the owner sends meanwhile (`steer`): `on_event({"type": "steer_read", "ids"})` when the turn reads them
     (any thread); the ones it never read come back as `left` [{id, text}] to run next, or as `dropped` ids after
-    Stop or a failure."""
+    Stop or a failure. After "send now" (`send_now`): {"ok": False, "code": "interrupted", "left", "cut_note"}."""
     words = str(text or "").strip()
     attached = _staged(files)
     if files and not attached:
@@ -820,7 +846,8 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
     me = asyncio.current_task()
     if me is not None:
         _tasks[conv["id"]] = me
-    stopped = False
+    stopped = cut = False
+    steps: List[str] = []
     key = steer_key(conv["id"])
     # From here on what the owner sends goes to this turn: the engine reads it at its next step (steer_inbox.py).
     steer_token = steer_inbox.INBOX.open(key)
@@ -846,7 +873,8 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         full = not sid or int(st.get("seen") or -1) != last_id
         rules = _rules_of(agent)
         mine = [str(r.get("text") or "") for r in conversations.taught_rules(conv)]
-        block = context_block(conv, msgs, _profile_of(conv), rules, agent, full, mine, attached, not words)
+        block = context_block(conv, msgs, _profile_of(conv), rules, agent, full, mine, attached, not words,
+                              cut_note)
         chat_key = f"inbox:{conv['id']}"
         meta = {"chat_id": chat_key, "session_id": sid, "user_name": "owner"}
         ag = {"brain": agent["root"], "slug": agent["slug"]}
@@ -855,13 +883,14 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
             ag["pick"] = pick      # the model and effort picked in this discussion (`set_mode`)
 
         async def engine_progress(line):
+            steps.append(str(line or "").strip()[:160])
             await stage(_stage(line))
         await stage("think")
         out = await _DEPS.answer(block + words, meta, engine_progress, ag, sid)
     except asyncio.CancelledError:
-        if conv["id"] not in _stopping:
+        if conv["id"] not in _stopping and conv["id"] not in _cutting:
             raise                  # the server is shutting down, not the owner's Stop
-        stopped = True
+        stopped, cut = True, conv["id"] not in _stopping
         if me is not None and hasattr(me, "uncancel"):
             me.uncancel()          # the cancel was ours and is handled: later awaits of this task run normally
     except Exception as e:      # noqa: BLE001
@@ -873,6 +902,7 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         if _tasks.get(conv["id"]) is me:
             _tasks.pop(conv["id"], None)
         _stopping.discard(conv["id"])
+        _cutting.discard(conv["id"])
     if failed:
         return {"ok": False, "code": "engine", "error": failed, "dropped": [i["id"] for i in left]}
     if stopped:
@@ -885,6 +915,10 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
                                                        at=time.time()))
         if kept and not sid:
             _name_session(kept, conv)
+        if cut and left:
+            return {"ok": False, "code": "interrupted", "session_id": kept,
+                    "left": [{"id": i["id"], "text": i["text"]} for i in left],
+                    "cut_note": steer_inbox.interrupted_note(steps=[s for s in steps if s][-30:])}
         return {"ok": False, "code": "stopped", "session_id": kept, "dropped": [i["id"] for i in left],
                 "error": localefmt.chu("Đã dừng", "Stopped")}
     if isinstance(out, str) or not isinstance(out, dict):
@@ -921,14 +955,15 @@ async def turn_and_follow(conv_id: int, text: str, progress: Optional[Callable[[
     Run here, not by the page, so nothing the owner sent waits on a tab that may be closed. `on_answer(r)` hears each
     answer but the last, which is returned; `on_event` also hears {"type": "steer_turn", "ids"} as one starts."""
     r = await turn(conv_id, text, progress, files, on_event)
-    while r.get("ok") and r.get("left"):
+    while (r.get("ok") or r.get("code") == "interrupted") and r.get("left"):
         left = r.pop("left")
         ids = [i["id"] for i in left]
-        if on_answer is not None:
+        if on_answer is not None and r.get("ok"):
             await on_answer(r)
         if on_event is not None:
             on_event({"type": "steer_turn", "ids": ids})
-        r = await turn(conv_id, "\n\n".join(i["text"] for i in left), progress, None, on_event)
+        r = await turn(conv_id, "\n\n".join(i["text"] for i in left), progress, None, on_event,
+                       cut_note=str(r.get("cut_note") or ""))
         if not r.get("ok") and r.get("code") == "busy":
             r["dropped"] = ids          # another tab started a turn in between: say so, never run it twice
     return r
@@ -937,18 +972,22 @@ async def turn_and_follow(conv_id: int, text: str, progress: Optional[Callable[[
 def stop(conv_id: int) -> dict:
     """Stop: cancel the turn running for customer chat `conv_id` and kill its engine processes. {"ok", "stopped"}:
     `stopped` False when nothing was running (it had just ended)."""
-    cid = int(conv_id)
+    return {"ok": True, "stopped": _cancel(int(conv_id), _stopping)}
+
+
+def _cancel(cid: int, why: set) -> bool:
+    """Cancel the turn running for customer chat `cid`, noting in `why` (`_stopping`, `_cutting`) that it was asked for."""
     task = _tasks.get(cid)
     if task is None or task.done():
-        return {"ok": True, "stopped": False}
-    _stopping.add(cid)
+        return False
+    why.add(cid)
     try:
         if _DEPS is not None:
             _DEPS.cancel(f"inbox:{cid}")
     except Exception as e:      # noqa: BLE001 - the task is cancelled all the same
         print(f"[inbox agent chat] stop: {type(e).__name__}: {e}", file=sys.stderr)
     task.cancel()
-    return {"ok": True, "stopped": True}
+    return True
 
 
 def _name_session(sid: str, conv: dict) -> None:
@@ -1462,6 +1501,16 @@ def register_routes(app, deps: Deps) -> None:
         ({"ok", "id", "mode": "live" | "after"}). 409 `idle`: nothing runs any more, send it as a new message."""
         r = steer(conv_id, text)
         return r if r.get("ok") else _bad(r)
+
+    @app.post("/conversations/{conv_id}/agent-chat/steer/{steer_id}/recall")
+    async def inbox_agent_chat_steer_recall(conv_id: int, steer_id: int):
+        """Take back a message sent while the agent answers. {"ok": false, "code": "late"} once a turn has read it."""
+        return recall(conv_id, steer_id)
+
+    @app.post("/conversations/{conv_id}/agent-chat/steer/{steer_id}/now")
+    async def inbox_agent_chat_steer_now(conv_id: int, steer_id: int):
+        """Cut the answer in progress short so this message is read at once. `late` once a turn has read it."""
+        return send_now(conv_id, steer_id)
 
     @app.post("/conversations/{conv_id}/agent-chat/mode")
     async def inbox_agent_chat_mode(conv_id: int, provider: Optional[str] = Form(None), model: str = Form(""),

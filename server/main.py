@@ -29891,9 +29891,11 @@ async def _chat_socket(ws):
                 _local_outcome = "canceled"
                 _engine_outcome_turn(conv_sid, "cancelled")
                 _CONTEXT_RUNTIME.finish(runtime_trace, "CANCELLED", "cancelled")
-                await send_raw({"type": "system", "content": localefmt.chu("Đã dừng lượt này.", "Stopped this turn."),
-                                "session_id": conv_sid,
-                                **context_runtime.event_fields(runtime_trace)})
+                _cut = _CHAT_RUNTIME.get_job(conv_sid)
+                if not (_cut and _cut.interrupted and not _cut.stopped):    # "send now": the next turn goes on at once
+                    await send_raw({"type": "system", "content": localefmt.chu("Đã dừng lượt này.", "Stopped this turn."),
+                                    "session_id": conv_sid,
+                                    **context_runtime.event_fields(runtime_trace)})
             except Exception as e:
                 _engine_outcome_exception(conv_sid, e)
                 _CONTEXT_RUNTIME.note_error(runtime_trace, type(e).__name__)
@@ -29908,6 +29910,7 @@ async def _chat_socket(ws):
                 if _steer_left:
                     # Sent while this turn ran but never read by it: the next turn of this chat, right after this one,
                     # unless Stop ended this turn (`after`: this turn's job, see _start_steer_turn).
+                    steer_inbox.INBOX.hold(conv_sid, _steer_left)
                     asyncio.create_task(_start_steer_turn(conv_sid, [i["text"] for i in _steer_left], brain,
                                                           [i["id"] for i in _steer_left],
                                                           after=_CHAT_RUNTIME.get_job(conv_sid)))
@@ -30388,13 +30391,22 @@ async def _chat_socket(ws):
             `after`: the job (chat_runtime.ChatJob) of the turn they were sent to. When Stop ended it they do not run:
             the owner asked Javis to stop, not to go on with what they typed meanwhile (Telegram and Zalo /stop drop
             theirs too). The page is told (`steer_dropped`, by steer id, or by `client_ids` for a message that had
-            none) so no message still says it runs next; they stay in the history and can be sent again."""
+            none) so no message still says it runs next; they stay in the history and can be sent again.
+
+            When "send now" cut that turn short (`after.interrupted`), this turn is told what was cut and goes on with
+            it. A message the owner took back meanwhile is no longer in the inbox and is left out."""
             for _ in range(1200):
                 if not _CHAT_RUNTIME.get_job(conv_sid):
                     break
                 await asyncio.sleep(0.5)
             else:
+                steer_inbox.INBOX.claim(conv_sid, ids or [])
                 return
+            if ids:
+                _kept = steer_inbox.INBOX.claim(conv_sid, ids)
+                texts, ids = [i["text"] for i in _kept], [i["id"] for i in _kept]
+                if not texts:
+                    return
             if after is not None and after.stopped:
                 try:
                     await _CHAT_RUNTIME.publish({"type": "steer_dropped", "session_id": conv_sid,
@@ -30402,6 +30414,11 @@ async def _chat_socket(ws):
                 except Exception:
                     pass
                 return
+            if after is not None and after.interrupted:
+                after.interrupted = False       # one turn picks the cut work up, not every message that waited behind it
+                prompt = steer_inbox.interrupted_prompt(texts, after.text, after.steps)
+            else:
+                prompt = steer_inbox.followup_prompt(texts)
             turn_tag = f"chat:{conv_sid[:12]}:{uuid.uuid4().hex[:8]}"
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
             # The owner typed these, even when they arrived during a turn Javis started itself: learning counts them.
@@ -30409,7 +30426,7 @@ async def _chat_socket(ws):
             _owner_turn, _no_report = _self_started.set(False), _report.set(False)
             try:
                 task = asyncio.create_task(run_turn(
-                    conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
+                    conv_sid, prompt, brain, turn_tag, runtime_trace, False,
                     user_text="\n\n".join(texts)))
             finally:
                 _self_started.reset(_owner_turn)
@@ -30609,8 +30626,8 @@ async def _chat_socket(ws):
                     _row = store.get_session(_sid) if _sid else None
                     if not _row or not _txt:
                         continue
-                    store.append_message(_sid, "user", _txt)
-                    _it = steer_inbox.INBOX.put(_sid, _txt, goal=_goal)
+                    _mid = store.append_message(_sid, "user", _txt)
+                    _it = steer_inbox.INBOX.put(_sid, _txt, goal=_goal, message_id=_mid)
                     if _it:
                         _mode, _id = ("live" if steer_inbox.INBOX.live(_sid) else ("goal" if _goal else "after")), _it["id"]
                     elif _goal:
@@ -30618,11 +30635,11 @@ async def _chat_socket(ws):
                     else:
                         # The turn just ended (or too many are waiting): this message is its own next turn, unless Stop
                         # ends the turn it waits behind (`after`, see _start_steer_turn).
-                        _mode, _id = "after", 0
-                        asyncio.create_task(_start_steer_turn(_sid, [_txt], _row.get("brain") or "brain", [],
+                        _mode, _id = "after", steer_inbox.INBOX.put_waiting(_sid, _txt, message_id=_mid)["id"]
+                        asyncio.create_task(_start_steer_turn(_sid, [_txt], _row.get("brain") or "brain", [_id],
                                                               after=_CHAT_RUNTIME.get_job(_sid), client_ids=[_cid]))
                     await send_client({"type": "steer_ack", "session_id": _sid, "client_id": _cid,
-                                       "steer_id": _id, "mode": _mode})
+                                       "steer_id": _id, "mode": _mode, "can_now": steer_inbox.INBOX.running(_sid)})
                     continue
                 if action == "wf_resume":
                     # Nút Duyệt ở cột phải trang Cộng sự: chạy tiếp lần đang chờ, kết quả về cùng phiên.
@@ -40429,6 +40446,41 @@ async def sessions_rewind(session_id: str, text: str = Form(...), nth: int = For
     st.set_last_input_tokens(session_id, 0)
     limit_resume.REGISTRY.cancel(session_id)   # a pending quota rerun would answer the deleted question
     return {"ok": True, "deleted": da_xoa, "remaining": st.count_messages(session_id), "threads": mach}
+
+
+@app.get("/sessions/{session_id}/steer")
+async def sessions_steer(session_id: str):
+    """The messages sent while Javis works that nothing has read yet, so a reloaded page can draw their buttons again."""
+    return {"items": [{"id": i["id"], "text": i["text"], "mode": i["mode"], "goal": bool(i.get("goal")),
+                       "can_now": i["can_now"]} for i in steer_inbox.INBOX.held(session_id)]}
+
+
+@app.post("/sessions/{session_id}/steer/{steer_id}/recall")
+async def sessions_steer_recall(session_id: str, steer_id: int):
+    """The X on a message sent while Javis works: taken out of the inbox and of the chat history, so it is never done.
+    `{"ok": false, "code": "late"}` when a turn has read it; then nothing is deleted."""
+    item = steer_inbox.INBOX.withdraw(session_id, steer_id)
+    if item is None:
+        return {"ok": False, "code": "late"}
+    if item.get("message_id"):
+        await asyncio.to_thread(get_store().delete_user_message, session_id, item["message_id"])
+    await _CHAT_RUNTIME.publish({"type": "steer_recalled", "session_id": session_id, "ids": [steer_id]})
+    return {"ok": True}
+
+
+@app.post("/sessions/{session_id}/steer/{steer_id}/now")
+async def sessions_steer_now(session_id: str, steer_id: int):
+    """"Send now" on such a message: the running turn is cut short and the next one starts with this message (and any
+    other still waiting), then goes on with the work that was cut (steer_inbox.interrupted_prompt). Unlike Stop, the
+    background follow-ups and the quota re-run of the chat stay. `late` when a turn has read it already."""
+    how = steer_inbox.INBOX.cut(session_id, steer_id)
+    if how == "late":
+        return {"ok": False, "code": "late"}
+    if how == "cut":
+        tag = _CHAT_RUNTIME.interrupt_session(session_id)
+        if tag:
+            cancel_all(tag)
+    return {"ok": True}
 
 
 @app.get("/slash/status")

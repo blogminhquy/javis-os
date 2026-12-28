@@ -2284,7 +2284,7 @@ def _tool_requirement(messages, mcp_tools):
     names = {t.get("fn") for t in (mcp_tools or [])}
     last = next((m.get("content") or "" for m in reversed(messages or [])
                  if m.get("role") == "user"), "")
-    q = _plain_vn(last)
+    q = _plain_vn(steer_inbox.without_interrupted_note(last))
     action = any(x in q for x in (
         "kiem tra", "check", "xem", "doc", "liet ke", "tim", "lay", "dang chay",
         "hien co", "hom nay", "con ", "tao", "dat", "them", "huy", "xoa", "go ",
