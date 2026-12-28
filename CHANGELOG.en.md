@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.805.0] - 2026-12-28
+### Added
+- **A picture sent to a Zalo group can really mention people.** Ask Javis to send a picture with @Name in the caption and that person is notified. Needs the Zalo extras pack 2.2.0 from the Store.
+### Fixed
+- **A recalled Zalo message shows as recalled in the Inbox at once.** Before, it stayed there as if nothing had happened.
+- **A location sent over Zalo keeps its coordinates.** The bot and the Inbox read the spot the customer pinned, not just the word "location".
+
 ## [0.804.1] - 2026-12-28
 ### Fixed
 - **Retired Gemini models are no longer called.** Google retired Gemini 2.5 Flash and 2.5 Pro on 2026-12-01, so voice calls through OpenRouter on the default model failed. The default is now Gemini 3.5 Flash-Lite, at the same price.
