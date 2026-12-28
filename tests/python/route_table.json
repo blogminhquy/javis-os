@@ -10353,6 +10353,44 @@
  },
  {
   "order": 1039,
+  "type": "_IncludedRouter",
+  "path": null,
+  "name": null,
+  "methods": [],
+  "trong": null
+ },
+ {
+  "order": 1040,
+  "type": "APIRoute",
+  "path": "/key-box",
+  "name": "key_box_list",
+  "methods": [
+   "GET"
+  ],
+  "trong": 1039
+ },
+ {
+  "order": 1041,
+  "type": "APIRoute",
+  "path": "/key-box",
+  "name": "key_box_save",
+  "methods": [
+   "POST"
+  ],
+  "trong": 1039
+ },
+ {
+  "order": 1042,
+  "type": "APIRoute",
+  "path": "/key-box/action",
+  "name": "key_box_action",
+  "methods": [
+   "POST"
+  ],
+  "trong": 1039
+ },
+ {
+  "order": 1043,
   "type": "APIRoute",
   "path": "/callback",
   "name": "local_mcp_callback",
@@ -10362,7 +10400,7 @@
   "trong": null
  },
  {
-  "order": 1040,
+  "order": 1044,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

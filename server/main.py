@@ -10048,6 +10048,8 @@ async def mcp_probe_route(request: Request):
 async def mcp_update(request: Request):
     data = await request.json()
     ok = mcp_store.update_server(data.get("id"), data)
+    if ok:
+        await asyncio.to_thread(key_box.edited_by_hand, str(data.get("id") or ""), data)
     mcp_hub.invalidate_cache()
     return {"ok": ok}
 
@@ -10554,6 +10556,8 @@ async def connect_update(request: Request):
     gateway = _api_gateway_connector(cid)
     before = (mcp_store.connection_secrets(cid) or {}) if gateway else {}
     ok = mcp_store.update_connection(data.get("id"), data)
+    if ok:
+        await asyncio.to_thread(key_box.edited_by_hand, cid, data)
     mcp_hub.invalidate_cache()
     if ok and gateway:
         _api_map_after_update(cid, before)
@@ -10717,6 +10721,7 @@ async def connect_oauth_start(request: Request):
             conn_id = pend["id"]
             if fields:   # cập nhật lại client_id/secret nếu user nhập mới ở lần bấm này
                 mcp_store.update_connection(conn_id, {"fields": fields})
+                await asyncio.to_thread(key_box.edited_by_hand, conn_id, {"fields": fields})
         else:
             conn_id, err = mcp_store.add_connection(data["connector_id"],
                 {"label": (data.get("label") or "").strip(), "auth": "oauth", "fields": fields})
@@ -10724,6 +10729,7 @@ async def connect_oauth_start(request: Request):
                 return {"ok": False, "error": err}
     elif conn_id and fields:
         mcp_store.update_connection(conn_id, {"fields": fields})
+        await asyncio.to_thread(key_box.edited_by_hand, conn_id, {"fields": fields})
     # Địa chỉ quay về NHƯ NGƯỜI DÙNG THẤY: sau reverse proxy (VPS https) phải theo
     # X-Forwarded-Proto/Host, không thì dựng ra http://... và Meta/Google từ chối.
     redirect = web_security.external_base(
@@ -21701,6 +21707,7 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     # KHÔNG await: lượt nối tiếp có thể phải đợi phiên rảnh tới 10 phút, mà hàm này đang chạy
     # trong vòng theo dõi chung của mọi việc nền. Giữ tham chiếu kẻo bộ dọn rác nuốt task.
     try:
+        key_box.goes_on_from(v.get("way_in"))      # copied into the task below with the rest of the context
         t = asyncio.create_task(runner("\n".join(nhac), do_sau + 1))
         _PUSH_TASKS.add(t)
         t.add_done_callback(_PUSH_TASKS.discard)
@@ -26408,9 +26415,12 @@ async def _bridge_chat_socket(ws):
     route is public to the guard, because the Gate checks its own OAuth token, so the guard bound NOBODY there and
     the turn would run as a stranger's: no owner tools, no owner chat id. Only code in this process can reach this
     function, after its own check of the caller, so a request with no known account is the owner acting through the
-    system, as it was before the guard bound anything. A known account keeps its own principal."""
+    system, as it was before the guard bound anything. A known account keeps its own principal. On an install without a
+    password the guard binds the owner ("local") to every request from this machine, an outside AI's included, so that
+    one does not count as the owner's page (key_box.PAGE) and acts through the system too."""
     who = identity.connection()
-    token = identity.bind_connection(who if who is not None and who.known else identity.owner("system"))
+    kept = who is not None and who.known and who.via != "local"
+    token = identity.bind_connection(who if kept else identity.owner("system"))
     try:
         await _chat_socket(ws)
     finally:
@@ -27918,6 +27928,8 @@ async def _chat_socket(ws):
         "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),
         # Lượt đang chờ gói thuê bao mở lại hạn mức, để F5 xong thẻ "tự chạy lại" còn dựng được.
         "resumes": limit_resume.REGISTRY.snapshot(),
+        # Boxes still waiting for a key (key_box.py), so a reload shows them again. None keeps key-box.js unloaded.
+        "key_box": key_box.current().asks() or None,
     })
 
     async def send_raw(obj):
@@ -29775,7 +29787,7 @@ async def _chat_socket(ws):
 
         async def run_turn(conv_sid, user_message, brain, turn_tag, runtime_trace=None,
                            has_attachments=False, resume_attempt=0, goc_chat="", user_mid=0,
-                           user_text=None, effort=""):
+                           user_text=None, effort="", key_mid=0):
             from agent_notices import request_text
 
             _trace_token = context_runtime.bind_trace(runtime_trace)
@@ -29796,6 +29808,10 @@ async def _chat_socket(ws):
             # Before `bind`, like every key above. Most callers pass no `user_text` (#2728): the message itself is then the
             # person's own words, except in a turn Javis opened with a text of its own.
             from turn_origin import SELF_STARTED_TURN
+            # How this turn came in, for key_box.caller: a signed-in page, or Javis going on after background work.
+            # `key_mid`: the first of the messages it answers when `user_mid` is not given (they were typed meanwhile).
+            from key_box import way_in      # local, like the import above: tests run this function on their own globals
+            _luot_turn.update(way_in(getattr(_principal, "via", ""), user_mid or key_mid, SELF_STARTED_TURN.get()))
             _luot_turn["notice_request"] = request_text(
                 user_text if user_text is not None or SELF_STARTED_TURN.get()
                 else nghe_sua.split_ui_context(user_message)[1])
@@ -30402,8 +30418,10 @@ async def _chat_socket(ws):
             else:
                 steer_inbox.INBOX.claim(conv_sid, ids or [])
                 return
+            key_mid = 0
             if ids:
                 _kept = steer_inbox.INBOX.claim(conv_sid, ids)
+                key_mid = min((int(i.get("message_id") or 0) for i in _kept), default=0)
                 texts, ids = [i["text"] for i in _kept], [i["id"] for i in _kept]
                 if not texts:
                     return
@@ -30427,7 +30445,7 @@ async def _chat_socket(ws):
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, prompt, brain, turn_tag, runtime_trace, False,
-                    user_text="\n\n".join(texts)))
+                    user_text="\n\n".join(texts), key_mid=key_mid))
             finally:
                 _self_started.reset(_owner_turn)
                 _report.reset(_no_report)
@@ -30627,6 +30645,7 @@ async def _chat_socket(ws):
                     if not _row or not _txt:
                         continue
                     _mid = store.append_message(_sid, "user", _txt)
+                    key_box.message_joins(_sid, _mid, getattr(_principal, "via", ""))
                     _it = steer_inbox.INBOX.put(_sid, _txt, goal=_goal, message_id=_mid)
                     if _it:
                         _mode, _id = ("live" if steer_inbox.INBOX.live(_sid) else ("goal" if _goal else "after")), _it["id"]
@@ -45168,6 +45187,19 @@ def _view_as_brain_name(key: str) -> str:
 import routes.view_as as view_as_routes   # noqa: E402
 view_as_routes.register(app, view_as_routes.ViewAsDeps(store=get_store, brain_name=_view_as_brain_name,
                                                        member_send=_member_send, page=_view_as_page))
+
+
+# 2026-12-28: the owner's keys for coding (key_box.py), asked for in a box over the chat instead of in the chat. Near
+# the end, so the order of every route registered before stays as it was.
+import key_box   # noqa: E402
+
+key_box.register(app, key_box.KeyBoxDeps(
+    state_dir=lambda: cfgmod.STATE_DIR,
+    # "local": the owner on an install that has no password. An API token is neither.
+    has_session=lambda r: identity.of(r).is_owner and identity.of(r).via in key_box.PAGE,
+    publish=_CHAT_RUNTIME.publish,
+    workspace=lambda sid, root, chat: _coding_ctx_luot(get_store().get_session(sid), root, sid, chat),
+))
 
 
 @app.get("/callback")

@@ -233,7 +233,8 @@ def _them(args, ctx) -> str:
     nguoi_tao = "chat"
     try:
         import turn_context
-        _bot = str((turn_context.current() or {}).get("bot_id") or "").strip()
+        _turn = turn_context.current() or {}
+        _bot = str(_turn.get("bot_id") or _turn.get("by_bot") or "").strip()     # by_bot: a job made in that bot's turn
         if _bot:
             nguoi_tao = f"bot:{_bot}"
     except Exception:

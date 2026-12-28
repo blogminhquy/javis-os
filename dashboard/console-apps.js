@@ -1071,6 +1071,8 @@
       // The Javis Gate card (gate-brain.js, #1726): the brain the Gate uses when ChatGPT or Claude names none. Drawn
       // only while the Javis Gate package is installed.
       + '<div class="prov-list" id="mcpGate"></div>'
+      // Private keys for coding and for services connected by hand (key-box.js, 2026-12-28).
+      + '<div class="prov-list" id="mcpKeys"></div>'
       + '<div class="mp-empty" id="connNone" hidden>' + esc(window.t("cs.cn_conn_search_none")) + '</div></div>'
       // Lối đi tiếp, đặt ngay dưới danh sách. Không có nó thì tab này là ngõ cụt với
       // người chưa đấu gì: họ nhìn một ô trống mà không biết bước kế tiếp ở đâu.
@@ -1110,6 +1112,7 @@
     if (window.JavisMessenger) window.JavisMessenger.mount(document.getElementById("mcpMessenger"));
     if (window.JavisGithubRepos) window.JavisGithubRepos.mount(document.getElementById("mcpGithub"));
     if (window.JavisGateBrain) window.JavisGateBrain.mount(document.getElementById("mcpGate"));
+    if (window.JavisNapCham) window.JavisNapCham.goi("keybox", () => window.JavisKeyBox && window.JavisKeyBox.mount(document.getElementById("mcpKeys")));
     const catalogBtn = document.getElementById("mcpDiSanCo");
     if (catalogBtn) catalogBtn.onclick = () => doiTab("sanco");
     // Từ banner mồ côi sang thẳng gói cần cài, ô tìm điền sẵn id connector. Thả người dùng vào
@@ -1237,12 +1240,18 @@
         msg.style.display = okM ? "" : "none";
         if (okM && q && msg.textContent.trim()) hits++;
       }
-      // The Javis Gate card follows the same rule.
+      // The Javis Gate card follows the same rule, and so do the private keys.
       const gate = document.getElementById("mcpGate");
       if (gate) {
         const okG = !q || gate.textContent.toLowerCase().includes(q);
         gate.style.display = okG ? "" : "none";
         if (okG && q && gate.textContent.trim()) hits++;
+      }
+      const keys = document.getElementById("mcpKeys");
+      if (keys) {
+        const found = keys.textContent.toLowerCase().includes(q);
+        keys.style.display = found ? "" : "none";
+        if (found && q && keys.textContent.trim()) hits++;
       }
       const tab = document.getElementById("mcpTabDaNoi");
       if (tab) tab.classList.toggle("searching", !!q);

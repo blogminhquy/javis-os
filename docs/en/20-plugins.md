@@ -108,6 +108,7 @@ These ship with the app (the **Bundled** label). All are on by default except `t
 | Recurring jobs and reminders | `javis-schedule` | `javis_schedule` | write (safe) | On |
 | Queue Kanban work | `javis-task` | `javis_task` | write (safe) | On |
 | Attach another MCP | `javis-connect` | `javis_add_mcp` | write (safe) | On |
+| Keys for coding | `javis-key` | `javis_key` | read only; running a command: full; owner only | On |
 | Create and view images (ChatGPT) | `image-chatgpt` | `javis_generate_image`, `javis_describe_image` | write (safe); viewing: read only | On |
 | Read YouTube videos | `youtube-read` | `javis_youtube_read` | read only | On |
 | Meta Ads (Graph API) | `meta-ads-graph` | `meta_ads_accounts`, `meta_ads_insights`, `meta_ads_campaigns`, `meta_ads_get` | read only | On |

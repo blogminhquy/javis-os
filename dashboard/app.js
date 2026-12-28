@@ -1249,6 +1249,7 @@ async function _dongBoNeuLech(isRetry) {
 }
 
 function handleMessage(data) {
+  if (data.key_box) window.JavisNapCham.goi("keybox", () => window.JavisKeyBox?.sync(data));
   // Server chào khi kết nối: đồng bộ các job vẫn đang chạy. Job thuộc server,
   // không thuộc WebSocket nên đóng/F5 tab rồi mở lại vẫn xem và Stop được.
   if (data.type === "hello") {
@@ -2451,8 +2452,7 @@ window.JavisChatApi = {
   dangChay: (sid) => !!(sid && turns[sid] && turns[sid].running),
   sach: chuNguoiGo,
 };
-// Module ngoài (limit-resume.js) gửi một khung điều khiển thô lên server. true = đã gửi.
-// Whether the dashboard socket is up: pages that wait for pushed events (the inbox) fall back to polling when it is not.
+// Is the socket up? Pages that wait for pushed events (the inbox) poll when it is not. JavisWsSend: true = sent.
 window.JavisWsOpen = function () { return !!ws && ws.readyState === WebSocket.OPEN; };
 window.JavisWsSend = function (obj) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;

@@ -41,6 +41,7 @@ import re
 import shlex
 from urllib.parse import parse_qsl, urlsplit
 
+import key_box
 import mcp_catalog
 import mcp_store
 
@@ -209,8 +210,8 @@ async def _sign_in_link(cid, name, url, perm, error, ctx) -> str:
         verdict = await mcp_probe.probe_mcp(url)
         if verdict.get("kind") == "key":
             return (f"Đã thêm '{name}' vào trang Ứng dụng, ĐỂ TẮT: máy chủ đòi API key và không có đăng nhập OAuth. "
-                    "Hỏi người dùng key (lấy ở trang quản trị của nhà cung cấp), rồi gọi lại op=add với headers "
-                    "'Authorization: Bearer <key>' (bỏ bản đang tắt này ở trang Ứng dụng, hoặc sửa nó và dán key). "
+                    "Xin key bằng javis_key op=ask (người dùng lấy ở trang quản trị của nhà cung cấp), rồi gọi lại op=add với "
+                    "headers 'Authorization: Bearer {{key:TEN_KHOA}}' (bỏ bản đang tắt này ở trang Ứng dụng, hoặc sửa nó và dán key). "
                     + _xem_o_dau(cid))
         if verdict.get("kind") != "oauth":
             return ""
@@ -252,7 +253,38 @@ async def _import_map(cid):
         pass
 
 
-async def _add_card(args, label):
+def _from_saved_keys(args):
+    """(args with `{{key:NAME}}` replaced by the value from the key box, what to remember about it, why not).
+
+    The same door as javis_key: only the owner's own live chat may put a saved key anywhere (key_box.caller)."""
+    if not key_box.has_slot(args):
+        return args, [], ""
+    who = key_box.caller()
+    if who.why:
+        return args, [], who.why
+    places = {"fields": args.get("fields") if isinstance(args.get("fields"), dict) else {},
+              "headers": _cap_key_value(args.get("headers"), ":"), "env": _cap_key_value(args.get("env"), "=")}
+    if key_box.has_slot({k: v for k, v in args.items() if k not in places}):
+        return args, [], "ERROR: A saved key goes only into fields, headers or env."
+    box = key_box.current()
+    if box is None:
+        return args, [], "ERROR: The key box is not ready yet."
+    try:
+        filled, slots = box.fill(places)
+    except key_box.KeyBoxError as e:
+        return args, [], f"ERROR: {e}"
+    names = {s["name"] for s in slots}
+    why = box.refusal(who, names)
+    if why:
+        return args, [], why
+    box.used(who, names)
+    return {**args, **{k: v for k, v in filled.items() if v}}, slots, ""
+
+
+_KEY_NOTE = " Made from a saved key: chatbots that answer customers cannot use it, and a new value of the key reaches it."
+
+
+async def _add_card(args, label, slots=()):
     import mcp_client
     import mcp_hub
 
@@ -300,6 +332,8 @@ async def _add_card(args, label):
                 f"{state}, {existing['perm']}. No changes made.")
     if not cid:
         return "ERROR: Could not save this card."
+    if slots:                        # before it is switched on, so no chatbot ever sees it
+        key_box.current().link(cid, slots)
     passed = False
     status = None
     try:
@@ -314,6 +348,8 @@ async def _add_card(args, label):
         finished = mcp_store.finish_catalog_check(cid, label, fields, perm, passed=passed)
         if not passed:
             mcp_client.pool.invalidate(cid)
+            if slots:
+                key_box.current().store.unlink(cid)
         mcp_hub.invalidate_cache()
 
     if not finished:
@@ -331,11 +367,22 @@ async def _add_card(args, label):
     except Exception:
         pass
     checked = f"GET HTTP {status}" if status else f"{result.get('tools', 0)} tools"
-    return f"Apps > Connected: {label} ({card_id}, {cid}), on, {perm}. Check: {checked}."
+    return f"Apps > Connected: {label} ({card_id}, {cid}), on, {perm}. Check: {checked}." + (_KEY_NOTE if slots else "")
 
 
 async def _them(args, ctx) -> str:
-    args = args or {}
+    args, slots, why = _from_saved_keys(dict(args or {}))
+    if why:
+        return why
+    out = await _add(args, ctx, slots)
+    # What a service answers can quote the key it was sent.
+    if not slots:
+        return out
+    box = key_box.current()
+    return box.masker(box.values({s["name"] for s in slots})[0]).text(out)
+
+
+async def _add(args, ctx, slots) -> str:
     ten = _chuoi(args.get("name"))
     url = _chuoi(args.get("url"))
     command = _chuoi(args.get("command"))
@@ -354,7 +401,7 @@ async def _them(args, ctx) -> str:
     if any(args.get(k) for k in _KEY_FIELDS):
         return "ERROR: Supply a connector_id and put the key in fields."
     if args.get("connector_id") or args.get("fields") or args.get("test_path"):
-        return await _add_card(args, ten)
+        return await _add_card(args, ten, slots)
 
     if url:
         try:
@@ -404,9 +451,13 @@ async def _them(args, ctx) -> str:
         "headers": _cap_key_value(args.get("headers"), ":"),
         "env": _cap_key_value(args.get("env"), "="),
         "perm": perm,
-    })
+    }, enabled=not slots)
     if loi:
         return f"ERROR: không thêm được - {loi}"
+    if slots:                        # before it is switched on, so no chatbot ever sees it
+        key_box.current().link(cid, slots)
+        if transport != "stdio":
+            mcp_store.update_connection(cid, {"enabled": True})
 
     import mcp_hub   # nạp muộn: mcp_hub nạp plugins_host, import ở đầu file là vòng tròn
 
@@ -456,7 +507,7 @@ async def _them(args, ctx) -> str:
         pass
     return (f"Đã đấu xong '{ten}' và nó đang chạy: thấy {val.get('tools', 0)} tool, mức quyền "
             f"{perm} (mặc định an toàn, muốn cho ghi thì người dùng tự nâng ở trang Ứng dụng). "
-            "Mọi bộ não đều dùng được nguồn này qua hub. " + _xem_o_dau(cid))
+            "Mọi bộ não đều dùng được nguồn này qua hub. " + _xem_o_dau(cid) + (_KEY_NOTE if slots else ""))
 
 
 async def _chay(args, ctx) -> str:
@@ -471,11 +522,11 @@ async def _chay(args, ctx) -> str:
 def register(ctx):
     ctx.register_tool(
         "javis_add_mcp",
-        "Add a connection to Apps for all brains only when the owner asks. First use op=find with a "
-        "service name. For supported cards use op=add with name, connector_id and fields. For a REST "
+        "Add a connection to Apps for all brains when the owner asks, or for a key just saved with javis_key. First "
+        "use op=find with a service name. For supported cards use op=add with name, connector_id and fields. For a REST "
         "API use connector_id=http-api, fields={base_url,api_key,auth_style}, test_path for a known "
-        "read-only GET. For custom MCP use url plus headers, or command (saved off). Never put keys "
-        "in URLs or labels. Default readonly, raise only on explicit request. Report state and access.",
+        "read-only GET. For custom MCP use url plus headers, or command (saved off). Write a saved key as "
+        "{{key:NAME}} in fields, headers or env. Never put keys in URLs or labels. Default readonly, raise only on explicit request. Report state and access.",
         _chay,
         schema={
             "type": "object",
