@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.813.0] - 2026-12-28
+### Thêm mới
+- **Gửi thêm lệnh khi chat trên cloud đang chạy.** Với Claude, tin vào thẳng phiên đang làm: Claude đọc ở bước kế tiếp, hoặc làm ngay sau đó. Codex chưa nhận tin giữa chừng, nên Javis giữ tin lại rồi chạy ngay khi xong lượt. Bấm **Gửi ngay** để ngắt lượt đang chạy và làm tin đó trước.
+- **Gửi được nhiều tin và cả ảnh, tệp.** Tin đang chờ thu hồi được, và không mất khi tải lại trang hay khi Javis khởi động lại. Tin có ảnh gửi Claude cũng chờ xong lượt rồi mới chạy.
+### Cải thiện
+- **Bỏ dòng thông báo dưới ô nhập khi đang chạy trên cloud.** Thay vào đó là một icon ở cuối thanh **Trên cloud**, bấm để mở đúng phiên bên Claude. Với Codex, icon mở trang Codex của ChatGPT. Nhánh, CI và nút xem thay đổi nằm trong bảng mở từ **Trên cloud**. Dòng đó giờ chỉ hiện khi có lỗi hoặc có việc cần bạn làm.
+
 ## [0.812.2] - 2026-12-28
 ### Sửa lỗi
 - **Khung chat không còn chen dòng báo việc của cuộc trò chuyện khác.** Việc "xong nhưng còn chỗ chưa đạt" vẫn báo ở chuông Thông báo, và thẻ để bạn chọn vẫn nằm trong đúng cuộc trò chuyện của việc đó.
