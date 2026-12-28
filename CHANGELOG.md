@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.808.1] - 2026-12-28
+### Sửa lỗi
+- **Telegram không còn nhận kèm file nội bộ.** Khi Javis ghi thêm ký ức hay sửa kỹ năng trong lúc làm việc khác, các file đó không tự gửi sang Telegram, Slack hay kênh chat khác nữa. Báo cáo, ảnh và tài liệu Javis làm cho anh chị vẫn được gửi như trước. Cần đúng file nội bộ nào thì bảo Javis gửi file đó.
+
 ## [0.808.0] - 2026-12-28
 ### Thêm mới
 - **Mục Cập nhật luôn có trong phần Nhóm của Javis Store.** Con số là tổng gói cần cập nhật của mọi loại. Bấm vào là thấy hết trong một danh sách, trên điện thoại chọn ở ô Nhóm.
