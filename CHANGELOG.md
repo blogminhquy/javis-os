@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.806.0] - 2026-12-28
+### Thêm mới
+- **Thu hồi tin gửi thêm.** Tin nhắn lúc Javis đang làm có dấu X khi Javis chưa đọc: bấm là tin biến khỏi khung chat và không được làm. Javis vừa đọc xong thì báo rõ là không thu hồi kịp.
+- **Gửi ngay.** Nút bên cạnh ngắt bước đang chạy để Javis đọc tin đó luôn, rồi làm tiếp phần đang dở. Có cả ở khung hỏi Agent trong trang Hội thoại.
+### Sửa lỗi
+- **Khung trạng thái lúc chạy công cụ không còn giật.** Khung luôn cao một dòng, rộng cố định, tên dài cắt bằng dấu "...", số giây nằm yên ở mép phải.
+
 ## [0.805.3] - 2026-12-28
 ### Sửa lỗi
 - **OpenRouter mặc định chạy GPT-6 Luna.** Mặc định cũ GPT-4o mini bị OpenAI ngừng từ 14/01/2027. Bản mới rẻ hơn.

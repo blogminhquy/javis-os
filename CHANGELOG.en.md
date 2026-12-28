@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.806.0] - 2026-12-28
+### Added
+- **Take back a message sent while Javis works.** It has an X until Javis reads it: one tap and it leaves the chat and is never done. If Javis has just read it, the chat says it was too late.
+- **Send now.** The button next to it cuts the running step short so Javis reads the message at once, then finishes the work in progress. Also in the agent panel of the Conversations page.
+### Fixed
+- **The status box no longer jumps while tools run.** It stays one line tall and one width, a long name ends in "...", and the seconds stay at the right edge.
+
 ## [0.805.3] - 2026-12-28
 ### Fixed
 - **OpenRouter runs GPT-6 Luna by default.** OpenAI ends the old default, GPT-4o mini, on 2027-01-14. The new one costs less.
