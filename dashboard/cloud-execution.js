@@ -261,7 +261,7 @@
   }
   function noteButton(note, key, fn) {
     const b = document.createElement("button");
-    b.type = "button"; b.textContent = t(key); b.onclick = fn;
+    b.type = "button"; b.textContent = t(key); b.onclick = () => fn();
     note.append(" ", b); note.hidden = false;
   }
   function render() {
@@ -292,7 +292,7 @@
       input.value = kept.text + (input.value ? "\n" + input.value : "");
       input.dispatchEvent(new Event("input", {bubbles: true})); render();
     });
-    if (active() && why.detail && (code === "failed" || code === "quota" && code === why.error)) note.append(" " + why.detail);
+    if (active() && why.detail && (code === "failed" || ["quota", "hookBlocked"].includes(code) && code === why.error)) note.append(" " + (code === "hookBlocked" ? "“" + why.detail + "”" : why.detail));
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
     const [, name, fn] = known && fix(known, why.detail) || [];
     if (fn && name !== "retry") noteButton(note, name, fn);
@@ -403,7 +403,7 @@
     if (code === "needs_input" && claude()) return null;
     if (["noProject", "needs_input"].includes(code)) return ["external-link", "openCodex", () => openTab(CODEX)];
     if (code === "noBranch") return ["git-branch", "branch", () => setTimeout(menu, 0)];
-    if (code === "quota" && binding.locked_at) return ["plus", "another", fork];
+    if (["quota", "hookBlocked"].includes(code) && binding.locked_at) return ["plus", "another", fork];
     if (["managed", "quota", "claudeUnsure", "claudeLimit", "silent", "stopUnsure"].includes(code)) return null;
     return ["refresh-cw", "retry", check];
   }

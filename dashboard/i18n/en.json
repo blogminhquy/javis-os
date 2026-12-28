@@ -121,6 +121,7 @@
   "execution.claudeRepoOpen": "Give Claude access",
   "execution.claudeSetup": "This Claude account has not used the cloud yet. Open Claude Code on the web once, then send again.",
   "execution.claudeSetupOpen": "Open Claude Code on the web",
+  "execution.hookBlocked": "An automatic check of this project (a hook) blocked this message. Fix it or use another branch.",
   "execution.silent": "Claude has not reported for a while. Open the Claude page to see.",
   "visual.add": "Add to My Tasks",
   "visual.linked": "Linked to My Tasks",

@@ -373,26 +373,37 @@ async function places() {
     assert.ok(!page.note.textContent.includes(text("mergeConflict")));
   }
 
-  // What stops Claude has words of its own and the button that fixes it, on the chat that is free again.
+  // What stops Claude has words of its own and the button that fixes it.
   const grant = "https://claude.ai/customize/connectors/integration-github?check_repo=org%2Fapp";
   for (const [error, detail, label, target] of [
     ["claudeRepo", grant, "claudeRepoOpen", grant],
     ["claudeRepo", "javascript:alert(1)", "claudeRepoOpen", "https://claude.ai/customize/connectors"],
     ["claudeRepo", "", "claudeRepoOpen", "https://claude.ai/customize/connectors"],
     ["claudeSetup", "", "claudeSetupOpen", "https://claude.ai/code"],
-    ["claudeTool", "", "openModels", ""], ["claudeLimit", "", "", ""], ["noBranch", "", "branch", ""]]) {
+    ["hookBlocked", "Needs a ticket", "another", ""], ["claudeTool", "", "openModels", ""], ["claudeLimit", "", "", ""], ["noBranch", "", "branch", ""]]) {
     page = await open("anthropic-cli", store(claude));
     page.sandbox.window.JavisSessions.current = () => "saved";
-    const state = {binding: {...chosen, revision: 3}, run: {run_id: "R", status: "failed", error, last_seq: 1},
+    const taken = error === "hookBlocked" ? {locked_at: 1, effective_target: "cloud"} : {};
+    const state = {binding: {...chosen, revision: 3, ...taken},
+      run: {run_id: "R", status: "failed", error, last_seq: 1},
       events: [{sid: "saved", run_id: "R", seq: 1, type: "status", payload: {status: "failed", error, detail}}]};
-    const plain = page.sandbox.fetch;
-    page.sandbox.fetch = async (url, opts) => url.startsWith("/github/session/")
-      ? {ok: true, json: async () => state} : plain(url, opts);
+    const plain = page.sandbox.fetch, puts = [];
+    page.sandbox.fetch = async (url, opts) => {
+      if (opts?.method === "PUT") puts.push(JSON.parse(opts.body));
+      return url.startsWith("/github/session/") ? {ok: true, json: async () => state} : plain(url, opts);
+    };
     await page.ui.reconnect();
     assert.ok(page.note.textContent.startsWith(text(error === "noBranch" ? "claude_noBranch" : error)), error);
     assert.ok(!page.note.textContent.includes("javascript:") && !page.note.textContent.includes("http"));
     const button = page.note.children.find(b => b.onclick);
     assert.equal(button?.textContent, label ? text(label) : undefined, error);
+    if (error === "hookBlocked") {
+      assert.ok(page.note.textContent.includes("“Needs a ticket”"));
+      page.sandbox.window.newSid = () => "new";
+      button.onclick({type: "click"});  // The browser passes the event along. It is not a wish to work on this machine.
+      await page.tick();
+      assert.deepEqual([puts[0]?.fork_from, puts[0]?.target_preference], ["saved", undefined]);
+    }
     if (target) { button.onclick(); assert.deepEqual(page.opened, [target]); }
   }
 

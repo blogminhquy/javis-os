@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import cloud_policy
 from cloud_store import Conflict
-from cloud_uploads import prepare
+from cloud_uploads import listed, prepare, typed
 
 CODEX = dict(provider="openai-oauth", env_ref="env_1")
 CLAUDE = dict(provider="anthropic-cli", env_ref=cloud_policy.DIRECT)
@@ -65,6 +65,14 @@ class UploadTests(unittest.TestCase):
                 '"password": "Mật khẩu của bạn",\nDB_PASSWORD=${DB_PASSWORD}\npassword: process.env.DB_PASSWORD\n')
         (self.folder / "code.ts").write_text(code, encoding="utf-8")
         self.assertIn(code.strip(), prepare(["code.ts"], CLAUDE, "the token: how is it renewed?")[0])
+
+    def test_what_the_chat_keeps(self):
+        self.assertEqual(listed([], "look"), "look")
+        kept = listed(["a b.png", "c.txt"], "look\n\n[x]\n\n- y")
+        self.assertIn(f"\n- {self.folder / 'a b.png'}\n- {self.folder / 'c.txt'}\n", kept)
+        self.assertEqual(typed(kept), "look\n\n[x]\n\n- y")
+        for plain in ("look", "[File đính kèm] look", ""):
+            self.assertEqual(typed(plain), plain)
 
     def test_scope(self):
         for name in ("../test.py", "accounts/a/file.txt", "unknown.txt"):
