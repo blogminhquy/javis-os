@@ -166,6 +166,7 @@ Giới hạn và hành vi:
 
 - Tối đa **10 file một lượt**, mỗi file dưới **50MB** (trần gửi tài liệu của Telegram).
 - Chỉ file **vừa tạo hoặc vừa sửa trong lượt đó** mới được gửi. Nhắc tên một file cũ sẽ không làm bot gửi lại nó, để tránh spam.
+- **File nội bộ của Javis không tự gửi** (từ 28/12/2026): ký ức, kỹ năng, cộng sự, quy trình, plugin, thư mục `Javis/` và `CLAUDE.md` trong bộ não. Javis hay ghi thêm các file này trong lúc làm việc khác. Muốn nhận thì bảo Javis gửi đúng file đó.
 - Ảnh `.jpg .jpeg .png .webp .gif` dưới **10MB** được gửi dạng ảnh (xem preview ngay trong chat); còn lại gửi dạng tài liệu. Ảnh bị Telegram từ chối thì tự rơi xuống gửi dạng tài liệu.
 - Nếu ảnh đã được gửi riêng, dòng markdown `![...](...)` tương ứng bị bóc khỏi câu trả lời để bạn không thấy một cụm chữ trơ nằm cạnh tấm ảnh thật.
 - Gửi hỏng thì bot nói thẳng: "⚠ Không gửi được file `<tên>`: `<lý do>`".

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 import os
 import random
@@ -43,6 +44,7 @@ import channel_accounts
 import channels
 import chat_files
 import chatbot_doc_tools
+import bot_delivery
 import bot_gateway
 import bot_images
 import bot_need_human
@@ -1702,6 +1704,11 @@ _STAFF_AT_MAX = 2000
 _STAFF_HELD: Dict[tuple, float] = {}
 # A channel that identifies the human author explicitly needs no timing heuristic, even in a group.
 _CONFIRMED_STAFF: Dict[tuple, float] = {}
+# The three marks above live in memory, so a restart (an update, usually) forgot that a staff member was in the middle
+# of a chat and the bot answered over them (issue #2832). The inbox still has the staff member's message: each chat is
+# looked up there once after a start (`_restore_staff_mark`), for messages written before it.
+_STARTED_AT = time.time()
+_STAFF_RESTORED: set = set()
 
 
 def staff_yield_seconds(cfg: dict) -> int:
@@ -1766,6 +1773,55 @@ def _settle_held_staff(key: tuple, times: list) -> None:
         _keep_mark(_STAFF_AT, key, held)
 
 
+def _row_metadata(row: dict) -> dict:
+    try:
+        md = json.loads(row.get("metadata_json") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return md if isinstance(md, dict) else {}
+
+
+def _restore_staff_mark(cfg: dict, meta: dict, key: tuple, now: float) -> None:
+    """Put back the step-aside mark a restart lost, from the staff messages in the inbox. The same rules as when they
+    came in (`note_staff_message`): not the channel's automatic reply to a customer message, not the welcome message
+    written before the customer's first one. And not a message the bot answered after: it checks its mark before every
+    answer, so that one was no person's. Reads the inbox once per chat, and only for a bot that steps aside."""
+    window = staff_yield_seconds(cfg)
+    if window <= 0 or key in _STAFF_RESTORED or now - _STARTED_AT >= window:
+        return
+    if len(_STAFF_RESTORED) >= _STAFF_AT_MAX:
+        _STAFF_RESTORED.clear()
+    _STAFF_RESTORED.add(key)
+    limit = 200         # a busy group writes many messages within the step-aside time
+    rows = conversations.tin_gan_day(*key, limit)
+    customer, answered = [], 0.0
+    for r in rows:
+        md, written = _row_metadata(r), float(r.get("created_at") or 0)
+        if r.get("sender_type") == "customer":
+            customer += [written, *bot_gateway.received_times(md)]
+        elif r.get("sender_type") == "ai" and not md.get("automatic") and not md.get("loi"):
+            answered = max(answered, written)
+    for r in reversed(rows):
+        written = float(r.get("created_at") or 0)
+        if r.get("sender_type") != "human" or written >= _STARTED_AT:
+            continue
+        md = _row_metadata(r)
+        if not md.get("staff_app"):
+            continue        # typed in Javis itself: the inbox has its own switch for that
+        at = float(md.get("staff_at") or written)
+        if now - at >= window:
+            return
+        if md.get("staff_confirmed"):
+            _keep_mark(_CONFIRMED_STAFF, key, at)
+            return
+        if answered > at or any(is_auto_reply(at, t) for t in customer):
+            continue
+        if customer and at < min(customer) - AUTO_REPLY_EARLY_S and len(rows) < limit:
+            continue
+        _keep_mark(_STAFF_AT if customer else _STAFF_HELD, key, at)
+        return
+
+
 def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     """True while the bot should stay out of this private chat because a staff member answered from the channel's own
     app less than `staff_yield_seconds` ago.
@@ -1779,6 +1835,7 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     had no customer message yet is judged here first (`_settle_held_staff`, issue #2524)."""
     key = _staff_key(cfg, meta)
     now = time.time() if now is None else float(now)
+    _restore_staff_mark(cfg, meta, key, now)
     confirmed = _CONFIRMED_STAFF.get(key)
     if confirmed:
         window = staff_yield_seconds(cfg)
@@ -1823,6 +1880,14 @@ def _recent_bot_echo(channel, account, chat, words, sent_at):
     return False
 
 
+def _written_at(tt: dict) -> float:
+    """When a staff message was written: the channel's own time, else now."""
+    try:
+        return float((tt or {}).get("ts") or time.time())
+    except (TypeError, ValueError):
+        return time.time()
+
+
 async def record_staff_message(bot_id: str, tt: dict, *, automatic=False) -> int:
     """A message a STAFF member sent from the channel's own app (Zalo OA app, Page inbox), 2026-11-18. Returns how many
     inbox rows were written.
@@ -1851,7 +1916,10 @@ async def record_staff_message(bot_id: str, tt: dict, *, automatic=False) -> int
                   str(tt.get("sender_name") or "").strip()[:200] or localefmt.chu(*STAFF_NAME))
         author = {"sender_type": "ai" if automatic else "human", "sender_name": sender,
                   "sender_id": str(tt.get("sender_id") or "")}
-        metadata = {"automatic": True, "app": label} if automatic else {"staff_app": label}
+        # `staff_at`, `staff_confirmed`: what `_restore_staff_mark` needs to know after a restart.
+        metadata = {"automatic": True, "app": label} if automatic else {
+            "staff_app": label, "staff_at": _written_at(tt),
+            **({"staff_confirmed": True} if tt.get("confirmed_staff") else {})}
         # Read BEFORE the rows below are written: whether this is a person or the channel's automatic message is
         # judged against what the customer had written so far (`note_staff_message`).
         aid_staff, kenh_staff = _tai_khoan_cua(cfg, meta)
@@ -3050,6 +3118,7 @@ def record_customer_message(cfg: dict, meta: dict, text: str) -> Optional[dict]:
     try:
         meta = meta or {}
         text, recordings = _inbox_recordings(meta, text)
+        arrived = [round(t, 1) for t in bot_gateway.received_times(meta)][:20]
         kind = conversations.loai_tin_tu_chu(text)
         if recordings:
             kind = recordings[0]["kind"]
@@ -3063,7 +3132,10 @@ def record_customer_message(cfg: dict, meta: dict, text: str) -> Optional[dict]:
             sender_avatar=meta.get("user_avatar") or "",
             message_type=kind, text=text,
             external_message_id=str(meta.get("message_id") or ""),
-            metadata={"username": meta.get("username") or "", **({"recordings": recordings} if recordings else {})},
+            # `received_times`: the row is written after the quiet wait, so only this says when the customer wrote
+            # (`_restore_staff_mark` tells the channel's automatic reply from a person by it).
+            metadata={"username": meta.get("username") or "", **({"recordings": recordings} if recordings else {}),
+                      **({"received_times": arrived} if arrived else {})},
             # What the channel keeps on the whole conversation (the post a comment sits under, 2026-11-24).
             conversation_metadata=meta.get("conversation_metadata") or {}))
     except Exception as e:
@@ -3126,6 +3198,45 @@ def _bao_hop_thu(bot_id: str, cfg: dict, meta: dict, loi: str) -> None:
         print(f"[chatbot {bot_id}] báo chuông lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+# The bell for an answer the channel did not take (issue #2814): once per bot in this many seconds, with how many more
+# failed since the last one. Not "until one goes out" as `_bao_hop_thu`: a throttled Page refuses and accepts by turns.
+NOT_DELIVERED_BELL_S = 3 * 3600
+_NOT_DELIVERED: Dict[str, list] = {}      # bot id -> [time of the last bell, failures since it]
+
+
+def _bell_not_delivered(bot_id: str, cfg: dict, meta: dict, error: str, state: str, now: Optional[float] = None) -> bool:
+    """Tell the owner a customer is still waiting: the bot wrote an answer and the channel did not deliver it. Returns
+    True when the bell rang. The answer itself carries the mark in the inbox every time."""
+    if not _deps.get("notify"):
+        return False
+    now = time.time() if now is None else float(now)
+    seen = _NOT_DELIVERED.setdefault(bot_id, [0.0, 0])
+    if now - seen[0] < NOT_DELIVERED_BELL_S:
+        seen[1] += 1
+        return False
+    missed, seen[0], seen[1] = seen[1], now, 0
+    bot = str(cfg.get("name") or bot_id)
+    group = str(meta.get("chat_title") or "") if meta.get("chat_type") == "group" else ""
+    who = group or str(meta.get("user_name") or meta.get("user_id") or meta.get("chat_id") or "")
+    head = {
+        "partial": localefmt.chu(f"Bot {bot} mới gửi được một phần câu trả lời cho {who}",
+                                 f"Bot {bot} delivered only part of its answer to {who}"),
+        "unknown": localefmt.chu(f"Chưa rõ câu trả lời của bot {bot} đã tới {who} chưa",
+                                 f"Unclear whether bot {bot}'s answer reached {who}"),
+    }.get(state) or localefmt.chu(f"Bot {bot} chưa gửi được câu trả lời cho {who}",
+                                  f"Bot {bot} could not deliver its answer to {who}")
+    more = localefmt.chu(f"Từ lần báo trước còn {missed} câu nữa chưa tới khách. ",
+                         f"{missed} more answers did not get through since the last notice. ") if missed else ""
+    hours = NOT_DELIVERED_BELL_S // 3600
+    text = head + "\n\n" + localefmt.chu(f"Lỗi: {error}", f"Error: {error}") + "\n\n" + more + localefmt.chu(
+        "Mở Hộp thư để xem câu bị đánh dấu và nhắn lại cho khách. "
+        f"Các câu lỗi tiếp theo trong {hours} giờ tới chỉ đánh dấu ở Hộp thư, không báo chuông.",
+        "Open the inbox to see the marked answer and write to the customer. "
+        f"Further failures in the next {hours} hours are only marked in the inbox.")
+    # Opens that customer's chat, and tells whoever holds this channel account too, as the "needs a person" bell does.
+    return _notify_owner(cfg, text, meta)
+
+
 def keep_turn_sends(cfg: dict, meta: dict, sends) -> None:
     """The send outcomes of a turn that ends without a bot message in the inbox (issue #2164): it stayed silent, handed
     the message to the owner, left a draft or had its reply delivered by a tool already. They go on the customer's last
@@ -3143,11 +3254,11 @@ def keep_turn_sends(cfg: dict, meta: dict, sends) -> None:
 
 
 def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=None,
-                zalo_sending: bool = False, sends=None) -> int:
+                zalo_sending: bool = False, sends=None, sending: bool = False) -> int:
     """Record a bot answer in the inbox; return its unique message row id.
 
-    For Zalo, the answer has NOT necessarily left the machine at this point.
-    Mark it pending until the transport has returned a channel send outcome.
+    The answer has NOT necessarily left the machine at this point. Mark it pending until the transport has returned a
+    channel send outcome: `zalo_sending` for personal Zalo, `sending` for a turn that carries a `bot_delivery.Delivery`.
     `sends`: what the turn passed on to other chats with a send tool and how each went (send_receipt.take).
     """
     try:
@@ -3161,6 +3272,8 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
                            for f in list(files)[:10]]
         if zalo_sending:
             md["zalo_delivery"] = {"state": "sending"}
+        elif sending:
+            md["delivery"] = {"state": "sending"}
         if sends:
             md["sends"] = list(sends)[:send_receipt.MAX_PER_TURN]
         if cfg.get("icon"):
@@ -4048,10 +4161,14 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             return {"text": "", "files": [], "im_lang": True, "draft": True}
         # Câu bot nói vào Hộp thư hội thoại, cạnh tin khách. Lượt gãy thì `dap` rỗng nên không ghi gì: khách không nhận tin nào.
         # `_defer_delivery`: the channel's transport records the reply itself, once the provider accepted it.
+        # `delivery` (issue #2814): the channel's transport reports whether this answer went out, and the row says so.
+        delivery = bot_delivery.current() if not loi_ky_thuat else None
         receipt_row = 0 if (meta or {}).get("_defer_delivery") else record_bot_message(
             cfg, meta or {}, dap_ghi, error=loi_ky_thuat, files=(out or {}).get("files"),
             zalo_sending=(kenh_luot == "zalo_personal" and not loi_ky_thuat),
-            sends=turn_sends)
+            sends=turn_sends, sending=delivery is not None)
+        if receipt_row and delivery is not None:
+            delivery.attach(receipt_row, lambda d, state: _bell_not_delivered(bot_id, cfg, meta or {}, d.error, state))
         if not receipt_row:
             keep_turn_sends(cfg, meta or {}, turn_sends)      # no bot message carries them (a failed turn, a deferred one)
         if goi_nguoi:

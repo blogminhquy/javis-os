@@ -56,6 +56,7 @@ import httpx
 
 import localefmt
 import stt
+import bot_delivery
 from bot_gateway import HangLuot, dong_vet, parse_chat_ids, ten_tool, trace_wanted
 
 SLACK_API = "https://slack.com/api/{method}"
@@ -169,6 +170,8 @@ class SlackBot(HangLuot):
     """Same contract as `TelegramBot`: start(), stop(), status, last_error, _task, send_text,
     send_file, plus the attributes `bot_gateway.HangLuot` needs."""
 
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, **_ignored):
@@ -258,6 +261,7 @@ class SlackBot(HangLuot):
         thread = thread_ts or self._thread.get(chat)
         for chunk in _chunks(text):
             d = await self._post(client, chat, chunk, thread)
+            bot_delivery.note_result(d)
             if d.get("ok") and thread:
                 self._threads_joined.add((chat, thread))
             if not d.get("ok"):
@@ -619,6 +623,7 @@ class SlackBot(HangLuot):
         for f in files:
             fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
             ok, err = await self.send_file(fpath, fcap, chat=chat, thread_ts=thread)
+            bot_delivery.note(ok, err)
             if not ok:
                 print(f"[slack send file] {fpath}: {err}", file=sys.stderr)
                 if not self.giau_trang_thai:

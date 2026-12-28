@@ -34,6 +34,7 @@ from collections import deque
 import httpx
 
 import localefmt
+import bot_delivery
 from bot_gateway import HangLuot, parse_chat_ids, ten_tool, with_trace
 from whatsapp_bot import verify_signature  # noqa: F401  - same Meta signature scheme, re-exported
 
@@ -209,6 +210,8 @@ async def refresh_token(client, token: str) -> dict:
 
 
 class ThreadsBot(HangLuot):
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, **_ignored):
@@ -263,7 +266,8 @@ class ThreadsBot(HangLuot):
         c = await self._post(client, f"{self.user_id}/threads",
                              {"media_type": "TEXT", "text": text, "reply_to_id": str(to)})
         if not c.get("ok"):
-            return c
+            # Nothing is public before the publish call, so a timeout here is a plain failure (`bot_delivery`).
+            return {**c, "error": f"container: {c.get('error') or ''}"}
         if not c.get("id"):
             return {"ok": False, "error": localefmt.chu("Threads không trả mã bài", "Threads returned no container id")}
         return await self._post(client, f"{self.user_id}/threads_publish", {"creation_id": str(c["id"])})
@@ -278,6 +282,7 @@ class ThreadsBot(HangLuot):
         text = md_to_plain(text or localefmt.chu("(không có nội dung)", "(no content)"))
         for chunk in _chunks(text):
             d = await self._reply(client, chat, chunk)
+            bot_delivery.note_result(d)
             if not d.get("ok"):
                 self.last_error = d.get("error", "")
                 print(f"[threads send] {d.get('error')}", file=sys.stderr)
