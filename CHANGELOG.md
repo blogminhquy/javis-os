@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.807.0] - 2026-12-28
+### Thêm mới
+- **Nhập khoá, token ở một ô riêng, không dán vào khung chat.** Khi code trên máy chạy Javis mà cần khoá, một ô bật lên trên khung chat để bạn dán vào, lưu xong Javis tự làm tiếp. AI chỉ biết tên khoá; Javis đưa khoá thẳng cho lệnh cần dùng và che khoá trong kết quả.
+- **Thẻ Khoá riêng ở trang Ứng dụng.** Mọi khoá nằm chung một chỗ để xem tên, thay, xoá. Khoá của một dịch vụ thì Javis tự tìm cách kết nối và điền luôn vào Ứng dụng; thay khoá thì kết nối đổi theo, xoá khoá thì kết nối tắt.
+- **Chỉ cuộc trò chuyện của chủ dùng được khoá.** Bot trả lời khách, tài khoản khác và việc chạy nền không dùng được. Chưa dùng được với Grok Build, Antigravity bản cũ và code chạy trên cloud.
+
 ## [0.806.0] - 2026-12-28
 ### Thêm mới
 - **Thu hồi tin gửi thêm.** Tin nhắn lúc Javis đang làm có dấu X khi Javis chưa đọc: bấm là tin biến khỏi khung chat và không được làm. Javis vừa đọc xong thì báo rõ là không thu hồi kịp.

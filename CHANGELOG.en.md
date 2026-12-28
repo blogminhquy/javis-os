@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.807.0] - 2026-12-28
+### Added
+- **Enter keys and tokens in a box of their own, not in the chat.** When coding on the machine that runs Javis needs a key, a box opens over the chat for you to paste it, and Javis goes on once it is saved. The AI only knows the name of the key; Javis hands the key straight to the command that needs it and hides it in the output.
+- **A Private keys card on the Apps page.** Every key is in one place to see its name, replace it or delete it. For the key of a service, Javis works out how to connect and fills in the connection; a new value reaches the connection, and deleting the key switches it off.
+- **Only the owner's own chats can use a key.** Chatbots answering customers, other accounts and background work cannot. It does not work with Grok Build, an older Antigravity or code that runs on a cloud yet.
+
 ## [0.806.0] - 2026-12-28
 ### Added
 - **Take back a message sent while Javis works.** It has an X until Javis reads it: one tap and it leaves the chat and is never done. If Javis has just read it, the chat says it was too late.
