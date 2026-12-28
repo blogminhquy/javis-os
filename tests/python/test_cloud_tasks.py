@@ -337,6 +337,85 @@ class Effort(Chat):
         await task
         self.assertEqual(self.said()[-1], "Looks good.")
 
+    async def late(self, *reply):
+        """Claude was away, so the message stands in the log before the command has run."""
+        await self.first()
+        self.level = "low"
+        task = self.send("fix it")
+        await self.sent()
+        self.log(self.COMMAND, "user: fix it", "init: model=opus", *reply)
+        await asyncio.sleep(0.1)
+        self.assertFalse(task.done())
+        self.copy(("user", "fix it"), ("assistant", "Fixed."))
+        self.log("init: model=opus", 'tool_use Bash: {"command":"ls"}', "tool_result: ok", self.done("Fixed."))
+        await task
+        self.assertEqual((self.last(), self.said()[-2:]), (("completed", None), ["fix it", "Fixed."]))
+        self.assertNotIn("thinking", [f["type"] for f in self.frames], "nothing of the command is shown")
+
+    COMMAND = "user: <command-name>/effort</command-name> <command-args>low</command-args>"
+    SET = "Set effort level to low (this session only): Quick"
+
+    async def test_the_reply_comes_after_the_line_of_the_message(self):
+        await self.late("assistant: " + self.SET, "result: success is_error=false turns=0 duration=0s \u2014 " + self.SET)
+
+    async def test_that_reply_in_other_words(self):
+        await self.late("result: success is_error=false turns=0 duration=0s \u2014 Now at low")
+
+    async def test_that_reply_counted_as_a_turn(self):
+        await self.late("user: <local-command-stdout>%s</local-command-stdout>" % self.SET, self.done(self.SET))
+
+    async def test_a_command_that_writes_no_reply(self):
+        """Then the first result is the answer. So is one that the project refused, which takes no turn either."""
+        await self.first()
+        self.assertEqual(await self.next("two", "low"), ["/effort low", "two"])
+        self.level = "high"
+        task = self.send("three")
+        await self.sent()
+        self.log("user: three", "result: success is_error=false turns=0 duration=0s \u2014 UserPromptSubmit operation "
+                 "blocked by hook: [check.sh]: Not today")
+        await task
+        self.assertEqual((self.last(), self.detail()), (("failed", "hookBlocked"), "Not today"))
+
+    async def test_the_reply_comes_after_a_restart(self):
+        await self.first()
+        self.level = "low"
+        task = self.send("two")
+        await self.sent()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.copy(("user", "two"), ("assistant", "Two done."))
+        self.log("user: two", "result: success is_error=false turns=0 duration=0s \u2014 " + self.SET, self.done("Two done."))
+        await cloud_runner.resume(self.store, self.publish)
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Two done."))
+
+    async def test_a_level_stays_known_when_its_message_does_not_go_out(self):
+        await self.first()
+        queue = cloud_tasks.queue
+
+        async def stopped(process, binary, env, cwd, remote, text):
+            await queue(process, binary, env, cwd, remote, text)
+            cloud_runner.stop(self.db.sid)
+        self.level = "low"
+        with patch("cloud_tasks.queue", stopped):
+            await self.send("two")
+        self.assertEqual((self.last()[0], [c["text"] for c in self.calls("message")]), ("canceled", ["/effort low"]))
+        (self.home / "calls.jsonl").unlink()
+        self.assertEqual(await self.next("three", "high"), ["/effort high", "three"])
+
+    async def test_a_level_that_may_not_have_arrived_goes_out_again(self):
+        await self.first()
+        queue = cloud_tasks.queue
+
+        async def lost(process, binary, env, cwd, remote, text):
+            await queue(process, binary, env, cwd, remote, text)
+            if text.startswith("/effort"):
+                raise cloud_tasks.SendError("claudeUnsure")
+        with patch("cloud_tasks.queue", lost):
+            self.assertEqual(await self.next("two", "low"), ["/effort low", "two"])
+        self.assertEqual(await self.next("three", "high"), ["/effort high", "three"])
+        self.assertEqual(await self.next("four", "high"), ["four"])
+
     async def test_the_owner_sets_it_by_hand(self):
         await self.first()
         self.level = "low"
@@ -349,8 +428,10 @@ class Effort(Chat):
         self.assertEqual(self.said()[-1], "Set effort level to max")
 
     async def test_a_chat_goes_on_when_its_level_cannot_be_read(self):
+        await self.first()
         with patch("cloud_runner.turn_effort", side_effect=OSError):
-            await self.first()
+            self.assertEqual(await self.next("two", ""), ["two"], "the session keeps the level it has")
+        self.assertEqual(await self.next("three", "high"), ["three"])
 
     async def test_the_level_of_a_running_chat_can_change(self):
         await self.first()

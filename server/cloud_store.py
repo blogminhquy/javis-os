@@ -367,7 +367,7 @@ class Execution:
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",
                       (*values.values(), rid))
             c.execute("INSERT INTO cloud_events VALUES(?,?,?,?,?)", (rid, seq, source, kind, data))
-            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN ('turn','steer')", (rid, seq-256))
+            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN ('turn','steer','effort')", (rid, seq-256))
             return dict(sid=self.sid, run_id=rid, seq=seq, source=source, type=kind, payload=payload)
         return self.store._write(save)
 

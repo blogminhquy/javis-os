@@ -69,11 +69,13 @@ Mỗi lượt trên cloud chạy theo mức đang hiện ở nút **Effort** c�
 | Tin sau | Mức khác lần trước thì lệnh `/effort <mức>` vào phiên trước tin. Lệnh không cần model. Lệnh không vào được thì tin vẫn đi, và lần sau thử lại. | `codex exec resume --cloud --effort <mức>` ở mỗi lượt. |
 | **Off** | Không gửi mức. Phiên đã có mức thì gửi `/effort auto`. | Mức mặc định của model, vì phiên giữ mức gần nhất. |
 
-- Mức đã gửi cho Claude nằm trong sự kiện `turn` (`effort`), và `cloud_tasks._effort_of` đọc lại. Đổi mức ngay trên trang Claude thì Javis không biết.
-- `Watch` bỏ qua dòng `/effort` và câu đáp của nó trong nhật ký, để không nhận nhầm là câu trả lời.
+- Mức đã gửi cho Claude nằm trong sự kiện `effort`, ghi ngay khi lệnh vào phiên, và `cloud_tasks._effort_of` đọc lại. Không chắc lệnh đã tới thì ghi `null` để lần sau gửi lại. Đổi mức ngay trên trang Claude thì Javis không biết.
+- `Watch` bỏ qua dòng `/effort` và câu đáp của nó trong nhật ký (`aside`), để không nhận nhầm là câu trả lời. Câu đáp có thể đến sau dòng của tin, khi máy của phiên thức dậy chậm.
+- Không đọc được mức của chat thì phiên giữ nguyên mức đang có.
+- Phiên mở qua environment do quản trị viên xác minh (`env_*`, `ccpool_*`) chưa nhận mức, chạy ở mức mặc định.
 - Codex cần CLI 0.180.0 trở lên (`cloud_policy.codex_takes_effort` đọc từ help). Bản cũ chạy ở mức mặc định, và bảng **Trên cloud** nhắc cập nhật.
 - Mức cao hơn dùng nhiều token hơn, nên tốn hạn mức nhanh hơn, giống chat trên máy.
-- `effort_level` chưa có trong tài liệu của hãng. Căn cứ: [issue 67518](https://github.com/anthropics/claude-code/issues/67518). Tài liệu chính thức nói `/effort` dùng được trong [phiên cloud](https://code.claude.com/docs/en/claude-code-on-the-web#manage-context). Cả hai đường chưa thử với phiên thật.
+- `effort_level` chưa có trong tài liệu của hãng. Căn cứ: [issue 67518](https://github.com/anthropics/claude-code/issues/67518). Tài liệu chính thức nói `/effort` dùng được trong [phiên cloud](https://code.claude.com/docs/en/claude-code-on-the-web#manage-context). Cả hai đường chưa thử với phiên thật, và cũng chưa biết mức có còn sau khi hãng dựng lại máy của một phiên nghỉ lâu hay không.
 
 ### Gửi thêm lúc đang chạy
 

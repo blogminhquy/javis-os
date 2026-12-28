@@ -43,7 +43,8 @@ cm._EFFORTS.clear()
 check("no cache file and no live list: the ladder is unknown", cm.efforts_for("gpt-5.5") == [])
 
 write({"fetched_at": "2026-11-26T08:00:00Z", "client_version": "0.170.0", "models": [
-    {"slug": "gpt-5.5", "display_name": "GPT-5.5", "supported_reasoning_levels": levels("low", "medium", "high", "xhigh")},
+    {"slug": "gpt-5.5", "display_name": "GPT-5.5", "supported_reasoning_levels": levels("low", "medium", "high", "xhigh"),
+     "default_reasoning_level": "medium"},
     {"slug": "gpt-5.5-mini", "supported_reasoning_levels": levels("minimal", "low", "medium")},
     {"slug": "no-levels", "supported_reasoning_levels": []},
     "not a model",
@@ -54,6 +55,9 @@ check("so a rarer level is passed through: ultra maps to the model's top rung", 
 check("minimal is known for the model that has it", cm.muc_cho("gpt-5.5-mini", "minimal") == "minimal")
 check("a model without levels, or not in the cache, stays unknown",
       cm.efforts_for("no-levels") == [] and cm.efforts_for("gpt-9") == [] and cm.efforts_for("") == [])
+
+check("the usual effort of a model comes from there too",
+      [cm.default_effort(m) for m in ("gpt-5.5", "gpt-5.5-mini", "gpt-9", "")] == ["medium", "", "", ""])
 
 cm._EFFORTS["gpt-5.5"] = ["low", "high"]
 check("the live model/list answer wins over the cache", cm.efforts_for("gpt-5.5") == ["low", "high"])

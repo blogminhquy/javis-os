@@ -141,11 +141,12 @@ def snapshot():
 
 
 async def _effort(db, pick):
+    """The effort of the next turn, "" for the default of the model, None when it cannot be read."""
     try:
         return await asyncio.to_thread(turn_effort, db.sid, pick["provider"], pick["model_id"]) if turn_effort else ""
     except Exception as exc:  # noqa: BLE001 - the message matters more than its effort
         logging.getLogger(__name__).warning("Effort of a Cloud turn not read (%s)", type(exc).__name__)
-        return ""
+        return None
 
 
 def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False, left=None, end=None):

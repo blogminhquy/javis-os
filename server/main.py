@@ -21810,7 +21810,7 @@ def _cloud_turn_effort(sid, provider, model) -> str:
         return _CLI_EFFORT.get(level, "")
     model = _codex_safe_model(model)
     # A Codex thread keeps the last effort it was given, so "off" names the usual one of the model.
-    return codex_models.muc_cho(model, level) or codex_models.default_effort(model)
+    return _codex_effort(model, level) or codex_models.default_effort(model)
 
 
 cloud_runner.turn_effort = _cloud_turn_effort
