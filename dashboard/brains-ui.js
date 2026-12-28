@@ -1,11 +1,6 @@
-// ============================================================
-// brains-ui.js - Nhiều second brain trong 1 thư mục (BRAINS_DIR), nạp TỪ SERVER.
-// Bổ sung cho app.js, KHÔNG sửa app.js (file UTF-16 dễ hỏng). Chỉ thao tác DOM:
-//   - Đổ dropdown #graphSource từ GET /brains (thay vì localStorage).
-//   - window.JavisBrains.create / rename / remove / forget / adopt: what the brain picker panel (brain-picker.js)
-//     calls from each brain's row (POST /brains/new, /brains/label, /brains/delete; delete needs the folder name typed).
-// Vẫn giữ "chọn folder ngoài bất kỳ" (option data-custom do app.js thêm).
-// ============================================================
+// brains-ui.js: several brains in one folder (BRAINS_DIR), listed by the server. app.js is left alone.
+//   - Fills the #graphSource dropdown from GET /brains; the outside folders app.js adds (data-custom) stay.
+//   - window.JavisBrains: what the brain picker panel (brain-picker.js) calls from each brain's row.
 (function () {
   const sel = document.getElementById("graphSource");
   if (!sel) return;
@@ -147,9 +142,9 @@
       opt.dataset.notes = String(b.notes || 0) + (b.notes_capped ? "+" : "");
       // F1: the folder of the main brain a sub brain sits under ("" = a main brain); the picker nests rows by it.
       opt.dataset.parent = b.parent || "";
-      // May coworkers of the other brains read it (server/brain_wall.py)? Every brain is closed until the owner says so.
+      // May coworkers of the other brains read it (server/brain_wall.py), and its customer chats?
       opt.dataset.shared = b.shared ? "1" : "";
-      opt.dataset.sharedChats = b.shared_chats ? "1" : "";      // and its customer chats and bot logs
+      opt.dataset.sharedChats = b.shared_chats ? "1" : "";
       // E2: for an account, whether it may write there ("1") or only read ("0"); the picker says which.
       if (member) opt.dataset.writable = b.writable ? "1" : "0";
       // D11 (2026-12-18): the account's own Sub Brain, listed first by the server; a new chat opens there.
@@ -208,9 +203,8 @@
   }
 
   // ---- what the brain picker (brain-picker.js) asks for (2026-11-09) ----
-  // The four buttons beside the picker are gone: create, rename, delete and "outside folder" now live inside the picker
-  // panel, on each brain's row. These functions do the work and RETURN {ok, error}; the panel says the result in its own
-  // words (no alert, no prompt).
+  // Create, rename, delete and "outside folder" live inside the picker panel. These functions do the work and RETURN
+  // {ok, error}; the panel says the result in its own words (no alert, no prompt).
   async function post(url, fields) {
     const fd = new FormData();
     Object.keys(fields).forEach((k) => fd.append(k, fields[k]));
@@ -246,8 +240,7 @@
     return r;
   }
 
-  // Let coworkers of the other brains read this one, or close it again (2026-12-23). Takes effect at once. what "chats":
-  // the second switch, for the customer chats and bot logs of a brain that is open already (issue #2743).
+  // Let coworkers of the other brains read this one, or close it again (2026-12-23); what "chats": its customer chats.
   async function share(value, on, what) {
     const r = await post("/brains/share", { brain: value, on: on ? "1" : "", what: what || "" });
     if (!r.ok) return { ok: false, error: r.error || window.t("bpick.share_failed") };

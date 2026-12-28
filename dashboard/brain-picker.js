@@ -332,7 +332,7 @@
     var sub = countText(x);
     var tag = accessTag(x);
     // On its own line: next to the counts it would push them out on a phone.
-    var openTag = x.shared && !isMember() ? '<span class="bp-sub">' + esc(x.chats ? t("bpick.shared_chats", null, "Open to others, with customer chats") : t("bpick.shared", null, "Open to others")) + "</span>" : "";
+    var openTag = x.shared && !isMember() ? '<span class="bp-sub">' + esc(t(x.chats ? "bpick.shared_chats" : "bpick.shared", null, "Open to others")) + "</span>" : "";
     var tagHtml = tag ? '<span class="bp-tag bp-tag-' + tag + '">' + esc(tag === "read" ? t("bpick.read_only", null, "Read only")
       : t("bpick.yours", null, "Yours")) + "</span>" + (sub ? " \u00b7 " : "") : "";
     var label = (o.crumb ? '<span class="bp-crumb">' + esc(o.crumb) + " \u203a </span>" : "") + esc(x.label);
@@ -430,22 +430,17 @@
     }
     return "";
   }
-  // The switch that opens a brain to the coworkers of the others (server/brain_wall.py), under the name. Brains are closed
-  // to each other, so it is there only when Javis has another one.
+  // The switches that open a brain to the coworkers of the others (server/brain_wall.py), there when Javis has another one.
   function shareHtml(x) {
     if (entries().filter(function (e) { return e.managed; }).length < 2) return "";
-    // While the server answers, the box that was clicked shows what was asked for.
-    function box(what, on, words) {
-      return '<label class="bp-share' + (what === "share" ? "" : " bp-share-sub") + '"><input type="checkbox" data-in="' + what + '"' + ((edit.busy && edit.wantIn === what ? edit.want : on) ? " checked" : "") +
+    function box(what, on, words, more) {
+      return '<label class="bp-share' + (more || "") + '"><input type="checkbox" data-in="' + what + '"' + ((edit.busy && edit.wantIn === what ? edit.want : on) ? " checked" : "") +
         (edit.busy ? " disabled" : "") + "><span>" + esc(words) + "</span></label>";
     }
-    return box("share", x.shared, t("bpick.share", null, "Let coworkers of other brains read this one")) +
-      '<div class="bp-form-msg">' + esc(t("bpick.share_hint", null, "Read only, they cannot change it. Off means closed.")) + "</div>" +
-      (sel.dataset && sel.dataset.wall === "soft" ? '<div class="bp-form-msg">' + esc(t("bpick.share_soft", null,
-        "On this machine Codex, Grok and Antigravity are only told, not stopped.")) + "</div>" : "") +
-      // The second switch, for a brain that is open: what its bots and its customers wrote lies outside its folder.
-      (x.shared ? box("share-chats", x.chats, t("bpick.share_chats", null, "Customer chats and bot logs too")) +
-        '<div class="bp-form-msg">' + esc(t("bpick.share_chats_hint", null, "For scripts that watch or report on the bots from another brain. Read only.")) + "</div>" : "");
+    return box("share", x.shared, t("bpick.share")) +
+      '<div class="bp-form-msg">' + esc(t("bpick.share_hint")) + "</div>" +
+      (sel.dataset && sel.dataset.wall === "soft" ? '<div class="bp-form-msg">' + esc(t("bpick.share_soft")) + "</div>" : "") +
+      (x.shared ? box("share-chats", x.chats, t("bpick.share_chats"), " bp-share-sub") + '<div class="bp-form-msg">' + esc(t("bpick.share_chats_hint")) + "</div>" : "");
   }
   // Takes effect at once, without Save; the name being typed stays.
   function setShared(box) {
@@ -454,7 +449,7 @@
     mine.busy = true; mine.err = ""; mine.want = !!box.checked; mine.wantIn = box.getAttribute("data-in");
     root.JavisBrains.share(mine.value, mine.want, mine.wantIn === "share-chats" ? "chats" : "").then(function (r) {
       mine.busy = false; mine.want = mine.wantIn = undefined;
-      if (!r || !r.ok) mine.err = (r && r.error) || t("bpick.share_failed", null, "Could not change this.");
+      if (!r || !r.ok) mine.err = (r && r.error) || t("bpick.share_failed");
       if (edit === mine) drawList();
     });
     drawList();
