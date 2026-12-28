@@ -4322,7 +4322,7 @@
   "store.updates_count.one": "{count} gói đã cài",
   "store.updates_count.other": "{count} gói đã cài",
   "store.updates_tail": "có bản mới trong kho.",
-  "store.updates_group": "Cần cập nhật",
+  "store.updates_group": "Cập nhật",
   "store.update_all.btn": "Cập nhật tất cả",
   "store.update_all.go": "Cập nhật {count} gói",
   "store.update_all.go.one": "Cập nhật {count} gói",

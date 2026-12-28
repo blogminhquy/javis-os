@@ -128,7 +128,7 @@ const open = async (packs, kind) => { catalog = packs; asked = []; await P.veKho
     await open(PACKS(), kind);
     const r = row(), o = option();
     check("tab " + kind + ": the item shows all three packs to update, in the column and on the phone",
-      r && r.count === 3 && r.label === "Cần cập nhật" && o && o.text === "Cần cập nhật (3)", [r, o]);
+      r && r.count === 3 && r.label === "Cập nhật" && o && o.text === "Cập nhật (3)", [r, o]);
   }
   check("work waiting is drawn as the accent badge", row().cls === "kho-dem moi", row());
   const order = [...store.innerHTML.matchAll(/data-kho-nhom="([^"]*)"/g)].map(m => m[1]);
@@ -178,7 +178,7 @@ const open = async (packs, kind) => { catalog = packs; asked = []; await P.veKho
   // ---- 6. Nothing to update: the item stays, and says it plainly ----
   await open(PACKS().map(g => Object.assign(g, g.installed ? { installed_version: g.version } : {})), "skill");
   check("at zero the item is still there, with a plain number", row() && row().count === 0 && row().cls === "kho-navdem"
-    && option().text === "Cần cập nhật (0)", row());
+    && option().text === "Cập nhật (0)", row());
   await press("kho-nhom", KEY);
   check("pressing it says everything is on the latest version", store.innerHTML.includes(vi["store.empty_updates_all"])
     && listed() === "", listed());
@@ -187,11 +187,12 @@ const open = async (packs, kind) => { catalog = packs; asked = []; await P.veKho
   check("the same in English", row().label === "Updates" && store.innerHTML.includes(en["store.empty_updates_all"]), row());
   lang = "vi";
 
-  // ---- 7. Words: both languages, short enough for one line of the 170px column, no long dash ----
+  // ---- 7. Words: both languages, no long dash, and short: on a 360px phone the closed dropdown has about 120px for the
+  // label and its number, which is what "Cập nhật (12)" takes at 16px ----
   const keys = ["store.updates_group", "store.empty_updates_all"];
   check("both dictionaries carry the words, without a long dash", keys.every(k => vi[k] && en[k] && vi[k] !== en[k]
     && ![0x2013, 0x2014].some(c => (vi[k] + en[k]).includes(String.fromCharCode(c)))));
-  check("the label is short", [vi, en].every(d => d["store.updates_group"].length <= 14));
+  check("the label is short", [vi, en].every(d => d["store.updates_group"].length <= 9));
 
   globalThis.Alpine = alpineBefore;
   if (fails) { console.log("\nFAIL - test_store_updates_group: " + fails); process.exit(1); }
