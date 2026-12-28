@@ -19653,16 +19653,9 @@ async def run_workflow(slug: str = Query(...), brain: str = Query("brain"), inpu
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     async def gen():
-        # Background work of the owner, as a webhook's run is: a call without any turn gets no connection that was made
-        # from a saved key (key_box.may_connect).
-        turn = turn_context.bind({**turn_context.make("background"), "brain": str(brain or "")})
-        try:
-            with brain_wall.coworker(_brain_root(brain)):     # no chat stands behind this run: its steps are coworkers' work
-                async for ev in execute_workflow(brain, slug, input):
-                    yield sse(ev)
-        finally:
-            with contextlib.suppress(ValueError):             # a stream closed from another context
-                turn_context.reset(turn)
+        with brain_wall.coworker(_brain_root(brain)):     # no turn stands behind this run: its steps are coworkers' work
+            async for ev in execute_workflow(brain, slug, input):
+                yield sse(ev)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -21714,6 +21707,7 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     # KHÔNG await: lượt nối tiếp có thể phải đợi phiên rảnh tới 10 phút, mà hàm này đang chạy
     # trong vòng theo dõi chung của mọi việc nền. Giữ tham chiếu kẻo bộ dọn rác nuốt task.
     try:
+        key_box.goes_on_from(v.get("way_in"))      # copied into the task below with the rest of the context
         t = asyncio.create_task(runner("\n".join(nhac), do_sau + 1))
         _PUSH_TASKS.add(t)
         t.add_done_callback(_PUSH_TASKS.discard)
@@ -29793,7 +29787,7 @@ async def _chat_socket(ws):
 
         async def run_turn(conv_sid, user_message, brain, turn_tag, runtime_trace=None,
                            has_attachments=False, resume_attempt=0, goc_chat="", user_mid=0,
-                           user_text=None, effort=""):
+                           user_text=None, effort="", key_mid=0):
             from agent_notices import request_text
 
             _trace_token = context_runtime.bind_trace(runtime_trace)
@@ -29815,8 +29809,9 @@ async def _chat_socket(ws):
             # person's own words, except in a turn Javis opened with a text of its own.
             from turn_origin import SELF_STARTED_TURN
             # How this turn came in, for key_box.caller: a signed-in page, or Javis going on after background work.
-            from key_box import turn_via      # local, like the import above: tests run this function on their own globals
-            _luot_turn["via"] = turn_via(getattr(_principal, "via", ""), SELF_STARTED_TURN.get())
+            # `key_mid`: the first of the messages it answers when `user_mid` is not given (they were typed meanwhile).
+            from key_box import way_in      # local, like the import above: tests run this function on their own globals
+            _luot_turn.update(way_in(getattr(_principal, "via", ""), user_mid or key_mid, SELF_STARTED_TURN.get()))
             _luot_turn["notice_request"] = request_text(
                 user_text if user_text is not None or SELF_STARTED_TURN.get()
                 else nghe_sua.split_ui_context(user_message)[1])
@@ -30423,8 +30418,10 @@ async def _chat_socket(ws):
             else:
                 steer_inbox.INBOX.claim(conv_sid, ids or [])
                 return
+            key_mid = 0
             if ids:
                 _kept = steer_inbox.INBOX.claim(conv_sid, ids)
+                key_mid = min((int(i.get("message_id") or 0) for i in _kept), default=0)
                 texts, ids = [i["text"] for i in _kept], [i["id"] for i in _kept]
                 if not texts:
                     return
@@ -30448,7 +30445,7 @@ async def _chat_socket(ws):
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, prompt, brain, turn_tag, runtime_trace, False,
-                    user_text="\n\n".join(texts)))
+                    user_text="\n\n".join(texts), key_mid=key_mid))
             finally:
                 _self_started.reset(_owner_turn)
                 _report.reset(_no_report)

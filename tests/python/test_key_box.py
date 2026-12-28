@@ -15,6 +15,7 @@ os.environ["JAVIS_STATE_DIR"] = STATE
 
 import asyncio  # noqa: E402
 import base64  # noqa: E402
+import contextvars  # noqa: E402
 import html  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
@@ -40,6 +41,7 @@ import mcp_hub  # noqa: E402
 import mcp_store  # noqa: E402
 import secret_redact  # noqa: E402
 import secrets_store  # noqa: E402
+import team_dispatch  # noqa: E402
 import tien_trinh_nen  # noqa: E402
 import turn_context  # noqa: E402
 
@@ -289,14 +291,25 @@ def test_a_turn_that_read_a_message_from_outside_the_owners_page_loses_the_keys(
     monkeypatch.setattr(key_box, "_FROM_OUTSIDE", {})
     s.box.save("MY_TOKEN", VALUE)
 
-    def allowed(message_id, via="session"):
-        return "MY_TOKEN" in s.tool(turn={**OWNER, "message_id": message_id, "via": via}, op="list")
+    def allowed(way_in):
+        return "MY_TOKEN" in s.tool(turn={**OWNER, **way_in}, op="list")
+
+    def goes_on(started):
+        def open_turn():
+            key_box.goes_on_from(started)
+            return key_box.way_in("session", 0, self_started=True)      # the page's connection opens it
+        return contextvars.copy_context().run(open_turn)
+    owner = key_box.way_in("session", 5)
     key_box.message_joins("s1", 7, "session")                    # the owner adds something while Javis works
-    assert allowed(5)
+    assert allowed(owner) and allowed(goes_on(owner))
     key_box.message_joins("s1", 8, "system")                     # an outside AI does, through Javis Gate
-    assert not allowed(5) and not allowed(0, "follow-up")        # nor the turn that runs what was left unread
-    assert allowed(9)                                            # the owner writes again
-    assert key_box.turn_via("session", True) == "follow-up" and key_box.turn_via("system", True) == "system"
+    assert not allowed(owner) and not allowed(goes_on(owner))    # nor what Javis does after that turn by itself
+    assert not allowed(key_box.way_in("session", 0))             # nor a turn that answers nobody knows what
+    later = key_box.way_in("session", 9)                         # the owner writes again
+    assert allowed(later) and allowed(goes_on(later)) and allowed(key_box.way_in("session", 9, self_started=True))
+    # A command an outside AI's own turn left behind, or one nobody knows the turn of, stays closed for good.
+    assert not allowed(goes_on(key_box.way_in("system", 10))) and not allowed(goes_on(None)) and not allowed(goes_on({}))
+    assert not allowed(key_box.way_in("system", 11, self_started=True))
 
 
 @pytest.mark.parametrize("slug", ["javis-schedule", "javis-task"])
@@ -310,6 +323,14 @@ def test_a_job_made_by_a_chatbots_job_stays_that_chatbots(slug):
             assert _plugin(slug)._turn_bot() == "b1"
         finally:
             turn_context.reset(token)
+
+
+def test_a_chatbots_job_hands_nothing_to_a_team():
+    """A team step has a turn of its own that would no longer say which chatbot stands behind it."""
+    job = turn_context.make("kanban", job="kanban:1")
+    assert team_dispatch.check_caller(job) == job
+    with pytest.raises(team_dispatch.DispatchError):
+        team_dispatch.check_caller({**job, "by_bot": "b1"})
 
 
 def test_the_tool_is_closed_to_customer_bots_in_the_hub():
@@ -347,12 +368,13 @@ def test_the_watcher_of_a_long_command_never_reads_the_key_from_the_process(s, m
     monkeypatch.setattr(tien_trinh_nen, "_luu", lambda: None)
     monkeypatch.setattr(tien_trinh_nen, "_dam_bao_vong", lambda: None)
     s.box.save("MY_TOKEN", VALUE)
-    out = s.tool(op="run", keys=["MY_TOKEN"], background=True, command=f'env MODE=prod {shlex.quote(sys.executable)} -c "import time; time.sleep(20)" "$MY_TOKEN"')
+    out = s.tool(turn={**OWNER, "key_mid": 4}, op="run", keys=["MY_TOKEN"], background=True, command=f'env MODE=prod {shlex.quote(sys.executable)} -c "import time; time.sleep(20)" "$MY_TOKEN"')
     pid = out.split("process_id=")[1].split(",")[0].split()[0]
     try:
         tien_trinh_nen.kiem_mot_luot()
         told = json.dumps(list(tien_trinh_nen._VIEC.values()), default=str)
         assert "$MY_TOKEN" in told and VALUE not in told
+        assert '"way_in": {"via": "session", "key_mid": 4}' in told      # what the turn after it may use is decided by this
     finally:
         s.tool(op="job", action="kill", process_id=pid)
 

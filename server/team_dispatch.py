@@ -47,7 +47,7 @@ def check_caller(turn: Optional[dict]) -> dict:
                             "Chủ giao ở trang Nhóm trên dashboard.")
     if turn.get("kenh") == "team" or turn.get("team_gate"):
         raise DispatchError("một bước việc của nhóm không được mở việc ở nhóm. Chỉ chủ hay Javis Core giao việc cho nhóm.")
-    if not turn.get("la_chu") and turn.get("kenh") not in SCHEDULED:
+    if not turn.get("la_chu") and (turn.get("kenh") not in SCHEDULED or turn.get("by_bot")):    # by_bot: a chatbot made that job
         raise DispatchError("chỉ chủ mới giao việc cho nhóm được.")
     return turn
 

@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import localefmt
+import turn_context
 
 try:
     import config as _cfg
@@ -478,6 +479,12 @@ def drop_stopped_followups(chat_id: str, since: Optional[float] = None) -> int:
     return dropped
 
 
+def _way_in() -> dict:
+    """How the turn that leaves a command behind came in (key_box.way_in), for the turn that goes on when it ends."""
+    turn = turn_context.current() or {}
+    return {"via": str(turn.get("via") or ""), "key_mid": int(turn.get("key_mid") or 0)}
+
+
 def nhan_nuoi_theo_tag(tag: str, brain_root: str, chat_id: str, *, hua: bool = False,
                        do_sau: int = 0) -> List[dict]:
     """Hết lượt: nhóm tiến trình nào của engine còn sống thì nhận theo dõi.
@@ -521,6 +528,7 @@ def nhan_nuoi_theo_tag(tag: str, brain_root: str, chat_id: str, *, hua: bool = F
             "noi_tiep": bool(loi_dan) or bool(hua),
             "do_sau": int(do_sau or 0),
             "helper_checked": True,   # is_engine_helper ran just above
+            "way_in": _way_in(),
         }
         moi.append(v)
     if moi:
@@ -557,6 +565,7 @@ def theo_doi_nhom(pgid: int, mo_ta: str, cwd: str, brain_root: str, chat_id: str
         "do_sau": 0,
         "helper_checked": True,   # Javis started it on request: the owner's work by definition
         "keep_text": bool(keep_text),
+        "way_in": _way_in(),
     }
     v["noi_tiep"] = bool(v["sau_khi_xong"])
     with _KHOA:

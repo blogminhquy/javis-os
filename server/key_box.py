@@ -25,6 +25,7 @@ What it does not promise: a command that was given a key can write it to a file 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -559,10 +560,24 @@ def message_joins(sid: str, message_id, via: str) -> None:
         _FROM_OUTSIDE[sid] = max(int(message_id or 0), _FROM_OUTSIDE.get(sid, 0))
 
 
-def turn_via(via: str, self_started: bool) -> str:
-    """How a dashboard turn came in, for `caller`. `via`: of the connection it belongs to (identity.Principal). A turn
-    Javis opened by itself is only the owner's when the turn it goes on from was."""
-    return "follow-up" if self_started and via in PAGE else via
+# While Javis opens a turn by itself because a background command has ended: `way_in` of the turn that started that command.
+_GOES_ON: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("javis_key_goes_on", default=None)
+
+
+def goes_on_from(started: Optional[dict]) -> None:
+    """The turn opened next in this context finishes the work of that turn (its `way_in`), whoever wrote here since."""
+    _GOES_ON.set(dict(started or {}))
+
+
+def way_in(via: str, message_id=0, self_started: bool = False) -> dict:
+    """How a dashboard turn came in, two keys of the turn for `caller`: `via` of the connection it belongs to
+    (identity.Principal) and the message it answers. A turn Javis opened by itself answers no new message. It is the
+    owner's only when what it goes on from was: the same message run again, or a command whose turn is known."""
+    if not self_started:
+        return {"via": via, "key_mid": int(message_id or 0)}
+    before = {"via": via, "key_mid": message_id} if message_id else (_GOES_ON.get() or {})
+    owners = via in PAGE and before.get("via") in (*PAGE, "follow-up")
+    return {"via": "follow-up" if owners else "", "key_mid": int(before.get("key_mid") or 0)}
 
 
 def caller() -> Caller:
@@ -579,7 +594,7 @@ def caller() -> Caller:
     channel, via = str(turn.get("kenh") or ""), str(turn.get("via") or "")
     if channel == "dashboard":
         sid = str(turn.get("session_id") or "").strip()
-        if not sid or via not in (*PAGE, "follow-up") or int(turn.get("message_id") or 0) <= _FROM_OUTSIDE.get(sid, -1):
+        if not sid or via not in (*PAGE, "follow-up") or int(turn.get("key_mid") or 0) <= _FROM_OUTSIDE.get(sid, -1):
             return Caller(why=NOT_OWNER)
         return Caller(f"web:{sid}", sid, via == "follow-up")
     who = str(turn.get("chat_id") or "").strip()
