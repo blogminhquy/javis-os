@@ -953,8 +953,9 @@ async function batLive(wakeText = "", { som = false, lanThu = 0 } = {}) {
     },
     onError: (msg, code) => {
       _liveBusyUntil = 0;
-      if (code === "quota" || code === "use_basic") {
-        // Not a fault to retry: the path is out (ChatGPT plan out of quota). One quiet line, then the next path.
+      if (code === "quota" || code === "use_basic" || code === "refused") {
+        // Not a fault to retry: the path is out (ChatGPT plan out of quota, or OpenAI refused the call at every known
+        // address, report 28/12/2026). One quiet line, then the next path.
         phien.doiDuong = true;
         if (_liveSom !== phien) ghiChuThoang(String(msg || ""));
         runActions(turn.turnDone());

@@ -459,6 +459,7 @@ Giọng OpenAI cần OpenAI API key ở trang **Models**; trang giọng nói kh�
 - Âm thanh đi thẳng từ trình duyệt tới OpenAI, nên chạy được cả khi Javis nằm trên VPS.
 - Cuộc gọi tính vào hạn mức gói ChatGPT của bạn.
 - Giữa cuộc gọi Javis không tự đổi sang đường khác (giọng khác). Lỡ nối lại không được thì Javis thử thêm một lần, vẫn không được thì báo một dòng và chờ, bạn nói lại là Javis thử tiếp.
+- OpenAI không nhận cuộc gọi (mã 404) thì Javis tự thử thêm hai cách mở khác. Vẫn không được thì cuộc gọi chuyển ngay sang tài khoản ChatGPT kế tiếp hoặc đường kế tiếp, và khoảng 30 phút sau Javis thử lại ChatGPT Live. Chat bằng gói ChatGPT không bị ảnh hưởng.
 
 ### Live qua API key
 

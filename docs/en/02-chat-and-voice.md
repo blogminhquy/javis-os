@@ -442,6 +442,7 @@ OpenAI voices need an OpenAI API key on the **Models** page; the voice page no l
 - Audio goes straight from the browser to OpenAI, so it works even when Javis runs on a VPS.
 - Calls count against your ChatGPT plan's usage.
 - Mid-call, Javis does not switch to another path (and another voice) on its own. If reconnecting fails, it tries once more; if that fails too it shows one line and waits, and speaking again makes it retry.
+- When OpenAI does not accept the call (code 404), Javis tries two other ways to open it. If none works, the call moves at once to your next ChatGPT account or to the next path, and about 30 minutes later Javis tries ChatGPT Live again. Chat on the ChatGPT plan is not affected.
 
 ### Live with an API key
 

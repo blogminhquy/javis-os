@@ -47,6 +47,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import uuid
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 import localefmt
@@ -1105,6 +1106,38 @@ def quota_error(text: str):
         return None
 
 
+_CALL_STATUS_RE = re.compile(r"\bunexpected status (\d{3})\b")
+
+
+def call_status(text: str) -> int:
+    """The HTTP status in a Codex error ("unexpected status 404 Not Found: {...}, url: ..."), 0 when there is none."""
+    m = _CALL_STATUS_RE.search(str(text or ""))
+    return int(m.group(1)) if m else 0
+
+
+def plain_call_error(text: str) -> str:
+    """What the screen says for a Codex error. The raw line carries an address, a body and request ids that mean
+    nothing to the person calling (report 28/12/2026), so it goes to the server log and only the code is shown."""
+    code = call_status(text)
+    if not code:
+        return str(text or "")
+    if code == 429 or code >= 500:
+        return localefmt.chu(f"OpenAI đang bận (mã {code}). Thử gọi lại sau ít phút.",
+                             f"OpenAI is busy (code {code}). Call again in a few minutes.")
+    return localefmt.chu(f"OpenAI không nhận cuộc gọi (mã {code}).", f"OpenAI did not accept the call (code {code}).")
+
+
+class CallOpenError(RuntimeError):
+    """A ChatGPT Live call that could not be opened. str() is for the screen, `status` is OpenAI's HTTP code (or 0).
+    `frame_code` is the code the route puts on the error frame: "refused" makes the page take the next call path."""
+
+    def __init__(self, text: str):
+        super().__init__(localefmt.chu(f"ChatGPT Live không mở được: {plain_call_error(text)}",
+                                       f"ChatGPT Live could not open: {plain_call_error(text)}"))
+        self.status = call_status(text)
+        self.frame_code = ""
+
+
 class _Status(str):
     """Câu tiến độ trong hàng lời đọc: phân biệt với lời đọc kết quả để bỏ được khi kết quả về."""
 
@@ -1148,6 +1181,9 @@ class ChatGPTLive(LiveProvider):
         self.queue: Optional[asyncio.Queue] = None
         self.initial_items: List[dict] = []
         self._cwd = ""
+        self._routes: list = []       # codex_realtime.CallRoute, in the order this call tries them
+        self._route = None            # the one the current thread was opened for
+        self._dead_threads: set = set()  # threads whose handshake failed: their late notices (closed) say nothing new
         self._sdp: Optional[asyncio.Future] = None
         self._closing = False
         self._user_buf = ""
@@ -1168,15 +1204,30 @@ class ChatGPTLive(LiveProvider):
         self.srv = await (self._get_server(self.codex_home) if self.codex_home else self._get_server())
         # Thư mục tạm rỗng: lượt Codex nào lỡ chạy cũng không thấy file thật của người dùng.
         self._cwd = tempfile.mkdtemp(prefix="javis-live-")
-        res = await self.srv.request("thread/start", {
+        import codex_realtime
+        self._routes = codex_realtime.call_routes(self.srv)
+        await self._open_thread(self._routes[0])
+
+    async def _open_thread(self, route):
+        """A fresh Codex thread for `route` (codex_realtime.CallRoute). Moving to another route keeps the same queue, so
+        the events() loop already reading it goes on, and drops the old thread."""
+        params = {
             "ephemeral": True, "cwd": self._cwd, "sandbox": "read-only", "approvalPolicy": "never",
             "developerInstructions": "Reply only: [FINAL]",
-        }, timeout=40)
-        self.thread_id = str(((res or {}).get("thread") or {}).get("id") or "")
-        if not self.thread_id:
+        }
+        if route.config:
+            params["config"] = dict(route.config)
+        res = await self.srv.request("thread/start", params, timeout=40)
+        thread_id = str(((res or {}).get("thread") or {}).get("id") or "")
+        if not thread_id:
             raise RuntimeError(localefmt.chu("Codex app-server không mở được thread cho ChatGPT Live.",
                                               "Codex app-server could not open a thread for ChatGPT Live."))
-        self.queue = self.srv.subscribe(self.thread_id)
+        if self.queue is None:
+            self.queue = self.srv.subscribe(thread_id)
+        else:
+            self.srv.unsubscribe(self.thread_id)
+            self.srv.subscribe(thread_id, self.queue)
+        self.thread_id, self._route = thread_id, route
 
     async def reconnect(self):
         # Không nối lại trong suốt được: trình duyệt phải bắt tay WebRTC lại từ đầu.
@@ -1214,10 +1265,35 @@ class ChatGPTLive(LiveProvider):
         }
         if self.initial_items:
             params["initialItems"] = self.initial_items
+        if self._route is not None:
+            params.update(self._route.params)
+            if self._route.name == "app":
+                params["voiceSessionId"] = str(uuid.uuid4())   # the desktop app sends one per call
         return params
 
     async def start_webrtc(self, sdp: str) -> str:
-        """Gửi offer của trình duyệt, trả answer. events() phải đang chạy (nó nhận thông báo sdp)."""
+        """Gửi offer của trình duyệt, trả answer. events() phải đang chạy (nó nhận thông báo sdp).
+
+        A 404 means OpenAI does not serve this route to this account: the same offer goes to the next route
+        (codex_realtime.CALL_ROUTES). Any other error ends the attempt as before."""
+        import codex_realtime
+        for route in self._routes:
+            if route is not self._route:
+                await self._open_thread(route)
+            try:
+                answer = await self._handshake(sdp)
+            except CallOpenError as e:
+                if e.status == 404:
+                    if route is not self._routes[-1]:
+                        continue
+                    codex_realtime.mark_refused(self.account)
+                    e.frame_code = "refused"
+                raise
+            self.srv.call_route = route.name
+            codex_realtime.clear_refused(self.account)
+            return answer
+
+    async def _handshake(self, sdp: str) -> str:
         loop = asyncio.get_running_loop()
         self._sdp = loop.create_future()
         await self.srv.request("thread/realtime/start", self.start_params(sdp), timeout=30)
@@ -1261,6 +1337,9 @@ class ChatGPTLive(LiveProvider):
             return []
         if method == "thread/realtime/error":
             text = str(p.get("message") or "lỗi không rõ")
+            if call_status(text):
+                route = self._route.name if self._route is not None else ""
+                print(f"[chatgpt live] route={route} {text}", file=sys.stderr)
             import plan_ban
             # 2026-12-09: the provider locked the account this call runs on: the ChatGPT card pauses (plan_ban), so
             # the next call takes another path instead of the card's next account.
@@ -1271,9 +1350,11 @@ class ChatGPTLive(LiveProvider):
             if self._sdp is not None and not self._sdp.done():
                 # The handshake is still waiting: start_webrtc raises with this text and the route reports it ONCE.
                 # Emitting an error event as well drew the same red box twice (owner's screenshot, 06/11/2026).
-                self._sdp.set_exception(RuntimeError(f"ChatGPT Live không mở được: {text}"))
+                self._sdp.set_exception(CallOpenError(text))
+                self._dead_threads.add(self.thread_id)
                 return []
-            ev = {"type": "error", "message": localefmt.chu(f"ChatGPT Live lỗi: {text}", f"ChatGPT Live error: {text}")}
+            plain = plain_call_error(text)
+            ev = {"type": "error", "message": localefmt.chu(f"ChatGPT Live lỗi: {plain}", f"ChatGPT Live error: {plain}")}
             if lim is not None:
                 ev["code"] = "quota"
             return [ev]
@@ -1349,6 +1430,8 @@ class ChatGPTLive(LiveProvider):
         debug = bool(os.environ.get("JAVIS_LIVE_DEBUG"))
         while True:
             msg = await self.queue.get()
+            if str((msg.get("params") or {}).get("threadId") or "") in self._dead_threads:
+                continue
             if debug:
                 p = msg.get("params") or {}
                 item = p.get("item") or {}
@@ -1473,14 +1556,16 @@ CHATGPT_UNAVAILABLE = {
 
 def _chatgpt_account(cfg: dict) -> dict:
     """{'account', 'codex_home'} of the ChatGPT account the call runs on: the first that is switched on, signed in and
-    not out of quota (plan_accounts), so a call moves to account 2 once account 1 has run out. {} = account 1."""
+    not out of quota (plan_accounts), so a call moves to account 2 once account 1 has run out or OpenAI refused it a
+    call. {} = account 1."""
     try:
         import plan_accounts
         m = (cfg or {}).get("model") or {}
         prov = "openai-oauth"
         if not plan_accounts.has_extra(m, prov):
             return {}
-        acc = plan_accounts.pick(m, prov) or plan_accounts.fallback(m, prov)
+        import codex_realtime
+        acc = codex_realtime.live_account(m) or plan_accounts.pick(m, prov) or plan_accounts.fallback(m, prov)
         if not acc or acc["id"] == plan_accounts.MAIN:
             return {}
         folder = plan_accounts.home(prov, acc["id"])

@@ -26,8 +26,9 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 
 def _chu(vi: str, en: str) -> str:
@@ -76,6 +77,7 @@ class AppServer:
         self._dead = False
         self._started = False
         self._start_lock: Optional[asyncio.Lock] = None
+        self.call_route = ""          # name of the CallRoute the last call on this account opened with
 
     # ---- vòng đời ----
     @property
@@ -157,9 +159,11 @@ class AppServer:
             raise AppServerError(str(err.get("message") if isinstance(err, dict) else err))
         return msg.get("result") or {}
 
-    def subscribe(self, thread_id: str) -> asyncio.Queue:
-        """Hàng đợi nhận mọi thông báo có `params.threadId == thread_id` (và `_exit` khi chết)."""
-        q: asyncio.Queue = asyncio.Queue()
+    def subscribe(self, thread_id: str, queue: Optional[asyncio.Queue] = None) -> asyncio.Queue:
+        """Hàng đợi nhận mọi thông báo có `params.threadId == thread_id` (và `_exit` khi chết).
+
+        `queue`: keep feeding this queue, for a call that moves to a new thread while its reader is running."""
+        q: asyncio.Queue = queue if queue is not None else asyncio.Queue()
         with self._lock:
             self._subs[str(thread_id)] = (asyncio.get_running_loop(), q)
         return q
@@ -334,6 +338,58 @@ def _codex_logged_in() -> bool:
         return p.exists() and p.stat().st_size > 20
     except Exception:
         return False
+
+
+# ---- which address a call is opened at ----
+class CallRoute(NamedTuple):
+    """One way to ask OpenAI for a ChatGPT Live call: `config` goes into thread/start, `params` into realtime/start."""
+    name: str
+    config: dict
+    params: dict
+
+
+# Report 28/12/2026: opening a call answered 404 {"detail":"Not Found"} at /backend-api/codex/realtime/calls, the
+# address built into Codex. OpenAI documents none of this, so the routes come from what is known to have worked:
+#   codex          - Codex's own address and model, tried first: unchanged for every account it still serves;
+#   app            - the address the ChatGPT desktop app calls, reached through Codex's own config key. Same request,
+#                    same sign-in, same host (chatgpt.com);
+#   previous_model - Codex's address with the model it used before 0.171 (0.170 opened calls with it, issue 2180).
+# The next route is tried ONLY after a 404: the call was never created then, so nothing is opened or charged twice.
+# Each account remembers the route that worked (AppServer.call_route) and starts there next time.
+CALL_ROUTES = (
+    CallRoute("codex", {}, {}),
+    CallRoute("app", {"experimental_realtime_webrtc_call_base_url": "https://chatgpt.com/backend-api/wham"}, {}),
+    CallRoute("previous_model", {}, {"model": "gpt-live-1-codex"}),
+)
+
+# Every route answered 404: calls skip this account for a while and take the next path at once, instead of failing on
+# the same address at every press of the mic. Memory only, so restarting Javis (every update does) tries again.
+REFUSED_REST_S = 30 * 60.0
+_REFUSED: Dict[str, float] = {}
+
+
+def call_routes(srv) -> List[CallRoute]:
+    """The routes in the order to try them: the one that worked last on this app-server first."""
+    last = getattr(srv, "call_route", "")
+    return sorted(CALL_ROUTES, key=lambda r: r.name != last)
+
+
+def mark_refused(account: str = "main"):
+    _REFUSED[str(account or "main")] = time.time() + REFUSED_REST_S
+
+
+def clear_refused(account: str = "main"):
+    _REFUSED.pop(str(account or "main"), None)
+
+
+def refused(account: str = "main") -> bool:
+    return _REFUSED.get(str(account or "main"), 0.0) > time.time()
+
+
+def live_account(model_cfg: dict) -> Optional[dict]:
+    """The ChatGPT account a call runs on: the first usable one that OpenAI did not just refuse a call. None = none."""
+    import plan_accounts
+    return next((a for a in plan_accounts.usable(model_cfg or {}, "openai-oauth") if not refused(a["id"])), None)
 
 
 def realtime_available(cfg: dict) -> Tuple[bool, str]:

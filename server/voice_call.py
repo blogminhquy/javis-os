@@ -74,6 +74,15 @@ def chatgpt_account(cfg: dict):
         return {"id": "main", "label": "", "enabled": True}
 
 
+def call_refused(cfg: dict) -> bool:
+    """Whether OpenAI just refused a call to every ChatGPT account that could take one (codex_realtime.mark_refused).
+    Only calls skip them: chat on the same account keeps working, so this never rests the account itself."""
+    try:
+        return codex_realtime.live_account((cfg or {}).get("model") or {}) is None
+    except Exception:   # noqa: BLE001 - choosing an account must never stop a call
+        return False
+
+
 def chatgpt_in_use_order(cfg: dict) -> bool:
     """Whether ChatGPT is one of the brains the owner runs on: the MAIN card, or signed in on the Models page, which
     puts its card in the usage order (docs/dev/2026-10-model-routing-spec.md 2.1: the order holds exactly the
@@ -101,12 +110,14 @@ def select_call_engine(cfg: dict) -> dict:
 
     voice_mode là thứ trình duyệt dùng: "live" cho chatgpt/api, "fast"/"standard" cho basic.
     reason: auto | auto_api | auto_basic | chosen | chosen_unavailable. detail: vì sao ChatGPT
-    Live chưa dùng được (no_cli | no_login | old_cli | quota | locked) khi điều đó làm đường gọi rơi xuống.
+    Live chưa dùng được (no_cli | no_login | old_cli | quota | refused | locked) khi điều đó làm đường gọi rơi xuống.
     """
     choice = setting(cfg)
     chat_ok, why = codex_realtime.realtime_available(cfg)
     if chat_ok and chatgpt_account(cfg) is None:
         chat_ok, why = False, "quota"   # every ChatGPT account is out of quota until its reset time
+    if chat_ok and call_refused(cfg):
+        chat_ok, why = False, "refused"   # OpenAI answered 404 on every known address, codex_realtime.CALL_ROUTES
     if chat_ok and choice == "auto" and not chatgpt_in_use_order(cfg):
         # Issue 1315: Automatic keeps the previous path unless ChatGPT is one of the owner's brains. For Javis this is
         # "not connected on the Models page", so the settings card keeps its "connect ChatGPT on the Models page" hint.
