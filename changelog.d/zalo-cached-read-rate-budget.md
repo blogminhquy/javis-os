@@ -1,5 +1,11 @@
+---
+bump: patch
+title: Prevent cached Zalo reads from blocking outgoing messages
+---
 ## vi
-- Tách hạn mức đọc lịch sử Zalo đã lưu khỏi hạn mức gửi tin để các lượt đọc không làm gián đoạn xác nhận đơn hàng. Cả hai nhóm vẫn có giới hạn tần suất.
+### Sửa lỗi
+- **Đọc lịch sử Zalo đã lưu không còn làm gián đoạn việc gửi tin xác nhận đơn hàng.** Việc đọc lịch sử đã lưu và gửi tin có giới hạn tần suất riêng.
 
 ## en
-- Separate captured Zalo history reads from the outgoing message budget so history scans do not block order confirmations. Both budgets remain rate limited.
+### Fixed
+- **Reading cached Zalo history no longer blocks order confirmations.** Cached reads and outgoing messages now have separate rate limits.
