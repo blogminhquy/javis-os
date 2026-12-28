@@ -16029,6 +16029,10 @@ def _csp_neu_chay_script(resp, media_type: str):
     return resp
 
 
+# What an account that is not the owner may open at /files/raw. No SVG: opened on its own it is a document.
+_MEMBER_PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp")
+
+
 def _page_asset_allowed(brain: str, page: str, f: Path) -> bool:
     """Whether the preview of the HTML file `page` (html-preview.js) may take in the file `f`.
 
@@ -16061,6 +16065,11 @@ def raw_file_response(brain: str, path: str, dl: bool = False, page: str = ""):
         return JSONResponse({"error": str(e)}, status_code=400)
     if not f.is_file() or (page and not _page_asset_allowed(brain, page, f)):
         return JSONResponse({"error": localefmt.chu("Không tìm thấy file", "File not found")}, status_code=404)
+    return _raw_file(f, dl)
+
+
+def _raw_file(f: Path, dl: bool = False):
+    """The answer that carries the file `f`: shown in the browser, or saved when `dl`."""
     if dl:
         return FileResponse(str(f), filename=f.name)   # ép tải (giữ tên, kể cả tên tiếng Việt)
     mt, _ = mimetypes.guess_type(f.name)
@@ -16073,11 +16082,49 @@ def raw_file_response(brain: str, path: str, dl: bool = False, page: str = ""):
     return _csp_neu_chay_script(resp, mt)
 
 
+def _member_picture(user_id: str, brain: str, path: str) -> "Path | None":
+    """The file of a picture of a brain that an account may read, None when there is none for it. Issue #2763.
+
+    An answer in an account's chat shows a picture as `![](attachments/x.png)`, and the page asks GET /files/raw for it. The
+    account gets what its chat may read already, and only pictures:
+    - the brain is asked anew each time (`_member_brain`), so one taken back stops showing at once;
+    - the path counts from the brain's own folder, never from the folder the owner's file browser starts at (which can be
+      a whole drive), and the resolved file must lie in that brain;
+    - the owner's private folders of the brain stay closed (`mcp_hub.account_private_rel`), a customer's picture included.
+    A closed brain, a closed picture and a missing one are all "not found", so nobody learns from the answer what is there."""
+    root, why = _member_brain(user_id, brain)
+    if why or not root:
+        return None
+    try:
+        base = Path(root).resolve()
+        f = (base / str(path or "").strip().replace("\\", "/").lstrip("/")).resolve()
+        if base not in f.parents or f.suffix.lower() not in _MEMBER_PICTURE_EXTS or not f.is_file():
+            return None
+        rel = f.relative_to(base)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return None if mcp_hub.account_private_rel(rel) or any(part.startswith(".") for part in rel.parts) else f
+
+
 @app.get("/files/raw")
-async def files_raw(brain: str = Query("brain"), path: str = Query(...), dl: int = Query(0), page: str = Query("")):
+async def files_raw(request: Request, brain: str = Query("brain"), path: str = Query(...), dl: int = Query(0),
+                    page: str = Query("")):
     """Phục vụ file THÔ để XEM INLINE trong trình duyệt: ảnh hiện trong <img>, pdf mở thẳng trên
     tab, mọi file khác có URL tĩnh để mở/tải. Khác /files/download (luôn ép tải về): mặc định
-    inline; truyền dl=1 để ép tải. Cùng rào chống traversal (_safe_serve_path)."""
+    inline; truyền dl=1 để ép tải. Cùng rào chống traversal (_safe_serve_path).
+
+    An account that is not the owner gets the pictures of the brains it may read, and nothing else (`_member_picture`)."""
+    who = identity.of(request)
+    if not who.is_owner:
+        if not who.known:
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        f = await asyncio.to_thread(_member_picture, who.user_id, brain, path)
+        if f is None:
+            return JSONResponse({"error": localefmt.chu("Không tìm thấy file", "File not found")}, status_code=404)
+        resp = _raw_file(f, dl=bool(dl))
+        # Asked again each time it is shown: the brain may have been taken back since.
+        resp.headers["Cache-Control"] = "private, no-cache"
+        return resp
     return raw_file_response(brain, path, dl=bool(dl), page=page)
 
 
