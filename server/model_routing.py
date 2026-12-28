@@ -305,6 +305,9 @@ def mark_rest(provider: str, account_id: str, seconds: float = 0, until: float =
 
 
 def clear_rest(provider: str, account_id: str) -> None:
+    if provider == "openai-oauth":      # signed in again or chosen again: ChatGPT Live may be tried at once too
+        import codex_realtime
+        codex_realtime.clear_refused(account_id)
     with _REST_LOCK:
         _load_rest()
         k = rest_key(provider, account_id)

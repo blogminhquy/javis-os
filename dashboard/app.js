@@ -540,6 +540,25 @@ function datCheDoGiong(mode) {
 // ============================================
 // `var`, không `let/const`: capNhatOrb có thể chạy trước dòng này (vùng chết tạm thời ném lỗi).
 var _callInfo = { engine: "basic", voice_mode: "standard", basic_mode: "standard", live_provider: "" };
+// While ChatGPT Live rests (detail "quota" / "refused"), a page that stays open asks again until the server takes it
+// back, so the mic opens Live without a reload. Never during a call or a dictation.
+var CALL_RECHECK_MS = 5 * 60 * 1000, _callRecheckTimer = null;
+function askCallPathLater() {
+  clearTimeout(_callRecheckTimer); _callRecheckTimer = setTimeout(recheckCallPath, CALL_RECHECK_MS);
+}
+function rememberCallPath(call) {
+  _callInfo = call;
+  if ((call.detail === "quota" || call.detail === "refused") && call.reason !== "chosen") askCallPathLater();
+  else clearTimeout(_callRecheckTimer);
+}
+async function recheckCallPath() {
+  const busy = () => handsFree || voice.isListening || voice.isTranscribing;
+  let call = null;
+  if (!busy()) try { call = await fetch("/voice/call", { cache: "no-store" }).then(r => r.json()); } catch (e) {}
+  if (!call || !call.voice_mode || busy()) return askCallPathLater();
+  rememberCallPath(call);
+  datCheDoGiong(call.voice_mode);
+}
 var _callMuted = false;
 // 0.347.0: the conversation a call belongs to. Opening another conversation (Partners page, history, the bell) no
 // longer hangs up (owner, 27/10/2026: the mascot already has a hang-up button), so a ChatGPT Live call stays with
@@ -624,7 +643,7 @@ async function doiDuongGoi(cauDangNoi) {
   let call = null;
   try { call = await fetch("/voice/call", { cache: "no-store" }).then(r => r.json()); } catch (e) { call = null; }
   if (!handsFree) return false;
-  if (call && call.voice_mode) _callInfo = call;
+  if (call && call.voice_mode) rememberCallPath(call);
   if (_lanDoiDuong <= DOI_DUONG_MAX && call && call.voice_mode === "live") {
     _liveWaitingWake = false;
     if (callBar) callBar.setEngine(tenDuongGoi());
@@ -656,7 +675,7 @@ async function napCaiDatGiong() {
       vs.dispatchEvent(new Event("change"));
     }
     const upload = !!(ear && ear.kind === "upload");
-    if (call && call.voice_mode) _callInfo = call;
+    if (call && call.voice_mode) rememberCallPath(call);
     const mode = (call && call.voice_mode) || v.mode || "standard";
     if (voiceMode !== mode || voice.sttUpload !== upload) tatRanhTay();
     datCheDoGiong(mode);
@@ -953,8 +972,9 @@ async function batLive(wakeText = "", { som = false, lanThu = 0 } = {}) {
     },
     onError: (msg, code) => {
       _liveBusyUntil = 0;
-      if (code === "quota" || code === "use_basic") {
-        // Not a fault to retry: the path is out (ChatGPT plan out of quota). One quiet line, then the next path.
+      if (code === "quota" || code === "use_basic" || code === "refused") {
+        // Not a fault to retry: the path is out (plan out of quota, or OpenAI refused the call). One quiet line, then
+        // the next path.
         phien.doiDuong = true;
         if (_liveSom !== phien) ghiChuThoang(String(msg || ""));
         runActions(turn.turnDone());
