@@ -5,6 +5,7 @@ import logging
 import sqlite3
 import time
 
+import cloud_extras
 import cloud_store as cs
 
 
@@ -69,8 +70,55 @@ def running(sid):
 
 def stop(sid):
     """The Stop button. True when this chat has a Cloud turn whose CLI took the request."""
-    from cloud_process import interrupt
-    return running(sid) and interrupt(sid)
+    from cloud_process import interrupt, stopping
+    again = stopping(sid)  # The page asks twice, over the socket and over HTTP.
+    took = running(sid) and interrupt(sid)
+    if took and not again:
+        cloud_extras.stopped(sid)
+    return took
+
+
+async def more(store, sid, brain, text, client_id, files, publish):
+    """A message the owner sends while a turn runs (cloud_extras). Returns what the page shows under it."""
+    from cloud_process import nudge
+    from cloud_uploads import listed, prepare
+    from secret_redact import carries_secret
+    db = cs.Execution(store, sid, brain)
+    pick = await asyncio.to_thread(db.get)
+    if not pick.get("locked_at") or pick["effective_target"] != "cloud":
+        raise cs.Conflict("stale")
+    if not text or not 0 < len(client_id) <= 64:
+        raise cs.Conflict("request")
+    if len(text) > cloud_extras.MAX_TEXT:
+        raise cs.Conflict("size")
+    if carries_secret(text):
+        raise cs.Conflict("sensitive")
+    shown = dict(steer_id=0, mode="live", can_now=False)
+    if await asyncio.to_thread(store.message_by_client_id, sid, client_id):  # The page did not hear the first reply.
+        return next((dict(steer_id=i["id"], mode=i["mode"], can_now=i["can_now"])
+                     for i in cloud_extras.waiting(sid) or () if i["client_id"] == client_id), shown)
+    if cloud_extras.full(sid):
+        raise cs.Conflict("tooMany")
+    given = await asyncio.to_thread(prepare, files, pick, text) if files else ("", ())
+    mid = await asyncio.to_thread(
+        lambda: store.append_message(sid, "user", listed(files, text), client_msg_id=client_id))
+    extras = cloud_extras.of(sid)
+    if not extras:  # The turn has just ended.
+        try:
+            run = await asyncio.to_thread(db.accept, pick, pick["revision"], client_id)
+        except cs.Conflict:
+            await asyncio.to_thread(store.delete_user_message, sid, mid)  # The page puts it back into the box.
+            raise
+        run["upload_text"], run["upload_images"] = given
+        start_remote(db, pick, run, text, publish)
+        await publish(cloud_extras.thinking(sid))
+        return dict(shown, mode="now")
+    number = extras.put(text, client_id, mid, given)["id"]
+    nudge(sid)
+    item = next(i for i in extras.waiting() if i["id"] == number)
+    if item["mode"] == "live" and extras.at_work:
+        return shown  # Claude has it within seconds, so there is nothing to take back.
+    return dict(steer_id=number, mode=item["mode"], can_now=item["can_now"])
 
 
 def snapshot():
@@ -81,29 +129,44 @@ def snapshot():
             for task, sid in _tasks.items() if not task.done() and not stopping(sid)]
 
 
-def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False):
+def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False, waiting=(), gone=()):
+    """A turn, and one after the other those for what the owner sends meanwhile. `waiting`, `gone`: what was sent
+    before a restart (cloud_extras.left)."""
     from cloud_process import execute
 
-    began = (run or {}).get("created_at") or time.time()
+    async def turns(pick, run, prompt, resumed, halted):
+        extras, bells = cloud_extras.Extras(db, publish, pick, waiting, gone), []
+        try:
+            while True:
+                async def over(status, answer, run=run, prompt=prompt, began=_since[db.sid]):
+                    if turn_over:  # The next turn does not wait for it.
+                        bells.append(asyncio.create_task(turn_over(
+                            db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)))
 
-    async def over(status, answer):
-        if turn_over:
-            await turn_over(db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)
+                end = await execute(db, pick, run, prompt, publish, resumed=resumed, halted=halted, over=over,
+                                    extras=extras)
+                following = await extras.next(end)
+                if not following:
+                    break
+                (pick, run, prompt), resumed, halted = following, False, False
+                _since[db.sid] = run["created_at"]
+        finally:
+            extras.close()
+        for bell in await asyncio.gather(*bells, return_exceptions=True) if bells else ():
+            if isinstance(bell, Exception):  # A missed notice never fails the turn.
+                logging.getLogger(__name__).info("Cloud turn notice not sent (%s)", type(bell).__name__)
 
-    task = asyncio.create_task(execute(db, pick, run, prompt, publish, resumed=resumed, halted=halted,
-                                       over=over))
+    _since[db.sid] = (run or {}).get("created_at") or time.time()
+    task = asyncio.create_task(turns(pick, run, prompt, resumed, halted))
     _tasks[task] = db.sid
-    _since[db.sid] = began
     task.add_done_callback(_tasks.pop)
     return task
 
 
 async def resume(store, publish):
     """After a start of Javis: go and get the answers of the turns that were under way (cloud_store.recover)."""
-    from cloud_uploads import typed
-
     def left():
-        """(run, binding, question, halted) of each turn, without those whose answer is already in the chat."""
+        """(run, binding, halted, *cloud_extras.left) of each turn, without those whose answer is already in the chat."""
         found = []
         for run_id in cs.recover(store):
             try:
@@ -112,26 +175,24 @@ async def resume(store, publish):
                 said = [m for m in store.get_messages(row["sid"]) if m["role"] in ("user", "assistant")]
                 pick = cs.binding(store, row["sid"])
                 # A Claude chat can hold answers of another turn (those of a linked project came at any time, until
-                # 2026-12-28), so there the run itself has to know.
-                kept = pick["provider"] != "anthropic-cli" or store._read(
-                    "SELECT 1 FROM cloud_events WHERE run_id=? AND type='response'", (run_id,))
-                if said and said[-1]["role"] == "assistant" and kept:
+                # 2026-12-28), so there the run itself has to know. The last message can also be one that waits.
+                if store._read("SELECT 1 FROM cloud_events WHERE run_id=? AND type='response'", (run_id,)) or (
+                        pick["provider"] != "anthropic-cli" and said and said[-1]["role"] == "assistant"):
                     cs.Execution(store, row["sid"], row["brain"]).record(
                         run_id, "status", {"status": "completed"}, status="completed")
                 else:
-                    asked = [m["content"] for m in said if m["role"] == "user"]
                     # A Stop that a linked session did not hear of (cloud_store.retire_links). Others are not here.
                     state = store._read("SELECT json_extract(payload,'$.stopping') OR "
                                         "json_extract(payload,'$.error')='stopUnsure' AS halted FROM cloud_events "
                                         "WHERE run_id=? AND type='status' ORDER BY seq DESC LIMIT 1", (run_id,))
-                    found.append((row, pick, typed((asked or [""])[-1]), bool(state and state[0]["halted"])))
+                    found.append((row, pick, bool(state and state[0]["halted"]), *cloud_extras.left(store, row, pick)))
             except Exception as exc:  # noqa: BLE001 - one broken chat must not keep Javis from starting
                 logging.getLogger(__name__).warning("Cloud turn not resumed (%s)", type(exc).__name__)
         return found
 
-    for row, pick, question, halted in await asyncio.to_thread(left):
+    for row, pick, halted, question, waiting, gone in await asyncio.to_thread(left):
         start_remote(cs.Execution(store, row["sid"], row["brain"]), pick, row, question, publish, resumed=True,
-                     halted=halted)
+                     halted=halted, waiting=waiting, gone=gone)
 
 
 def verify(db, pick, snapshot, route, mcfg, inherited, payload, codex_model=None):

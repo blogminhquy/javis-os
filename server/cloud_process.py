@@ -35,6 +35,7 @@ class Stop:
     def __init__(self, remote=False):
         self.remote = remote  # no process here to signal: the hosted session hears of it (cloud_tasks)
         self.asked = asyncio.Event()
+        self.stir = asyncio.Event()  # Stop, or something the owner sent (cloud_extras): look at once
         self.proc = None
         self.forced = False  # the CLI never confirmed, so it was ended here and the thread may go on
 
@@ -77,13 +78,23 @@ class Stop:
             asked.cancel()
 
 
-def interrupt(sid):
+def can_stop(sid):
     stop = _stops.get(sid)
-    if stop is None or not stop.remote and os.name != "posix":
+    return stop is not None and (stop.remote or os.name == "posix")
+
+
+def interrupt(sid):
+    if not can_stop(sid):
         return False
-    stop.asked.set()
-    stop.send()
+    _stops[sid].asked.set()
+    _stops[sid].stir.set()
+    _stops[sid].send()
     return True
+
+
+def nudge(sid):
+    if sid in _stops:
+        _stops[sid].stir.set()
 
 
 def kill(proc):
@@ -225,9 +236,10 @@ def _image_args(cwd, images):
     return args
 
 
-async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False, over=None):
+async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False, over=None, extras=None):
     """One Cloud turn, from the checks to the answer. `resumed`: the message was sent before Javis restarted, so only
-    the answer is still to be fetched. `halted`: Stop was pressed then, and Claude has not heard of it. `over(status, answer)` hears how it ended."""
+    the answer is still to be fetched. `halted`: Stop was pressed then, and Claude has not heard of it. `over(status, answer)` hears how it ended.
+    `extras`: what the owner sends meanwhile (cloud_extras). Returns (status, error, was Stop pressed)."""
     rid = run["run_id"]
     provider = pick["provider"]
     stage = run["status"]
@@ -399,7 +411,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
             await publish(dict(type="push", session_id=db.sid, content=split_branch(text)[1], message_id=mid))
 
         state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, push, process,
-                                                            binary, env, cwd, resumed=resumed)
+                                                            binary, env, cwd, resumed=resumed, extras=extras)
         refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
         return state, text
 
@@ -578,3 +590,4 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
             notice.cancel()
         if not closing:
             await finish()
+    return status, error, stop.asked.is_set()

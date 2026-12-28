@@ -608,6 +608,7 @@
 "POST /github/session/{sid}/base": "owner",
 "POST /github/session/{sid}/detach": "owner",
 "POST /github/session/{sid}/execution/gate": "owner",
+"POST /github/session/{sid}/execution/more": "owner",
 "POST /github/session/{sid}/execution/result": "owner",
 "POST /github/session/{sid}/merge": "owner",
 "POST /github/session/{sid}/next": "owner",

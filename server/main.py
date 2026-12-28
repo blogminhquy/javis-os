@@ -166,6 +166,7 @@ import webpush       # thông báo đẩy trình duyệt (Web Push, tự mã ho�
 import stt            # nghe tin thoại (Whisper qua Groq) -> chữ, cho kênh Telegram/Zalo
 import luot_dang_chay # sổ lượt chat đang chạy theo brain: tool giao việc tự biết khung chat nào hỏi
 import tool_label     # một dòng mô tả lệnh gọi công cụ (lệnh nào, file nào) cho khối tiến trình
+import cloud_extras
 import cloud_store
 import cloud_runner
 import turn_plan     # the engine's task plan (TodoWrite, update_plan) for the plan card in the chat
@@ -39857,7 +39858,8 @@ coding_routes.register(app, coding_routes.CodingDeps(
 import routes.github as github_routes   # noqa: E402
 github_routes.register(app, github_routes.GitHubDeps(brain_root=lambda b: str(_brain_root(b))))
 import routes.cloud as cloud_routes   # noqa: E402
-cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job, _codex_safe_model)
+cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job, _codex_safe_model,
+                      lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)))
 import github_work   # noqa: E402
 # 0.363.0: the gate result (and from G3 the PR and CI news) lands in the chat that owns the repo, plus the inbox.
 def _github_team(sid: str):
@@ -40523,8 +40525,9 @@ async def sessions_rewind(session_id: str, text: str = Form(...), nth: int = For
 @app.get("/sessions/{session_id}/steer")
 async def sessions_steer(session_id: str):
     """The messages sent while Javis works that nothing has read yet, so a reloaded page can draw their buttons again."""
+    held = cloud_extras.waiting(session_id)
     return {"items": [{"id": i["id"], "text": i["text"], "mode": i["mode"], "goal": bool(i.get("goal")),
-                       "can_now": i["can_now"]} for i in steer_inbox.INBOX.held(session_id)]}
+                       "can_now": i["can_now"]} for i in (steer_inbox.INBOX.held(session_id) if held is None else held)]}
 
 
 @app.post("/sessions/{session_id}/steer/{steer_id}/recall")
@@ -40545,6 +40548,8 @@ async def sessions_steer_now(session_id: str, steer_id: int):
     """"Send now" on such a message: the running turn is cut short and the next one starts with this message (and any
     other still waiting), then goes on with the work that was cut (steer_inbox.interrupted_prompt). Unlike Stop, the
     background follow-ups and the quota re-run of the chat stay. `late` when a turn has read it already."""
+    if cloud_extras.of(session_id):
+        return cloud_extras.send_now(session_id, steer_id)
     how = steer_inbox.INBOX.cut(session_id, steer_id)
     if how == "late":
         return {"ok": False, "code": "late"}

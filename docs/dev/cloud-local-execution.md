@@ -2,7 +2,7 @@
 
 ## Chọn nơi chạy
 
-Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi đúng nơi chat sẽ chạy: **Trên máy** hoặc **Trên cloud**. Bấm vào để đổi. Javis nhớ lựa chọn gần nhất cho từng loại kết nối trong trình duyệt này. Dòng dưới ô nhập chỉ hiện khi có việc cần làm hoặc đang chờ.
+Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi đúng nơi chat sẽ chạy: **Trên máy** hoặc **Trên cloud**. Bấm vào để đổi. Javis nhớ lựa chọn gần nhất cho từng loại kết nối trong trình duyệt này. Dòng dưới ô nhập chỉ hiện khi có lỗi hoặc có việc chủ cần làm: lượt đang chạy, đang dừng hay đã xong thì khung chat đã cho thấy, nên không ghi lại ở đó. Khi chat đã chạy trên cloud, cuối thanh dự án có một biểu tượng mở đúng phiên của chat ở trang Claude. Codex không cho biết địa chỉ của từng phiên, nên biểu tượng mở trang Codex. Nhánh, CI, PR và liên kết xem thay đổi nằm trong bảng mở từ nút **Trên cloud**.
 
 | Kết nối | Trên cloud nghĩa là gì |
 | --- | --- |
@@ -27,7 +27,7 @@ Trình duyệt thu nhỏ ảnh trước khi tải lên khung chat (`JavisUpload.
 - Chat chỉ được mở khóa khi chắc chắn Codex không làm gì: chưa có phiên nào, hãng báo lượt kết thúc trước khi làm, hoặc Codex từ chối vì không mở được dự án. CLI chết hay rớt mạng giữa chừng không chứng minh điều đó, nên chat giữ nguyên phiên và gửi tiếp vào đúng phiên đó. Nhờ vậy một yêu cầu không chạy hai lần. Nếu chưa chắc phiên đã nhận tin đầu, Javis nhắc lại tên dự án và nhánh. Javis không tự gửi lại yêu cầu.
 - Rớt kết nối hoặc Javis khởi động lại giữa lượt thì việc trên cloud vẫn chạy, nhưng `codex exec` không nối lại được vào lượt đang chạy và không có lệnh đọc câu trả lời cũ. Nếu Codex đã xác nhận nhận tin, Javis chờ rồi hỏi lại đúng phiên đó bằng câu cố định `cloud_codex.RECOVER`: việc xong rồi thì chép lại câu trả lời, chưa xong thì không làm tiếp mà chỉ nói đã làm tới đâu, vì có thể chủ đã dừng lượt đó trên trang Codex lúc Javis mất kết nối. Trong lúc Codex còn bận, CLI từ chối câu hỏi và không tốn hạn mức. Câu hỏi được nhận thì là một lượt ngắn, tối đa 3 lần (`cloud_process.ASKS`). Lúc khởi động, `cloud_runner.resume` làm việc này cho các lượt dở trong 24 giờ gần nhất. Lượt bị dừng, ở Javis hay ngay trên trang Codex, thì không hỏi: CLI kết thúc với mã 1 mà không báo lỗi, nên không phải rớt kết nối.
 - Lúc chờ, khung chat vẽ các bước như mọi lượt khác: lệnh, tệp, từ khóa tìm kiếm và câu Codex tự kể. Không chuyển đầu ra của lệnh, phần suy luận, và mọi dòng đều qua bộ lọc khóa bí mật. Trang vừa mở lại lấy các bước đã lỡ từ `cloud_events`. Lượt dài xong thì báo chuông và điện thoại như chat thường (`main._cloud_turn_over`).
-- Nút Dừng dừng được cả lúc đang kiểm tra hoặc đợi tới lượt. Khi CLI đã chạy, Javis gửi tín hiệu ngắt để dừng lượt trên cloud (Linux và macOS). Dòng dưới ô nhập ghi đang dừng cho tới khi CLI xác nhận, tin gửi lúc đó được giữ lại rồi gửi ngay sau. CLI báo lỗi, hoặc quá 90 giây không xác nhận, thì Javis nói là chưa chắc đã dừng. Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
+- Nút Dừng dừng được cả lúc đang kiểm tra hoặc đợi tới lượt. Khi CLI đã chạy, Javis gửi tín hiệu ngắt để dừng lượt trên cloud (Linux và macOS). Tin gửi trong lúc chờ CLI xác nhận được giữ lại rồi chạy ngay sau. CLI báo lỗi, hoặc quá 90 giây không xác nhận, thì Javis nói là chưa chắc đã dừng. Một lượt được chờ tối đa 6 giờ, tối đa 6 lượt cloud cùng lúc.
 
 ### Claude Code chạy thế nào
 
@@ -40,7 +40,7 @@ CLI không cho script mở phiên cloud: `claude --cloud` báo `requires an inte
 - **Việc đang làm** đọc từ nhật ký phiên (`get_run_log`): 3 giây một lần trong 2 phút đầu, rồi 6 giây, rồi 15 giây. Chat chỉ hiện tên công cụ, lệnh hoặc đường dẫn, và câu Claude tự kể.
 - **Câu trả lời**: nhật ký cắt chữ dài và bỏ xuống dòng, nên khi lượt xong Javis đọc bản đầy đủ bằng `claude -p --teleport <ID phiên>` kèm lệnh `/cost` không cần model, rồi xóa bản hội thoại CLI vừa lưu. Đọc không được thì dùng câu trong nhật ký, kèm liên kết nếu câu bị cắt.
 - **Nút Dừng** gửi vào phiên câu cố định `cloud_tasks.STOP`. Claude tự kết thúc lệnh đang chạy rồi dừng. Quá 5 phút không thấy gì thì báo chưa chắc đã dừng. Phiên vẫn còn, gửi tiếp được.
-- Câu trả lời của một tin là kết quả đầu tiên sau dòng mang đúng chữ của tin đó. Câu trả lời từ việc chạy nền, hoặc cho tin chủ tự gõ trên trang Claude, chỉ xem được ở trang Claude.
+- Câu trả lời của một tin là kết quả đầu tiên sau dòng mang đúng chữ của tin đó. Câu trả lời từ việc chạy nền, hoặc cho tin chủ tự gõ trên trang Claude, chỉ xem được ở trang Claude. Tin gửi thêm giữa lượt xem mục **Gửi thêm lúc đang chạy**.
 - claude.ai tự cho phiên theo dõi PR mà phiên vừa mở, rồi đánh thức Claude mỗi khi PR có bình luận hoặc CI đổi. Khung chat không thấy các lượt đó, nên lời dặn bảo Claude hủy theo dõi trước khi trả lời. Muốn Claude chờ CI thì nói ngay trong tin.
 - Javis khởi động lại thì đọc tiếp nhật ký của các lượt dở trong 24 giờ. Quá 10 phút không có dòng nào từ phiên mới, hoặc 30 phút giữa chừng mà phiên không còn chạy, thì Javis nói rõ và để lại liên kết.
 - Lỗi thường gặp có nút sửa ngay dưới ô nhập: `claudeRepo` (Claude chưa được mở dự án trên GitHub, nút dẫn tới trang cấp quyền do hãng trả về), `noBranch`, `claudeTool` (Claude Code cũ hoặc đăng nhập không dùng được cloud), `claudeLimit` (hãng giới hạn số lần chạy mỗi giờ, khoảng 30 lần một tác vụ). Phiên không mở được nhánh thì chat được mở khóa để chọn lại.
@@ -57,7 +57,25 @@ Trước đây chủ có thể nối từng dự án bằng tệp hook, tác v�
 
 Chat đã kết nối bằng bước thiết lập cũ (0.782.0 đến 0.786.x) và đã khóa vẫn gửi tiếp được qua `cloud_setup.py`. Chat mới không tạo thêm bản ghi loại này.
 
-Với nhiều repo, từ nút nơi chạy trong chat mới chọn **Làm nhiều dự án trên máy**. Chat riêng của trợ lý và các kênh khác giữ luồng cũ. Một tin đang chờ trong tab chỉ được gửi sau khi lượt trước xong. Đóng tab có thể mất tin chưa gửi.
+Với nhiều repo, từ nút nơi chạy trong chat mới chọn **Làm nhiều dự án trên máy**. Chat riêng của trợ lý và các kênh khác giữ luồng cũ.
+
+### Gửi thêm lúc đang chạy
+
+Từ 28/12/2026, tin gửi khi lượt trên cloud chưa xong đi thẳng lên máy chủ qua `POST /github/session/{sid}/execution/more` và vào chat ngay, kèm dòng trạng thái như chat trên máy. Trang gửi lại cùng `client_id` khi rớt mạng, máy chủ nhận ra nên tin không vào hai lần. Phần máy chủ là `cloud_extras.py`, một `Extras` cho mỗi chat từ lúc lượt bắt đầu tới khi không còn gì phải làm.
+
+| | Claude | Codex |
+| --- | --- | --- |
+| Tin chữ | Vào thẳng phiên đang chạy, bằng lệnh `claude -p --cloud <ID phiên>` của mọi tin sau. Claude đọc ở bước kế tiếp, hoặc làm thành một lượt riêng ngay sau đó. | Chờ lượt này xong rồi chạy, vì Codex từ chối tin khi phiên còn bận. |
+| Tin có ảnh | Chờ lượt này xong rồi chạy, vì lệnh trên không nhận ảnh. Các tin sau nó cũng chờ để giữ đúng thứ tự. | Như tin chữ. |
+| Thu hồi | Không được khi tin đã vào phiên. Tin còn chờ thì được. | Được, tới khi lượt của tin bắt đầu. |
+| **Gửi ngay** | Chỉ có ở tin còn chờ. | Ngắt lượt đang chạy rồi chạy tin đó, kèm lời dặn làm tiếp phần dở (`cloud_extras.CUT`). Cần Linux hoặc macOS. |
+
+- **Tin chờ** nằm trong `steer_inbox`, hộp mà chat trên máy cũng dùng, tối đa 10 tin. Các tin chữ liền nhau gộp thành một lượt tới 32.000 ký tự, tin có tệp chạy riêng. Khi lượt của tin bắt đầu, tin chuyển xuống dưới câu trả lời trước nó (`sessions.move_to_end`).
+- **Một câu trả lời hay hai**: sau kết quả của lượt có tin gửi thêm, Javis đọc nhật ký thêm 5 giây (`cloud_tasks.SETTLE`), hoặc tới 60 giây nếu tin chưa hiện trong nhật ký (`ARRIVE`). Claude bắt đầu làm tiếp thì đó là lượt kế tiếp của chat (`joined`), không thì câu trả lời đó tính cho cả các tin gửi thêm.
+- **Dừng** bỏ luôn các tin đang chờ, và tin ghi rõ là chưa làm. Tin gửi sau khi bấm Dừng vẫn chạy. Claude đang giữ tin gửi thêm thì lệnh Dừng cũng vào phiên để tin đó không tự chạy.
+- **Lượt lỗi**: tin đang chờ không tự chạy, dòng dưới tin nhắc gửi lại. Riêng tin không vào được phiên Claude thì chuyển sang chờ và chạy sau lượt này.
+- **Javis khởi động lại**: tin chờ không mất. `cloud_extras.left` tìm lại từ lịch sử chat và các sự kiện `steer` trong `cloud_events` (`sent`: đã đưa cho Claude, `kept`: chưa vào được, `own`: đã có lượt riêng). `record` không dọn loại sự kiện này.
+- Gửi thêm không mở phiên mới và không chạy model nào trên máy cài Javis. Hạn mức tính như một tin bình thường trong cùng phiên.
 
 ## Cấu hình tùy chọn cho quản trị viên
 

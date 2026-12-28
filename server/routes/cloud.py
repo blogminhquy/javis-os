@@ -62,7 +62,7 @@ def make_pick(db, data, mcfg, route, codex_model):
                 reasoning=db.store.get_session(db.sid).get("pinned_reasoning") or "")
 
 
-def register(app, brain_key, resolve, ready, busy, codex_model):
+def register(app, brain_key, resolve, ready, busy, codex_model, publish):
     r = APIRouter()
 
     @r.get("/github/execution")
@@ -164,6 +164,21 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             return dict(ok=True, recipe=recipe, binding=public(db.select(pick, data["revision"])))
         except (cs.Conflict, repos.RepoError, GitHubError) as e:
             return error(e, current)
+
+    @r.post("/github/session/{sid}/execution/more", dependencies=[Depends(serialized)])
+    async def more(sid: str, data: dict):
+        """A message sent while a Cloud turn runs. Over HTTP, because a phone's socket can be dead without saying so.
+        The page repeats it with the same `client_id` until it hears a reply."""
+        import cloud_runner
+        files = data.get("uploads") or []
+        try:
+            if not isinstance(files, list) or any(not isinstance(data.get(k), str) for k in ("message", "client_id")):
+                raise cs.Conflict("request")
+            return dict(ok=True, **await cloud_runner.more(
+                get_store(), sid, brain_key(data.get("brain") or "brain"), data["message"].strip(),
+                data["client_id"], files, publish))
+        except cs.Conflict as exc:
+            return error(exc)
 
     @r.post("/github/session/{sid}/execution/result")
     def result(sid: str, data: dict):

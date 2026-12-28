@@ -150,6 +150,12 @@ with tempfile.TemporaryDirectory() as root:
             cloud_policy.check_codex_model(default_pick, main._codex_safe_model(""))
             with case.assertRaisesRegex(cs.Conflict, "model"):
                 cloud_policy.check_codex_model(default_pick, "changed")
+    # Only a chat in the Cloud takes a message this way. The one of this machine has the socket.
+    for body, code in ((dict(message="more", client_id="m"), "stale"), (dict(message="more"), "request"),
+                       (dict(message="more", client_id="m", uploads="a.png"), "request")):
+        refused = api.post(url + "/more", json=dict(body, brain=brain))
+        assert refused.status_code == 409 and refused.json()["code"] == code, (body, refused.text)
+    assert "more" not in [m["content"] for m in store.get_messages(sid)]
     # Merge is a press of its own: never part of a plain read, and off with the rest of Cloud.
     commit = dict(brain=brain, run_id="r", branch="claude/x", sha="a"*40)
     with patch("cloud_results.update", return_value={"ci": "green"}) as read, \

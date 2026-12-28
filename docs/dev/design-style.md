@@ -546,3 +546,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 - **20/12 (Javis Store):**
   - thẻ gói đã cài chỉ còn nút Gỡ cài đặt, không có nút Tắt;
   - cài gói nào cũng bật luôn, kể cả gói có chạy mã; màn đồng ý vẫn hiện đủ cảnh báo mã.
+- **28/12 (chat chạy trên cloud):**
+  - đang chạy thì không có dòng thông báo dưới ô nhập: khung chat và nút Dừng đã cho thấy; dòng đó chỉ dành cho lỗi và việc chủ cần làm;
+  - lối sang trang của nhà cung cấp là một icon ở cuối bên phải thanh dự án, không kèm chữ, tên hiện khi rê chuột;
+  - ô nhập luôn nhận tin trong lúc chạy, và dòng nhỏ dưới tin nói khi nào tin được đọc.
