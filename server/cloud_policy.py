@@ -353,9 +353,6 @@ def capability(provider, model, mcfg, repo, ref, *, store=None):
     account = account_ref(mcfg, provider)
     info = dict(cloud=cloud, mode=mode(provider), account_ref=account, env_ref="", reason="", stream=False,
                 follow_up=False, cancel=False, steer=False)
-    if provider == "anthropic-cli" and direct(provider):
-        import cloud_link
-        info["linked"] = bool(repo and store and cloud_link.linked(store, repo))
     if cloud and not info["mode"]:
         info["reason"] = "managed"
     elif cloud and repo and info["mode"] == "chat":

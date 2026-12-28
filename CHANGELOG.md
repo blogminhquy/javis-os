@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.810.0] - 2026-12-28
+### Cải thiện
+- **Claude trên cloud chỉ còn một cách chạy.** Dự án từng nối bằng bốn bước tự chuyển sang cách mới khi cập nhật. Bạn không phải bấm gì, chat cũ vẫn gửi tiếp được. Phần nối cũ trong hộp chọn nơi chạy đã bỏ.
+### Sửa lỗi
+- **Hết cảnh "Claude nhận việc nhưng chưa báo về được".** Javis tự đọc câu trả lời từ phiên, không chờ phiên báo về nữa. Câu trả lời trong 7 ngày qua bị kẹt vì lỗi này tự về chat sau khi cập nhật, nếu chat chưa có tin mới hơn.
+
+## [0.809.1] - 2026-12-28
+### Sửa lỗi
+- **Chữ dạng mã nằm trong phần in đậm không còn biến thành con số trên Telegram.** Tên máy, tên file hay lệnh nằm trong chữ đậm, tiêu đề hoặc link giờ hiện đúng. Tiêu đề có chữ đậm cũng không còn dư dấu sao. Trang chia sẻ công khai được sửa cùng lỗi khi mã hoặc ảnh nằm trong link.
+
 ## [0.809.0] - 2026-12-28
 ### Thêm mới
 - **Biết ngay câu nào của bot chưa tới khách.** Khi Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads hay WeChat từ chối tin của bot, câu đó trong Hộp thư có dấu đỏ kèm lý do. Gửi dở một nửa hoặc chưa rõ khách nhận chưa cũng nói rõ. Cuộc chat có câu cuối chưa gửi được thì quay lại nhóm cần trả lời. Trước đây câu ấy trông như đã gửi, còn khách thì vẫn chờ.

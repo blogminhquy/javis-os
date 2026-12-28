@@ -8,19 +8,18 @@ import base64
 import json
 import os
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import cloud_link
 import cloud_policy
 import cloud_runner
 import cloud_store as cs
 import cloud_tasks
-import cloud_watch
 import sessions
-from cloud_link import SendError
+from cloud_claude import SendError
 
 REPO, SID = "org/app", "session_01abc"
 PAGE = "https://claude.ai/code/" + SID
@@ -124,6 +123,10 @@ else:
 
 
 class Chat(unittest.IsolatedAsyncioTestCase):
+    PICK = dict(provider="anthropic-cli", account_ref="main", model_id="opus", env_ref=cloud_policy.DIRECT, principal="me",
+                target_preference="cloud", effective_target="cloud", full_name=REPO, base_ref="dev", base_sha="a" * 40,
+                repo_id=3, github_id=2)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -135,7 +138,6 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.store = sessions.SessionStore(self.home / "db")
         self.db = self.chat()
         self.frames, self.rang = [], AsyncMock()
-        cloud_watch._sessions.clear()
 
         async def publish(frame):
             self.frames.append(frame)
@@ -146,11 +148,9 @@ class Chat(unittest.IsolatedAsyncioTestCase):
                   return_value={"PATH": os.environ["PATH"], "CLAUDE_CONFIG_DIR": str(self.home)}),
             patch("cloud_policy.recheck_submission"),
             patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"),
-            patch("cloud_link._post", side_effect=AssertionError("no address was saved")),
             patch("cloud_process.RESUME_DELAY", 0.01),
             patch("cloud_tasks.PACE", ((60, 0.02),)),
             patch("cloud_runner.turn_over", self.rang),
-            patch("cloud_watch.publish", publish),
         ):
             ctx.start()
             self.addCleanup(ctx.stop)
@@ -173,10 +173,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         db = db or self.db
         b = db.get()
         if not b.get("locked_at"):
-            b = db.select(dict(dict(
-                provider="anthropic-cli", account_ref="main", model_id="opus", env_ref=cloud_policy.DIRECT,
-                principal="me", target_preference="cloud", effective_target="cloud", full_name=REPO, base_ref="dev",
-                base_sha="a" * 40, repo_id=3, github_id=2), **pick), b.get("revision", 0))
+            b = db.select(dict(self.PICK, **pick), b.get("revision", 0))
         run = db.accept(b, b["revision"], text[:20], prompt=text)
         if images:
             run["upload_images"] = list(images)
@@ -447,12 +444,6 @@ class Images(Chat):
         await self.answer(self.send("two", images=[PNG]), "two", "Yes.")
         self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Yes."))
 
-    async def test_a_project_that_was_linked_by_hand(self):
-        """Its hooks tell nothing about an image and its address takes none, so this chat is read here."""
-        cloud_link.save(self.store, REPO, cloud_link.FIRE.format("trig_0123"), "sk-ant-oat01-" + "x" * 30)
-        await self.answer(self.send("what is this", images=[PNG]), "what is this", "A login page.")
-        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "A login page."))
-
 
 class Stopping(Chat):
     async def test_stop_is_a_message_to_the_session(self):
@@ -530,19 +521,305 @@ class Restart(Chat):
                   for e in self.db.events(self.db.recent()["run_id"]) if e["type"] == "status"]
         self.assertTrue(any(s.get("recovering") for s in states))
 
-    async def test_a_project_that_was_linked_meanwhile(self):
-        """The chat keeps the way it began with. The hooks of the project speak for other chats."""
+
+class Linked(Chat):
+    """An update from a Javis where a project was linked by hand: its sessions told Javis everything through hooks."""
+    OPENING = "Start from the branch dev of org/app: fetch it and switch to it first. "
+
+    def was(self, text, status, error=None, answer=None, steps=(), stopping=False, turn=True, ago=0, took=0):
+        """One message, the way the old version left it. It was sent `ago` seconds before now and was over after `took`."""
+        b = self.db.get()
+        if not b.get("locked_at"):
+            b = self.db.select(self.PICK, b.get("revision", 0))
+        run = self.db.accept(b, b["revision"], f"{text} {ago}", prompt=text)["run_id"]
+        self.db.record(run, "thread", {"url": PAGE, "status": "submitted"}, remote_id=SID, url=PAGE)
+        if turn:
+            self.db.record(run, "turn", {})
+        for step in steps:
+            self.db.record(run, "tool_call", step)
+        if answer:
+            self.store.append_message(self.db.sid, "assistant", answer)
+            self.db.record(run, "response", {"content": answer})
+        self.db.record(run, "status", dict(status=status, error=error or "", stopping=stopping), status=status, error=error)
+        self.store._write(lambda c: c.execute("UPDATE cloud_runs SET created_at=?,updated_at=? WHERE run_id=?", (
+            time.time() - ago, time.time() - ago + took, run)))
+        return run
+
+    def at(self, ago, *lines):
+        """Lines of the log from that many seconds before now."""
+        with open(self.home / "log.txt", "a") as f:
+            f.writelines(f"[{cloud_tasks._stamp(time.time() - ago)[:-7]}Z] {line}\n" for line in lines)
+
+    def link(self, *keys):
+        def save(c):
+            c.execute("CREATE TABLE IF NOT EXISTS cloud_links (id TEXT PRIMARY KEY, trigger TEXT, token TEXT, created REAL)")
+            for key in keys or ("org/app", "key:org/app"):
+                c.execute("INSERT INTO cloud_links VALUES(?,?,?,?)", (key, "trig_old", "secret", 1.0))
+        self.store._write(save)
+
+    async def update(self):
+        await cloud_runner.resume(self.store, self.publish)
+        await asyncio.wait_for(asyncio.gather(*cloud_runner._tasks), 20)
+
+    async def test_an_answer_that_never_got_through_is_fetched(self):
+        self.link()
+        self.was("one", "unknown", "noReport")
+        self.log("user: " + self.OPENING + "one", 'tool_use Bash: {"command":"ls"}', self.done("Done \u2026 [+9 chars]"))
+        self.copy(("user", self.OPENING + "\n\none"), ("assistant", "Done\n\nand told."))
+        await self.update()
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "Done\n\nand told."]))
+        self.assertEqual([f["detail"] for f in self.frames if f["type"] == "tool_call"], ["ls"])
+        self.assertEqual(self.calls("run", "message"), [], "nothing is sent again")
+        self.assertEqual(self.store._read("SELECT name FROM sqlite_master WHERE name='cloud_links'"), [])
+        await self.update()
+        self.assertEqual(self.said(), ["one", "Done\n\nand told."])
+
+    async def test_a_turn_under_way_at_the_update(self):
+        self.link()
+        self.was("one", "completed", answer="First.")
+        self.was("two", "running", steps=[dict(tool="Bash", detail="ls")])
+        self.log("user: " + self.OPENING + "one", self.done("First."), "user: two", self.done("Second."))
+        self.copy(("user", "one"), ("assistant", "First."), ("user", "two"), ("assistant", "Second."))
+        self.refuse(get_run_log=[500, {}])
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: self.calls("get_run_log"))
+        self.refuse()
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "First.", "two", "Second."]))
+
+    async def test_a_message_that_still_waits_behind_another_turn(self):
+        """The same words as before, too: the older answer is not taken for the new one."""
+        self.link()
+        self.was("start", "completed", answer="Started.", ago=500, took=100)
+        self.was("go on", "completed", answer="Step 1.", ago=300, took=100)
+        run = self.was("go on", "running", ago=100)
+        self.at(490, "user: " + self.OPENING + "start", self.done("Started."))
+        self.at(290, "user: go on")
+        self.at(210, self.done("Step 1."))
+        self.at(105, "user: typed on the page")
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: len(self.turns(run)) == 2)
+        self.log(self.done("For the page."), "user: go on", self.done("Step 2."))
+        self.copy(("user", "go on"), ("assistant", "Step 1."), ("user", "go on"), ("assistant", "Step 2."))
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual(self.said()[-3:], ["Step 1.", "go on", "Step 2."])
+        # Another restart finds the place in the notes.
+        self.assertTrue(cloud_tasks._left(self.store, dict(run_id=run, updated_at=0))[2])
+
+    async def test_a_command_is_known_by_its_place(self):
+        """The log does not show it the way it was typed."""
+        self.link()
+        self.was("one", "completed", answer="First.", ago=300, took=100)
+        self.was("/review", "running", ago=100)
+        self.at(290, "user: " + self.OPENING + "one")
+        self.at(210, self.done("First."))
+        self.at(99, "user: Review the changes of this branch", self.done("All good."))
+        await self.update()
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "All good."))
+
+    async def test_the_log_stays_out_of_reach(self):
+        self.link()
+        self.was("one", "running")
+        self.refuse(get_run_log=[401, {}])
+        await self.update()
+        self.assertEqual(self.last(), ("unknown", "login"))
+
+    async def test_stop_while_the_log_is_out_of_reach(self):
+        self.link()
+        self.was("one", "running")
+        self.refuse(get_run_log=[500, {}])
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: self.calls("get_run_log"))
+        cloud_runner.stop(self.db.sid)
+        await self.until(lambda: self.calls("message"))
+        self.assertEqual(self.calls("message")[0]["text"], cloud_tasks.STOP)
+        self.refuse()
+        self.log("user: " + self.OPENING + "one", "user: " + cloud_tasks.STOP, self.done("Stopped."))
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual(self.last(), ("canceled", None))
+
+    async def test_a_session_that_ended_long_ago_leaves_the_chat_free(self):
+        self.link()
+        self.was("one", "unknown", "silent", ago=3 * 86400)
+        self.at(3 * 86400 - 10, "user: " + self.OPENING + "one", "assistant: I start.")
+        await self.update()
+        self.assertEqual(self.last(), ("unknown", "silent"))
+        self.rang.assert_not_awaited()
+
+    async def test_a_session_of_an_old_task_is_known_to_work(self):
+        """A long command writes nothing until it is done."""
+        self.link()
+        self.was("one", "running", ago=7200)
+        self.at(7000, "user: " + self.OPENING + "one", 'tool_use Bash: {"command":"make"}')
+        self.put("tasks.json", {"trig_old": {}})
+        self.put("runs.json", [dict(id="cse_01abc", worker_status="running")])
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: self.calls("list_runs"))
+        self.assertEqual(self.calls("list_runs")[0]["given"]["trigger_id"], "trig_old")
+        self.log(self.done("Built."))
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual(self.last(), ("completed", None))
+
+    async def test_a_question_that_was_answered_on_the_page_of_claude(self):
+        self.link()
+        self.was("one", "needs_input", ago=60)
+        self.at(50, "user: " + self.OPENING + "one", self.done("Allowed and done."))
+        await self.update()
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Allowed and done."))
+
+    async def halted(self, *left, **how):
+        """Stop went out with the next report of the session, which has no reader any more."""
+        self.link()
+        self.was("one", *left, **how)
+        self.log("user: " + self.OPENING + "one")
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: self.calls("message"))
+        self.assertEqual(self.calls("message")[0]["text"], cloud_tasks.STOP)
+        self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+        await asyncio.wait_for(asyncio.gather(*cloud_runner._tasks), 20)
+        self.assertEqual((self.last(), self.said()), (("canceled", None), ["one"]))
+
+    async def test_a_stop_right_before_the_update_reaches_claude(self):
+        await self.halted("running", stopping=True)
+
+    async def test_a_stop_javis_was_not_sure_of_reaches_claude(self):
+        await self.halted("unknown", "stopUnsure")
+
+    async def test_clocks_that_differ(self):
+        """The place comes from the last answer the chat has, one to a message typed on claude.ai included."""
+        self.link()
+        self.was("start", "completed", answer="Started.", ago=900, took=100)
+        self.store.append_message(self.db.sid, "assistant", "Done.")
+        self.was("go on", "running", ago=100)
+        # The log is two minutes behind.
+        self.at(1010, "user: " + self.OPENING + "start", self.done("Started."))
+        self.at(500, "user: go on", self.done("Done."))
+        self.at(220, "user: go on", self.done("Done."))
+        await self.update()
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["start", "Started.", "Done.", "go on", "Done."]))
+
+    async def test_an_answer_the_log_shows_differently(self):
+        self.link()
+        self.was("start", "completed", answer="Key [hidden].", ago=3000, took=100)
+        self.was("go on", "running", ago=100)
+        self.at(2990, "user: " + self.OPENING + "start")
+        self.at(2900, self.done("The key x."))
+        self.at(2000, "user: go on", self.done("For the page."))
+        self.at(99, "user: go on", self.done("Second."))
+        await self.update()
+        self.assertEqual(self.said()[-1], "Second.")
+
+    async def test_a_session_that_is_gone(self):
+        self.link()
+        self.was("one", "unknown", "noReport", ago=5 * 86400)
+        self.refuse(get_run_log=[404, dict(error=dict(message="not found"))])
+        await self.update()
+        self.assertEqual(self.last(), ("unknown", "silent"))
+
+    async def test_a_restart_without_a_network(self):
+        """The CLI says it with the same code as a refusal. That is no reason to give the answer up."""
         task = self.send("one")
         await self.sent()
-        cloud_link.save(self.store, REPO, cloud_link.FIRE.format("trig_0123"), "sk-ant-oat01-" + "x" * 30)
-        await cloud_watch.receive(self.store, REPO, dict(session="cse_01abc", event="Stop", prompt="p", text="Hook."))
-        self.copy(("user", "one"), ("assistant", "Done."))
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self.refuse(get_run_log="Unable to connect to the API (ECONNRESET)")
+        before = len(self.calls("get_run_log"))
+        await cloud_runner.resume(self.store, self.publish)
+        await self.until(lambda: len(self.calls("get_run_log")) > before + cloud_tasks.RETRIES + 2)
+        self.refuse()
         self.log(self.done("Done."))
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "Done."]))
+
+    async def test_an_old_answer_that_begins_like_the_last_one(self):
+        self.link()
+        answers = ["Done.", "Second answer.", "Done. The PR is open."]
+        for n, answer in enumerate(answers):
+            self.was("go on", "completed", answer=answer, ago=500 - n * 100, took=50)
+            self.at(490 - n * 100, "user: " + (self.OPENING if not n else "") + "go on")
+            self.at(450 - n * 100, self.done(answer))
+        self.was("go on", "running", ago=100)
+        self.at(99, "user: go on", self.done("Fourth."))
+        await self.update()
+        self.assertEqual([t for t in self.said() if t != "go on"], [*answers, "Fourth."])
+        task = self.send("next")
+        await self.sent()
+        self.log("user: next", self.done("Fifth."))
         await task
-        self.assertEqual(self.said(), ["one", "Done."])
-        self.assertFalse(cloud_tasks.reports(self.store, REPO, SID, True))
-        self.assertTrue(cloud_tasks.reports(self.store, REPO, "", False), "a new chat uses the hooks")
-        self.assertFalse(cloud_tasks.reports(self.store, "org/other", "", False))
+        self.assertEqual([t for t in self.said() if t not in ("go on", "next")], [*answers, "Fourth.", "Fifth."])
+
+    async def test_a_report_after_an_answer_that_was_fetched(self):
+        """Also behind an answer that named a branch, a line the chat does not show."""
+        self.link()
+        self.was("one", "running", ago=600)
+        self.at(590, "user: " + self.OPENING + "one", self.done("Started. JAVIS_BRANCH: claude/fix"))
+        with patch("cloud_process.track_branch", AsyncMock()):
+            await self.update()
+            self.at(100, self.done("The build is broken."))
+            task = self.send("two")
+            await self.sent()
+            self.log("user: two", self.done("Fixed."))
+            await task
+        self.assertEqual(self.said(), ["one", "Started.", "two", "The build is broken.", "Fixed."])
+        self.assertEqual(self.calls("message")[0]["text"], "two" + cloud_tasks.FINISH)
+
+    async def test_what_came_after_the_answer_is_not_lost(self):
+        """Linked sessions answered "I report later". The next message brings that report and tells them to wait."""
+        self.link()
+        self.was("one", "completed", answer="Started, I report later.", ago=600, took=100)
+        self.at(590, "user: " + self.OPENING + "one", self.done("Started, I report later."))
+        self.at(300, self.done("The build is broken."))
+        await self.update()
+        for text in ("two", "three"):
+            task = self.send(text)
+            await self.sent()
+            self.log("user: " + text, self.done("Fixed " + text))
+            await task
+        self.assertEqual(self.said(), ["one", "Started, I report later.", "two", "The build is broken.", "Fixed two",
+                                       "three", "Fixed three"])
+        self.assertEqual([c["text"] for c in self.calls("message")], ["two" + cloud_tasks.FINISH, "three"])
+
+    async def test_what_is_left_alone(self):
+        self.link()
+        old = self.was("one", "unknown", "noReport")
+        self.was("two", "failed", "taskModel")
+        await self.update()
+        errors = dict((r["run_id"], r["error"]) for r in self.store._read("SELECT run_id,error FROM cloud_runs"))
+        self.assertEqual(errors.pop(old), "silent", "the chat went on without it")
+        self.assertEqual(list(errors.values()), ["chooseModel"])
+        self.db = self.chat()
+        self.link()
+        self.was("three", "unknown", "silent", turn=False)
+        await self.update()
+        self.assertEqual(self.last(), ("unknown", "silent"), "nobody knows whether Claude got it")
+        self.assertEqual(self.calls(), [])
+        for code in errors.values():
+            self.assertIn("execution." + code, json.loads((ROOT / "dashboard/i18n/vi.json").read_text(encoding="utf-8")))
+
+    async def test_the_chat_and_the_project_go_on(self):
+        """A later message goes into the session of the chat. A new chat gets a task that is not tied to the link."""
+        self.link("org/app", "key:org/app", "old:org/gone")
+        self.was("one", "completed", answer="First.")
+        self.store._write(lambda c: c.executemany("INSERT INTO cloud_tasks VALUES(?,?,1)", [
+            ("me/org/app", "trig_1"), ("me/org/gone", "trig_2"), ("me/my_org/app", "trig_3")]))
+        self.put("tasks.json", {"trig_old": Where.task(REPO, "env_link", cloud_tasks.LINKED + " about this repository.")})
+        self.log("user: " + self.OPENING + "one", self.done("First."))
+        await self.update()
+        task = self.send("two")
+        await self.sent()
+        self.log("user: two", self.done("Second."))
+        await task
+        self.assertEqual((self.said(), len(self.calls("message"))), (["one", "First.", "two", "Second."], 1))
+        self.db = self.chat()
+        task = self.send("new")
+        await self.sent()
+        self.log(self.done("New."))
+        await task
+        made, = self.calls("create")
+        self.assertEqual(made["given"]["body"]["job_config"]["ccr"]["environment_id"], "env_app")
+        self.assertEqual({r["id"]: r["trigger"] for r in self.store._read("SELECT * FROM cloud_tasks")}, {
+            "me/org/app": "trig_2", "me/my_org/app": "trig_3", "old/me/org/app": "trig_1", "old/me/org/gone": "trig_2",
+            "old/link/org/app": "trig_old"})
 
 
 class Refused(Chat):
@@ -687,9 +964,10 @@ class Where(unittest.IsolatedAsyncioTestCase):
         self.home = Path(tmp.name)
 
     @staticmethod
-    def task(repo, where):
+    def task(repo, where, prompt="Sum up the day"):
         return dict(job_config=dict(ccr=dict(environment_id=where, session_context=dict(sources=[
-            dict(git_repository=dict(url=f"https://github.com/{repo}"))]))))
+            dict(git_repository=dict(url=f"https://github.com/{repo}"))]), events=[
+                dict(data=dict(message=dict(role="user", content=prompt)))])))
 
     async def pick(self, *tasks, known=(), repo=REPO):
         api = types.SimpleNamespace(call=AsyncMock(return_value=(200, dict(data=list(tasks)), "")))
@@ -707,6 +985,18 @@ class Where(unittest.IsolatedAsyncioTestCase):
         (self.home / "settings.json").write_text('{"remote":{"defaultEnvironmentId":"env_s"}}')
         self.assertEqual(await self.pick(known=known), "env_s")
         self.assertEqual(await self.pick(self.task("Org/App.git", "env_t"), known=known), "env_t")
+
+    async def test_the_environment_of_an_old_link_comes_last(self):
+        old = self.task(REPO, "env_l", "This task is " + cloud_tasks.LINKED + " about this repository.")
+        ours = self.task(REPO, "env_l")
+        known = [("env_l", "Default"), ("env_x", "Other")]
+        self.assertEqual(await self.pick(old, ours, known=[("env_l", "App link"), ("env_d", "Default")]), "env_d")
+        self.assertEqual(await self.pick(old, self.task(REPO, "env_t"), known=known), "env_t")
+        # But never the one of another project instead.
+        self.assertEqual(await self.pick(old, ours, known=known), "env_l")
+        self.assertEqual(await self.pick(old, ours, known=[("env_l", "App link"), ("env_x", "Other")]), "env_l")
+        (self.home / "settings.json").write_text('{"remote":{"defaultEnvironmentId":"env_l"}}')
+        self.assertEqual(await self.pick(old, known=known), "env_l")
 
 
 if __name__ == "__main__":

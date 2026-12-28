@@ -171,10 +171,14 @@ def _esc_mdv2(s: str) -> str:
     return _MDV2_ESC_RE.sub(r"\\\1", s)
 
 
+_PLACEHOLDER_RE = re.compile("(\x00\\d+\x00)")
+
+
 def md_to_mdv2(text: str) -> str:
     """Bảo toàn code/link bằng placeholder, dịch heading/**bold** → MDV2, escape phần còn lại."""
     ph = {}
     idx = [0]
+    code = {}       # placeholder of a piece of inline code -> its words
 
     def _stash(v):
         k = "\x00%d\x00" % idx[0]
@@ -182,7 +186,18 @@ def md_to_mdv2(text: str) -> str:
         ph[k] = v
         return k
 
-    t = text or ""
+    def _code(m):
+        k = _stash("`" + m.group(1).replace("\\", "\\\\").replace("`", "\\`") + "`")
+        code[k] = m.group(1)
+        return k
+
+    def _bold(s):
+        # Telegram allows no code inside bold: the bold stops before the code and starts again after it.
+        return _stash("".join(x if x in code else ("*" + _esc_mdv2(x) + "*" if x.strip() else x)
+                              for x in _PLACEHOLDER_RE.split(s) if x) if any(k in s for k in code)
+                      else "*" + _esc_mdv2(s) + "*")
+
+    t = (text or "").replace("\x00", "")
     # 1) code block ```...``` (escape \ và ` trong thân theo spec MDV2)
     def _fence(m):
         head = m.group(1) or ""
@@ -190,8 +205,7 @@ def md_to_mdv2(text: str) -> str:
         return _stash("```" + head + "\n" + body + "```")
     t = re.sub(r"```([^\n`]*)\n?([\s\S]*?)```", _fence, t)
     # 2) inline code
-    t = re.sub(r"`([^`\n]+)`",
-               lambda m: _stash("`" + m.group(1).replace("\\", "\\\\").replace("`", "\\`") + "`"), t)
+    t = re.sub(r"`([^`\n]+)`", _code, t)
     # 2b) #2470: a markdown table, a [[wikilink]] and a link to a file inside the brain have no MarkdownV2 form and
     #     used to arrive as literal pipes and brackets. A table row becomes a "label: value" line, the other two
     #     keep only their label.
@@ -200,19 +214,24 @@ def md_to_mdv2(text: str) -> str:
                lambda m: (m.group(2) or m.group(1).split("#")[0].rsplit("/", 1)[-1] or m.group(1)).strip(), t)
     t = re.sub(r"!?\[([^\]\n]+)\]\((?!https?://)[^()\s]+\)", lambda m: m.group(1), t)
     # 3) link [text](url) - trong URL chỉ cần escape ')' và '\'; cho phép 1 tầng
-    #    ngoặc lồng trong URL (kiểu wikipedia .../Python_(language))
+    #    ngoặc lồng trong URL (kiểu wikipedia .../Python_(language)). Code in the label keeps its words only: Telegram
+    #    allows no code inside a link either.
+    def _words(s):
+        return _PLACEHOLDER_RE.sub(lambda m: code.get(m.group(0), m.group(0)), s)
     t = re.sub(r"!?\[([^\]\n]+)\]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)",
-               lambda m: _stash("[" + _esc_mdv2(m.group(1)) + "](" +
-                                m.group(2).replace("\\", "\\\\").replace(")", "\\)") + ")"), t)
+               lambda m: _stash("[" + _esc_mdv2(_words(m.group(1))) + "](" +
+                                _words(m.group(2)).replace("\\", "\\\\").replace(")", "\\)") + ")"), t)
     # 4) heading → đậm
     t = re.sub(r"^#{1,6}\s+(.+?)\s*$",
-               lambda m: _stash("*" + _esc_mdv2(m.group(1)) + "*"), t, flags=re.M)
+               lambda m: _bold(m.group(1).replace("**", "")), t, flags=re.M)
     # 5) **đậm**
-    t = re.sub(r"\*\*([^*\n]+)\*\*", lambda m: _stash("*" + _esc_mdv2(m.group(1)) + "*"), t)
-    # 6) escape toàn bộ phần còn lại rồi trả placeholder về chỗ cũ
+    t = re.sub(r"\*\*([^*\n]+)\*\*", lambda m: _bold(m.group(1)), t)
+    # 6) escape toàn bộ phần còn lại rồi trả placeholder về chỗ cũ. Newest first: a bold part stored late holds the
+    #    placeholder of the code or link stored before it, and the other way round that number stayed in the message
+    #    instead of the words (issue #2849).
     t = _esc_mdv2(t)
-    for k, v in ph.items():
-        t = t.replace(k, v)
+    for k in reversed(ph):
+        t = t.replace(k, ph[k])
     return t
 
 
