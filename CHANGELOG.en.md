@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.809.0] - 2026-12-28
+### Added
+- **See at once which bot answer did not reach the customer.** When Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads or WeChat refuses a bot's message, that answer is marked in red in the inbox with the reason. An answer that went out only half way, or whose outcome is unclear, says so too. A chat whose last answer was refused goes back to the ones that need a reply. Before, it looked sent while the customer kept waiting.
+- **The bell rings when a bot cannot deliver**, at most once per bot in 3 hours, with how many more failed since. A customer who blocked the Page or the bot is only marked, without a bell.
+### Fixed
+- **Messenger gives the right reason when another app holds the chat**, instead of a general line about permissions. The server log now has Meta's detailed error codes, also when a photo or a file fails.
+- **Restarting Javis no longer makes the bot talk over a staff member.** When someone on your team has just answered a customer, the bot still stays out for the minutes you set after an update or a restart.
+
 ## [0.808.2] - 2026-12-28
 ### Fixed
 - **Self-learning no longer loses what is already in your skills.** After a learning run, a long skill with exact commands could be replaced by a short summary. What was learned is now appended to a learned additions section at the end of the skill, and the rest stays as it is. A rewritten version that lacks even one old line is dropped, and the Learning log says why. A skill that was shortened before this version can be brought back with Undo the latest learning run, or from the brain's git history.

@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.809.0] - 2026-12-28
+### Thêm mới
+- **Biết ngay câu nào của bot chưa tới khách.** Khi Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads hay WeChat từ chối tin của bot, câu đó trong Hộp thư có dấu đỏ kèm lý do. Gửi dở một nửa hoặc chưa rõ khách nhận chưa cũng nói rõ. Cuộc chat có câu cuối chưa gửi được thì quay lại nhóm cần trả lời. Trước đây câu ấy trông như đã gửi, còn khách thì vẫn chờ.
+- **Chuông báo khi bot không gửi được**, mỗi bot tối đa một lần trong 3 giờ, kèm số câu lỗi từ lần báo trước. Khách chặn Trang hay chặn bot thì chỉ đánh dấu, không báo chuông.
+### Sửa lỗi
+- **Messenger nói đúng lý do khi app khác đang giữ cuộc chat**, thay cho câu chung chung về thiếu quyền. Nhật ký máy chủ có thêm mã lỗi chi tiết của Meta để tra cứu, và ghi cả khi ảnh hay file gửi hỏng.
+- **Khởi động lại Javis không còn làm bot chen vào lời nhân viên.** Nhân viên vừa trả lời khách thì sau khi Javis cập nhật hay khởi động lại, bot vẫn nhường nốt số phút đã đặt.
+
 ## [0.808.2] - 2026-12-28
 ### Sửa lỗi
 - **Tự học không còn làm mất nội dung skill bạn đang có.** Trước đây sau một lượt tự học, một skill dài có đủ lệnh cụ thể có thể bị thay bằng bản tóm tắt ngắn. Nay điều mới học được nối vào mục "Bổ sung (tự học)" ở cuối skill, phần cũ đứng yên. Bản viết lại nào thiếu dù chỉ một dòng cũ đều bị bỏ, và Nhật ký học ghi rõ lý do. Skill đã bị rút gọn trước bản này thì khôi phục được bằng nút Hoàn tác lần học gần nhất hoặc từ lịch sử git của brain.
