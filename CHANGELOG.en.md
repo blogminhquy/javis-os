@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.808.2] - 2026-12-28
+### Fixed
+- **Self-learning no longer loses what is already in your skills.** After a learning run, a long skill with exact commands could be replaced by a short summary. What was learned is now appended to a learned additions section at the end of the skill, and the rest stays as it is. A rewritten version that lacks even one old line is dropped, and the Learning log says why. A skill that was shortened before this version can be brought back with Undo the latest learning run, or from the brain's git history.
+
 ## [0.808.1] - 2026-12-28
 ### Fixed
 - **Telegram no longer receives Javis's internal files.** When Javis saves a memory or edits a skill while doing something else, those files are not sent to Telegram, Slack or another chat app any more. Reports, images and documents made for you are still sent as before. If you want one of the internal files, ask Javis to send it.

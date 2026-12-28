@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.808.2] - 2026-12-28
+### Sửa lỗi
+- **Tự học không còn làm mất nội dung skill bạn đang có.** Trước đây sau một lượt tự học, một skill dài có đủ lệnh cụ thể có thể bị thay bằng bản tóm tắt ngắn. Nay điều mới học được nối vào mục "Bổ sung (tự học)" ở cuối skill, phần cũ đứng yên. Bản viết lại nào thiếu dù chỉ một dòng cũ đều bị bỏ, và Nhật ký học ghi rõ lý do. Skill đã bị rút gọn trước bản này thì khôi phục được bằng nút Hoàn tác lần học gần nhất hoặc từ lịch sử git của brain.
+
 ## [0.808.1] - 2026-12-28
 ### Sửa lỗi
 - **Telegram không còn nhận kèm file nội bộ.** Khi Javis ghi thêm ký ức hay sửa kỹ năng trong lúc làm việc khác, các file đó không tự gửi sang Telegram, Slack hay kênh chat khác nữa. Báo cáo, ảnh và tài liệu Javis làm cho anh chị vẫn được gửi như trước. Cần đúng file nội bộ nào thì bảo Javis gửi file đó.
