@@ -91,16 +91,22 @@ def retire_links(c):
     hand, and its sessions had to report to Javis. Now every session is read (cloud_tasks), those included."""
     if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cloud_links'").fetchone():
         return
-    for key, in c.execute("SELECT id FROM cloud_links").fetchall():
-        name = "/" + key.rpartition(":")[2]
-        # Its task may run in the environment of the link, see cloud_tasks.environment. The next chat makes a new one.
-        c.execute("DELETE FROM cloud_tasks WHERE substr(id,-length(?))=?", (name, name))
+    for key, trigger in c.execute("SELECT id,trigger FROM cloud_links").fetchall():
+        kind, _, name = key.rpartition(":")
+        # The task Javis made may run in the environment of the link, see cloud_tasks.environment. The next chat makes a
+        # new one. The old ones still tell whether a session of theirs is at work.
+        c.execute("UPDATE cloud_tasks SET id='old/'||id WHERE substr(id,-length(?))=? AND id NOT GLOB 'old/*'",
+                  ("/" + name, "/" + name))
+        if not kind:
+            c.execute("INSERT OR REPLACE INTO cloud_tasks VALUES(?,?,?)", (f"old/link/{name}", trigger, time.time()))
     c.execute("DROP TABLE cloud_links")  # With the tokens.
     # Claude got these messages, but its session never managed to report. The answer is in there.
-    c.execute("UPDATE cloud_runs SET status='running',error=NULL,updated_at=? WHERE status='unknown' "
-              "AND error IN ('noReport','silent') AND remote_id IS NOT NULL AND created_at>? "
-              "AND NOT EXISTS (SELECT 1 FROM cloud_runs n WHERE n.binding_id=cloud_runs.binding_id AND n.created_at>cloud_runs.created_at)",
-              (time.time(), time.time() - LOST_AGE))
+    c.execute("UPDATE cloud_runs SET status='running',error=NULL,updated_at=? WHERE (status='unknown' "
+              "AND error IN ('noReport','silent') OR status='needs_input') AND remote_id IS NOT NULL AND created_at>? "
+              "AND binding_id IN (SELECT binding_id FROM cloud_bindings WHERE provider='anthropic-cli' AND env_ref='direct') "
+              "AND EXISTS (SELECT 1 FROM cloud_events e WHERE e.run_id=cloud_runs.run_id AND e.type='turn') "
+              "AND NOT EXISTS (SELECT 1 FROM cloud_runs n WHERE n.binding_id=cloud_runs.binding_id "
+              "AND n.created_at>cloud_runs.created_at)", (time.time(), time.time() - LOST_AGE))
     c.execute("UPDATE cloud_runs SET error=CASE error WHEN 'noReport' THEN 'silent' WHEN 'taskModel' THEN 'chooseModel' "
               "ELSE 'notStarted' END WHERE error IN ('noReport','taskModel','unlinked','linkToken','linkGone',"
               "'linkBranch','linkFile')")

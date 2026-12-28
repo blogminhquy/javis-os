@@ -453,7 +453,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, over=None):
                 or direct and status == "failed" and (ended or refused):
             await asyncio.to_thread(db.unlock, rid, refused)
         await publish(dict(type="turn_done", session_id=db.sid))
-        if status != "canceled" and error != "stopUnsure":
+        old = resumed and error == "silent" and time.time() - run["created_at"] > TURN_LIMIT  # No news to anybody.
+        if status != "canceled" and error != "stopUnsure" and not old:
             await tell(status, answer)
 
     async def checks():

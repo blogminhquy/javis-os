@@ -48,8 +48,8 @@ CLI không cho script mở phiên cloud: `claude --cloud` báo `requires an inte
 
 Trước đây chủ có thể nối từng dự án bằng tệp hook, tác vụ có trigger API và môi trường riêng, rồi phiên tự báo về Javis. Nối hỏng ở khâu nào thì Claude vẫn làm mà chat không nhận được gì. Cách đó đã bỏ, mọi dự án chạy như trên.
 
-- Lần khởi động đầu sau khi cập nhật, `cloud_store.retire_links` xóa bảng `cloud_links` cùng các mã, và đọc lại từ nhật ký phiên những câu trả lời trong 7 ngày chưa về được chat (`noReport`, `silent`), nếu chat chưa có tin mới hơn. Lượt đang chạy dở cũng được đọc tiếp như vậy (`cloud_tasks._since` tìm dòng mang tin đó).
-- Chat cũ gửi tiếp vào đúng phiên cũ. Chat mới dùng tác vụ mới, tránh môi trường của tác vụ nối tay (`cloud_tasks.environment`).
+- Lần khởi động đầu sau khi cập nhật, `cloud_store.retire_links` xóa bảng `cloud_links` cùng các mã, và đọc lại từ nhật ký phiên những câu trả lời trong 7 ngày chưa về được chat (`noReport`, `silent`), nếu chat chưa có tin mới hơn. Lượt đang chạy dở cũng được đọc tiếp như vậy, bắt đầu từ chỗ `cloud_tasks._since` tính theo giờ gửi, để không lấy nhầm câu trả lời cũ của một tin trùng chữ.
+- Chat cũ gửi tiếp vào đúng phiên cũ. Chat mới dùng tác vụ mới và tránh môi trường của tác vụ nối tay nếu còn môi trường mặc định (`cloud_tasks.environment`). Tác vụ cũ chỉ còn để biết phiên cũ có đang chạy không (`old/` trong `cloud_tasks`).
 - Hook còn trong dự án vẫn gọi `POST /hooks/claude/event`. Javis trả lời ngay và không lưu gì, vì không có trả lời đúng thì hook thử lại khoảng 10 phút và giữ lượt chưa kết thúc. Phiên cũ mà không gọi được Javis thì câu trả lời vẫn có thể về chậm chừng đó. Muốn gọn thì xóa các hook có đường dẫn này trong `.claude/settings.json`, và xóa tác vụ, môi trường cũ trên claude.ai.
 
 Chat đã kết nối bằng bước thiết lập cũ (0.782.0 đến 0.786.x) và đã khóa vẫn gửi tiếp được qua `cloud_setup.py`. Chat mới không tạo thêm bản ghi loại này.
