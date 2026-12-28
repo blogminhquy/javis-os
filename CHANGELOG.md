@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.805.0] - 2026-12-28
+### Thêm mới
+- **Ảnh gửi nhóm Zalo tag được người thật.** Nhờ Javis gửi ảnh kèm lời nhắn có @Tên, người đó nhận được thông báo. Cần gói Zalo mở rộng 2.2.0 trong Kho cài đặt.
+### Sửa lỗi
+- **Tin Zalo bị thu hồi báo ngay trong Hộp thư.** Trước đây tin đã thu hồi vẫn nằm đó như chưa có gì.
+- **Vị trí khách gửi qua Zalo có toạ độ.** Bot và Hộp thư đọc được chỗ khách ghim, không chỉ thấy chữ "vị trí".
+
 ## [0.804.1] - 2026-12-28
 ### Sửa lỗi
 - **Không còn gọi model Gemini đã ngừng.** Google ngừng Gemini 2.5 Flash và 2.5 Pro từ 01/12/2026, nên cuộc gọi thoại qua OpenRouter để model mặc định bị lỗi. Nay mặc định là Gemini 3.5 Flash-Lite, cùng giá với bản cũ.
