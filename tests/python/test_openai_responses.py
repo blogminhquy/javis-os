@@ -492,11 +492,11 @@ ok_chat = lambda h, p, b: js(h, 200, {"choices": [{"message": {"role": "assistan
 PLAN += [ok_chat, ok_chat, ok_chat]
 run(engine.gemini_chat_with_mcp(KEY, "gemini-2.5-flash", ASK, "high", TOOLS, ROUTE))
 run(engine.groq_chat_with_mcp(KEY, "openai/gpt-oss-120b", ASK, "high", TOOLS, ROUTE))
-run(engine.openai_chat_with_mcp(KEY, "gpt-4o-mini", ASK, "high", TOOLS, ROUTE))
+run(engine.openai_chat_with_mcp(KEY, "gpt-4-turbo", ASK, "high", TOOLS, ROUTE))
 check("gemini still chat + reasoning_effort", SEEN[0][0] == "/gemini/chat/completions"
       and SEEN[0][1].get("reasoning_effort") == "high" and "tools" in SEEN[0][1])
 check("groq still chat", SEEN[1][0] == "/groq/chat/completions" and SEEN[1][1].get("reasoning_effort") == "high")
-check("gpt-4o-mini still chat, no effort", SEEN[2][0] == "/v1/chat/completions" and "reasoning_effort" not in SEEN[2][1])
+check("gpt-4-turbo still chat, no effort", SEEN[2][0] == "/v1/chat/completions" and "reasoning_effort" not in SEEN[2][1])
 os.environ.pop("JAVIS_API_STREAM_TOOLS")
 check("no learning from other providers", oar.learned("gemini-2.5-flash") == "")
 

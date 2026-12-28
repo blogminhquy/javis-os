@@ -28,6 +28,7 @@ import fast_mode   # composer Fast mode bolt: per-provider parameters (0.164.0)
 import gemini_models   # the Gemini card's default and what a retired Gemini becomes
 import limit_learner
 import localefmt
+import openrouter_models   # the OpenRouter card's default, and what a model that ended becomes
 import openai_responses as oar   # OpenAI: the Responses API beside Chat Completions, and the card's default model
 import provider_presets   # sellers that need a per-conversation header (OpenCode Go)
 import vision_input
@@ -968,7 +969,7 @@ DEFAULT_MODELS = {
     "openai": OPENAI_DEFAULT_MODEL,
     "gemini": gemini_models.DEFAULT_MODEL,
     "anthropic-api": "claude-sonnet-4-6",
-    "openrouter": "openai/gpt-4o-mini",
+    "openrouter": openrouter_models.DEFAULT_MODEL,
     "groq": GROQ_DEFAULT_MODEL,
     "deepseek": DEEPSEEK_DEFAULT_MODEL,
 }
@@ -980,8 +981,10 @@ def running_model(provider: str, model) -> str:
     empty name on a card with no default here (Muse, Ollama, an own endpoint)."""
     if provider == "openai":
         return oar.current_model(model)
-    if provider in ("gemini", "openrouter"):
-        return gemini_models.current_model(model, DEFAULT_MODELS[provider])
+    if provider == "gemini":
+        return gemini_models.current_model(model)
+    if provider == "openrouter":
+        return openrouter_models.current_model(model)
     return str(model or DEFAULT_MODELS.get(provider, ""))
 
 
@@ -1414,6 +1417,14 @@ def _openai_thinking(model, reasoning) -> dict:
     return oar.off_extra(model) if reasoning in (None, "", "off") else {"reasoning_effort": api_effort(reasoning)}
 
 
+def _openrouter_thinking(model, reasoning) -> dict:
+    """The thinking field of an OpenRouter request: Javis's level, or thinking switched off for an OpenAI model that
+    has the switch. Such a model thinks at its own level when the field is missing."""
+    if reasoning not in (None, "", "off"):
+        return {"reasoning": {"effort": api_effort(reasoning)}}   # OpenRouter maps the effort for every reasoning model
+    return {"reasoning": {"effort": "none"}} if str(model).startswith("openai/") and oar.accepts_none(model) else {}
+
+
 def _openai_thinks(extra) -> bool:
     return extra.get("reasoning_effort") not in (None, "none")
 
@@ -1428,6 +1439,7 @@ async def openai_stream(api_key, model, messages, reasoning="off"):
     if oar.not_a_chat_model(model):
         yield _not_chat_model_error(model)
         return
+    yield {"type": "meta", "model": model}   # the caller logs and shows this one, not the saved name
     extra = _openai_thinking(model, reasoning)
     switch = oar.Switch(OPENAI_URL, model, tools=False, reasoning_on=_openai_thinks(extra))
     transport = switch.initial()
@@ -1450,7 +1462,9 @@ async def openai_stream(api_key, model, messages, reasoning="off"):
 async def groq_stream(api_key, model, messages, reasoning="off"):
     """Groq (endpoint OpenAI-compatible, provider 'groq') - nhánh KHÔNG tool (dự phòng khi hub
     không có tool nào; đường thường là groq_chat_with_mcp)."""
-    async for ev in _openai_compat_stream(GROQ_URL, "Groq", api_key, model or GROQ_DEFAULT_MODEL,
+    model = model or GROQ_DEFAULT_MODEL
+    yield {"type": "meta", "model": model}
+    async for ev in _openai_compat_stream(GROQ_URL, "Groq", api_key, model,
                                           messages, reasoning, _groq_is_reasoning(model)):
         yield ev
 
@@ -1460,8 +1474,9 @@ async def deepseek_stream(api_key, model, messages, reasoning="off"):
 
     Without tools DeepSeek ignores `reasoning_content` in history, so thinking can follow the
     user's level freely here. `delta.reasoning_content` is not shown, only the answer."""
-    async for ev in _openai_compat_stream(DEEPSEEK_URL, "DeepSeek", api_key,
-                                          model or DEEPSEEK_DEFAULT_MODEL, messages, reasoning,
+    model = model or DEEPSEEK_DEFAULT_MODEL
+    yield {"type": "meta", "model": model}
+    async for ev in _openai_compat_stream(DEEPSEEK_URL, "DeepSeek", api_key, model, messages, reasoning,
                                           False, _deepseek_thinking(reasoning)):
         yield ev
 
@@ -1814,11 +1829,11 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
         payload.update(_DEEPSEEK_THINKING_OFF)
     elif provider == "openai":
         payload.update(_openai_thinking(actual_model, reasoning))
+    elif provider == "openrouter":
+        payload.update(_openrouter_thinking(actual_model, reasoning))
     elif reasoning not in (None, "", "off"):
-        if provider == "openrouter":
-            payload["reasoning"] = {"effort": api_effort(reasoning)}
-        elif ((provider == "groq" and _groq_is_reasoning(model)) or
-              (provider == "gemini" and _gemini_is_reasoning(actual_model))):
+        if ((provider == "groq" and _groq_is_reasoning(model)) or
+                (provider == "gemini" and _gemini_is_reasoning(actual_model))):
             payload["reasoning_effort"] = api_effort(reasoning)
     switch = transport = None
     if provider == "openai":
@@ -1884,8 +1899,7 @@ async def _openrouter_stream_once(api_key, model, messages, reasoning="off", fas
         messages = _or_mark_system(messages)   # cache system ~26k cho model Claude qua OpenRouter
     payload = {"model": model, "messages": messages, "stream": True,
                "stream_options": {"include_usage": True}}   # → chunk cuối kèm usage token
-    if reasoning not in (None, "", "off"):
-        payload["reasoning"] = {"effort": api_effort(reasoning)}   # OpenRouter chuẩn hoá effort cho mọi model reasoning
+    payload.update(_openrouter_thinking(model, reasoning))
     fast_extra = fast_mode.compat_params("openrouter", fast)
     payload.update(fast_extra)
     # Jittered retry - CHỈ cho transient (429/5xx hoặc network exception) và CHỈ khi chưa yield text.
@@ -3248,9 +3262,7 @@ async def openrouter_chat_with_mcp(api_key, model, messages, reasoning, mcp_tool
     model = running_model("openrouter", model)
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
                "HTTP-Referer": "http://localhost:7777", "X-Title": "Javis OS"}
-    extra = {}
-    if reasoning not in (None, "", "off"):
-        extra["reasoning"] = {"effort": api_effort(reasoning)}
+    extra = _openrouter_thinking(model, reasoning)
     extra.update(fast_mode.compat_params("openrouter", fast_mode.current()))   # Fast mode (0.164.0)
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(OPENROUTER_URL, headers, model, messages, mcp_tools, mcp_route, extra, "OpenRouter",

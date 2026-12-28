@@ -229,10 +229,10 @@ check("a new light assistant still gets the light pick when the picks were saved
       and agent_model_pick.pick("light", [card])["model"] == "gemini-3.5-flash-lite", card)
 OLD = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
 cfg = {"model": {"openrouter_model": "google/gemini-2.5-flash",
-                 "catalog": {"gemini": OLD, "openrouter": ["openai/gpt-4o-mini", "google/gemini-2.0-flash-001"]}}}
+                 "catalog": {"gemini": OLD, "openrouter": ["openai/gpt-4o", "google/gemini-2.0-flash-001"]}}}
 cards = {p["id"]: p["models"] for p in main._providers_view(cfg)}
 check("the cards of an existing install list the successors", cards["gemini"] == ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
-      and cards["openrouter"] == ["openai/gpt-4o-mini", "google/gemini-3.5-flash-lite"], (cards["gemini"], cards["openrouter"]))
+      and cards["openrouter"] == ["openai/gpt-4o", "google/gemini-3.5-flash-lite"], (cards["gemini"], cards["openrouter"]))
 check("and the name beside \"default\"", main._default_model_name(cfg["model"], "openrouter") == "google/gemini-3.5-flash-lite")
 _real_settings, _real_fetch = cfgmod.read_settings, main._fetch_provider_models
 
