@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.805.3] - 2026-12-28
+### Sửa lỗi
+- **OpenRouter mặc định chạy GPT-6 Luna.** Mặc định cũ GPT-4o mini bị OpenAI ngừng từ 14/01/2027. Bản mới rẻ hơn.
+- **Thẻ đang lưu GPT-4o mini tự chuyển sang GPT-6 Luna đúng ngày đó**, anh chị không phải làm gì. Model khác anh chị tự chọn thì giữ nguyên.
+- **Nhãn dưới câu trả lời và trang Mức dùng ghi đúng tên model đã chạy** khi thẻ OpenAI, Groq hay DeepSeek để trống model, không còn dấu "?".
+- **Tắt suy nghĩ thì model GPT trên OpenRouter tắt thật**, trước đây nó vẫn tự suy nghĩ nên trả lời chậm và tốn thêm.
+
 ## [0.805.2] - 2026-12-28
 ### Cải thiện
 - **Đọc vào khung chat chạy Claude thì Claude viết lại câu**, không còn tốn hạn mức gói ChatGPT cho bước này. Khung chat chạy ChatGPT, Groq, OpenAI, Gemini, OpenRouter hay DeepSeek cũng được chính hãng đó viết lại.
