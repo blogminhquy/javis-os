@@ -4,7 +4,8 @@ The inbox (conversations.py) keeps the chats of every brain in one database, so 
 (brain_wall.py). Scripts that brains already had, a follow-up job that looks for customers nobody answered for instance, open
 that file directly and stopped with "unable to open database file".
 
-They get a copy that holds their own brain's chats and nothing else, a plain SQLite file with the same tables:
+They get a copy that holds their own brain's chats and nothing else, a plain SQLite file with the same tables. Only the owner
+adds to it: a brain opened together with its chats (`brain_wall.set_chats`) is in the copies of the others too.
 
     <state folder>/brain-inbox/<id of the brain>/inbox-<random>.sqlite3
 
@@ -127,10 +128,12 @@ def _rows(db, sql: str, args=()) -> list:
 
 @contextlib.contextmanager
 def _inbox(db, home: str):
-    """One look at the inbox, as `src`: a single moment of it for everything inside. The accounts of the brain are in `mine`,
-    asked anew each time, so a channel that moved to another brain takes its chats along at once."""
+    """One look at the inbox, as `src`: a single moment of it for everything inside. The accounts of the brain, and of those
+    whose chats the owner opened to it, are in `mine`, asked anew each time: a channel that moved to another brain takes its
+    chats along at once, and a brain that is closed again is gone from the next copy."""
+    import brain_wall
     import channel_accounts
-    keys = channel_accounts.keys_of_brain(f"path:{home}")
+    keys = sorted({k for b in (home, *brain_wall.chats_open_to(home)) for k in channel_accounts.keys_of_brain(f"path:{b}")})
     db.execute("ATTACH ? AS src", (Path(os.path.realpath(source())).as_uri() + "?mode=ro",))
     try:
         db.execute("BEGIN IMMEDIATE")
@@ -271,6 +274,16 @@ def refresh(home) -> Path:
         if c:
             c.close()
         return new.path
+
+
+def drop_copies() -> None:
+    """Remove every copy now: a brain whose chats were in them is closed again. The next script that asks gets a new one."""
+    for home in brains() | set(_copies):         # also one that is being made just now: its lock is waited for
+        with _lock(home):
+            c = _copies.pop(home, None)
+            if c:
+                c.close()
+            _clean(folder(home))
 
 
 # ---- housekeeping -----------------------------------------------------------------------------------------------------

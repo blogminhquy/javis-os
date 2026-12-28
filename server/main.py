@@ -13201,7 +13201,7 @@ def _list_brains_sync() -> dict:
         default_resolved = default.resolve()
     except OSError:
         default_resolved = default
-    out, open_ones = [], brain_wall.shared_folders()
+    out, open_ones, chats_open = [], brain_wall.shared_folders(), brain_wall.chat_folders()
     try:
         for p in sorted(base.iterdir(), key=lambda x: x.name.lower()):
             if not p.is_dir() or p.name.startswith("."):
@@ -13224,7 +13224,8 @@ def _list_brains_sync() -> dict:
             out.append({"name": p.name, "label": brain_label.display(p), "path": str(p), "notes": notes,
                         "notes_capped": notes >= _BRAINS_MD_CAP,
                         "is_default": is_default, "parent": main.name if main is not None else "",
-                        "shared": p.name in open_ones})      # may coworkers of the other brains read it
+                        "shared": p.name in open_ones,       # may coworkers of the other brains read it
+                        "shared_chats": p.name in chats_open})      # and its customer chats and bot logs
     except Exception as e:
         return {"dir": str(base), "brains": [], "error": str(e)}
     # Counts of brains that are gone are dropped, so the memory never outgrows the list of brains.
@@ -13413,9 +13414,10 @@ def _no_such_brain():
 
 
 @app.post("/brains/share")
-async def brain_set_shared(brain: str = Form(...), on: str = Form("")):
+async def brain_set_shared(brain: str = Form(...), on: str = Form(""), what: str = Form("")):
     """Let coworkers and background work of the other brains read this one, or close it again (brain_wall.py). Reading only,
-    and off for every brain until the owner turns it on."""
+    and off for every brain until the owner turns it on. `what`: "chats" is the second switch, for the customer chats and bot
+    logs of a brain that is open already; empty is the brain itself."""
     root = _managed_brain_root(brain)
     if root is None:
         return _no_such_brain()
@@ -13424,11 +13426,15 @@ async def brain_set_shared(brain: str = Form(...), on: str = Form("")):
         return JSONResponse({"ok": False, "error": localefmt.chu("Bộ não riêng của một tài khoản thì không cho đọc chung được.",
                                                                  "An account's own brain cannot be opened to others.")},
                             status_code=409)
+    if want and what == "chats" and not await asyncio.to_thread(brain_wall.shared, root):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Hãy cho đọc bộ não này trước.", "Open this brain first.")},
+                            status_code=409)
     try:
-        now = await asyncio.to_thread(brain_wall.set_shared, root, want)
+        await asyncio.to_thread(brain_wall.set_chats if what == "chats" else brain_wall.set_shared, root, want)
     except OSError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
-    return {"ok": True, "folder": root.name, "path": str(root), "shared": now}
+    return {"ok": True, "folder": root.name, "path": str(root), "shared": await asyncio.to_thread(brain_wall.shared, root),
+            "shared_chats": await asyncio.to_thread(brain_wall.chats_shared, root)}
 
 
 @app.post("/brains/label")

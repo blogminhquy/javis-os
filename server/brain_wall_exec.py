@@ -1,12 +1,13 @@
 """Start a program that the kernel keeps out of some folders (Landlock, Linux 5.13 and later). See brain_wall.py.
 
-    python -I -S brain_wall_exec.py [--closed DIR]... [--read-only DIR]... [--open DIR]... [--env NAME=VALUE]... -- program args...
+    python -I -S brain_wall_exec.py [--closed DIR]... [--read-only DIR]... [--open DIR]... [--read-file FILE]...
+                                       [--env NAME=VALUE]... -- program args...
 
 A coding engine (Claude Code, Codex, Grok Build, Antigravity) runs shell commands Javis never sees one by one, and a
 command can spell a path in a hundred ways, so reading its text is a tripwire and not a wall. Here the limit is put on
 the process itself: it, and everything it starts, gets "Permission denied" on a closed folder however the path is
 written, through a link or from a script. A read-only folder can be read and not changed. `--open` gives back one folder
-inside a closed or read-only one. A single file can be closed the same way as a folder. `--env` adds a variable for the
+inside a closed or read-only one, `--read-file` one file for reading. A single file can be closed the same way as a folder. `--env` adds a variable for the
 program; PYTHONPATH goes in front of what is there.
 
 Landlock only grants: a rule opens a folder and all that is under it, and nothing can be taken out again. So the rules
@@ -74,7 +75,7 @@ def _under(p: str, root: str) -> bool:
     return p == root or p.startswith(root.rstrip("/") + "/")
 
 
-def plan(closed, read_only, opened=()) -> list:
+def plan(closed, read_only, opened=(), files=()) -> list:
     """[(path, may it be changed)]: what to open so that everything but `closed` is reachable. Real paths only: a link on
     the way is left out, the folder it leads to is opened (or closed) where it really is."""
     closed = [os.path.realpath(p) for p in closed]
@@ -107,10 +108,11 @@ def plan(closed, read_only, opened=()) -> list:
         rules += [(p, False) for p in read_only if os.path.isfile(p) and not any(_under(p, c) for c in closed)
                   and any(r != p and _under(p, r) for r in read_only)]
         rules += [(os.path.realpath(p), True) for p in opened]
+        rules += [(p, False) for p in files if os.path.isfile(p) and os.path.realpath(p) == p]
     return rules
 
 
-def restrict(closed, read_only=(), opened=()) -> None:
+def restrict(closed, read_only=(), opened=(), files=()) -> None:
     """Close the folders for this process and everything it starts. Raises OSError when that is not possible."""
     libc = _libc()
     version = abi(libc)
@@ -122,7 +124,7 @@ def restrict(closed, read_only=(), opened=()) -> None:
     if ruleset < 0:
         raise OSError(ctypes.get_errno(), "landlock_create_ruleset")
     try:
-        for path, writable in plan(closed, read_only, opened):
+        for path, writable in plan(closed, read_only, opened, files):
             try:
                 fd = os.open(path, os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW)
             except OSError:
@@ -145,8 +147,8 @@ def restrict(closed, read_only=(), opened=()) -> None:
 
 
 def parse(argv) -> tuple:
-    """(closed, read only, open, variables, program and its arguments)."""
-    given, i = {"--closed": [], "--read-only": [], "--open": [], "--env": []}, 0
+    """(closed, read only, open, files to read, variables, program and its arguments)."""
+    given, i = {"--closed": [], "--read-only": [], "--open": [], "--read-file": [], "--env": []}, 0
     while i < len(argv):
         if argv[i] == "--":
             return (*given.values(), argv[i + 1:])
@@ -166,10 +168,10 @@ def add_env(pairs, env=os.environ) -> None:
 
 def main(argv) -> int:
     try:
-        closed, read_only, opened, env, program = parse(argv)
+        closed, read_only, opened, files, env, program = parse(argv)
         if not program:
             raise ValueError("no program to start")
-        restrict(closed, read_only, opened)
+        restrict(closed, read_only, opened, files)
         add_env(env)
     except Exception as e:  # noqa: BLE001 - said on stderr, and nothing is started
         print(f"[brain wall] {type(e).__name__}: {e}", file=sys.stderr)

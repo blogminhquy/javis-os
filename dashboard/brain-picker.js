@@ -122,7 +122,7 @@
                  brainName: o.dataset.brainName || "", movable: !grp && !!o.dataset.brainName,
                  parent: grp ? "" : (o.dataset.parent || ""),
                  custom: !!o.dataset.custom, pending: !!o.dataset.pending, writable: o.dataset.writable || "",
-                 own: o.dataset.own || "", shared: o.dataset.shared === "1",
+                 own: o.dataset.own || "", shared: o.dataset.shared === "1", chats: o.dataset.sharedChats === "1",
                  managed: !grp && !o.dataset.pending && (o.value === "brain" || !!o.dataset.brain) });
     });
     return out;
@@ -332,7 +332,7 @@
     var sub = countText(x);
     var tag = accessTag(x);
     // On its own line: next to the counts it would push them out on a phone.
-    var openTag = x.shared && !isMember() ? '<span class="bp-sub">' + esc(t("bpick.shared", null, "Open to others")) + "</span>" : "";
+    var openTag = x.shared && !isMember() ? '<span class="bp-sub">' + esc(t(x.chats ? "bpick.shared_chats" : "bpick.shared", null, "Open to others")) + "</span>" : "";
     var tagHtml = tag ? '<span class="bp-tag bp-tag-' + tag + '">' + esc(tag === "read" ? t("bpick.read_only", null, "Read only")
       : t("bpick.yours", null, "Yours")) + "</span>" + (sub ? " \u00b7 " : "") : "";
     var label = (o.crumb ? '<span class="bp-crumb">' + esc(o.crumb) + " \u203a </span>" : "") + esc(x.label);
@@ -430,24 +430,26 @@
     }
     return "";
   }
-  // The switch that opens a brain to the coworkers of the others (server/brain_wall.py), under the name. Brains are closed
-  // to each other, so it is there only when Javis has another one.
+  // The switches that open a brain to the coworkers of the others (server/brain_wall.py), there when Javis has another one.
   function shareHtml(x) {
     if (entries().filter(function (e) { return e.managed; }).length < 2) return "";
-    return '<label class="bp-share"><input type="checkbox" data-in="share"' + ((edit.busy && edit.want !== undefined ? edit.want : x.shared) ? " checked" : "") + (edit.busy ? " disabled" : "") + "><span>" +
-      esc(t("bpick.share", null, "Let coworkers of other brains read this one")) + "</span></label>" +
-      '<div class="bp-form-msg">' + esc(t("bpick.share_hint", null, "Read only, they cannot change it. Off means closed.")) + "</div>" +
-      (sel.dataset && sel.dataset.wall === "soft" ? '<div class="bp-form-msg">' + esc(t("bpick.share_soft", null,
-        "On this machine Codex, Grok and Antigravity are only told, not stopped.")) + "</div>" : "");
+    function box(what, on, words, more) {
+      return '<label class="bp-share' + (more || "") + '"><input type="checkbox" data-in="' + what + '"' + ((edit.busy && edit.wantIn === what ? edit.want : on) ? " checked" : "") +
+        (edit.busy ? " disabled" : "") + "><span>" + esc(words) + "</span></label>";
+    }
+    return box("share", x.shared, t("bpick.share")) +
+      '<div class="bp-form-msg">' + esc(t("bpick.share_hint")) + "</div>" +
+      (sel.dataset && sel.dataset.wall === "soft" ? '<div class="bp-form-msg">' + esc(t("bpick.share_soft")) + "</div>" : "") +
+      (x.shared ? box("share-chats", x.chats, t("bpick.share_chats"), " bp-share-sub") + '<div class="bp-form-msg">' + esc(t("bpick.share_chats_hint")) + "</div>" : "");
   }
   // Takes effect at once, without Save; the name being typed stays.
   function setShared(box) {
     var mine = edit;
     if (!mine || mine.busy || !root.JavisBrains || !root.JavisBrains.share) return;
-    mine.busy = true; mine.err = ""; mine.want = !!box.checked;
-    root.JavisBrains.share(mine.value, mine.want).then(function (r) {
-      mine.busy = false; mine.want = undefined;
-      if (!r || !r.ok) mine.err = (r && r.error) || t("bpick.share_failed", null, "Could not change this.");
+    mine.busy = true; mine.err = ""; mine.want = !!box.checked; mine.wantIn = box.getAttribute("data-in");
+    root.JavisBrains.share(mine.value, mine.want, mine.wantIn === "share-chats" ? "chats" : "").then(function (r) {
+      mine.busy = false; mine.want = mine.wantIn = undefined;
+      if (!r || !r.ok) mine.err = (r && r.error) || t("bpick.share_failed");
       if (edit === mine) drawList();
     });
     drawList();
@@ -852,7 +854,7 @@
     if (k === "import-name") { imp.name = e.target.value; return; }
     if (!edit) return;
     if (k === "parent") { edit.parent = e.target.value; return; }
-    if (k === "share") return;      // onListChange
+    if (k === "share" || k === "share-chats") return;      // onListChange
     edit.text = e.target.value;
     // Only the button that depends on the text changes; the whole list is not redrawn on each key.
     var b = null;
@@ -861,7 +863,7 @@
   }
   function onListChange(e) {
     if (edit && e.target.getAttribute && e.target.getAttribute("data-in") === "parent") { edit.parent = e.target.value; return; }
-    if (edit && e.target.getAttribute && e.target.getAttribute("data-in") === "share") { setShared(e.target); return; }
+    if (edit && e.target.getAttribute && /^share(-chats)?$/.test(e.target.getAttribute("data-in") || "")) { setShared(e.target); return; }
     if (!e.target.classList || !e.target.classList.contains("bp-file-in")) return;
     imp.file = (e.target.files && e.target.files[0]) || null;
     imp.msg = ""; imp.err = false;
