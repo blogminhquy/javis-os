@@ -41,6 +41,7 @@ from pathlib import Path
 
 import httpx
 
+import bot_delivery
 import bot_split
 import stt
 import localefmt
@@ -367,6 +368,15 @@ def other_text(msg: dict):
     return None
 
 
+def _refusal(r) -> str:
+    """What Telegram said when it refused a call, "HTTP 400" when it said nothing."""
+    try:
+        said = str((r.json() or {}).get("description") or "")
+    except Exception:  # noqa: BLE001 - not JSON
+        said = ""
+    return said[:200] or f"HTTP {r.status_code}"
+
+
 def _where(payload: dict, thread_id=None, reply_to=None) -> dict:
     """Add the forum topic and the quoted message to a send payload (both optional)."""
     if thread_id:
@@ -377,6 +387,8 @@ def _where(payload: dict, thread_id=None, reply_to=None) -> dict:
 
 
 class TelegramBot(HangLuot):
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, listed_only=False, stranger_fn=None, member_fn=None):
@@ -557,10 +569,14 @@ class TelegramBot(HangLuot):
                     except Exception:
                         ok = r.status_code == 200
                     if ok:
+                        bot_delivery.note(True)
                         break
                     if not use_md:
+                        # 403: this person blocked the bot, nothing the owner can fix.
+                        bot_delivery.note(False, _refusal(r), unsure=r.status_code >= 500, quiet=r.status_code == 403)
                         print(f"[telegram send] plain vẫn lỗi: {r.text[:200]}", file=sys.stderr)
                 except Exception as e:
+                    bot_delivery.note(False, f"{type(e).__name__}: {e}")
                     print(f"[telegram send] {e}", file=sys.stderr)
                     break   # lỗi mạng: thử lại plain cũng sẽ lỗi
 
@@ -1118,6 +1134,7 @@ class TelegramBot(HangLuot):
             for f in files:
                 fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
                 ok, err = await self.send_file(fpath, fcap, chat=chat, **where)
+                bot_delivery.note(ok, err)
                 if not ok:
                     print(f"[telegram gửi file] {fpath}: {err}", file=sys.stderr)
                     if not self.giau_trang_thai:

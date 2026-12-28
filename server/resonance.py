@@ -33,6 +33,7 @@ from dataclasses import asdict, dataclass, field, replace as dataclasses_replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+import channel_context
 import fastyaml
 import resonance_heartbeat as HB
 import resonance_learning as L
@@ -2475,8 +2476,8 @@ class _ReservedCall:
 # Chỗ trong brain mà file .md ở đó LÀ cấu hình hay năng lực Javis tự chạy hoặc tự nạp vào prompt: loop, agent,
 # skill, workflow, plugin, bộ nhớ, công tắc Resonance, CLAUDE.md. Sản phẩm của một mục tiêu không được tạo file ở
 # đó: như thế là tự mở rộng quyền (bất biến 2.1), dù chỉ là file chữ. So không phân biệt hoa thường (Windows).
-_PUBLISH_DENY_TOP = frozenset({"javis", "plugins", "skills", "agents", "workflows", "memory"})
-_PUBLISH_DENY_NAMES = frozenset({"claude.md", "agents.md", "gemini.md", "memory.md"})
+_PUBLISH_DENY_TOP = channel_context.OPERATING_DIRS
+_PUBLISH_DENY_NAMES = channel_context.OPERATING_NAMES
 
 
 def _publish_allowed(brain_root: str, f: Path) -> bool:

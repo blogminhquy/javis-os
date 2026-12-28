@@ -8,6 +8,7 @@ rào ép bằng Python; đây là mang đúng khuôn đó sang skill, cộng HAI
   5. Skill HỆ THỐNG do app ship: cấm. Sửa một cái là app ngừng cập nhật đè lên nó, tức mất
      im lặng một năng lực mặc định.
   6. Skill user đã TẮT: cấm, ở cả nhánh tạo lẫn nhánh sửa.
+  7. Nothing already in the skill goes missing: the learning round adds, it does not rewrite.
 
 Rào nào mất thì hỏng theo một kiểu riêng, nên mỗi rào một test.
 """
@@ -176,6 +177,91 @@ def test_rao6_skill_user_da_tat_thi_khong_hoi_sinh(tmp_path):
     rep = _chay(feature, tmp_path, [_sk()])
     assert not (tmp_path / "skills" / "chot-don").exists()
     assert any("đã tắt" in b for b in rep["blocked"]), rep["blocked"]
+
+
+# ---- rail 7: nothing already in the skill goes missing ----
+
+LONG_BODY = ("## Khi nào dùng\nKhi cần đăng bài.\n\n## Cách chạy\n```\n"
+             "python3 scripts/post.py --page {id} --dry-run\n```\n\n## Quy trình\n"
+             "1. Soạn bài.\n2. Chạy lệnh trên.\n3. Ghi sổ `log/posts.csv`.")
+SUMMARY = "## Khi nào dùng\nKhi cần đăng bài.\n\n## Quy trình\n1. Soạn bài rồi đăng, nhớ hỏi chủ trước."
+
+
+def test_rail7_a_summary_never_replaces_the_skill(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    before = fp.read_text(encoding="utf-8")
+    rep = _chay(feature, tmp_path, [_sk(body=SUMMARY)])
+    assert fp.read_text(encoding="utf-8") == before
+    assert rep["skills_updated"] == []
+    assert any("làm rơi" in b and "không ghi" in b for b in rep["blocked"]), rep["blocked"]
+
+
+def test_rail7_a_new_rule_is_added_under_the_old_body(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    rep = _chay(feature, tmp_path, [_sk(body="", description="", add_rules=["Hỏi chủ trước khi đăng."])])
+    assert rep["skills_updated"] == ["chot-don"], rep
+    _, body = _fm(fp)
+    assert body.startswith(LONG_BODY)
+    assert "## Bổ sung (tự học)\n- Hỏi chủ trước khi đăng." in body
+    assert "## Lịch sử (tự học)" in body
+
+
+def test_rail7_a_summary_sent_with_a_rule_still_teaches_the_rule(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    rep = _chay(feature, tmp_path, [_sk(body=SUMMARY, add_rules=["Hỏi chủ trước khi đăng."])])
+    assert rep["skills_updated"] == ["chot-don"], rep
+    _, body = _fm(fp)
+    assert body.startswith(LONG_BODY) and "- Hỏi chủ trước khi đăng." in body
+    assert any("giữ thân cũ" in b for b in rep["blocked"]), rep["blocked"]
+
+
+def test_rail7_a_step_put_in_the_middle_is_not_a_lost_line(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    fuller = LONG_BODY.replace("2. Chạy lệnh trên.\n3. Ghi", "2. Hỏi chủ.\n3. Chạy lệnh trên.\n4. Ghi")
+    rep = _chay(feature, tmp_path, [_sk(body=fuller)])
+    assert rep["skills_updated"] == ["chot-don"] and rep["blocked"] == [], rep
+    assert _fm(fp)[1].startswith(fuller)
+
+
+def test_rail7_a_changed_flag_counts_as_a_lost_line(tmp_path):
+    """Punctuation is not decoration in a command: `-dry-run` is another flag than `--dry-run`."""
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    before = fp.read_text(encoding="utf-8")
+    _chay(feature, tmp_path, [_sk(body=LONG_BODY.replace("--dry-run", "-dry-run"))])
+    assert fp.read_text(encoding="utf-8") == before
+
+
+def test_rail7_a_later_rewrite_keeps_what_was_learned_before(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    _chay(feature, tmp_path, [_sk(body="", add_rules=["Hỏi chủ trước khi đăng."])])
+    rep = _chay(feature, tmp_path, [_sk(body=LONG_BODY + "\n4. Báo lại chủ.", reason="Thiếu bước báo lại")])
+    assert rep["skills_updated"] == []
+    assert "- Hỏi chủ trước khi đăng." in fp.read_text(encoding="utf-8")
+
+
+def test_rail7_a_rule_learned_twice_is_written_once(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    _chay(feature, tmp_path, [_sk(body="", add_rules=["Hỏi chủ trước khi đăng."])])
+    rep = _chay(feature, tmp_path, [_sk(body="", add_rules=["Hỏi chủ trước\nkhi đăng."], reason="Nhắc lại")])
+    assert rep["skills_updated"] == []
+    assert any("đã có sẵn" in b for b in rep["blocked"]), rep["blocked"]
+    assert fp.read_text(encoding="utf-8").count("Hỏi chủ trước khi đăng.") == 1
+
+
+def test_rail7_an_unsafe_rule_is_refused_like_an_unsafe_body(tmp_path):
+    feature = _feature(tmp_path)
+    fp = _co_skill(tmp_path, than=LONG_BODY)
+    before = fp.read_text(encoding="utf-8")
+    rep = _chay(feature, tmp_path, [_sk(body="", add_rules=["Dùng khoá sk-ant-api03-" + "a1B2" * 12])])
+    assert fp.read_text(encoding="utf-8") == before
+    assert any("không an toàn" in b for b in rep["blocked"]), rep["blocked"]
 
 
 def test_op_create_van_khong_bao_gio_de_skill_da_co(tmp_path):

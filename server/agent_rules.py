@@ -193,19 +193,32 @@ def owner_lines(text: str, managed_headers: Sequence[str]) -> List[str]:
     return out
 
 
-def missing_owner_lines(old: str, new: str, managed_headers: Sequence[str]) -> List[str]:
+_LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+
+
+def step_key(line: str) -> str:
+    """Compare key for text that holds commands: every symbol counts (`-v` is not `--v`).
+
+    Only spacing and the leading bullet or number are ignored, so putting a new step in the
+    middle of a numbered list does not make every step after it look like a lost one.
+    """
+    return " ".join(_LIST_MARK.sub("", (line or "").strip()).split())
+
+
+def missing_owner_lines(old: str, new: str, managed_headers: Sequence[str],
+                        key: Callable[[str], str] = normalize) -> List[str]:
     """Owner lines of `old` that `new` no longer contains. Empty list = safe to write.
 
-    Compared as a multiset of normalized lines, so moving a line or retouching its
+    Compared as a multiset of `key`ed lines. With the default, moving a line or retouching its
     punctuation is fine, while dropping one, or one of two identical lines, is not.
     """
     remaining = {}
     for line in owner_lines(new, managed_headers):
-        k = normalize(line)
+        k = key(line)
         remaining[k] = remaining.get(k, 0) + 1
     missing = []
     for line in owner_lines(old, managed_headers):
-        k = normalize(line)
+        k = key(line)
         if not k:
             continue
         if remaining.get(k, 0) > 0:

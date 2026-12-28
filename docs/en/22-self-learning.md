@@ -80,6 +80,12 @@ When a conversation shows an **existing** agent or workflow getting something wr
 3. **Whatever is yours is preserved:** the display name you set, the enabled state, the model you chose for the agent, and any unfamiliar lines you added yourself in the frontmatter. Editing a chain never turns it on or off by itself.
 4. **You can lock any file.** Adding `learn_lock: true` to the frontmatter forbids self-learning from touching that file, permanently.
 
+A **skill** has three more rails:
+
+- **Built-in skills are off limits.** They ship with the app and update with it; editing one would turn it into your copy and stop those updates.
+- **Skills you turned off are off limits.** Editing one would amount to turning it back on.
+- **No line already there goes missing.** What was learned is appended to a `## Bổ sung (tự học)` (learned additions) section at the end of the skill, keeping the 20 most recent lines, and the rest of the skill stays as it is. If the learning round returns a rewritten skill that lacks even one old line (a script path, a command option, a step), that version is dropped and the Learning log says why. To tidy up, merge the lines of that section into the skill yourself, or ask Javis to do it in chat.
+
 On each edit, Javis appends a dated line with the reason to a `## History (self-learned)` section at the end of the file body, keeping the 10 most recent lines. Whatever you wrote by hand outside that section is never touched. And because every learning batch is still git-committed, a wrong edit is undone by clicking **Undo the latest learning run**.
 
 **The recommended gradual path:** turn on Memories alone first, run it for a few days then open `MEMORY.md` to see whether Javis remembered correctly. Once that is fine, add Wiki knowledge. Only once comfortable add Skills, because a wrong skill skews how Javis handles things later. The Roles (Agent) and Step chains (Workflow) switches are also off by default because they create things that appear directly in Studio: only turn them on when you want Javis to build roles and chains from the work you ask for repeatedly, and like skills they pass an independent second review before being written (for an edit that review is stricter: is the reason genuinely grounded, does the new version keep what was already right), and a workflow is always created disabled. Leave the Work switch for last, and only if you genuinely want Javis creating background work on its own.
@@ -153,7 +159,7 @@ This is the part that puzzles people most: the log says "learned" but the file n
 **Skills:**
 - Before writing, Javis opens **an independent second review**, assuming the proposed skills are wrong or redundant, keeping only what passes.
 - A `description` over **150 characters** is blocked (the router truncates at exactly that, so the tail is lost silently), and opening with filler like "Activates when..." is blocked too.
-- It **never overwrites an existing skill**, and **never resurrects a skill you turned off**.
+- It **never overwrites an existing skill** (it only appends to the `## Bổ sung (tự học)` section), and **never resurrects a skill you turned off**.
 
 **Work (Kanban), when you turn that switch on:**
 - At most 3 jobs per batch, with confidence 2 or higher.

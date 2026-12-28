@@ -51,6 +51,7 @@ import httpx
 
 import stt
 import localefmt
+import bot_delivery
 from bot_gateway import HangLuot, parse_chat_ids, ten_tool, with_trace
 
 ZALO_API = "https://bot-api.zaloplatforms.com/bot{token}/{method}"
@@ -319,6 +320,8 @@ class ZaloBot(HangLuot):
     """Giữ ĐÚNG khế ước của `TelegramBot` để `chatbot_runtime` không phải biết mình đang cầm
     kênh nào. Thiếu `callback_fn` vì Zalo không có nút bấm."""
 
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, cfg_fn=None, download_ok_fn=None):
@@ -411,8 +414,10 @@ class ZaloBot(HangLuot):
                     payload["parse_mode"] = "markdown"
                 d = await self._api(client, "sendMessage", **payload)
                 if d.get("ok"):
+                    bot_delivery.note(True)
                     break
                 if not co_md:
+                    bot_delivery.note(False, str(d.get("description") or ""), unsure=bool(d.get("loi_mang")))
                     print(f"[zalo send] chữ trơn vẫn lỗi: {str(d.get('description'))[:200]}",
                           file=sys.stderr)
 
@@ -811,6 +816,7 @@ class ZaloBot(HangLuot):
             for f in files:
                 fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
                 ok, err = await self.send_file(fpath, fcap, chat=chat)
+                bot_delivery.note(ok, err)
                 if not ok:
                     print(f"[zalo gửi file] {fpath}: {err}", file=sys.stderr)
                     if not self.giau_trang_thai:

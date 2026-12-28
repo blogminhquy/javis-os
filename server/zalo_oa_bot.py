@@ -58,6 +58,7 @@ import chat_files
 import image_vision
 import localefmt
 import stt
+import bot_delivery
 from bot_gateway import HangLuot, parse_chat_ids, ten_tool, with_trace
 from messenger_bot import _chunks, md_to_plain
 
@@ -465,6 +466,8 @@ async def handle_webhook(payload: dict) -> int:
 
 # ---- Transport --------------------------------------------------------------------------
 class ZaloOABot(HangLuot):
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
+
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
                  giau_trang_thai=False, stt_fn=None, account_id="", **_ignored):
@@ -558,6 +561,7 @@ class ZaloOABot(HangLuot):
                 await asyncio.sleep(bot_split.PART_PAUSE_S)
             for chunk in _chunks(md_to_plain(part), MAX_MSG):
                 d = await self._send_one(client, chat, chunk)
+                bot_delivery.note_result(d)
                 if not d.get("ok"):
                     self.last_error = d.get("error", "")
                     print(f"[zalo_oa send] {d.get('error')}", file=sys.stderr)
@@ -958,8 +962,11 @@ class ZaloOABot(HangLuot):
         for f in files:
             fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
             ok, err = await self.send_file(fpath, fcap, chat=chat)
-            if not ok and not self.giau_trang_thai:
-                await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
+            bot_delivery.note(ok, err)
+            if not ok:
+                print(f"[zalo_oa send file] {fpath}: {err}", file=sys.stderr)
+                if not self.giau_trang_thai:
+                    await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
 
     # ---- Lifecycle --------------------------------------------------------------------
     async def _watch(self):

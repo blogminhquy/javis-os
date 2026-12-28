@@ -102,6 +102,38 @@ keep_link = channel_context.strip_attached_media(
 )
 check("link thường không bị xoá", keep_link.startswith("[mở file]"))
 
+# ---- 9b. Files Javis runs on are not sent for being written or named (issue #2818) ----
+def write(root, rel):
+    f = Path(root) / rel
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("x", encoding="utf-8")
+    return os.path.normpath(str(f))
+
+
+INTERNAL = [write(vault, r) for r in (
+    "memory/gia-ship.md", "memory/MEMORY.md", "Memory2/MEMORY.md", "skills/bao-gia/SKILL.md", "agents/sales.md",
+    "workflows/dang-bai.md", "plugins/x/plugin.py", "Javis/reminders.json", ".claude/skills/a/SKILL.md", "CLAUDE.md")]
+MINE = [write(vault, r) for r in ("bao-cao/thang-12.md", "Du an/skills/ky-nang-ban-hang.md", "notes/memory.txt")]
+project = tempfile.mkdtemp(prefix="javis-project-")
+OUTSIDE = [write(project, "skills/lesson.md"), write(project, "memory/notes.json")]
+
+
+def sent(reply, written, root=str(vault)):
+    return [os.path.normpath(p) for p in channel_context.collect_turn_files(reply, written, t0, cwd=str(vault), vault_root=root)]
+
+
+check("internal files written on the side are not sent", sent("Xong rồi anh.", INTERNAL) == [])
+check("nor when the answer names their paths", sent("Đã ghi " + " và ".join(INTERNAL[:3]), []) == [])
+check("a relative path from the engine is judged the same", sent("Xong.", ["memory/gia-ship.md", "bao-cao/thang-12.md"]) == [MINE[0]])
+check("the owner's own files still go, a folder named skills deeper in the brain included", sent("Xong.", MINE) == MINE)
+check("folders of the same name outside the brain are ordinary", sent("Xong.", OUTSIDE) == OUTSIDE)
+check("a link in the answer sends the file that was asked for, and only that one",
+      sent("File đây ạ: [SKILL](skills/bao-gia/SKILL.md)", INTERNAL) == [INTERNAL[3]])
+check("no brain root: nothing is held back", sent("Xong.", INTERNAL[:1], root=None) == INTERNAL[:1])
+for source in ("telegram", "slack"):
+    block = channel_context.build_channel_block(source, {"chat_id": "1", "user_name": "A"})
+    check(f"{source}: the model is told which files need a link", "memory/" in block and "only when the user asks" in block)
+
 # ---- 10. Reply chỉ còn file: Telegram không gửi tin "(không có nội dung)" trước ảnh ----
 sent_text, sent_files = [], []
 
