@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.813.0] - 2026-12-28
+### Added
+- **Send more while a cloud chat is running.** With Claude, the message goes straight into the session at work: Claude reads it at its next step, or handles it right after. Codex takes no message halfway, so Javis holds it and runs it as soon as the turn ends. Press **Send now** to cut the running turn short and have it done first.
+- **Several messages, pictures and files too.** A message that still waits can be taken back, and it survives a reload of the page or a restart of Javis. A message with pictures for Claude also waits for the turn to end.
+### Improved
+- **No more notice under the message box while a cloud chat runs.** One icon at the end of the **Cloud** bar opens that very session on Claude instead. With Codex it opens the Codex page of ChatGPT. The branch, CI and the changes are in the panel behind **Cloud**. The line now appears only when something went wrong or needs you.
+
 ## [0.812.2] - 2026-12-28
 ### Fixed
 - **The open chat no longer gets lines about jobs from other chats.** A job that is done with points not met still shows in the notification bell, and its card still waits in that job's own chat.
