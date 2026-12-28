@@ -2321,7 +2321,9 @@ label.acc-ck { cursor: pointer; }
 .pkd-back > svg, .pkd-back > .ic { width: 19px; height: 19px; flex: none; color: var(--text2); }
 .pkd-back > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pkd-back b { font-weight: 600; }
-.pkd .kho-nut .kho-btn-lui, .pkd .kho-nut .kho-btn-ma { font-size: 16px; padding: 8px 16px; }
+.pkd .kho-nut .kho-btn-lui, .pkd .kho-nut .kho-btn-ma { font-size: 16px; padding: 8px 12px; }
+/* The version and its button stay on one line down to 360px: the button's words say it, its icon goes first. */
+@media (max-width: 380px) { .pkd .kho-nut .kho-btn-lui svg { display: none; } }
 
 /* Danh sách "sẽ mất gì" khi gỡ. Dấu đầu dòng tự vẽ để canh thẳng với chữ ở mọi cỡ phông. */
 .pkm-mat { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
