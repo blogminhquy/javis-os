@@ -149,6 +149,10 @@ def _skill_frontmatter(name: str, desc: str, group: str, today: str) -> str:
 #      năng lực mặc định. `system_sync.is_system_skill` là nguồn chuẩn duy nhất.
 #   6. Skill user đã TẮT (nằm trong `.disabled/`) cũng cấm - sửa nó là hồi sinh thứ người
 #      dùng cố ý tắt. Đây là rào đã có sẵn ở nhánh tạo mới, giữ nguyên cho nhánh sửa.
+#   7. Nothing already in the skill goes missing (`_updated_skill_body`). The learning round sees
+#      only a skill's name and description, so a body it rewrites comes back as a summary without
+#      the exact commands. What it learned goes into "Bổ sung (tự học)", as for assistants; a
+#      rewritten body is taken only when every line of the old one is still there.
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", re.DOTALL)
 LEARN_LOCK_KEY = "learn_lock"
 _HISTORY_HEADER = "## Lịch sử (tự học)"
@@ -240,6 +244,9 @@ def append_history(body: str, reason: str, today: str, old_body: str = "") -> st
 # Mục do Javis quản trong THÂN agent: ngoài hai mục này là của chủ, chốt chặn
 # agent_rules.missing_owner_lines bắt mọi lần ghi phải giữ nguyên.
 _AGENT_MANAGED = (_HISTORY_HEADER, agent_rules.LEARNED_ADDITIONS_HEADER)
+# In a skill only the history is Javis's to trim. The learned additions count as content there: a
+# rewritten body that leaves them out would drop what an earlier round learned.
+_SKILL_MANAGED = (_HISTORY_HEADER,)
 # Mục bài học trong bộ nhớ agent (main._BAI_HOC_HEADER), quay vòng 15 dòng nên được phép mất dòng.
 _AGENT_MEMORY_MANAGED = ("## Bài học (tự học)",)
 
@@ -252,6 +259,26 @@ def _rule_list(raw) -> List[str]:
         return []
     return [str(r).strip()[:agent_rules.RULE_MAX_CHARS] for r in raw
             if isinstance(r, str) and str(r).strip()][:5]
+
+
+def _updated_skill_body(old_body: str, body: str, add_rules: List[str]) -> Tuple[Optional[str], List[str]]:
+    """(new body of a skill, lines a rewrite left out). None = nothing safe to write.
+
+    A rewritten `body` that keeps every old line is used as it is. One that lost a line is
+    thrown away and the old body stays; `add_rules` still go into the learned additions.
+    """
+    lost = (agent_rules.missing_owner_lines(old_body, body, _SKILL_MANAGED, key=agent_rules.step_key)
+            if body else [])
+    keep = body if body and not lost else old_body
+    there = {agent_rules.step_key(line) for line in keep.splitlines()}
+    one_line = [" ".join(r.split()) for r in add_rules]
+    fresh = [r for r in one_line if agent_rules.step_key(r) not in there]
+    if fresh:
+        keep = agent_rules.merge_bullets(keep, agent_rules.LEARNED_ADDITIONS_HEADER, fresh,
+                                         cap=agent_rules.LEARNED_ADDITIONS_MAX)
+    elif keep == old_body:
+        return None, lost
+    return keep, lost
 
 
 # Dòng mục lục trong MEMORY.md: "- [Tên](facts/<slug>.md) - mô tả ngắn".
@@ -1247,7 +1274,8 @@ class LearnFeature:
             schema_bits.append(
                 '"skills":[{"op":"create|update","slug":"kebab","name":"..",'
                 f'"description":"năng lực, TỐI ĐA {skill_router.SKILL_DESC_MAX} ký tự",'
-                '"group":"tên nhóm","body":"markdown theo CHUẨN VIẾT SKILL bên dưới",'
+                '"group":"tên nhóm","body":"CHỈ khi op=create: markdown theo CHUẨN VIẾT SKILL bên dưới",'
+                '"add_rules":["CHỈ khi op=update: bước/bẫy/luật cần THÊM, mỗi mục một câu đủ ý"],'
                 '"reason":"BẮT BUỘC khi op=update: sửa gì và vì sao, dẫn từ hội thoại",'
                 '"self_observed":true|false,"confidence":0..3}]')
         if caps.get("agent"):
@@ -1319,8 +1347,11 @@ class LearnFeature:
                "  10. SỬA SKILL ĐÃ CÓ thay vì đẻ bản sao - đây là lối MẶC ĐỊNH khi một skill "
                "dưới đây vừa lộ ra chỗ sai: hội thoại hoặc việc nền cho thấy nó thiếu bước, "
                "chỉ sai đường dẫn/flag, hay có một cái bẫy chưa ghi → trả op=\"update\" với "
-               "ĐÚNG slug đó, body là bản ĐẦY ĐỦ sau khi sửa (giữ nguyên phần còn đúng), kèm "
-               "reason nêu sửa gì và vì sao. TUYỆT ĐỐI không tạo slug gần giống "
+               "ĐÚNG slug đó, kèm reason nêu sửa gì và vì sao. Sửa skill là CHỈ THÊM: add_rules = "
+               "bước, bẫy hay luật mới, viết đủ lệnh/đường dẫn thật thấy trong hội thoại; dòng cũ "
+               "sai thì nêu rõ nó thay dòng nào. description để trống nếu skill vẫn làm đúng việc "
+               "đó. KHÔNG gửi body khi update: bạn không thấy thân hiện có, viết lại là làm mất "
+               "lệnh cụ thể, và Python sẽ bỏ bản viết lại. TUYỆT ĐỐI không tạo slug gần giống "
                "(…-v2, …-moi, …-ban-sua).\n"
                "  11. KHÔNG update chỉ để chữ đẹp hơn: phải có BẰNG CHỨNG trong batch này "
                "rằng làm theo skill cũ đã ra kết quả sai hoặc thiếu. Không có thì để yên. "
@@ -1450,7 +1481,8 @@ class LearnFeature:
         listing = "\n".join(
             f"- [{'SỬA' if is_update(s) else 'TẠO'}] {s.get('slug')}: {s.get('name')} - "
             f"{s.get('description','')}"
-            + (f" | lý do sửa: {str(s.get('reason') or '').strip()[:200]}" if is_update(s) else "")
+            + (f" | lý do sửa: {str(s.get('reason') or '').strip()[:200]}"
+               f" | thêm: {' / '.join(_rule_list(s.get('add_rules')))[:600]}" if is_update(s) else "")
             for s in skills)
         prompt = ("Một vòng học đề xuất TẠO hoặc SỬA các SKILL sau (Javis tự quan sát từ việc đã "
                   "làm). GIẢ ĐỊNH chúng SAI/thừa. Với mỗi slug, quyết định giữ hay bỏ.\n" + listing +
@@ -1672,9 +1704,11 @@ class LearnFeature:
                     slug = _slugify(s.get("slug") or s.get("name") or "")
                     body = (s.get("body") or "").strip()
                     desc = (s.get("description") or "").strip()
-                    if not slug or not body:
+                    add_rules = _rule_list(s.get("add_rules")) if is_update(s) else []
+                    if not slug or not (body or add_rules):
                         continue
-                    if secret_hits(body) or injection_in_output(body):
+                    blob = "\n".join([body] + add_rules)
+                    if secret_hits(blob) or injection_in_output(blob):
                         rep["blocked"].append(f"skill '{slug}': nội dung không an toàn"); continue
                     # Ép CHUẨN VIẾT SKILL: prompt đã dặn, nhưng fork có thể phớt lờ → chặn ở
                     # Python (người ghi tin cậy duy nhất), cùng thành ngữ với secret/injection.
@@ -1696,7 +1730,7 @@ class LearnFeature:
                             rep["blocked"].append(f"skill '{slug}': đã tồn tại → không ghi đè")
                             continue
                     else:
-                        # ---- op=update: sáu rào ở khối "Sửa TẠI CHỖ" đầu file ----
+                        # ---- op=update: bảy rào ở khối "Sửa TẠI CHỖ" đầu file ----
                         if system_sync.is_system_skill(slug):
                             rep["blocked"].append(f"skill '{slug}': skill hệ thống → app tự cập nhật, cấm sửa")
                             continue
@@ -1710,6 +1744,16 @@ class LearnFeature:
                         if learn_locked(old_fm):
                             rep["blocked"].append(f"skill '{slug}': chủ đã khoá (learn_lock)")
                             continue
+                        new_body, lost = _updated_skill_body(old_body, body, add_rules)
+                        if lost:
+                            rep["blocked"].append(
+                                f"skill '{slug}': bản viết lại làm rơi {len(lost)} dòng đang có "
+                                f"(vd \"{lost[0][:60]}\") → "
+                                + ("giữ thân cũ, chỉ thêm phần mới" if new_body else "không ghi"))
+                        if new_body is None:
+                            if not lost:
+                                rep["blocked"].append(f"skill '{slug}': điều cần thêm đã có sẵn trong skill")
+                            continue
                     if upd:
                         # merge: name/group/status/created và MỌI field lạ chủ tự thêm là của
                         # CHỦ, không đụng. Fork bỏ trống description = "giữ nguyên", không
@@ -1721,7 +1765,7 @@ class LearnFeature:
                         fm_data.setdefault("name", s.get("name") or slug)
                         fm_data.setdefault("group", _nhom(s))
                         fp = old_fp
-                        new_body = append_history(body, str(s.get("reason") or "").strip(),
+                        new_body = append_history(new_body, str(s.get("reason") or "").strip(),
                                                   today, old_body=old_body)
                         self.deps.atomic_write_text(fp, f"---\n{dump_fm(fm_data)}\n---\n{new_body}\n")
                     else:
