@@ -917,10 +917,11 @@
     const name = esc(nn(g.name, g.id));
     // An installed pack says its version in the status line right below.
     const ver = g.installed ? "" : g.version;
+    const actions = detailsFoot(g);    // none for a paid pack with no shop link: its one button is in the body
     const m = modal(pkmDau(g, name + (ver ? '<span class="pkm-ver">v' + esc(ver) + '</span>' : ""),
         [(g.author && g.author.name) || "", g.nhom ? nhanNhom(g.nhom, g.category_label) : ""].filter(Boolean).map(esc).join(" · "))
       + '<div class="pkm-than pkd" id="pkDetails"></div>'
-      + '<div class="pkm-chan">' + detailsFoot(g) + '</div>', true);
+      + (actions ? '<div class="pkm-chan">' + actions + '</div>' : ""), true);
     const draw = (info) => {
       const box = mine();
       if (!box) return;
