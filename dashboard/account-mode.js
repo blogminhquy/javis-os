@@ -32,7 +32,7 @@
     "GET /me/brains", "GET /me/channel-links", "POST /me/channel-link", "POST /me/channel-links/remove",
     "GET /me/prefs", "POST /me/prefs", "GET /me/teams", "GET /me/teams/{team_id}/messages",
     "POST /me/teams/{team_id}/messages", "POST /me/teams/{team_id}/mute", "POST /me/teams/{team_id}/read",
-    "GET /ui/plugin-menu", "POST /upload", "GET /upload/raw",
+    "GET /ui/plugin-menu", "POST /upload", "GET /upload/raw", "GET /files/raw",
     "GET /me/sessions", "POST /me/sessions/new", "GET /me/sessions/{session_id}", "GET /me/sessions/{session_id}/messages",
     "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",

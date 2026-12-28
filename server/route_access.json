@@ -117,7 +117,7 @@
 "GET /files/md-hong": "owner",
 "GET /files/mdindex": "owner",
 "GET /files/open-local": "owner",
-"GET /files/raw": "owner",
+"GET /files/raw": "member",
 "GET /files/read": "owner",
 "GET /files/resolve": "owner",
 "GET /files/search": "owner",
