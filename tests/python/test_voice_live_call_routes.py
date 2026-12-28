@@ -8,7 +8,7 @@ https://chatgpt.com/backend-api/codex/realtime/calls...` and the whole raw line 
   - after a 404 (and only a 404) the same offer goes to the next known route, on a fresh thread, while the events()
     loop that is already reading keeps running and late notices of the old thread are dropped;
   - the route that worked is used first by the next call on the same app-server;
-  - every route answered 404: the page gets code "refused", calls skip that account for a while (next ChatGPT account,
+  - no route works after a 404 (more 404s, another refusal, no answer at all): the page gets code "refused", calls skip that account for a while (next ChatGPT account,
     then Live with an API key, then Basic) and chat on the account is not touched;
   - the screen shows the code in plain words, never the address, the body or the request ids.
 """
@@ -52,6 +52,10 @@ NOT_FOUND = ('unexpected status 404 Not Found: {"detail":"Not Found"}, url: http
              'realtime/calls?intent=quicksilver&architecture=avas, cf-ray: a1b2c3-SIN, request id: 0000-1111')
 BUSY = ('unexpected status 503 Service Unavailable: upstream, url: https://chatgpt.com/backend-api/codex/realtime/'
         'calls, cf-ray: a1b2c3-SIN')
+FORBIDDEN = NOT_FOUND.replace("404 Not Found", "403 Forbidden")
+RETRIED = "exceeded retry limit, last status: 429 Too Many Requests, request id: 0000-1111"
+BAD_REQUEST = '{"error": {"message": "Unknown model.", "type": "invalid_request_error", "param": null}}'
+SILENT = object()
 QUOTA = "You've hit your usage limit. Upgrade to Pro or try again at 8:42 AM."
 
 
@@ -73,7 +77,9 @@ class FakeServer:
             self.starts.append(params)
             error = self.answers.pop(0)
             tid = params["threadId"]
-            if error is None:
+            if error is SILENT:
+                pass
+            elif error is None:
                 self.push(tid, "thread/realtime/sdp", sdp="v=0 answer " + tid)
             else:
                 self.push(tid, "thread/realtime/error", message=error)
@@ -167,7 +173,44 @@ async def route_checks():
     check("chat on the account is not resting", not model_routing.resting_until(PROV, plan_accounts.MAIN))
 
 
+    codex_realtime.clear_refused("main")
+    for name, answers in (("404 then 403", [NOT_FOUND, FORBIDDEN, None]), ("404 then a 400", [NOT_FOUND, BAD_REQUEST, None])):
+        srv = FakeServer(answers)
+        prov, answer, error, events = await open_call(srv)
+        check(f"{name}: the third route is still tried", answer == "v=0 answer th-3", error)
+    srv = FakeServer([NOT_FOUND, NOT_FOUND, FORBIDDEN])
+    prov, answer, error, events = await open_call(srv)
+    check("404 and no route left: refused, whatever the last answer was",
+          getattr(error, "frame_code", "") == "refused" and codex_realtime.refused("main"), error)
+    codex_realtime.clear_refused("main")
+    srv = FakeServer([NOT_FOUND, QUOTA, None])
+    prov, answer, error, events = await open_call(srv)
+    check("404 then out of quota: the quota wins, no third route",
+          prov.quota is not None and len(srv.starts) == 2 and not codex_realtime.refused("main"), error)
+    wait_for, voice_live.asyncio.wait_for = asyncio.wait_for, lambda fut, t: wait_for(fut, 0.05 if t == 25 else t)
+    try:
+        srv = FakeServer([NOT_FOUND, SILENT, None])
+        prov, answer, error, events = await open_call(srv)
+        check("404 then no answer: refused at once, no third wait",
+              isinstance(error, voice_live.CallTimeout) and error.frame_code == "refused" and len(srv.starts) == 2, error)
+        codex_realtime.clear_refused("main")
+        srv = FakeServer([SILENT, None])
+        prov, answer, error, events = await open_call(srv)
+        check("no answer on the first route: as before, nothing refused",
+              isinstance(error, voice_live.CallTimeout) and len(srv.starts) == 1 and not codex_realtime.refused("main"), error)
+    finally:
+        voice_live.asyncio.wait_for = wait_for
+    codex_realtime.mark_refused("main")
+    model_routing.clear_rest(PROV, plan_accounts.MAIN)
+    check("signing in again lifts the rest", not codex_realtime.refused("main"))
+    codex_realtime.mark_refused("main")
+
+
 asyncio.run(route_checks())
+
+for raw, want in ((RETRIED, "429"), (BAD_REQUEST, "Unknown model")):
+    text = voice_live.plain_call_error(raw)
+    check(f"plain words for: {raw[:30]}", want in text and not any(x in text for x in ("request id", "{", "type")), text)
 
 ev = voice_live.ChatGPTLive(app_server_getter=lambda: None).translate(
     {"method": "thread/realtime/error", "params": {"message": BUSY}})

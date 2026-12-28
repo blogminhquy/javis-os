@@ -1106,11 +1106,12 @@ def quota_error(text: str):
         return None
 
 
-_CALL_STATUS_RE = re.compile(r"\bunexpected status (\d{3})\b")
+_CALL_STATUS_RE = re.compile(r"\b(?:unexpected status|last status:) (\d{3})\b")
 
 
 def call_status(text: str) -> int:
-    """The HTTP status in a Codex error ("unexpected status 404 Not Found: {...}, url: ..."), 0 when there is none."""
+    """The HTTP status in a Codex error ("unexpected status 404 Not Found: {...}, url: ...", or after its own retries
+    "exceeded retry limit, last status: 429 Too Many Requests, ..."), 0 when there is none."""
     m = _CALL_STATUS_RE.search(str(text or ""))
     return int(m.group(1)) if m else 0
 
@@ -1120,7 +1121,18 @@ def plain_call_error(text: str) -> str:
     nothing to the person calling (report 28/12/2026), so it goes to the server log and only the code is shown."""
     code = call_status(text)
     if not code:
-        return str(text or "")
+        raw = str(text or "")
+        if not raw.lstrip().startswith("{"):
+            return raw
+        # A refused request (400) reaches us as OpenAI's bare JSON body: keep only its sentence.
+        try:
+            body = json.loads(raw)
+            said = body.get("error") if body.get("error") is not None else body.get("detail")
+            said = said.get("message") if isinstance(said, dict) else said
+        except Exception:   # noqa: BLE001 - not the shape we know
+            said = None
+        said = f": {said.strip().rstrip('.')}" if isinstance(said, str) and said.strip() else ""
+        return localefmt.chu(f"OpenAI không nhận cuộc gọi{said}.", f"OpenAI did not accept the call{said}.")
     if code == 429 or code >= 500:
         return localefmt.chu(f"OpenAI đang bận (mã {code}). Thử gọi lại sau ít phút.",
                              f"OpenAI is busy (code {code}). Call again in a few minutes.")
@@ -1136,6 +1148,10 @@ class CallOpenError(RuntimeError):
                                        f"ChatGPT Live could not open: {plain_call_error(text)}"))
         self.status = call_status(text)
         self.frame_code = ""
+
+
+class CallTimeout(RuntimeError):
+    """OpenAI did not answer the handshake in time."""
 
 
 class _Status(str):
@@ -1184,6 +1200,7 @@ class ChatGPTLive(LiveProvider):
         self._routes: list = []       # codex_realtime.CallRoute, in the order this call tries them
         self._route = None            # the one the current thread was opened for
         self._dead_threads: set = set()  # threads whose handshake failed: their late notices (closed) say nothing new
+        self._locked = False          # the provider said it locked this account (plan_ban): no other route is tried
         self._sdp: Optional[asyncio.Future] = None
         self._closing = False
         self._user_buf = ""
@@ -1275,19 +1292,25 @@ class ChatGPTLive(LiveProvider):
         """Gửi offer của trình duyệt, trả answer. events() phải đang chạy (nó nhận thông báo sdp).
 
         A 404 means OpenAI does not serve this route to this account: the same offer goes to the next route
-        (codex_realtime.CALL_ROUTES). Any other error ends the attempt as before."""
+        (codex_realtime.CALL_ROUTES). Once one route answered 404, whatever a later one answers is one more route that
+        does not work, so the account ends up refused and the page takes its next path. Without a 404 the first error
+        ends the attempt as before, and an account out of quota or locked is never tried on another route."""
         import codex_realtime
+        not_found = False
         for route in self._routes:
-            if route is not self._route:
-                await self._open_thread(route)
             try:
+                if route is not self._route:
+                    await self._open_thread(route)
                 answer = await self._handshake(sdp)
-            except CallOpenError as e:
-                if e.status == 404:
-                    if route is not self._routes[-1]:
-                        continue
-                    codex_realtime.mark_refused(self.account)
-                    e.frame_code = "refused"
+            except RuntimeError as e:
+                not_found = not_found or getattr(e, "status", 0) == 404
+                if not not_found or self.quota is not None or self._locked:
+                    raise
+                # No third route after a silent one: its 25 s already used up what the page waits for an answer.
+                if route is not self._routes[-1] and not isinstance(e, CallTimeout):
+                    continue
+                codex_realtime.mark_refused(self.account)
+                e.frame_code = "refused"
                 raise
             self.srv.call_route = route.name
             codex_realtime.clear_refused(self.account)
@@ -1300,8 +1323,8 @@ class ChatGPTLive(LiveProvider):
         try:
             return await asyncio.wait_for(self._sdp, 25)
         except asyncio.TimeoutError:
-            raise RuntimeError(localefmt.chu("ChatGPT Live không trả lời bắt tay sau 25 giây.",
-                                              "ChatGPT Live did not answer the handshake after 25 seconds."))
+            raise CallTimeout(localefmt.chu("ChatGPT Live không trả lời bắt tay sau 25 giây.",
+                                            "ChatGPT Live did not answer the handshake after 25 seconds."))
 
     def _flush_user(self) -> List[dict]:
         if not self._user_buf.strip():
@@ -1337,13 +1360,14 @@ class ChatGPTLive(LiveProvider):
             return []
         if method == "thread/realtime/error":
             text = str(p.get("message") or "lỗi không rõ")
-            if call_status(text):
+            plain = plain_call_error(text)
+            if plain != text:
                 route = self._route.name if self._route is not None else ""
                 print(f"[chatgpt live] route={route} {text}", file=sys.stderr)
             import plan_ban
             # 2026-12-09: the provider locked the account this call runs on: the ChatGPT card pauses (plan_ban), so
             # the next call takes another path instead of the card's next account.
-            plan_ban.note_error("openai-oauth", text, self.account)
+            self._locked = plan_ban.note_error("openai-oauth", text, self.account) or self._locked
             lim = quota_error(text)
             if lim is not None:
                 self.quota = lim
@@ -1353,7 +1377,6 @@ class ChatGPTLive(LiveProvider):
                 self._sdp.set_exception(CallOpenError(text))
                 self._dead_threads.add(self.thread_id)
                 return []
-            plain = plain_call_error(text)
             ev = {"type": "error", "message": localefmt.chu(f"ChatGPT Live lỗi: {plain}", f"ChatGPT Live error: {plain}")}
             if lim is not None:
                 ev["code"] = "quota"
