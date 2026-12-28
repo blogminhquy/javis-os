@@ -6,7 +6,7 @@ An answer shows a picture as `![](attachments/x.png)` and the page asks GET /fil
 alone, so every such picture was a "not available" box in an invited account's chat. Contract:
 1. A picture of a brain the account was granted is served, by the path the answer writes, and the grant is asked each time.
 2. Not a picture, not that brain, one of the owner's private folders, a dot folder, a path or a link that leads out: refused.
-   A closed picture and a missing one answer the same.
+   A closed brain, a closed picture and a missing one answer the same.
 3. The owner's route is as it was, and nobody signed in gets nothing.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -80,15 +80,15 @@ for rel in ("inbox/khach/customer.png", "Inbox/khach/customer.png", "memory/conv
     r = get(lan, rel)
     check(f"2. refused like a missing one: {rel.replace(str(_TMP), '')!r}", (r.status_code, r.text) == (404, missing.text), (r.status_code, r.text[:200]))
 r = get(lan, "attachments/s.png", brain=SECRET)
-check("2. a brain not granted", r.status_code == 403 and "Secret" not in r.text, r.text)
-check("2. a folder that is no brain", get(lan, "outside.png", brain=_TMP).status_code == 403)
+check("2. a brain not granted", (r.status_code, r.text) == (404, missing.text), r.text)
+check("2. a folder that is no brain", get(lan, "outside.png", brain=_TMP).status_code == 404)
 if os.name != "nt":
     (WORK / "attachments" / "link.png").symlink_to(_TMP / "outside.png")
     (WORK / "attachments" / "customer.png").symlink_to(WORK / "inbox" / "khach" / "customer.png")
     check("2. a link that leads out", get(lan, "attachments/link.png").status_code == 404)
     check("2. a link into a private folder", get(lan, "attachments/customer.png").status_code == 404)
 GRANTED.clear()
-check("2. a brain taken back", get(lan, "attachments/a.png").status_code == 403)
+check("2. a brain taken back", get(lan, "attachments/a.png").status_code == 404)
 GRANTED.add("Work")
 accounts.set_status("lan", accounts.LOCKED)
 check("2. a locked account", get(client("lan"), "attachments/a.png").status_code in (401, 403))

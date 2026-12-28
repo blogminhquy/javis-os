@@ -566,10 +566,12 @@ check(f"5. every route of the owner ({len(owner_routes)}) refuses the account, b
 r = owner_web.get("/brains", headers=LOCAL)
 check("5. control: the same client setup reaches an owner route as the owner", r.status_code == 200
       and "Main" in r.text, r.status_code)
+(MAIN / "notes" / "owner.png").write_text("MARK-MAIN-NOTE picture", encoding="utf-8")
+ASK = {"/upload/raw": {"name": "plan.md"}, "/files/raw": {"path": "notes/owner.png"}}
 for key in sorted(k for k, v in table.items() if v == access.MEMBER and k.startswith("GET ")):
     path = concrete(key.split(" ", 1)[1])
     for who, client, headers in (("session", staff, LOCAL), ("token", tokened, TOKEN)):
-        r = client.get(path, headers=headers, params={"name": "plan.md"} if path == "/upload/raw" else None)
+        r = client.get(path, headers=headers, params=ASK.get(path))
         check(f"5. the account's own route {path} ({who}) shows nothing of the owner's", not leaks(r.text)
               and r.status_code in (200, 400, 404), f"{r.status_code} {r.text[:160]}")
 # Member history and bell (2026-12-17): the account lists and opens only its own chats and bell items.
