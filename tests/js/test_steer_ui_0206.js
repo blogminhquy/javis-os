@@ -19,7 +19,7 @@ check("typed text during a /goal round joins the goal, no stop", /window\.JavisL
   && !/dangCoMucTieu\(\) && !\(_tuGiong \|\| handsFree\)\) \{\s*chatInput\.value = ""; chatInput\.style\.height = "auto";\s*stopCurrent\(\)/.test(app));
 check("steer_read tells the goal its round read the message", /window\.JavisLenh\.boSungDaDoc\(data\.session_id\)/.test(app)
   && /data\.mode === "goal" \? "app\.steer_goal"/.test(app));
-const g = app.slice(app.indexOf("function guiBoSung(msg, atts, goal) {"), app.indexOf("function trangThaiBoSung(data) {"));
+const g = app.slice(app.indexOf("function guiBoSung(msg, atts, goal, toCloud) {"), app.indexOf("function trangThaiBoSung(data) {"));
 check("guiBoSung sends action steer with the chat id", /action: "steer", session_id: sid, message: chu, client_id: cid, goal: !!goal/.test(g));
 check("the message shows at once with a status line, input cleared", /appendUserMessage\(msg, tep\)/.test(g)
   && /steer-note/.test(g) && /chatInput\.value = "";/.test(g));
@@ -35,10 +35,10 @@ check("status frames handled and never revive a turn",
 // or, for a message queued without one, by the client_id it was sent with.
 const tb = app.slice(app.indexOf("function trangThaiBoSung(data) {"), app.indexOf("function moveTurnBelow(t) {"));
 check("steer_dropped relabels the message by steer id and by client id",
-  /data\.type === "steer_dropped" \? "app\.steer_dropped"/.test(tb) && /_boSungEl\["s" \+ id\], key/.test(tb)
-  && /\(data\.client_ids \|\| \[\]\)\.forEach\(c => ghi\(_boSungEl\[c\], key\)\)/.test(tb));
+  /data\.type === "steer_dropped" \? \(data\.failed \? "app\.steer_failed" : "app\.steer_dropped"\)/.test(tb) && /_boSungEl\["s" \+ id\], key/.test(tb)
+  && /\(data\.client_ids \|\| \[\]\)\.forEach\(c => \{ ghi\(_boSungEl\[c\], key\);/.test(tb));
 const keys = ["app.steer_send", "app.steer_sent", "app.steer_live", "app.steer_after", "app.steer_goal", "app.steer_read", "app.steer_turn",
-  "app.steer_dropped"];
+  "app.steer_dropped", "app.steer_failed"];
 check("strings in both languages", keys.every((k) => vi[k] && en[k]));
 check("no long dashes in the new strings", keys.every((k) => !/[–—]/.test(vi[k] + en[k])));
 

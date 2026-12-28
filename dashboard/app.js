@@ -1454,7 +1454,7 @@ function handleMessage(data) {
     return;
   }
   if (data.type === "steer_ack" || data.type === "steer_read" || data.type === "steer_turn" || data.type === "steer_dropped" ||
-      data.type === "steer_recalled") {
+      data.type === "steer_recalled" || data.type === "steer_sent") {
     // 0.206.0: a message sent while Javis works was received, read by the running turn, or is now its own turn.
     // steer_dropped: Stop ended the turn it waited for, so it will not run by itself (server _start_steer_turn).
     try { trangThaiBoSung(data); } catch (e) {}
@@ -2142,18 +2142,12 @@ function sendMessage(text, opts) {
     _quote = null;
     renderChips();
   }
-  const queuedSid = savedSessionId, payloadBrain = window.JavisSessions?.brain();
-  // Only uploads staged by this composer can travel with a Cloud message. voiceMode is the saved call engine,
-  // so it says nothing about a call being on.
+  // Only uploads staged by this composer can go to the Cloud. voiceMode is the saved call engine, not a call.
   const cloudRefusal = atts.some(a => !a.name || !a.url?.startsWith("/upload/raw?name=")) ? "context" : _tuGiong || handsFree ? "voice"
     : _slash.type !== "passthrough" ? "command" : "";
-  if (queuedSid && (turns[queuedSid]?.running || window.JavisExecution?.stopping()) && window.JavisExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
-        if (ready && savedSessionId === queuedSid && !chatInput.value && !_tinChoLuot &&
-            !handsFree) {
-          _tinChoLuot = text; _tinChoOpts = null;
-          guiTinCho();
-        } else keepUnsentDraft(queuedSid, payloadBrain, text, [], false);
-      }, atts.length)) return;
+  const toCloud = window.JavisExecution?.more(cloudRefusal, msg, turns[savedSessionId]);
+  if (toCloud) guiBoSung(msg, atts, false, toCloud);
+  if (toCloud || toCloud === false) return;
   const skippedRepo = window.JavisExecution?.skipped();
   const execution = window.JavisExecution?.beforeSend(cloudRefusal,
     savedSessionId && turns[savedSessionId]?.running, msg);
@@ -3305,18 +3299,20 @@ let _boSungSeq = 0;
 const _boSungEl = {};   // client_id or "s<steer_id>" -> the status line of that message
 const _steerSent = {};  // by client_id, until steer_ack
 // `goal`: a /goal runs in this chat, so the message joins the goal (server never runs it as its own turn).
-function guiBoSung(msg, atts, goal) {
-  const sid = savedSessionId;
+// `toCloud`: sends it to a Cloud turn (cloud-execution.js more).
+function guiBoSung(msg, atts, goal, toCloud) {
+  const sid = savedSessionId, brain = currentBrainPath();
   const tep = (atts || []).filter(a => a.path);
   let chu = String(msg || "");
-  if (tep.length) chu += (chu ? "\n\n" : "") + tep.map(a => "\uD83D\uDCCE " + a.path).join("\n");
-  if (!chu.trim() || !sid || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  if (toCloud) chu = chu || window.t("execution.readUploads");
+  else if (tep.length) chu += (chu ? "\n\n" : "") + tep.map(a => "\uD83D\uDCCE " + a.path).join("\n");
+  if (!chu.trim() || !sid || !toCloud && (!ws || ws.readyState !== WebSocket.OPEN)) return false;
   const cid = "bs" + (++_boSungSeq) + "-" + Date.now().toString(36);
   chatInput.value = ""; chatInput.style.height = "auto";
   if (tep.length) clearAttachments();
   appendUserMessage(msg, tep);
   const _ds = chatArea.querySelectorAll(".msg-user"), div = _ds[_ds.length - 1];
-  const entry = recordTurn("user", chu, tep);
+  const entry = recordTurn("user", toCloud ? msg : chu, tep);
   if (div) {
     div.classList.add("msg-steer");
     const note = document.createElement("div");
@@ -3326,29 +3322,44 @@ function guiBoSung(msg, atts, goal) {
     _boSungEl[cid] = note;
     _steerSent[cid] = { div, note, entry, sid, text: chu, goal: !!goal };
   }
-  ws.send(JSON.stringify({ action: "steer", session_id: sid, message: chu, client_id: cid, goal: !!goal }));
+  if (toCloud) {
+    toCloud(chu, atts, cid).then(d => trangThaiBoSung({ ...d, type: "steer_ack", client_id: cid }), e => {
+      if (savedSessionId !== sid) return keepUnsentDraft(sid, brain, msg, atts, false);
+      if (div) div.remove();
+      convo = convo.filter(m => m !== entry); persistSession();
+      chatInput.value = msg + (chatInput.value ? "\n" + chatInput.value : "");
+      pendingAttachments = atts.concat(pendingAttachments); renderChips();
+      syncActiveUI();
+      window.JavisExecution.release(sid, e.message);
+    });
+  } else ws.send(JSON.stringify({ action: "steer", session_id: sid, message: chu, client_id: cid, goal: !!goal }));
   syncActiveUI();
   return true;
 }
 function trangThaiBoSung(data) {
   const ghi = (el, key) => { if (el) el.textContent = window.t(key); };
   if (data.type === "steer_ack") {
-    const el = _boSungEl[data.client_id];
+    const el = _boSungEl[data.client_id], sent = _steerSent[data.client_id];
+    if (sent && sent.over) return;   // its turn was faster than this answer
     if (el && data.steer_id) _boSungEl["s" + data.steer_id] = el;
-    if (data.steer_id) steerActs("arm", data.steer_id, _steerSent[data.client_id], data.can_now);
-    delete _steerSent[data.client_id];
-    ghi(el, data.mode === "live" ? "app.steer_live" : data.mode === "goal" ? "app.steer_goal" : "app.steer_after");
+    if (data.steer_id) steerActs("arm", data.steer_id, sent, data.can_now);
+    // Without an id a Cloud session is getting it; should that fail, a second ack has one.
+    if (data.steer_id || data.mode !== "live") delete _steerSent[data.client_id];
+    ghi(el, data.mode === "live" ? "app.steer_live" : data.mode === "goal" ? "app.steer_goal" :
+      data.mode === "now" ? "app.steer_turn" : "app.steer_after");
   } else if (data.type === "steer_recalled") {
     steerActs("gone", data.ids);
   } else {
     steerActs("disarm", data.ids);
     // The running /goal round read the owner's message: its verdict now covers it (chat-lenh.js boSungDaDoc).
     if (data.type === "steer_read") { try { if (window.JavisLenh) window.JavisLenh.boSungDaDoc(data.session_id); } catch (e) {} }
-    const key = data.type === "steer_read" ? "app.steer_read" : data.type === "steer_dropped" ? "app.steer_dropped" : "app.steer_turn";
+    const key = data.type === "steer_read" ? "app.steer_read" : data.type === "steer_sent" ? "app.steer_live" :
+      data.type === "steer_dropped" ? (data.failed ? "app.steer_failed" : "app.steer_dropped") : "app.steer_turn";
     (data.ids || []).forEach(id => ghi(_boSungEl["s" + id], key));
     // A message that waited without a steer id (too many queued) is named by the client_id it was sent with.
-    (data.client_ids || []).forEach(c => ghi(_boSungEl[c], key));
+    (data.client_ids || []).forEach(c => { ghi(_boSungEl[c], key); if (_steerSent[c]) _steerSent[c].over = true; });
   }
+  if (data.type === "steer_turn" || data.mode === "now") window.JavisExecution?.below(data, _boSungEl, chatAppend, convo, persistSession);
 }
 // Buttons of a message not read yet (steer-acts.js, fetched with the first one). Calls keep their order.
 let _steerActs = null;

@@ -105,16 +105,24 @@ window.JavisSteerActs = function (host) {
   async function redrawSteerButtons(sid) {
     if (!sid || (window.JavisAccount && window.JavisAccount.member())) return;   // an owner route
     const mine = () => [...waiting].filter(([, m]) => m.sid === sid);
-    let items;
+    let items, dropped;
     try {
       const r = await fetch(`/sessions/${encodeURIComponent(sid)}/steer`);
       if (!r.ok) return;
-      items = (await r.json()).items || [];
+      ({ items = [], dropped = [] } = await r.json());
     } catch (e) { return; }
     if (sid !== host.sid()) return;
     mine().forEach(([id, m]) => {
       if (items.some(i => i.id === id)) return;
-      m.note.textContent = window.t("app.steer_read");
+      const again = items.find(i => !waiting.has(i.id) && host.sameText(i.text) === host.sameText(m.text));
+      if (again) {   // Javis started again, and it waits under a new number
+        host.notes["s" + again.id] = m.note;
+        armSteer(again.id, m, again.can_now);
+        disarmSteer(id);
+        return;
+      }
+      const lost = dropped.find(d => host.sameText(d.text) === host.sameText(m.text));   // a Cloud turn ended without it
+      m.note.textContent = window.t(!lost ? "app.steer_read" : lost.failed ? "app.steer_failed" : "app.steer_dropped");
       disarmSteer(id);
     });
     const free = [...host.chatArea.querySelectorAll(".msg-user:not(.msg-steer)")], entries = host.convo().filter(c => c.role === "user");

@@ -109,7 +109,7 @@ class SteerInbox:
         self._frozen: set = set()    # turns being cut short: they read nothing more (`cut`)
         self._live: Dict[str, bool] = {}
         self._tags: Dict[str, str] = {}
-        self._ids = itertools.count(1)
+        self._ids = itertools.count(int(time.time() * 1000))  # never one from before a restart: a page may still show it
         self._clock = clock
         self.on_read: Optional[Callable[[str, List[int]], None]] = None
         # Per-turn: where a read message is written into the chat history (0.213.0, chat channels). The web dashboard
@@ -200,12 +200,14 @@ class SteerInbox:
             return bool(self._live.get(sid))
 
     # -- the owner sends --
-    def put(self, sid: str, text: str, goal: bool = False, message_id: int = 0) -> Optional[dict]:
+    def put(self, sid: str, text: str, goal: bool = False, message_id: int = 0, *, limit: int = MAX_CHARS,
+            **more) -> Optional[dict]:
         """Hold one message for the running turn of `sid`. None when no turn is running or too many are waiting.
 
         `goal`: typed while a /goal runs; the turn reads it as part of the goal and it never becomes its own turn.
-        `message_id`: its row in the chat history, deleted when the owner takes the message back."""
-        text = str(text or "").strip()[:MAX_CHARS]
+        `message_id`: its row in the chat history, deleted when the owner takes the message back.
+        `limit`, `more`: for a turn that takes longer messages, or needs to know more about one (cloud_extras)."""
+        text = str(text or "").strip()[:limit]
         if not text:
             return None
         with self._lock:
@@ -214,7 +216,7 @@ class SteerInbox:
             q = self._pending.setdefault(sid, [])
             if len(q) >= MAX_PENDING:
                 return None
-            item = {"id": next(self._ids), "text": text, "at": self._clock()}
+            item = {**more, "id": next(self._ids), "text": text, "at": self._clock()}
             if goal:
                 item["goal"] = True
             if message_id:

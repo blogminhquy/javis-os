@@ -150,6 +150,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
             patch.dict("os.environ", JAVIS_CLOUD_PICKER="1"),
             patch("cloud_process.RESUME_DELAY", 0.01),
             patch("cloud_tasks.PACE", ((60, 0.02),)),
+            patch("cloud_tasks.SETTLE", 0.1),
             patch("cloud_runner.turn_over", self.rang),
         ):
             ctx.start()
@@ -166,7 +167,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
 
     def calls(self, *what):
         file = self.home / "calls.jsonl"
-        rows = [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
+        rows = [json.loads(line) for line in file.read_text().splitlines(True) if line.endswith("\n")] if file.exists() else []
         return [r for r in rows if r["what"] in what] if what else [r["what"] for r in rows]
 
     def send(self, text, db=None, images=(), **pick):

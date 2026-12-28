@@ -26,6 +26,12 @@ def listed(names, message):
     return f"[File đính kèm để ĐỌC (đường dẫn):\n{lines}]\n\n{message}"
 
 
+def names(content):
+    """The names `listed` put into this message."""
+    block = _LISTED.match(content or "")
+    return [re.split(r"[\\/]", line)[-1] for line in block[0].split("\n") if line.startswith("- ")] if block else []
+
+
 def typed(content):
     """The message without the block of `listed`: the words that were sent."""
     return _LISTED.sub("", content or "", count=1)

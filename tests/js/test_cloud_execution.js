@@ -18,7 +18,7 @@ assert.equal(target(select(chosen, "org/app", "main", "local"), true), "cloud");
 assert.equal(target(select(chosen, "org/other", "main", "local"), true), "local");
 console.log("8 connection variants, no repo, replacement and preference OK");
 
-// A late history response from turn A must not replace the live status or revive A's CI during B.
+// A late history response from turn A must not replace the live status during B.
 (async () => {
   const vm = require("node:vm");
   const fs = require("node:fs");
@@ -30,49 +30,148 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   const state = {binding:{full_name:"org/app",locked_at:1,effective_target:"cloud"},
     run:{run_id:"A",status:"completed",ci:"red",head_sha:"a".repeat(40),branch:"work",last_seq:2},events:[]};
   const response = {ok:true,json:async () => state};
-  const sandbox = { window:page, URLSearchParams, fetch:async () => response,
+  const sandbox = { window:page, URLSearchParams, AbortSignal, fetch:async () => response,
     document:{readyState:"loading",addEventListener(){},createElement:() => ({}),getElementById:id => elements[id]} };
   vm.runInNewContext(fs.readFileSync(require.resolve("../../dashboard/cloud-execution.js"),"utf8"),sandbox);
   const ui = page.JavisExecution;
   await ui.reconnect();
-  assert.match(note.textContent, /execution[.]ci_red/);
+  assert.equal(note.textContent, "");  // The checks of the branch are in the dialog.
   let finish;
   sandbox.fetch = () => new Promise(resolve => { finish = resolve; });
   const delayed = ui.reconnect();
-  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted"}}});
-  assert.equal(note.textContent, "execution.submitted");
+  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted",queued:true}}});
+  assert.equal(note.textContent, "execution.queued");
   finish(response);
   await delayed;
-  assert.equal(note.textContent, "execution.submitted");
+  assert.equal(note.textContent, "execution.queued");
   ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:2,type:"status",payload:{status:"completed"}}});
-  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted"}}});
+  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted",queued:true}}});
   ui.event({session_id:"s",event:{sid:"s",run_id:"A",seq:3,type:"status",payload:{status:"failed"}}});
   assert.equal(note.textContent, "");  // The answer is in the chat, so a finished turn needs no line of its own.
 
-  sandbox.fetch = async () => response;
-  sandbox.Event = class {};
-  elements.chatInput = {dispatchEvent(){}};
-  const delivered = [];
-  const queue = text => ui.enqueue(text, "", (msg, send) => delivered.push([msg, send]));
+  // A message while a turn runs goes to the server at once, one after the other, and is asked for again when no reply came.
+  const posts = [], replies = [], busy = {running: true};
+  let slow = null;
+  page.JavisUpload = {fit: async atts => { await slow; return atts.map(a => "small-" + a.name); }};
+  sandbox.setTimeout = fn => { fn(); return 0; };
+  sandbox.fetch = async (url, opts = {}) => {
+    if (opts.method !== "POST") return response;
+    posts.push([url, JSON.parse(opts.body)]);
+    const reply = replies.shift() || {ok:true, mode:"live", steer_id:0, can_now:false};
+    if (reply === "offline") throw TypeError("Failed to fetch");
+    return {ok:reply.ok, json:async () => reply};
+  };
   state.run = {run_id:"C", status:"running", last_seq:1};
+  Object.assign(state.binding, {provider:"anthropic-cli"});
   await ui.reconnect();
-  assert.ok(queue("after C"));
-  state.run = {run_id:"C", status:"failed", last_seq:2};
-  await ui.reconnect(); // turn_done was lost
-  assert.deepEqual(delivered, [["after C",false]]);
-  state.run = {run_id:"D", status:"running", last_seq:1};
+  let go;
+  slow = new Promise(resolve => { go = resolve; });
+  const first = ui.more("", "look", busy)("look", [{name:"a.png"}], "c1"), second = ui.more("", "and this", busy)("and this", [], "c2");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posts.length, 0);
+  go();
+  assert.equal((await first).mode, "live");
+  await second;
+  assert.deepEqual(posts, [["/github/session/s/execution/more", {brain:"brain", message:"look", client_id:"c1", uploads:["small-a.png"]}],
+    ["/github/session/s/execution/more", {brain:"brain", message:"and this", client_id:"c2", uploads:[]}]]);
+  posts.length = 0;
+  replies.push("offline", {ok:true, mode:"after", steer_id:4, can_now:true});
+  assert.equal((await ui.more("", "x", busy)("x", [], "c3")).steer_id, 4);
+  assert.deepEqual(posts.map(p => p[1].client_id), ["c3", "c3"]);
+  // Nobody knows whether the last try got there, so it is never given back to be typed, and sent, a second time.
+  replies.push("offline", "offline", "offline", "offline");
+  const timers = [], soon = sandbox.setTimeout;
+  sandbox.setTimeout = fn => timers.push(fn);
+  const lost = ui.more("", "x", busy)("x", [], "c4");
+  for (let n = 1; n < 5; n++) {
+    while (timers.length < n) await new Promise(setImmediate);
+    assert.equal(note.textContent, n < 3 ? "" : "execution.offline");
+    timers[n - 1]();
+  }
+  assert.equal((await lost).mode, "live");
+  sandbox.setTimeout = soon;
+  assert.deepEqual([note.textContent, new Set(posts.map(p => p[1].client_id)).size], ["", 2]);
+  posts.length = 0;
+  replies.push({ok:false, code:"tooMany"});
+  await assert.rejects(ui.more("", "x", busy)("x", [], "c5"), /tooMany/);
+  assert.equal(posts.length, 1);  // An answer is an answer.
+  // Refused while it is still in the box, and the next one takes the line away.
+  assert.equal(ui.more("", "set password=hunter22", busy), false);
+  assert.equal(note.textContent, "execution.sensitive");
+  assert.equal(ui.more("command", "/plan", busy), false);
+  assert.equal(note.textContent, "execution.command");
+  assert.ok(ui.more("", "x", busy));
+  assert.equal(ui.more("", "x"), null);  // Nothing runs: an ordinary message.
+  assert.equal(ui.more("", "x", {running: false}), null);
+  assert.equal(note.textContent, "");
+  assert.equal(posts.length, 1);
+
+  // A message still on its way when the page goes away is sent again after a reload, with the same ID.
+  const saved = new Map(), box = {value: "", dispatchEvent() {}}, opened = [];
+  Object.assign(sandbox, {Event: class {}, sessionStorage: {getItem: k => saved.get(k) ?? null,
+    setItem: (k, v) => saved.set(k, v), removeItem: k => saved.delete(k)}});
+  elements.chatInput = box;
+  page.JavisSessions.open = id => opened.push(id);
+  const answer = sandbox.fetch, tick = async () => { for (let n = 0; n < 9; n++) await new Promise(setImmediate); };
+  sandbox.fetch = (url, opts = {}) => opts.method === "POST" ? new Promise(() => {}) : answer(url, opts);
+  ui.more("", "slow", busy)("slow", [{name:"b.png"}], "c6");
+  ui.more("", "behind it", busy)("behind it", [], "c7");
+  await tick();
+  sandbox.fetch = answer;
+  posts.length = 0;
   await ui.reconnect();
-  assert.ok(queue("after D"));
-  state.run = {run_id:"E", status:"completed", last_seq:2};
-  await ui.done("s");
-  assert.deepEqual(delivered[1], ["after D",false]);
-  state.run = {run_id:"F", status:"submitted", last_seq:1};
-  await ui.reconnect();
-  assert.ok(queue("after F"));
-  state.run = {run_id:"F", status:"completed", last_seq:2};
-  await ui.done("s");
-  assert.deepEqual(delivered[2], ["after F",true]);
-  assert.equal(delivered.length,3);
+  await tick();
+  assert.equal(posts.length, 0);  // Not a reload: this page is still waiting for the reply.
+  const reload = async () => {
+    vm.runInNewContext(fs.readFileSync(require.resolve("../../dashboard/cloud-execution.js"),"utf8"),sandbox);
+    await page.JavisExecution.reconnect();
+    await tick();
+  };
+  replies.push({ok:true, mode:"live"}, {ok:false, code:"tooMany"});
+  await reload();
+  assert.deepEqual(posts.map(p => [p[1].message, p[1].client_id, p[1].uploads]), [["slow", "c6", ["b.png"]], ["behind it", "c7", []]]);
+  assert.deepEqual([box.value, note.textContent, opened], ["behind it", "execution.tooMany", ["s"]]);
+  // Refused while another chat is open: it waits for its own.
+  box.value = "";
+  saved.set("javis.execution.outbox.s", JSON.stringify([{brain:"brain", message:"refused", client_id:"c8",
+    files:[{name:"a.png", path:"/up/a.png"}]}]));
+  const chips = [];
+  page.JavisAttach = {addBrainFile: f => chips.push(f.path)};
+  replies.push({ok:false, code:"size"});
+  let current = "s";
+  page.JavisSessions.current = () => current;
+  const post = sandbox.fetch;
+  sandbox.fetch = async (url, opts = {}) => { if (opts.method === "POST") current = "other"; return post(url, opts); };
+  await reload();
+  assert.equal(box.value, "");
+  current = "s";
+  sandbox.fetch = post;
+  await page.JavisExecution.reconnect();
+  await tick();
+  assert.deepEqual([box.value, note.textContent, chips], ["refused", "execution.size", ["/up/a.png"]]);
+  assert.equal(saved.size, 0);
+  // What the version before kept in the tab goes back into the box, once.
+  saved.set("javis.execution.waiting.s", "from before");
+  box.value = "typed";
+  await reload();
+  await reload();
+  assert.equal(box.value, "from before\ntyped");
+  page.JavisExecution = ui;
+
+  // Messages with a turn of their own go below the answer, on the page and in its copy for a reload.
+  const added = [], convo = [["user", "one"], ["user", "two"], ["user", "two"], ["javis", "A1"]]
+    .map(([role, text], n) => ({role, text, n}));
+  const at = (text, isConnected = true) => ({isConnected, parentNode: {dataset: {text}}});
+  const turn = {session_id:"s", ids:[7], client_ids:["c"]};
+  sandbox.document.querySelector = () => null;
+  const down = (frame, notes) => ui.below(frame, notes, el => added.push(el.dataset.text), convo, () => {});
+  down({...turn, session_id:"other"}, {c: at("two")});
+  down({session_id:"s", ids:[7]}, {s7: at("two")});  // A chat on this machine has an order of its own.
+  down(turn, {c: at("two", false)});
+  assert.deepEqual(added, []);
+  down(turn, {c: at("two", false), s7: at("two")});  // Drawn again meanwhile, so it is known by its other name.
+  assert.deepEqual([added, convo.map(e => e.n)], [["two"], [0, 1, 3, 2]]);
+  sandbox.fetch = async () => response;
 
   // The page learns with the first reply that this turn can be stopped, and redraws the Stop button by itself.
   let redrawn = 0;
@@ -83,32 +182,33 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   await ui.reconnect();
   assert.ok(!ui.unstoppable() && redrawn === 1);
 
-  // What the line says while the turn goes on, also after the page read the turn again.
+  // The line is quiet as long as all goes well, and speaks when something is wrong. Also after the page read the turn again.
   const says = async (payload, key) => {
     ui.event({session_id:"s",event:{sid:"s",run_id:"G",seq:++state.run.last_seq,type:"status",payload}});
-    assert.equal(note.textContent, "execution." + key);
+    assert.equal(note.textContent, key && "execution." + key);
     await ui.reconnect();
-    assert.equal(note.textContent, "execution." + key);
+    assert.equal(note.textContent, key && "execution." + key);
   };
-  // The same states name Claude in a Claude chat.
-  Object.assign(state.binding, {provider:"anthropic-cli"});
-  await says({status:"running"}, "claude_running");
+  for (const status of ["preparing", "submitted", "running"]) {
+    state.run.status = status;
+    await says({status}, "");
+  }
   state.run.status = "needs_input";
   await ui.reconnect();
-  assert.equal(note.textContent, "execution.claude_needs_input");
+  assert.equal(note.textContent, "execution.claude_needs_input");  // The same states name Claude in a Claude chat.
   state.run.status = "running";
   Object.assign(state.binding, {provider:"openai-oauth"});
   await says({status:"running", recovering:true}, "recovering");
-  await says({status:"running"}, "running");
+  await says({status:"running"}, "");
   assert.equal(ui.stopping(), false);
-  // Stop: said at once, and a message sent before the turn has really ended waits for it instead of coming back.
+  // Stop: the chat says it itself. A message sent before the turn has really ended goes to the server too, which waits.
   ui.stopped();
-  assert.equal(note.textContent, "execution.stopping");
+  assert.equal(note.textContent, "");
   assert.ok(ui.stopping());
-  assert.ok(queue("after the stop"));
+  assert.ok(ui.more("", "after the stop"));
   state.run = {run_id:"G", status:"canceled", last_seq:state.run.last_seq + 1};
   await ui.done("s");
-  assert.deepEqual(delivered.pop(), ["after the stop", true]);
+  assert.equal(note.textContent, "");
   assert.equal(ui.stopping(), false);
 
   // Stop on a dead connection: the server never heard of it, so the turn is shown as running and can be stopped again.
@@ -129,35 +229,13 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.equal(note.textContent, "execution.network");
   sandbox.fetch = async () => response;
   await ui.reconnect();
-  assert.equal(note.textContent, "execution.running");
-
-  // A waiting message is shown, can be taken back, and a refused second one leaves no line behind.
-  const box = {value: "", dispatchEvent(){}};
-  elements.chatInput = box;
-  let buttons = [];
-  sandbox.document.createElement = () => ({});
-  note.append = function (...parts) { buttons.push(...parts.filter(p => p.onclick)); this.textContent += parts.map(p => p.textContent ?? p).join(""); };
-  buttons = [];
-  assert.ok(queue("fix the footer too"));
-  assert.ok(note.textContent.includes("fix the footer too"));
-  buttons.find(b => b.textContent === "execution.waitingEdit").onclick();
-  assert.equal(box.value, "fix the footer too");
-  box.value = "";
-  // A secret is refused while it is still in the box, not once its turn comes.
-  assert.ok(queue("set password=hunter22"));
-  assert.equal(note.textContent, "execution.sensitive");
-  const before = delivered.length;
-  assert.ok(queue("one") && queue("two"));
-  state.run = {run_id:"Q", status:"completed", last_seq:2};
-  await ui.done("s");
-  assert.deepEqual(delivered.slice(before), [["one", true]]);
   assert.equal(note.textContent, "");
 
   // A turn on this machine takes more text while it works, as in every other chat.
   Object.assign(state.binding, {effective_target:"local"});
   state.run = {run_id:"L", status:"running", last_seq:1};
   await ui.reconnect();
-  assert.equal(ui.enqueue("more", "", () => {}), false);
+  assert.equal(ui.more("", "more", busy), null);
   assert.equal(ui.beforeSend("", true, "more"), null);
   assert.equal(note.textContent, "");
   Object.assign(state.binding, {effective_target:"cloud"});
@@ -167,6 +245,7 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   await ui.reconnect();
   const unsent = ui.beforeSend("", false, "hi");
   await ui.claim("s", unsent);
+  assert.equal(ui.more("", "hi", busy), null);  // The first one is still on its way.
   assert.equal(ui.beforeSend("", false, "hi"), false);
   assert.equal(note.textContent, "execution.sending");
   ui.stopped();
@@ -174,17 +253,6 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   assert.equal(note.textContent, "");
   assert.ok(ui.beforeSend("", false, "hi"));
   await ui.release("s");
-
-  // The page is loaded again while a message waits and the owner already types: both texts are kept.
-  const kept = new Map([["javis.execution.waiting.s", "one"]]);
-  sandbox.sessionStorage = {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)};
-  box.value = "two";
-  await ui.reconnect();
-  await ui.reconnect();
-  assert.equal(box.value, "one\ntwo");
-  assert.equal(kept.size, 0);
-  box.value = "";
-  delete sandbox.sessionStorage;
 
   // A page that comes back gets the steps it missed, once.
   const steps = [];
@@ -359,8 +427,10 @@ async function places() {
     await page.ui.reconnect();
     page.ui.dialog();
     assert.equal(!!page.find("mergePR"), ["green", "no_ci", "none"].includes(ci), ci);
-    assert.ok(page.note.textContent.includes("PR #4"));
-    if (ci === "merged") assert.ok(page.note.textContent.includes(text("ci_merged")));
+    // The dialog has the pull request and its checks. The line under the composer says nothing about them.
+    const shown = page.all(page.dialog()).map(n => n?.textContent || "");
+    assert.ok(shown.includes("PR #4") && shown.some(line => line.includes(text("ci_" + ci))), ci);
+    assert.equal(page.note.textContent, "");
     if (ci !== "green") continue;
     await page.press("mergePR");
     assert.deepEqual(posts[0], ["/github/session/saved/execution/result",
@@ -369,8 +439,8 @@ async function places() {
     reply = {ok: true, branch: "claude/x", head_sha: "a".repeat(40), pr: 4, ci: "merged"};
     page.ui.dialog();
     await page.press("mergePR");
-    assert.ok(page.note.textContent.includes(text("ci_merged")) && !page.find("mergePR"));
-    assert.ok(!page.note.textContent.includes(text("mergeConflict")));
+    assert.ok(page.all(page.dialog()).some(n => n?.textContent?.includes(text("ci_merged"))) && !page.find("mergePR"));
+    assert.equal(page.note.textContent, "");
   }
 
   // What stops Claude has words of its own and the button that fixes it.
@@ -405,6 +475,41 @@ async function places() {
       assert.deepEqual([puts[0]?.fork_from, puts[0]?.target_preference], ["saved", undefined]);
     }
     if (target) { button.onclick(); assert.deepEqual(page.opened, [target]); }
+  }
+
+  // One icon at the end of the tray opens the session at Claude, or ChatGPT, which has no address of the thread.
+  const session = "https://claude.ai/code/session_01abc";
+  for (const [provider, run, target, name] of [
+    ["anthropic-cli", {status: "running", url: session}, session, "openClaude"],
+    ["anthropic-cli", {status: "completed", url: session}, session, "openClaude"],
+    ["anthropic-cli", {status: "preparing"}, "", ""],
+    ["openai-oauth", {status: "running"}, "https://chatgpt.com/codex", "openChatgpt"]]) {
+    page = await open(provider, store({[PLACES]: `{"${provider}":"cloud"}`}));
+    const chip = page.sandbox.document.getElementById("ghChip"), tray = [], made = page.sandbox.document.createElement;
+    chip.append = child => tray.push(child);
+    page.sandbox.document.createElement = tag => Object.assign(made(tag), {setAttribute(k, v) { this[k] = v; }});
+    page.sid("saved");
+    Object.assign(page.server, {binding: {...chosen, provider, effective_target: "cloud", locked_at: 1, revision: 3},
+      run: {run_id: "R", last_seq: 1, ...run}});
+    await page.ui.reconnect();
+    const link = tray.at(-1);
+    assert.deepEqual([link?.id, link?.href, link?.title, link?.["aria-label"]], target
+      ? ["executionOpen", target, text(name), text(name)] : [undefined, undefined, undefined, undefined], provider + run.status);
+    // Every step of the turn draws the line again. The link stays, and with it the focus of a keyboard.
+    if (link) {
+      const find = page.sandbox.document.getElementById;
+      link.parentNode = chip;
+      page.sandbox.document.getElementById = id => id === "executionOpen" ? link : find(id);
+      await page.ui.reconnect();
+      assert.equal(tray.length, 1);
+    } else {  // The session opens during the turn, and its address comes with an event.
+      page.ui.event({session_id: "saved", event: {sid: "saved", run_id: "R", seq: 2, type: "thread", payload: {url: session, status: "running"}}});
+      assert.equal(tray.at(-1)?.href, session);
+    }
+    let bubbled = true;
+    link?.onclick({stopPropagation() { bubbled = false; }});
+    assert.equal(bubbled, !target);  // Else the tray would open its dialog as well.
+    assert.equal(page.note.textContent, "");
   }
 
   // A secret or an attached file never leaves this machine, and each refusal names its own cause.
@@ -460,7 +565,7 @@ async function places() {
   // Plain typed text goes to the cloud even when the saved call engine is live and no call is on.
   const shell = fs.readFileSync(require.resolve("../../dashboard/app.js"), "utf8");
   const rule = shell.match(/const cloudRefusal = ([^;]+);/)[1];
-  assert.ok(shell.includes("beforeSend(cloudRefusal,") && shell.includes("enqueue(msg, cloudRefusal,"));
+  assert.ok(shell.includes("beforeSend(cloudRefusal,") && shell.includes("more(cloudRefusal, msg, turns[savedSessionId])"));
   const refusal = state => vm.runInNewContext(rule, {atts: [], _tuGiong: false, handsFree: false, voiceMode: "live",
     _slash: {type: "passthrough"}, ...state});
   assert.equal(refusal({}), "");

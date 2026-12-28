@@ -13,15 +13,15 @@
 
   const $ = id => document.getElementById(id);
   const t = (key, vars) => window.t(`execution.${key}`, vars);
-  const CODEX = "https://chatgpt.com/codex";
+  const CODEX = "https://chatgpt.com/codex";  // Codex says no address of a thread of its own.
   // States and problems whose text names the provider. Codex has the plain key.
-  const CLAUDE = ["submitted", "preparing", "running", "stopping", "stopUnsure", "needs_input", "login", "cli",
-    "notStarted", "unconfirmed", "noBranch"];
+  const CLAUDE = ["stopUnsure", "needs_input", "login", "cli", "notStarted", "unconfirmed", "noBranch"];
   const claude = () => (binding.locked_at ? binding.provider : model().provider) === "anthropic-cli";
   // Codes that mean nothing to the owner, and the text that fits them.
-  const PLAIN = {fields: "failed", preference: "stale", request: "failed", sessionUsed: "unverified"};
+  const PLAIN = {fields: "failed", preference: "stale", request: "failed", sessionUsed: "unverified",
+    preparing: "running", submitted: "running"};
   function say(code) {
-    const key = claude() && CLAUDE.includes(code) ? "claude_" + (code === "preparing" ? "submitted" : code) : code;
+    const key = claude() && CLAUDE.includes(code) ? "claude_" + code : code;
     return t(PLAIN[key] || key);
   }
   const CLAUDE_CODE = "https://claude.ai/code";
@@ -82,11 +82,12 @@
       else sessionStorage.removeItem(draftKey());
     } catch (_) {}
   }
-  async function json(url, data) {
+  async function json(url, data, method = "PUT", signal) {
     let response, body;
     try {
-      response = await fetch(url, data ? {method: "PUT", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(data)} : {});
+      const sent = data && JSON.stringify(data);  // A small one gets there also when the page is closed right away.
+      response = await fetch(url, data ? {method, headers: {"Content-Type": "application/json"}, body: sent, signal,
+        keepalive: sent.length < 20000} : {});
       body = await response.json();
     } catch (_) { throw Error("network"); }  // The browser's own words are no code of ours.
     if (!response.ok || body.ok === false) throw Error(body.code || "network");
@@ -122,7 +123,9 @@
     if (cursor) previousRuns.add(cursor);
     if (previousRuns.size > 16) previousRuns.delete(previousRuns.values().next().value);
     cursor = id; last = 0;
-    run = {run_id: id};
+    // The next turn goes on in the same session, as cloud_store.accept has it.
+    const {url, branch, head_sha, pr, ci} = run;
+    run = {run_id: id, url, branch, head_sha, pr, ci};
   }
   function consume(e) {
     if (!e || e.sid !== sid() || !active()) return;
@@ -136,13 +139,13 @@
       const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
       Object.assign(run, {status, error, detail, stopping, recovering, queued});
     }
+    if (e.payload.url) run.url = e.payload.url;  // The session has just been opened.
     if (e.type === "github") Object.assign(run, e.payload);
   }
-  async function refresh(force, completedId) {
+  async function refresh(force) {
     const k = key();
     if (k === context && (!force || pending)) return;
     if (k !== context) {
-      if (context) restoreWaiting();
       previousRuns.clear();
       cursor = ""; last = 0;
       context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false; retry = 0;
@@ -166,6 +169,7 @@
         if (canStop !== !!state.stop) { canStop = !!state.stop; window.JavisSyncActiveUI?.(); }
         // A project group offers its repository before anything is saved: apply the last choice there too.
         if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
+        if (status === "checking") status = "";
         if ((state.run.run_id || "") !== cursor) switchRun(state.run.run_id || "");
         if (last <= (state.run.last_seq || 0)) {
           // The reason text and these states arrive with events only, so keep them when the same turn is read again.
@@ -181,12 +185,7 @@
           // The first Cloud turn never started, so the chat is free again. Keep saying why until the next choice.
           failure = !binding.locked_at && where() === "cloud" && run.status === "failed" ? run : null;
           failedModel = modelKey();
-          const entry = waiting.get(sid());
-          if (entry && (entry.runId !== run.run_id || (!inFlight() && completedId !== sid()))) {
-            restoreWaiting();
-          }
         }
-        if (binding.full_name) bringBack();
       } else if (enabled) {
         const cached = JSON.parse(sessionStorage.getItem(draftKey()) || "null");
         binding = cached || {};
@@ -201,6 +200,7 @@
     } finally {
       if (k === key() && n === epoch) {
         loading = false; repaint(); render();
+        if (binding.locked_at && where() === "cloud") resend();
         if (active() && !binding.locked_at) await check();
       }
     }
@@ -240,19 +240,18 @@
     if (name && binding.inherited) next.inherited = binding.inherited;
     return change(next);
   }
-  // The line under the composer speaks only when there is something to do or to wait for. Where the chat runs is on
-  // the button beside the project name.
+  // The line under the composer speaks only when something is wrong or the owner has to do something. That a turn runs
+  // is on the screen already, and where the chat runs is on the button beside the project name.
   function reason() {
     if (status) return status;
-    if (waiting.has(sid())) return "waiting";
     if (!enabled && !binding.locked_at) return "disabled";
     if (binding.locked_at) {
       if (where() !== "cloud") return "";
       if (binding.provider === "anthropic-cli" && run.status === "unknown" && !run.error) return "look";
       if (run.error && ["failed", "unknown"].includes(run.status)) return run.error;
       if (run.status === "queued") return "ack";
-      if (inFlight()) return run.stopping ? "stopping" : ["recovering", "queued"].find(k => run[k]) || run.status;
-      return run.status === "completed" ? "" : run.status || "";
+      if (inFlight()) return !run.stopping && ["recovering", "queued"].find(k => run[k]) || "";
+      return ["completed", "canceled"].includes(run.status) ? "" : run.status || "";
     }
     if (failure) return failure.error || "failed";
     if (!cap.account_ref) return "checking";
@@ -269,6 +268,7 @@
     if (!note) return;
     const chip = $("ghChip");
     $("executionPlace")?.remove();
+    let page = "";
     if (active() && chip) {
       const b = document.createElement("button");
       b.type = "button"; b.id = "executionPlace"; b.setAttribute("aria-haspopup", "dialog");
@@ -279,33 +279,29 @@
       b.onclick = e => { e.stopPropagation(); dialog(); };
       chip.querySelector(".cp-pin-x")?.before(b);
       if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
+      page = binding.locked_at && where() === "cloud" && (run.url || !claude() && CODEX);
+    }
+    // Every step of a turn comes by here, so the link stays as it is, and with it the focus of a keyboard.
+    let a = $("executionOpen");
+    if (!page || a && a.parentNode !== chip) { a?.remove(); a = null; }
+    if (page) {
+      if (!a) {
+        a = document.createElement("a");
+        a.id = "executionOpen"; a.target = "_blank"; a.rel = "noopener noreferrer";
+        a.innerHTML = window.ic?.("external-link") || "";
+        a.onclick = e => e.stopPropagation();  // The tray opens the dialog.
+        chip.append(a);
+      }
+      a.href = page; a.title = t(claude() ? "openClaude" : "openChatgpt"); a.setAttribute("aria-label", a.title);
     }
     const code = active() ? reason() : "", why = failure || run;
-    const kept = code === "waiting" && waiting.get(sid());
-    note.textContent = kept ? say(code) + " “" + short(kept.text) + "”" : code ? say(code) : "";
+    note.textContent = code ? say(code) : "";
     note.hidden = !code;
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
-    if (kept) noteButton(note, "waitingEdit", () => {
-      if (waiting.get(sid()) !== kept) return;
-      forgetWaiting(sid());
-      const input = $("chatInput");
-      input.value = kept.text + (input.value ? "\n" + input.value : "");
-      input.dispatchEvent(new Event("input", {bubbles: true})); render();
-    });
     if (active() && why.detail && (code === "failed" || ["quota", "hookBlocked"].includes(code) && code === why.error)) note.append(" " + (code === "hookBlocked" ? "“" + why.detail + "”" : why.detail));
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
     const [, name, fn] = known && fix(known, why.detail) || [];
     if (fn && name !== "retry") noteButton(note, name, fn);
-    if (active() && run.url) link(note, claude() ? "openClaude" : "open", run.url);
-    if (active() && where() === "cloud" && run.head_sha) {
-      link(note, run.pr ? "pullRequest" : "diff", changesUrl(), run.pr || "");
-      if (run.ci && run.ci !== "none") note.append(" · " + t("ci_" + run.ci));
-    }
-  }
-  function link(note, key, href, suffix = "") {
-    const a = document.createElement("a");
-    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
-    a.textContent = t(key) + suffix; note.append(note.textContent ? " · " : "", a); note.hidden = false;
   }
   const changesUrl = () => "https://github.com/" + binding.full_name + (run.pr ? "/pull/" + run.pr
     : "/compare/" + encodeURIComponent(binding.base_ref) + "..." + encodeURIComponent(run.branch));
@@ -486,58 +482,106 @@
     a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
     document.body.append(a); a.click(); a.remove();
   }
-  // A message sent while a turn runs. It also stays in this tab's storage, because a phone may reload the page.
-  const waiting = new Map(), WAITING = "javis.execution.waiting.";
-  const short = text => text.replace(/\s+/g, " ").slice(0, 60) + (text.length > 60 ? "…" : "");
-  function storeWaiting(id, text) {
-    try {
-      if (text) sessionStorage.setItem(WAITING + id, text);
-      else sessionStorage.removeItem(WAITING + id);
-    } catch (_) {}
-  }
-  function forgetWaiting(id) { waiting.delete(id); storeWaiting(id, ""); }
-  /** After a reload nobody waits to send it any more, so it goes back into the box. */
-  function bringBack() {
-    if (waiting.has(sid())) return;
-    let text = "";
-    try { text = sessionStorage.getItem(WAITING + sid()) || ""; } catch (_) {}
-    const input = $("chatInput");
-    if (!text || !input) return;
-    storeWaiting(sid(), "");
-    input.value = text + (input.value ? "\n" + input.value : ""); input.dispatchEvent(new Event("input", {bubbles: true}));
-  }
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);
-  function restoreWaiting() {
-    for (const [id, entry] of waiting) {
-      forgetWaiting(id);
-      entry.callback(entry.text, false);
-    }
+  // What is on its way to the server, also over a reload: a phone may close the page while the network is slow.
+  const OUTBOX = "javis.execution.outbox.", posted = new Set(), lines = new Map();
+  function outbox(id, change) {
+    try {
+      const list = JSON.parse(sessionStorage.getItem(OUTBOX + id) || "[]");
+      if (!change) return list;
+      const next = change(list);
+      if (next.length) sessionStorage.setItem(OUTBOX + id, JSON.stringify(next));
+      else sessionStorage.removeItem(OUTBOX + id);
+    } catch (_) {}
+    return [];
   }
-  function enqueue(text, refusal, callback, uploads) {
-    if (!active() || !binding.locked_at || where() !== "cloud") return false;
-    if (uploads) { show("waitUploads"); return true; }
-    // Refused now, while the text is still in the box, and not when its turn comes.
-    if (carriesSecret(text)) refusal = "sensitive";
-    if (refusal || waiting.has(sid())) { show(refusal || "waiting"); return true; }
-    if (!inFlight()) { show("running"); return true; }
-    status = "";  // The refusal note belongs to the earlier message.
-    waiting.set(sid(), {text, callback, revision: binding.revision, runId: run.run_id, stopping: run.stopping});
-    storeWaiting(sid(), text);
-    $("chatInput").value = ""; $("chatInput").dispatchEvent(new Event("input", {bubbles:true}));
-    render(); return true;
+  const forget = (id, gone) => outbox(id, list => list.filter(e => !gone.includes(e.client_id)));
+  /** One after the other in each chat, also when the images of the first are still being made smaller (`shrink`). The
+   * server knows a message by its ID, so asking again is safe, and nobody can tell whether the last try got there. So
+   * this goes on until there is a reply. */
+  function post(id, {files, code, ...entry}, shrink) {
+    posted.add(entry.client_id);
+    const line = (lines.get(id) || Promise.resolve()).catch(() => {}).then(async () => {
+      let uploads = shrink ? null : files.map(f => f.name);
+      for (let wait = 1500, n = 1; ; wait = Math.min(wait * 2, 60000), n++) {
+        try {
+          uploads ||= await shrink();
+          const reply = await json(endpoint(id) + "/more", {...entry, uploads}, "POST", AbortSignal.timeout?.(30000));
+          forget(id, [entry.client_id]);
+          return reply;
+        } catch (e) { if (e.message !== "network") throw e; }
+        if (n === 3 && id === sid()) show("offline");
+        await new Promise(resolve => { setTimeout(resolve, wait); window.addEventListener("online", resolve, {once: true}); });
+      }
+    }).finally(() => { if (status === "offline") { status = ""; render(); } });
+    lines.set(id, line);
+    return line;
+  }
+  /** What was refused goes back into the box, when its chat is open. */
+  function handBack(id) {
+    const list = outbox(id).filter(e => e.code), input = $("chatInput");
+    if (id !== sid() || !input) return;
+    try {  // Kept by the version before 2026-12-28, which sent it only after the turn.
+      const old = "javis.execution.waiting." + id, message = sessionStorage.getItem(old);
+      sessionStorage.removeItem(old);
+      if (message) list.push({message, files: []});
+    } catch (_) {}
+    if (!list.length) return;
+    forget(id, list.map(e => e.client_id));
+    input.value = [...list.map(e => e.message), input.value].filter(Boolean).join("\n");
+    list.forEach(e => e.files.forEach(f => window.JavisAttach?.addBrainFile(f)));
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    const {code} = list.at(-1);
+    if (code) show(code);
+  }
+  /** After a reload: what had not arrived goes out again. */
+  function resend() {
+    const id = sid(), jobs = outbox(id).filter(e => !e.code && !posted.has(e.client_id)).map(entry => post(id, entry).catch(
+      error => outbox(id, list => list.map(e => e.client_id === entry.client_id ? {...e, code: error.message} : e))));
+    handBack(id);
+    if (jobs.length) Promise.all(jobs).then(() => {
+      handBack(id);
+      if (id === sid()) window.JavisSessions?.open(id);  // Drawn from the server: what arrived, and what did not.
+    });
+  }
+  /** A message for the turn that runs (app.js guiBoSung): the server hands it to Claude, or runs it right after
+   * (cloud_extras.py). Returns what sends it, false when it cannot go (the line says why), null when no Cloud turn is meant. */
+  function more(refusal, text, turn) {
+    // Opened a moment ago: where it runs is not here yet, only that a Cloud turn does (app.js, `hello`).
+    if (loading && !binding.revision && turn?.running && "cloudStep" in turn) { show("checking"); return false; }
+    if (!active() || !(turn?.running || stopping()) || !binding.locked_at || where() !== "cloud" || pending) return null;
+    status = "";
+    if (carriesSecret(text)) refusal = "sensitive";  // While the text is still in the box.
+    if (refusal) { show(refusal); return false; }
+    render();
+    const id = sid(), to = brain(), images = binding.provider === "anthropic-cli";
+    return (message, atts, client_id) => {
+      const entry = {brain: to, message, client_id, files: atts.map(({name, kind, url, path}) => ({name, kind, url, path}))};
+      outbox(id, list => [...list, entry]);
+      return post(id, entry, atts.length && images && (() => window.JavisUpload.fit(atts, to)))
+        .then(reply => ({...reply, session_id: id, client_ids: [client_id]}), error => { forget(id, [client_id]); throw error; });
+    };
+  }
+  /** These messages get a turn of their own, so they go below the answer they waited behind, as after a reload. */
+  function below({session_id, ids = [], client_ids = []}, notes, add, convo, save) {
+    if (session_id !== sid() || !client_ids.length) return;
+    const plain = text => String(text || "").replace(/\s+/g, " ").trim();
+    client_ids.forEach((client, n) => {
+      const note = [ids.length === client_ids.length && notes["s" + ids[n]], notes[client]].find(el => el?.isConnected);
+      if (!note) return;
+      add(note.parentNode);
+      let at = convo.length;
+      while (--at >= 0 && !(convo[at].role === "user" && plain(convo[at].text) === plain(note.parentNode.dataset.text)));
+      if (at >= 0) convo.push(convo.splice(at, 1)[0]);
+    });
+    const busy = document.querySelector("#chatArea .msg-activity");
+    if (busy) add(busy);
+    save();
   }
   async function done(id) {
-    if (id === sid()) {
-      status = "";  // Whatever it said belonged to the turn that is over.
-      await release(id, "", true);
-    }
-    const entry = waiting.get(id);
-    if (!entry) return;
-    forgetWaiting(id);
-    const ok = id === sid() && entry.runId === run.run_id && binding.revision === entry.revision && binding.locked_at &&
-      (["completed","queued"].includes(run.status) || entry.stopping && run.status === "canceled");
-    render();
-    entry.callback(entry.text, ok);
+    if (id !== sid()) return;
+    status = "";  // Whatever it said belonged to the turn that is over.
+    await release(id, "");
   }
   // The plain cases of secret_redact.carries_secret on the server, which has the last word: a value next to a secret's
   // name, or a known key format. "token: how do I renew it" is only a sentence.
@@ -598,11 +642,11 @@
     try { sessionStorage.removeItem(oldKey); } catch (_) {}
     render(); repaint(); return selected;
   }
-  function release(id, code, completed = false) {
+  function release(id, code) {
     if (id !== sid()) return;
     pending = false;
     if (status === "sending") status = "";
-    return refresh(true, completed ? id : "").then(() => { if (code && id === sid()) show(code); });
+    return refresh(true).then(() => { if (code && id === sid()) show(code); });
   }
   function guard() {
     if (!locked()) return false;
@@ -616,7 +660,7 @@
     if (!active() || where() !== "cloud" || !canStop || !inFlight()) return;
     run.stopping = true; render();
   }
-  window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, enqueue, done, remote: () => active() && where() === "cloud",
+  window.JavisExecution = { stopping, stopped, skipped: () => context === key() && binding.skipped, reconnect: () => refresh(true), active, more, below, done, remote: () => active() && where() === "cloud",
     unstoppable: () => active() && where() === "cloud" && !canStop, locked, guard, dialog, release,
     check: () => {
       // The model bar calls this at every redraw. Only another model makes the last failure pointless.

@@ -160,6 +160,14 @@ def recover(store):
     return kept
 
 
+def latest(store):
+    """The last turn of each Cloud chat where one ended lately. A message may have waited behind it."""
+    return [row["run_id"] for row in store._read(
+        "SELECT r.run_id FROM cloud_runs r JOIN cloud_bindings b USING(binding_id) WHERE b.env_ref='direct' "
+        "AND b.effective_target='cloud' AND r.updated_at>? AND NOT EXISTS (SELECT 1 FROM cloud_runs n "
+        "WHERE n.sid=r.sid AND n.created_at>r.created_at)", (time.time() - RESUME_AGE,))]
+
+
 class Execution:
     def __init__(self, store, sid, brain, owner="owner"):
         self.store, self.sid, self.brain, self.owner = store, sid, brain, owner
@@ -352,9 +360,15 @@ class Execution:
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",
                       (*values.values(), rid))
             c.execute("INSERT INTO cloud_events VALUES(?,?,?,?,?)", (rid, seq, source, kind, data))
-            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type<>'turn'", (rid, seq-256))
+            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN ('turn','steer')", (rid, seq-256))
             return dict(sid=self.sid, run_id=rid, seq=seq, source=source, type=kind, payload=payload)
         return self.store._write(save)
+
+    def note(self, rid, payload):
+        """A `steer` event, also after the end of a turn (cloud_extras). It keeps the source of the last event, which
+        `accept` asks for."""
+        last = self.store._read("SELECT source FROM cloud_events WHERE run_id=? ORDER BY seq DESC LIMIT 1", (rid,))
+        return self.record(rid, "steer", payload, source=last[0]["source"] if last else "provider")
 
     def events(self, rid, after=0):
         self.get()

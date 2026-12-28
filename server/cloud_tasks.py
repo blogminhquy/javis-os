@@ -41,6 +41,9 @@ TURN_LIMIT = 6 * 3600
 START_LIMIT, QUIET_LIMIT, STOP_LIMIT = 600, 1800, 300  # seconds without a new line in the log
 PACE = ((120, 3), (900, 6), (TURN_LIMIT, 15))  # (seconds since the start, seconds between two looks)
 RETRIES = 5  # looks at the log that fail for the same reason
+# After the result of a turn that got more messages, or a Stop: seconds until a turn of their own would show in the log
+# (there is none when Claude read them in time), and for one that is still on its way or being answered.
+SETTLE, ARRIVE = 5, 60
 
 RULES = """This session was started by Javis, the owner's own assistant, from a chat about the repository {repo}. Every user message is typed by the owner in that chat.
 
@@ -488,17 +491,28 @@ def ending(text, said):
 class Watch:
     """One message whose answer Javis waits for. Not every turn of a session comes from Javis: the owner can type on
     claude.ai, and work left in the background starts a turn by itself. So the answer is the first result after the
-    line that carries the message."""
-    def __init__(self, api, remote, prompt, emit, *, since="", shown="", begun=False, confirm=None, sent=0, place=None):
+    line that carries the message.
+
+    What the owner sends meanwhile (`extras`) stands in the log when it arrives. Claude reads it at its next step, and
+    the result covers it too, or gives it a turn of its own right after the result (`goes`). STOP is such a message."""
+    def __init__(self, api, remote, prompt, emit, *, since="", shown="", begun=False, confirm=None, sent=0, place=None,
+                 joined=False, extras=None):
         self.api, self.remote, self.emit, self.confirm = api, remote, emit, confirm
         self.asked, self.since, self.shown, self.begun = _plain(prompt)[:200], since, shown, begun
-        self.mine = not since  # A new session starts with it.
-        self.halted, self.seen, self.last, self.said, self.thought = False, set(), since, "", ""
+        self.mine = joined or not since  # A new session starts with it.
+        # STOP, and the latest of `extras`: 1 it is in the log, 2 a tool ended since, 3 Claude went on, so it has read it.
+        self.halted = self.unread = 0
+        self.seen, self.last, self.said, self.thought = set(), since, "", ""
         self.sent, self.place = sent, place  # After a restart: when the message left, and what finds it in the log.
+        self.over, self.ended, self.in_time = None, "", False  # `in_time`: STOP was in the log before the result
+        # After the result: does Claude work on, did it answer STOP, did a message arrive (then its turn is sure to come),
+        # and did that happen in this look?
+        self.goes = self.replied = self.comes = self.late = False
+        self.extras, self.due = extras, list(extras.gone) if extras else []  # `due`: not in the log yet
 
     async def look(self):
-        """Take the new lines. Returns whether there were any, and the end of the turn once it is there."""
-        fresh, over = False, None
+        """Take the new lines. Returns whether there were any. `over` is the end of the turn once it is there."""
+        fresh = False
         if self.place:
             self.since = self.last = await self.place(await log(self.api, self.remote, ""))
             self.mine, self.place = not self.since, None
@@ -508,25 +522,78 @@ class Watch:
             fresh = True
             self.seen.add(entry)
             self.last = max(self.last, entry[0])
-            if over is None:
-                over = await self.take(*entry)
-        return fresh, over
+            if self.over is None:
+                self.over, self.ended = await self.take(*entry), entry[0]
+                self.in_time = bool(self.halted)
+            elif entry[1] == "user":
+                if self.arrived(entry[2]):
+                    self.comes = self.late = True
+            elif entry[1] == "result":
+                self.replied = self.replied or bool(self.halted)
+            elif entry[1] in ("init", "assistant") or entry[1].startswith("tool_use "):
+                self.goes = True
+        return fresh
+
+    def arrived(self, text):
+        """Whether this line is STOP or one of `extras`."""
+        line = _plain(text)
+        if line.startswith(_plain(STOP)[:80]):
+            self.halted = self.halted or 1
+            return True
+        for item in self.due:
+            asked = _plain(item["text"])[:200]
+            if line.startswith(asked) or asked.startswith("/"):
+                self.due.remove(item)
+                self.unread = 1
+                return True
+        return False
+
+    def open(self):
+        """Whether Claude may still give what it got from `extras` a turn of its own."""
+        return bool(self.extras and (self.extras.gone or self.extras.rest))
+
+    def wait(self, told):
+        """How many seconds without news to go on reading after the result."""
+        if self.over[0] != "completed":
+            return 0
+        if told is not None:  # Either this is what Claude said to STOP, or that came too late and gets its own turn.
+            return 0 if self.halted == 3 or self.replied else SETTLE if self.in_time and not self.goes else ARRIVE
+        if self.halted or not self.open():
+            return 0
+        if len(self.due) == len(self.extras.gone) and not self.extras.rest:
+            return ARRIVE  # Whatever Claude does now is not for them.
+        return 0 if self.goes else ARRIVE if self.due or self.comes else SETTLE
+
+    def outcome(self, told):
+        if self.in_time and (told is None or self.halted == 3 or not self.goes or self.over[0] != "completed"):
+            return "canceled", None, "", ""
+        if told is None and self.goes and self.open() and (
+                self.extras.rest or len(self.due) < len(self.extras.gone)):
+            self.extras.goes_on = self.ended
+        return self.over
 
     async def take(self, at, kind, text):
         if kind == "user":
             line = _plain(text)
             if line.startswith(_plain(STOP)[:80]):
-                self.halted = True
+                self.arrived(text)
             elif not self.mine and (line.startswith(self.asked) or self.asked.startswith("/")):
                 self.mine = True
                 if self.confirm:
                     await self.confirm()
+            else:
+                self.arrived(text)
         elif kind == "result":
             if self.mine or self.repeated(text):
-                return ("canceled", None, "", "") if self.halted else ending(text, self.said)
-            self.said, self.thought, self.halted = "", "", False
+                return ending(text, self.said)
+            self.said, self.thought, self.halted = "", "", 0
         if not self.mine:
             return None
+        self.halted, self.unread = (n + 1 if n == 1 and kind == "tool_result" or n == 2 and (
+            kind == "assistant" or kind.startswith("tool_use ")) else n for n in (self.halted, self.unread))
+        if self.unread == 3:
+            self.unread = 0
+            await self.extras.read([item for item in self.extras.gone if item not in self.due])
         if not self.begun and kind in ("user", "init", "assistant") and (self.since or kind != "user"):
             self.begun = True
             await self.emit("status", {"status": "running"}, status="running")
@@ -549,26 +616,38 @@ class Watch:
         return bool(kept and self.asked) and (kept.startswith(self.asked) or
                                               bool(_CUT.search(copy)) and self.asked.startswith(kept))
 
-    async def follow(self, stop, halt, working):
+    async def follow(self, stop, halt, working, hand):
         """(status, error, detail, answer) of the turn. `halt()` tells the session to stop, `working()` asks whether
-        it still does something."""
+        it still does something, `hand()` gives it what the owner sent meanwhile."""
         began = heard = fast = time.monotonic()
-        told, failed = None, 0
+        told, failed, ended = None, 0, None
         while True:
-            over, fresh = None, False
+            fresh = False
             try:
-                fresh, over = await self.look()
+                fresh = await self.look()
                 failed = 0
             except (Lost, SendError) as exc:
                 failed += 1
                 logging.getLogger(__name__).info("Claude log not read (%s)", exc or "no reply")
-                if failed >= RETRIES and str(exc) in ("login", "cli", "claudeTool"):
-                    return "unknown", str(exc), "", ""
-                if failed >= RETRIES and self.sent and isinstance(exc, Gone):
-                    return "unknown", "silent", "", ""
-            if over:
-                return over
+                if failed >= RETRIES and not self.over:
+                    if str(exc) in ("login", "cli", "claudeTool"):
+                        return "unknown", str(exc), "", ""
+                    if self.sent and isinstance(exc, Gone):
+                        return "unknown", "silent", "", ""
             now = time.monotonic()
+            if self.over:
+                if told is None and stop.asked.is_set() and self.open():  # What it still holds must not start now.
+                    try:
+                        await halt()
+                    except SendError:
+                        return self.over
+                    told, self.late = now, True
+                if self.late or not ended:
+                    ended, self.late = time.monotonic(), False
+                if now - ended < self.wait(told):
+                    await asyncio.sleep(PACE[0][1])
+                    continue
+                return self.outcome(told)
             heard = now if fresh else heard
             if self.sent and not failed:  # A session that went silent long ago gets no second half hour.
                 newest = max(self.sent, calendar.timegm(time.strptime(self.last[:19], "%Y-%m-%dT%H:%M:%S")) if len(self.last) > 19 else 0)
@@ -588,10 +667,14 @@ class Watch:
                 if now - began >= TURN_LIMIT or not self.begun or not await working():
                     return "unknown", "silent", "", ""
                 heard = now  # A long command writes nothing until it is done.
+            if told is None and self.extras and self.mine and (given := await hand()):
+                self.due += given
+                now = heard = fast = time.monotonic()
             pace = next((p for limit, p in PACE if now - fast < limit), PACE[-1][1])
             if told is None:
                 with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(stop.asked.wait(), pace)
+                    await asyncio.wait_for(stop.stir.wait(), pace)
+                stop.stir.clear()
             else:
                 await asyncio.sleep(pace)
 
@@ -615,9 +698,10 @@ async def full(process, binary, env, cwd, remote, repo, prompt, short):
                 message, text = row["message"], _text(row["message"])
                 if row.get("type") == "user" and (_plain(text).startswith(asked) if whole else asked in _plain(text)):
                     found = ""  # The latest message with these words is the one.
-                elif row.get("type") == "assistant" and message.get("stop_reason") == "end_turn" and found == "":
+                elif row.get("type") == "assistant" and message.get("stop_reason") == "end_turn" and found == "" \
+                        and _plain(text).startswith(cut):  # Not the one to what the owner sent meanwhile.
                     found = text.strip()
-            if found and _plain(found).startswith(cut):
+            if found:
                 return found
     except Exception as exc:  # noqa: BLE001 - the answer is here, only without its line breaks
         logging.getLogger(__name__).info("Full Claude answer not read (%s)", type(exc).__name__)
@@ -650,20 +734,20 @@ def _stamp(seconds):
 
 
 def _left(store, run):
-    """(since, shown, known) of a turn that Javis was watching when it went down. `known`: is `since` in the notes? The
-    ones of a linked project do not have it, see `_since`."""
+    """(since, shown, known, joined) of a turn that Javis was watching when it went down. `known`: is `since` in the
+    notes? The ones of a linked project do not have it, see `_since`. `joined`: see `turn`."""
     since = shown = ""
-    known = seen = False
+    known = seen = joined = False
     for row in store._read("SELECT type,payload FROM cloud_events WHERE run_id=? AND type IN "
                            "('turn','tool_call','tool_result') ORDER BY seq", (run["run_id"],)):
         data = json.loads(row["payload"])
         if row["type"] == "turn":
-            since, known = data.get("since", ""), data.get("via") == VIA
+            since, known, joined = data.get("since", ""), data.get("via") == VIA, data.get("joined", False)
         else:
             shown, seen = max(shown, data.get("at", "")), True
     if seen and not known:  # The steps the chat shows already.
         shown = _stamp(run["updated_at"])
-    return since, shown, known
+    return since, shown, known, joined
 
 
 def _known(store, sid, lines):
@@ -717,10 +801,12 @@ def _untold(store, remote):
     return any("via" not in t for t in turns) and not any(t.get("told") for t in turns)
 
 
-async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, env, cwd, *, resumed=False):
+async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, env, cwd, *, resumed=False, extras=None):
     """Send the message, wait for the answer and bring it back. `push`: takes an answer that belongs to no message.
-    Returns (status, error, detail, answer)."""
+    `extras`: what the owner sends meanwhile (cloud_extras). When Claude gives it a turn of its own, that is the next
+    run of the chat, and `joined` there is where it began in the log. Returns (status, error, detail, answer)."""
     remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
+    joined = run.get("joined", "")
     images, unplaced, told = run.get("upload_images") or (), False, {}
 
     async def place(lines):
@@ -734,6 +820,20 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
 
     async def halt():
         await queue(process, binary, env, cwd, remote, STOP)
+
+    async def hand():
+        given = []
+        while not stop.asked.is_set() and (item := extras.take()):
+            await emit("steer", {"sent": [item["client_id"]]})  # Before it leaves: nothing may be done twice.
+            try:
+                await queue(process, binary, env, cwd, remote, item["text"] + item["files"][0])
+            except SendError as exc:
+                if str(exc) != "claudeUnsure":  # Then the log will tell whether it arrived.
+                    await emit("steer", {"kept": [item["client_id"]]})
+                    await extras.keep(item)
+                    break
+            given.append(await extras.left(item))
+        return given
 
     async def find():
         return await environment(api, process, binary, env, cwd, repo)
@@ -755,8 +855,10 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
 
     async with bridge(binary, env) as api:
         if resumed:
-            since, shown, known = await asyncio.to_thread(_left, db.store, run)
+            since, shown, known, joined = await asyncio.to_thread(_left, db.store, run)
             unplaced = not known
+        elif joined:
+            since = joined
         elif remote:
             text = prompt
             try:
@@ -784,10 +886,15 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
             await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
             await confirm()
         sent(remote)
-        watch = Watch(api, remote, prompt, emit, since=since, shown=shown, begun=resumed,
+        watch = Watch(api, remote, prompt, emit, since=since, shown=shown, begun=resumed or bool(joined),
                       confirm=None if sure else confirm, sent=run["created_at"] if resumed else 0,
-                      place=place if unplaced else None)
-        status, error, detail, answer = await watch.follow(stop, halt, working)
+                      place=place if unplaced else None, joined=bool(joined), extras=extras)
+        if extras:
+            extras.begun()
+        status, error, detail, answer = await watch.follow(stop, halt, working, hand)
+        if extras:
+            extras.at_work = False
+            await extras.settle(watch.due, stop.asked.is_set())
     if error == "silent" and not sure and not watch.mine:
         error = "claudeUnsure"
     if answer:

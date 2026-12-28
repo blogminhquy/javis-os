@@ -8,6 +8,7 @@ from pathlib import Path
 
 root = tempfile.TemporaryDirectory()
 os.environ.update(JAVIS_STATE_DIR=root.name, JAVIS_CLOUD_PICKER="1")
+from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 import main
 
@@ -80,7 +81,11 @@ class SocketTests(unittest.TestCase):
         (staging / "screen.png").write_bytes(b"\x89PNG\r\n\x1a\nfixture")
         self.codex_turns("direct", "'print(123)' in sys.stdin.read() and '--image' in sys.argv", uploads=True)
 
-    def codex_turns(self, env, first, uploads=False):
+    def test_codex_takes_more_while_it_runs(self):
+        """The second message comes over HTTP while the first turn runs. It waits, and is the next turn by itself."""
+        self.codex_turns("direct", "sys.stdin.read().endswith('\\n\\none') and wait()", meanwhile=True)
+
+    def codex_turns(self, env, first, uploads=False, meanwhile=False):
         import cloud_store
         store = main.get_store()
         brain = main._brain_key("brain")
@@ -89,9 +94,13 @@ class SocketTests(unittest.TestCase):
         gh = Mock()
         gh.branch_sha.return_value = "b"*40
         gh.repo.return_value = {"id": 2, "full_name": "org/demo"}
-        cli = Path(root.name) / f"codex-{env}"
+        cli, gate = Path(root.name) / f"codex-{env}", Path(root.name) / "gate"
         cli.write_text("""#!/usr/bin/env python3
-import json,sys
+import json,os,sys,time
+def wait():
+    while not os.path.exists(GATE):
+        time.sleep(.02)
+    return True
 uid='01234567-89ab-cdef-0123-456789abcdef'
 assert '--cloud' in sys.argv and '--json' in sys.argv
 if 'resume' in sys.argv:
@@ -104,14 +113,16 @@ print(json.dumps(dict(type='thread.started', thread_id=uid)))
 print(json.dumps(dict(type='item.completed', item=dict(type='reasoning',text='hidden'))))
 print(json.dumps(dict(type='item.completed', item=dict(type='agent_message',text='fixture answer'))))
 print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
-""".replace("FIRST", first).replace("UPLOADS", str(uploads)))
+""".replace("FIRST", first).replace("UPLOADS", str(uploads)).replace("GATE", repr(str(gate))))
         cli.chmod(0o700)
         api = TestClient(main.app, base_url="http://127.0.0.1")
         pick = dict(provider="openai-oauth", model_id="fixture", account_ref="main",
                     full_name="org/demo", base_ref="main", target_preference="auto", effective_target="cloud",
                     principal="fixture", github_id=1, env_ref=env, repo_id=2, base_sha="b"*40)
         selection = db.select(pick, 0)
-        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=1), \
+        # One loop for the socket and the requests, as on a real server.
+        with start_blocking_portal() as api.portal, \
+             patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=1), \
              patch("main._route_ready",return_value=True), patch("cloud_policy.supports",return_value=True), \
              patch("main._chat_provider_for_session",return_value=("openai-oauth","","","fixture")), \
              patch("cloud_policy.verified",return_value=(str(cli),"--env",env,"fixture")), \
@@ -131,6 +142,18 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
                 frames = [ws.receive_json()]
                 self.assertEqual(frames[0]["type"],"chat_ack")
                 self.assertFalse(frames[0].get("rejected"), frames[0])
+                if meanwhile:
+                    more = api.post(f"/github/session/{sid}/execution/more",
+                                    json=dict(brain="brain", message="two", client_id="two")).json()
+                    self.assertEqual((more.get("ok"), more.get("mode")), (True, "after"), more)
+                    held = api.get(f"/sessions/{sid}/steer").json()["items"]
+                    self.assertEqual([(i["id"], i["text"], i["mode"]) for i in held], [(more["steer_id"], "two", "after")])
+                    gate.touch()
+                    while [f["type"] for f in frames].count("turn_done") < 2:
+                        frames.append(ws.receive_json())
+                    self.assertEqual([f["type"] for f in frames if f["type"] in ("response", "turn_done", "steer_turn")],
+                                     ["response", "turn_done", "steer_turn", "response", "turn_done"])
+                    break
                 while frames[-1]["type"] != "turn_done":
                     frames.append(ws.receive_json())
                 self.assertEqual(sum(x["type"]=="response" for x in frames), 1)

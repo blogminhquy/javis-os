@@ -1478,6 +1478,14 @@ class SessionStore:
             return True
         return bool(self._write(_do))
 
+    def move_to_end(self, session_id: str, message_ids: List[int]) -> None:
+        """Messages that waited for a turn of their own go below the answer they waited behind (cloud_extras), in the
+        order given. Text and ids stay."""
+        now = time.time()
+        self._write(lambda conn: conn.executemany(
+            "UPDATE messages SET ts = ? WHERE id = ? AND session_id = ?",
+            [(now + n / 1e4, int(message_id), session_id) for n, message_id in enumerate(message_ids)]))
+
     def delete_user_message(self, session_id: str, message_id: int) -> bool:
         """Delete ONE message of the person from a chat: a message sent while Javis worked, taken back before any turn
         read it. No engine thread holds it, so nothing else has to be dropped (unlike `rewind_from`)."""
