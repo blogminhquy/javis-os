@@ -44,6 +44,7 @@ from typing import Iterable, List, Optional, Tuple
 from urllib.parse import unquote, urljoin, urlsplit
 
 import bot_paths
+import bot_split
 import channel_context
 import channels
 
@@ -442,3 +443,44 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
     cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip(), files
+
+
+# Markdown left around a photo once its own mark is gone: bullets, bold marks, table pipes, a rule, a heading mark. A list
+# number counts only on the line the photo stands on: anywhere else "38." or "250." is what the bot is saying.
+_MARKS = r"[\s\-*+•|_~`.,;:>#]*"
+_ONLY_MARKS_RE = re.compile(_MARKS)
+_PHOTO_BULLET_RE = re.compile(_MARKS + r"(?:(\d{1,2})[.)]" + _MARKS + ")?")
+
+
+def path_and_caption(f) -> Tuple[str, str]:
+    """(path, caption) of one file of a reply: a dict from `pick`, or a bare path."""
+    return (f.get("path"), f.get("caption") or "") if isinstance(f, dict) else (f, "")
+
+
+def delivery_steps(segments, files) -> List[Tuple[str, list]]:
+    """A reply that mixes words and photos (`pick`'s `segments`), as [(words, files right after them)] in sending order.
+
+    Photos with nothing but Markdown or a split mark between them land in one step, so a channel can send them together;
+    words between two photos keep their place. The words keep their split marks for the channel. Without one segment
+    around each file, the places are unknown: the words as written, then every file."""
+    if len(segments) != len(files) + 1:
+        words = bot_split.SPLIT_MARK.join(str(s) for s in segments if str(s or "").strip()).strip()
+        return [(words, list(files))]
+    steps: List[Tuple[str, list]] = []
+    for i, segment in enumerate(segments):
+        lines = str(segment or "").split("\n")
+        if i and _ONLY_MARKS_RE.fullmatch(lines[0]):
+            lines[0] = ""
+        bullet = _PHOTO_BULLET_RE.fullmatch(lines[-1]) if i < len(files) else None
+        # Two photos on one line: "36." may belong to the photo before it, so only the next number of a list is dropped.
+        if bullet and (len(lines) > 1 or not i or bullet.group(1) in (None, str(i + 1))):
+            lines[-1] = ""
+        words = "\n".join(lines).strip()
+        said = bot_split.joined(words).strip()
+        if not said or 0 < i < len(files) and _ONLY_MARKS_RE.fullmatch(said):
+            words = ""
+        if words or not steps:
+            steps.append((words, []))
+        if i < len(files):
+            steps[-1][1].append(files[i])
+    return steps

@@ -313,8 +313,8 @@ check("console.js: saved page, task and Inbox links, and the member's language",
   const c = read("console.js");
   assert.ok(c.includes('if ((resolved === "chat" || resolved === "workspace") && pageOpen(resolved)) id = resolved;'),
     "a saved page a member cannot open lands on Chat");
-  assert.ok(/Alpine\.store\("nav"\)\.go\("tasks"\);\s+if \(!pageOpen\("tasks"\)\) return false;/.test(c), "task link");
-  assert.ok(/Alpine\.store\("nav"\)\.go\("conversations"\);[\s\S]{0,160}if \(!pageOpen\("conversations"\)\) return false;/.test(c), "Inbox link");
+  assert.ok(/Alpine\.store\("nav"\)\.go\("tasks"\);\s+if \(isMember\(\)\) return false;/.test(c), "task link");
+  assert.ok(/Alpine\.store\("nav"\)\.go\("conversations"\);\s+if \(isMember\(\)\) return false;/.test(c), "Inbox link");
   const ml = c.slice(c.indexOf("  function memberLang(me) {"), c.indexOf("  // The box that orders the menu"));
   assert.ok(ml.includes("I.init(mine)") && ml.includes("await I.init(pick)") && ml.includes('fetch("/me/prefs", { method: "POST"')
     && ml.includes("JSON.stringify({ ui_lang: pick })"));

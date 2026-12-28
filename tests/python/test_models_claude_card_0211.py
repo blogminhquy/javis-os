@@ -63,16 +63,16 @@ check("buttons sit in their own row", (card + box).count('<div class="prov-actio
 check("the status line no longer prints the raw CLI error", '"○ " + esc(d.error)' not in card)
 check("the update row hides when there is no CLI",
       'box.style.display = d.cli_missing ? "none" : ""' in card)
-warn = js[js.index("const cliWarn = (ten) => {"):js.index("if (p.kind === \"oauth\") {")]
+warn = js[js.index("const cliWarn = (p, ten) => {"):js.index("const claudeAuth = ")]
 check("install box: one path, Docker or manual", "p.docker" in warn and "models.cliw_docker" in warn
       and "models.cliw_manual" in warn)
 check("install box no longer claims 'sign-in is done' on the Claude card",
-      "cli_missing2" not in warn and 'on && p.kind === "oauth"' in warn)
+      "cli_missing2" not in warn and 'p.configured && p.kind === "oauth"' in warn)
 check("the PATH and Windows detail is folded away", "<details" in warn and "models.cliw_help" in warn)
 check("the Grok card shows one install hint, not two", 'cliWarn("grok")' not in js)
 # Owner 05/11/2026 (approved design): the shield became the provider's logo with a state dot; the dot stays grey.
 check("the state dot is not green on a card whose CLI is missing",
-      '${logoTile(p, p.cli_found !== false)}' in js)
+      js.count('${logoTile(p, p.cli_found !== false)}') == 2)   # the card to connect and the popup's head
 
 # ---- 3. CSS ----
 css = (ROOT / "dashboard" / "console.css").read_text(encoding="utf-8")

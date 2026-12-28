@@ -436,7 +436,10 @@
   const isGw = (pid) => GW_CARDS.indexOf(pid) >= 0;
 
   async function renderModelsCloudTab(el) {
-    el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
+    // A save draws the tab again: the page it replaces stays on screen meanwhile (2026-12-27), so an open popup and the
+    // scroll do not jump. Two draws at once: only the newest lands.
+    if (!el._ordDrawn) el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
+    const seq = el._ordSeq = (el._ordSeq || 0) + 1;
     const s = await freshSettings();
     const m = s.model || {};
     const providers = m.providers || [];
@@ -465,6 +468,7 @@
       try { claudeSt = await (await fetch("/claude/status", { signal: ac.signal })).json(); }
       finally { clearTimeout(hen); }
     } catch (e) {}
+    if (seq !== el._ordSeq) return;
     const claudeOn = !!(claudeSt && claudeSt.connected);
     // kind "cli" nay có ba bộ não (Claude Code, Grok Build, Antigravity). Chỉ Claude mới phải
     // hỏi /claude/status; hai cái kia đã có `configured` thật từ server (đọc file đăng nhập).
@@ -511,16 +515,11 @@
     // ---- Usage order cards (0.351.0). `ord` = {idx} for a card in the order, null for a card still to connect. ----
     const effName = (v) => t((window.JavisEffortSlider && window.JavisEffortSlider.LABEL_KEY[v]) || "eff.off");
     const FAST_BOLT = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>';
-    const ORD_GRIP = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>';
-    const ORD_SWAP = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M7 4L3.5 7.5M7 4l3.5 3.5M17 20V4M17 20l-3.5-3.5M17 20l3.5-3.5"/></svg>';
     const chatLive = (p, ord) => !!ord && ord.idx > 0 && R.chat_in_use === p.id;
-    const ordGrip = (p, ord) => ord && connList.length > 1
-      ? `<button type="button" class="ord-grip" aria-label="${esc(t("models.ord_drag", { ten: p.label }))}">${ORD_GRIP}</button>` : "";
-    // Owner 05/11/2026 (approved design docs/design/models-page-redesign.html): the badges stand at the end of the
-    // chip row on every screen, so the head keeps the name and status whole: MAIN or Fallback N, IN USE when chat
-    // runs on a fallback right now, BACKGROUND on the card background work is set to.
+    // The badges under a card's name (2026-12-27; before, at the end of the chip row): MAIN or Fallback N, IN USE when
+    // chat runs on a fallback right now, BACKGROUND on the card background work is set to.
     const isBg = (p) => bgCfg.provider === p.id;
-    const ordBadges = (p, ord) => !ord ? "" : `<div class="ord-badges-m">${ord.idx === 0
+    const ordBadges = (p, ord) => `<div class="ord-badges-m">${ord.idx === 0
       ? `<span class="prov-badge">${ic("star")}MAIN</span>`
       : `<span class="ord-pos">${esc(t("models.ord_backup", { n: ord.idx }))}</span>`}${chatLive(p, ord)
       ? `<span class="prov-badge ord-live">${ic("zap")}${esc(t("models.ord_live"))}</span>` : ""}${isBg(p)
@@ -534,120 +533,75 @@
       const prov = pid === "__bg" ? bgCfg.provider : pid;
       return `<button type="button" class="cp-eff ord-echip" data-ordpop="eff" aria-expanded="false" title="${esc(t("eff.head"))}"><span class="ord-etxt">${esc(effName(level))}</span><span class="cp-eff-fast ord-fast" data-ok="${fastOk(prov, model) ? 1 : 0}"${m.fast === true && fastOk(prov, model) ? "" : " hidden"}>${FAST_BOLT}</span><span class="mb-caret">▾</span></button>`;
     };
-    const ordChips = (p, ord) => {
-      if (!ord) return "";
+    const ordChips = (p) => {
       const pr = prof(p.id);
       return `<div class="ord-chips" data-p="${esc(p.id)}">
           <button type="button" class="mb-chip ord-mchip" data-ordpop="model" aria-expanded="false" title="${esc(t("models.change_model"))}">${ic("cpu")}<span class="ord-mtxt">${esc(pr.model || defName(p.id))}</span>${ic("chevron-up", { cls: "ord-up" })}</button>
           ${p.id === "muse" ? "" : effChip(p.id, pr.reasoning)}
-          ${ordBadges(p, ord)}
         </div>`;
     };
-    // Owner 05/11/2026, "the Tasks page style, more buttons, pull-up sheets"): every card in the order has a
-    // ⋯ button that opens one sheet with all it can do (model, effort, make MAIN, move, add, check, disconnect).
-    const cardMenuBtn = (p, ord) => ord
-      ? `<button type="button" class="ord-ib ord-cmenu" data-cmenu="${esc(p.id)}" aria-haspopup="dialog" aria-label="${esc(t("models.card_menu", { ten: p.label }))}">${ic("ellipsis")}</button>` : "";
-    // A card the router skips because a quota refusal marked it: say so and until when, with "Use again now". Before,
+    // A card the router skips because a quota refusal marked it says so and until when, with "Use again now". Before,
     // the page only showed the next card as "in use" and the owner could not tell why MAIN was passed over.
     const limitedAt = R.limited || {};
-    const limitLine = (p, ord) => {
-      const u = ord && limitedAt[p.id];
-      if (!u) return "";
-      const timeText = new Date(u * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-      return `<div class="ord-limit">${WARN_ICON} <span>${esc(t("models.limited_until", { gio: timeText }))}</span>
-          <button type="button" class="gcard-btn ghost" data-retry="${esc(p.id)}">${esc(t("models.retry_now"))}</button></div>`;
+    const clock = (ts) => {
+      const d = new Date(ts * 1000);
+      const o = { hour: "2-digit", minute: "2-digit" };
+      return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], o)
+        : d.toLocaleString([], Object.assign({ day: "2-digit", month: "2-digit" }, o));
     };
-    // The plan's 5-hour and weekly meters under the chips (2026-12-14), filled by JavisPlanLimit.paintCards once
-    // /plan-limits answers. Only plan cards in the order; Claude Code on an API key bills per token, so none there.
-    const planMeter = (p, ord) => ord && PLAN_TAG[p.id] && !(p.id === "anthropic-cli" && p.auth_mode === "api_key")
-      ? `<div class="lim-card" data-plan-meter="${esc(p.id)}" data-plan-model="${esc(prof(p.id).model || "")}" hidden></div>` : "";
-    const cardOpen = (p, ord) => `<div class="prov-card${(ord ? ord.idx === 0 : p.is_main) ? " main" : ""}${ord ? " ord-card" : ""}${chatLive(p, ord) ? " ord-inuse" : ""}"${ord ? ` data-dnd="prov" data-p="${esc(p.id)}"` : ` data-offp="${esc(p.id)}"`}>`;
+    const cardOpen = (p) => `<div class="prov-card${p.is_main ? " main" : ""}" data-offp="${esc(p.id)}">`;
     // The account a provider runs on now: the first one switched on and not resting (model_routing.active_account).
     const nowS = Date.now() / 1000;
     const acctReady = (a) => a.enabled && !(a.resting_until > nowS);
     const ST_IC = { ready: "circle-check", rest: "clock", off: "pause" };
-    const acctList = (p) => {
-      const list = accts[p.id] || [];
-      const n = list.length;
-      const cur = list.find(acctReady);
-      const useChat = R.chat_in_use === p.id, useBg = !!bgUse && bgUse.provider === p.id;
-      const rows = list.map((a, i) => {
-        const isCur = !!cur && cur.id === a.id;
-        const st = !a.enabled ? t("models.acct_off") : a.resting_until > nowS
-          ? t("models.acct_rest", { gio: new Date(a.resting_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
-          : t("models.acct_ready");
-        const cls = !a.enabled ? "off" : a.resting_until > nowS ? "rest" : "ready";
-        const pills = (isCur && useChat ? `<span class="ord-pill chat">${esc(t("models.acct_chat"))}</span>` : "")
-          + (isCur && useBg ? `<span class="ord-pill bg">${esc(t("models.acct_bg"))}</span>` : "");
-        return `<li class="ord-acct${a.enabled ? "" : " off"}${isCur && useChat ? " inuse" : isCur && useBg ? " inuse-bg" : ""}" data-dnd="acct:${esc(p.id)}" data-id="${esc(a.id)}">
-            <span class="ord-ai">${ic("key-round")}</span>
-            <span class="ord-atxt"><span class="ord-aname">${esc(a.label)}</span>
-              <span class="ord-ast ${cls}">${ic(ST_IC[cls])}${a.key ? esc(a.key) + " · " : ""}${esc(st)}</span>${pills}</span>
-            <span class="ord-actl">
-              <button type="button" class="ord-ib" data-acct-menu="1" aria-haspopup="dialog" aria-label="${esc(t("models.acct_menu", { ten: a.label }))}">${ic("ellipsis")}</button>
-            </span>
-          </li>`;
-      }).join("");
-      return `<ol class="ord-accts" data-p="${esc(p.id)}">${rows}</ol>`;
-    };
     const multiPlan = R.multi_plan || [];
     const planReady = (a) => a.enabled && a.signed_in && !(a.resting_until > nowS);
-    const ordStatus = (p) => {
-      if (multiPlan.indexOf(p.id) >= 0) {
-        const pl = accts[p.id] || [];
-        return pl.length > 1 ? " · " + t("models.pacct_keys", { ok: pl.filter(planReady).length, n: pl.length }) : "";
-      }
-      if (multiKey.indexOf(p.id) < 0) return "";
+    const byKey = (p) => p.id === "anthropic-cli" && p.auth_mode === "api_key";   // Claude on an API key: no plan accounts
+    const hasRows = (p) => isGw(p.id) || p.id === "muse" || multiKey.indexOf(p.id) >= 0
+      || (PLAN_CLI.indexOf(p.id) >= 0 && !byKey(p) && (accts[p.id] || []).length > 0);
+    const { arrows, acctRow, cardName } = window.JavisModelsPanel;   // the markup a person's own Models page shares (member-models.js)
+    const acctList = (p) => {
       const list = accts[p.id] || [];
-      return " · " + t("models.ord_keys", { ok: list.filter(acctReady).length, n: list.length });
+      const cur = list.find(acctReady);
+      const useChat = R.chat_in_use === p.id, useBg = !!bgUse && bgUse.provider === p.id;
+      return list.map((a, i) => {
+        const isCur = !!cur && cur.id === a.id;
+        const cls = !a.enabled ? "off" : a.resting_until > nowS ? "rest" : "ready";
+        const st = cls === "off" ? t("models.acct_off") : cls === "rest" ? t("models.acct_rest", { gio: clock(a.resting_until) })
+          : t("models.acct_ready");
+        return acctRow({ dnd: "acct:" + p.id, id: a.id, name: a.label, icon: "key-round", cls, st: (a.key ? a.key + " · " : "") + st,
+                         off: !a.enabled, chat: isCur && useChat, bg: isCur && useBg, menu: 'data-acct-menu="1"', i, n: list.length });
+      }).join("");
     };
-
-    // ---- Several accounts on a plan card (0.353.0). Account 1 is the login above. ----
-    const planAccts = (p, ord) => {
-      if (!ord || multiPlan.indexOf(p.id) < 0) return "";
-      if (p.id === "anthropic-cli" && p.auth_mode === "api_key") return "";   // Claude on an API key: no plan accounts
+    // The accounts of a plan card (0.353.0). Account 1 is the card's own sign-in. Since 2026-12-27 one account is
+    // listed too, so its ring and its name are always there.
+    const RING = { "anthropic-cli": 1, "openai-oauth": 1 };   // the plans that report a 5-hour and a weekly meter
+    const planAccts = (p) => {
       const list = accts[p.id] || [];
-      const n = list.length;
       const cur = list.find(planReady);
       const useChat = R.chat_in_use === p.id, useBg = !!bgUse && bgUse.provider === p.id;
-      const rows = n < 2 ? "" : list.map((a, i) => {
+      return list.map((a, i) => {
         const isCur = !!cur && cur.id === a.id;
-        const name = a.held ? t("models.pacct_held") : a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i + 1 }));
-        // A Claude account on a long-lived token (2026-11-22) also shows when the token ends (Anthropic gives a year).
-        const tokEnd = a.signed_in && a.token_expires_at
-          ? " · " + (a.token_expired ? t("models.tok_expired")
-            : t("models.tok_until", { ngay: new Date(a.token_expires_at * 1000).toLocaleDateString(LOC(), { dateStyle: "medium" }),
-                                      n: Math.max(0, a.token_days_left || 0) }))
-          : "";
-        const st = (!a.enabled ? t("models.acct_off") : a.locked ? t("models.pacct_lock") : !a.signed_in ? t("models.pacct_out") : a.resting_until > nowS
-          ? t("models.acct_rest", { gio: new Date(a.resting_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
-          : t("models.pacct_ok")) + tokEnd;
-        const cls = !a.enabled || a.locked || !a.signed_in ? "off" : a.resting_until > nowS ? "rest" : "ready";
-        const pills = (isCur && useChat ? `<span class="ord-pill chat">${esc(t("models.acct_chat"))}</span>` : "")
-          + (isCur && useBg ? `<span class="ord-pill bg">${esc(t("models.acct_bg"))}</span>` : "");
-        return `<li class="ord-acct${a.enabled ? "" : " off"}${isCur && useChat ? " inuse" : isCur && useBg ? " inuse-bg" : ""}" data-dnd="pacct:${esc(p.id)}" data-id="${esc(a.id)}">
-            <span class="ord-ai">${ic("user")}</span>
-            <span class="ord-atxt"><span class="ord-aname">${esc(name)}</span>
-              <span class="ord-ast ${cls}">${ic(ST_IC[cls])}${esc(st)}</span>${pills}</span>
-            <span class="ord-actl">
-              <button type="button" class="ord-ib" data-acct-menu="1" aria-haspopup="dialog" aria-label="${esc(t("models.acct_menu", { ten: name }))}">${ic("ellipsis")}</button>
-            </span>
-          </li>`;
+        const cls = !a.enabled || a.locked || !a.signed_in ? "off" : a.resting_until > nowS || a.token_expired ? "rest" : "ready";
+        // A Claude account on a long-lived token (2026-11-22): the row says when it ends in its last two weeks; the
+        // date is always in the row's ⋯ (Anthropic gives a year).
+        const tokEnd = a.signed_in && a.token_expires_at && (a.token_expired || (a.token_days_left || 0) <= 14)
+          ? " · " + tokenEnd(a) : "";
+        const st = cls === "rest" && a.token_expired ? tokenEnd(a)      // never "ready" beside "the token has ended"
+          : (!a.enabled ? t("models.acct_off") : a.locked ? t("models.pacct_lock") : !a.signed_in ? t("models.pacct_out")
+          : cls === "rest" ? t("models.acct_rest", { gio: clock(a.resting_until) }) : t("models.acct_ready")) + tokEnd;
+        return acctRow({ dnd: "pacct:" + p.id, id: a.id, name: planAcctName(a, i), icon: "user", ring: RING[p.id] ? p.id : "", cls, st,
+                         off: !a.enabled, chat: isCur && useChat, bg: isCur && useBg, menu: 'data-acct-menu="1"', i, n: list.length });
       }).join("");
-      // Adding an account happens in a pull-up sheet (bindOrderCards); the card lists the accounts once there are two.
-      return n > 1 ? `<div class="ord-pacct" data-p="${esc(p.id)}">
-          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t(p.id === "antigravity-cli" ? "models.agy_pacct_note" : "models.pacct_note")))}
-          <ol class="ord-accts">${rows}</ol>
-        </div>` : "";
     };
 
     // withInfo: an (i) after the name; the card puts infoBody(...) right after this head.
     // The provider's own logo in a tile, with a dot for its state: green signed in, amber resting, grey otherwise
     // (owner 05/11/2026: "the cards need the providers' real logos"). Advanced API key holds keys of many sellers,
     // so it shows a key.
-    const logoTile = (p, on) => {
+    const logoTile = (p, on, resting) => {
       const L = window.JavisProviderLogos, svg = L ? L.svg(p.id) : "";
-      return `<span class="prov-logo${svg ? "" : " ic-tile"}">${svg || ic("key-round")}<span class="prov-dot${limitedAt[p.id] ? " rest" : on ? " on" : ""}"></span></span>`;
+      return `<span class="prov-logo${svg ? "" : " ic-tile"}">${svg || ic("key-round")}<span class="prov-dot${limitedAt[p.id] || resting ? " rest" : on ? " on" : ""}"></span></span>`;
     };
     // The small tag after the name says what pays for the card: the plan, or an API key.
     const PLAN_TAG = { "openai-oauth": "models.tag_chatgpt", "grok-cli": "models.tag_xai", "antigravity-cli": "models.tag_google",
@@ -659,33 +613,16 @@
       if (isGw(p.id)) return t("models.tag_keys", { n: (accts[p.id] || []).length || (p.configured ? 1 : 0) });
       return t(p.id === "ollama-local" ? "models.tag_addr" : "models.tag_api");
     };
-    // The button row under a card in the order, in the Tasks page's style: what the owner does most, with an icon
-    // each, Disconnect last and in red. `o.check` is the attribute of the card's own check handler, `o.add` "plan"
-    // (sign in another account) or "key" (another API key).
-    const ordActs = (p, ord, o) => {
-      if (!ord) return "";
-      o = o || {};
-      const canDisc = !(p.id === "anthropic-cli" && p.auth_mode === "api_key");
-      return `<div class="ord-acts">
-          ${isBg(p) ? "" : `<button type="button" class="ord-act" data-setbg="${esc(p.id)}">${ic("workflow")}<span>${esc(t("models.use_bg"))}</span></button>`}
-          ${o.check ? `<button type="button" class="ord-act" ${o.check}="1">${ic("refresh-cw")}<span>${esc(t("models.check_short"))}</span></button>` : ""}
-          ${o.add === "plan" ? `<button type="button" class="ord-act" data-addacc="${esc(p.id)}">${ic("user-plus")}<span>${esc(t("models.pacct_add"))}</span></button>` : ""}
-          ${o.add === "key" ? `<button type="button" class="ord-act" data-addkey="${esc(p.id)}">${ic("plus")}<span>${esc(t("models.acct_add"))}</span></button>` : ""}
-          ${o.add === "muse" ? `<button type="button" class="ord-act" data-museadd="1">${ic("user-plus")}<span>${esc(t("models.pacct_add"))}</span></button>` : ""}
-          ${canDisc ? `<button type="button" class="ord-act danger" data-disccard="${esc(p.id)}">${ic("log-out")}<span>${esc(t("models.disconnect"))}</span></button>` : ""}
-        </div>`;
-    };
-    const statusIc = (p, on) => limitedAt[p.id] ? ic("clock") : on ? ic("circle-check") : "";
-    const provHead = (p, on, kindLabel, statusText, withInfo, ord) => `
-        <div class="prov-head${ord ? " ord-head" : ""}">
-          ${ordGrip(p, ord)}
+    const statusIc = (on) => on ? ic("circle-check") : "";
+    // The head of a card still to connect.
+    const provHead = (p, on, statusText, withInfo) => `
+        <div class="prov-head">
           ${logoTile(p, on)}
           <div class="prov-info">
             <div class="prov-name">${esc(p.label)} <span class="prov-kind">${esc(kindTag(p))}</span>${withInfo ? infoBtn() : ""}</div>
-            <div class="prov-status ${limitedAt[p.id] && ord ? "rest" : on ? "on" : ""}">${statusIc(p, on)}<span>${statusIc(p, on) ? String(statusText).replace(/^●\s*/, "") : statusText}${ord ? esc(ordStatus(p)) : ""}</span></div>
+            <div class="prov-status ${on ? "on" : ""}">${statusIc(on)}<span>${on ? bare(statusText) : statusText}</span></div>
           </div>
-          ${cardMenuBtn(p, ord)}
-        </div>${ordChips(p, ord)}${limitLine(p, ord)}${planMeter(p, ord)}`;
+        </div>`;
     // CLI chưa có trên máy (thẻ agy và grok). Bản Docker tự cài hai CLI này lúc khởi động (0.85.1),
     // nên trong lúc nó đang cài thì nói đúng như vậy, đừng đưa một dòng lệnh cho người cài qua
     // Hostinger không có chỗ nào để gõ. `tu_cai` rỗng = máy không tự cài (bản cài tay): giữ lệnh như cũ.
@@ -705,19 +642,13 @@
     const museGuide = () => `<a class="prov-doc" href="https://git.javisos.com/javis-os/blob/docs/${
       (window.JavisI18n && window.JavisI18n.lang() === "vi") ? "" : "en/"}37-muse.md" target="_blank" rel="noopener">${
       ic("book-open")}${esc(t("models.muse_guide"))} ↗</a>`;
-    const museRows = (list) => list.map(a => {
+    const museRows = (p) => ((p.muse || {}).accounts || []).map(a => {
       const cls = !a.enabled ? "off" : (a.error && !a.online) ? "rest" : "ready";
       const st = cls === "off" ? t("models.acct_off") : cls === "rest" ? t("models.muse_acct_err") : t("models.acct_ready");
-      const name = a.label || t("models.muse_acct_n");
-      return `<li class="ord-acct${a.enabled ? "" : " off"}" data-muse-acct="${esc(a.id)}">
-          <span class="ord-ai">${ic("user")}</span>
-          <span class="ord-atxt"><span class="ord-aname">${esc(name)}</span>
-            <span class="ord-ast ${cls}">${ic(MUSE_IC[cls])}${esc(st)}</span></span>
-          <span class="ord-actl">
-            <button type="button" class="ord-ib" data-muse-menu="${esc(a.id)}" aria-haspopup="dialog" aria-label="${esc(t("models.acct_menu", { ten: name }))}">${ic("ellipsis")}</button>
-          </span>
-        </li>`;
+      return acctRow({ id: a.id, name: a.label || t("models.muse_acct_n"), icon: "user", ics: MUSE_IC, cls, st, off: !a.enabled,
+                       menu: `data-muse-menu="${esc(a.id)}"` });
     }).join("");
+    const museDown = (mu) => mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div><div>${museGuide()}</div></div>` : "";
     const museForm = (p, mu) => `<div class="prov-action muse-form" style="flex-wrap:wrap">
           <input class="js-input prov-acname" data-muse-f="label" maxlength="60" autocomplete="off" spellcheck="false" placeholder="${esc(t("models.acname_ph"))}">
           <textarea class="js-input muse-cookie" data-muse-f="cookie" rows="3" autocomplete="off" spellcheck="false" placeholder="${esc(t("models.muse_cookie_ph"))}"></textarea>
@@ -734,62 +665,68 @@
             <div class="gcard-meta">${esc(t("models.muse_gw_note"))}</div>
           </div></details>
         ${museGuide()}`;
-    const museCard = (p, ord) => {
+    const museCard = (p) => {
       const mu = p.muse || {};
-      const on = !!p.configured;
-      const list = mu.accounts || [];
-      const ok = list.filter(a => a.enabled && !(a.error && !a.online)).length;
-      const st = on ? t("models.st_connected") + (list.length ? " · " + t("models.pacct_keys", { ok, n: list.length }) : "")
-        : t("models.st_not_connected");
-      return `${cardOpen(p, ord)}
-          ${provHead(p, on, "", st, true, ord)}
+      return `${cardOpen(p)}
+          ${provHead(p, !!p.configured, p.configured ? t("models.st_connected") : t("models.st_not_connected"), true)}
           ${infoBody(esc(t("models.muse_note")) + " " + museGuide())}
-          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div><div>${museGuide()}</div></div>` : ""}
-          ${on && ord && list.length ? `<ol class="ord-accts" data-p="muse">${museRows(list)}</ol>` : ""}
-          ${ordActs(p, ord, { add: on && ord ? "muse" : "" })}
-          ${on && ord ? "" : museForm(p, mu)}
+          ${museDown(mu)}
+          ${museForm(p, mu)}
         </div>`;
     };
-    const provCard = (p, ord) => {
-      if (p.id === "muse") return museCard(p, ord);
-      const on = p.configured;
-      // Máy thiếu binary CLI thì nói TẠI ĐÂY, đừng để user đăng nhập xanh rồi vào chat mới
-      // vỡ (báo cáo 16/08: người mới cài "kết nối được nhưng không sử dụng được").
-      // cli_found === false mới cảnh báo - undefined nghĩa là thẻ không thuộc diện kiểm.
-      // One install box, with only the path that fits this machine (Docker or manual). The old
-      // single line listed both paths, and told a Claude Code card that "sign-in is done" while
-      // it had never signed in: that card always reports configured, so `on` proves nothing there.
-      const cliWarn = (ten) => {
-        if (p.cli_found !== false) return "";
-        const signedIn = on && p.kind === "oauth";
-        // "Sign in" means nothing to a Claude card that runs on an API key.
-        const firstKey = signedIn ? "models.cliw_on"
-          : (p.auth_mode === "api_key" ? "models.cliw_off_key" : "models.cliw_off");
-        const how = p.docker
-          ? `<div>${esc(t("models.cliw_docker"))}</div>`
-          : `<div>${esc(t("models.cliw_manual"))}</div>
+    // Máy thiếu binary CLI thì nói TẠI ĐÂY, đừng để user đăng nhập xanh rồi vào chat mới
+    // vỡ (báo cáo 16/08: người mới cài "kết nối được nhưng không sử dụng được").
+    // cli_found === false mới cảnh báo - undefined nghĩa là thẻ không thuộc diện kiểm.
+    // One install box, with only the path that fits this machine (Docker or manual). The old
+    // single line listed both paths, and told a Claude Code card that "sign-in is done" while
+    // it had never signed in: that card always reports configured, so `on` proves nothing there.
+    const cliWarn = (p, ten) => {
+      if (p.cli_found !== false) return "";
+      const signedIn = p.configured && p.kind === "oauth";
+      // "Sign in" means nothing to a Claude card that runs on an API key.
+      const firstKey = signedIn ? "models.cliw_on"
+        : (p.auth_mode === "api_key" ? "models.cliw_off_key" : "models.cliw_off");
+      const how = p.docker
+        ? `<div>${esc(t("models.cliw_docker"))}</div>`
+        : `<div>${esc(t("models.cliw_manual"))}</div>
              <div class="prov-cmd"><code>${esc(p.cai_lenh || "")}</code></div>
              <div>${esc(t(p.kind === "cli" ? "models.cliw_after" : "models.cliw_after_plain"))}</div>
              <details class="prov-help"><summary>${esc(t("models.cliw_help_q"))}</summary>
                <div>${esc(t("models.cliw_help", { env: p.cli_env || "" }))}</div></details>`;
-        return `<div class="prov-note warn" id="cliWarn-${ten}">
+      return `<div class="prov-note warn" id="cliWarn-${ten}">
             <div>${WARN_ICON} <b>${esc(t("models.cli_missing"))} <code>${ten}</code></b></div>
             <div>${esc(t(firstKey))}</div>
             ${how}
           </div>`;
-      };
+    };
+    // Where Claude Code signs in from: the choice kept by a machine still on an API key here, else the lock risk.
+    const claudeAuth = (p) => byKey(p) ? `<div class="prov-auth">
+            <div class="prov-auth-title">${esc(t("models.auth_title"))}${infoBtn()}</div>
+            ${infoBody(`<div class="prov-auth-note"><b>${esc(t("models.auth_key"))}</b> ${esc(t("models.auth_key_d"))}</div>
+              <div class="prov-auth-note">${esc(t("models.auth_key_gone"))}</div>`)}
+            <label class="prov-auth-opt"><input type="radio" name="claudeAuth" value="subscription">
+              <span><b>${esc(t("models.auth_sub"))}</b> ${esc(t("models.auth_sub_d"))}</span></label>
+            <label class="prov-auth-opt"><input type="radio" name="claudeAuth" value="api_key" checked>
+              <span><b>${esc(t("models.auth_key"))}</b>
+              ${p.auth_api_key_set ? "" : ` <i>${esc(t("models.auth_key_none"))}</i>`}</span></label>
+          </div>` : p.auth_warning ? `<div class="prov-auth">
+            <div class="prov-auth-warn">${WARN_ICON} ${esc(t("models.auth_warn_short"))}${infoBtn()}</div>
+            ${infoBody(`<div class="prov-auth-warn">${WARN_ICON} ${esc(p.auth_warning)}</div>`)}
+          </div>` : "";
+    // A card still to connect ("Connect another provider"). The cards in the order are ordCard + ordPanel below.
+    const provCard = (p) => {
+      if (p.id === "muse") return museCard(p);
+      const on = p.configured;
       if (p.kind === "oauth") {
         const st = on
           ? t("models.st_connected") + esc(acctLine(p.id, [p.plan])) + " · " + p.models.length + " model"
           : t("models.st_not_connected") + " · " + p.models.length + " model";
-        return `${cardOpen(p, ord)}
-          ${provHead(p, on, "Device code", st, false, ord)}
-          ${cliWarn("codex")}
+        return `${cardOpen(p)}
+          ${provHead(p, on, st, false)}
+          ${cliWarn(p, "codex")}
           ${p.cli_found === false ? "" : `<div class="prov-note" id="codexUpd" style="display:none"></div>`}
-          ${on ? planAccts(p, ord) : ""}
-          ${ordActs(p, ord, { add: on && ord && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
-            ${on && ord ? "" : on
+            ${on
               ? `<button class="gcard-btn ghost" data-oauth-disc="1">${esc(t("models.disconnect"))}</button>`
               : `${acctNameField(p.id)}<button class="gcard-btn" data-oauth-login="1">${esc(t("models.login_gpt"))}</button>
                  <button class="gcard-btn ghost" data-oauth-browser="1">${esc(t("models.via_browser"))}</button>`}
@@ -806,16 +743,14 @@
         const st = on
           ? t("models.st_logged_in") + esc(acctLine(p.id, [p.account, p.plan])) + " · " + p.models.length + " model"
           : (p.cli_found ? t("models.st_cli_no_login") : t("models.st_no_cli", { ten: "Grok Build CLI" }));
-        return `${cardOpen(p, ord)}
-          ${provHead(p, on, "MCP/skill", st, true, ord)}
+        return `${cardOpen(p)}
+          ${provHead(p, on, st, true)}
           ${infoBody(esc(t("models.grok_note")))}
           ${cliSetup(p, "Grok Build")}
           <div id="grokBox" class="prov-steps" style="display:none"></div>
           ${on && p.cli_found ? `<div class="prov-note" id="grokUpd" style="display:none"></div>` : ""}
-          ${on ? planAccts(p, ord) : ""}
-          ${ordActs(p, ord, { check: "data-grokcheck", add: on && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
-            ${on && ord ? "" : on
+            ${on
               ? `<button class="gcard-btn ghost" data-grokcheck="1">${esc(t("qs.recheck"))}</button>
                  <button class="gcard-btn ghost" data-grokdisc="1">${esc(t("models.disconnect"))}</button>`
               : `${acctNameField(p.id)}<button class="gcard-btn" data-groklogin="1">${esc(t("auth.submit"))}</button>
@@ -840,8 +775,8 @@
             + " · " + p.models.length + " model"
           : off ? t("models.agy_off")
           : (p.cli_found ? t("models.st_cli_no_login") : t("models.st_no_cli", { ten: "Antigravity CLI" }));
-        return `${cardOpen(p, ord)}
-          ${provHead(p, on, "MCP/skill", st, true, ord)}
+        return `${cardOpen(p)}
+          ${provHead(p, on, st, true)}
           ${infoBody(esc(t("models.agy_note")))}
           ${cliSetup(p, "Antigravity CLI")}
           ${on || off ? "" : `<div class="prov-steps">
@@ -851,12 +786,10 @@
           </div>`}
           ${off ? `<div class="ord-offnote">${ic("info")}<span>${esc(t("models.agy_off_note"))}</span></div>` : ""}
           ${on && p.cli_found ? `<div class="prov-note" id="agyUpd" style="display:none"></div>` : ""}
-          ${on ? planAccts(p, ord) : ""}
-          ${ordActs(p, ord, { check: "data-agycheck", add: on && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
             ${off
               ? `<button class="gcard-btn" data-agyon="1">${ic("plug-zap")} ${esc(t("models.reconnect"))}</button>`
-              : on && ord ? "" : `${on ? "" : acctNameField(p.id)}<button class="gcard-btn ghost" data-agycheck="1">${esc(t("qs.recheck"))}</button>
+              : `${on ? "" : acctNameField(p.id)}<button class="gcard-btn ghost" data-agycheck="1">${esc(t("qs.recheck"))}</button>
                  ${on ? `<button class="gcard-btn ghost" data-agydisc="1">${esc(t("models.disconnect"))}</button>` : ""}`}
             <span id="agyMsg" class="gcard-meta" style="margin-left:10px;flex:1;min-width:200px">${on || off ? "" : esc(p.auth_error || "")}</span>
           </div>
@@ -870,70 +803,28 @@
         // steps the old sign-in took, and it is never signed out midway; an Anthropic API key has its own card
         // ("Anthropic (API)"). The buttons are drawn by refreshClaudeCard once /claude/status answers. A machine still
         // set to the API key here keeps that choice, checked, so it knows what runs and can move off it.
-        const byKey = p.auth_mode === "api_key";
-        return `${cardOpen(p, ord)}
-          <div class="prov-head${ord ? " ord-head" : ""}">
-            ${ordGrip(p, ord)}
+        return `${cardOpen(p)}
+          <div class="prov-head">
             ${logoTile(p, p.cli_found !== false)}
             <div class="prov-info">
               <div class="prov-name">${esc(p.label)} <span class="prov-kind">${esc(kindTag(p))}</span></div>
               <div class="prov-status" id="cliStatus">${esc(p.cli_found === false
                 ? t("models.st_no_cli", { ten: "Claude Code" }) : t("models.checking"))}</div>
             </div>
-            ${cardMenuBtn(p, ord)}
-          </div>${ordChips(p, ord)}${limitLine(p, ord)}${planMeter(p, ord)}
-          ${cliWarn("claude")}
+          </div>
+          ${cliWarn(p, "claude")}
           <div id="cliAction"></div>
           <div class="prov-note" id="cliUpd"></div>
-          ${byKey ? `<div class="prov-auth">
-            <div class="prov-auth-title">${esc(t("models.auth_title"))}${infoBtn()}</div>
-            ${infoBody(`<div class="prov-auth-note"><b>${esc(t("models.auth_key"))}</b> ${esc(t("models.auth_key_d"))}</div>
-              <div class="prov-auth-note">${esc(t("models.auth_key_gone"))}</div>`)}
-            <label class="prov-auth-opt"><input type="radio" name="claudeAuth" value="subscription">
-              <span><b>${esc(t("models.auth_sub"))}</b> ${esc(t("models.auth_sub_d"))}</span></label>
-            <label class="prov-auth-opt"><input type="radio" name="claudeAuth" value="api_key" checked>
-              <span><b>${esc(t("models.auth_key"))}</b>
-              ${p.auth_api_key_set ? "" : ` <i>${esc(t("models.auth_key_none"))}</i>`}</span></label>
-          </div>` : p.auth_warning ? `<div class="prov-auth">
-            <div class="prov-auth-warn">${WARN_ICON} ${esc(t("models.auth_warn_short"))}${infoBtn()}</div>
-            ${infoBody(`<div class="prov-auth-warn">${WARN_ICON} ${esc(p.auth_warning)}</div>`)}
-          </div>` : ""}
-          ${planAccts(p, ord)}
-          ${ordActs(p, ord, { check: "data-cccheck", add: ord && multiPlan.indexOf(p.id) >= 0 && !byKey ? "plan" : "" })}
+          ${claudeAuth(p)}
         </div>`;
       }
       const masked = (m[KEYFIELD[p.id]] || "").slice(-4);
-      // A gateway card in the order (owner 05/11/2026): its gateways as a list like the keys of an API card, each
-      // with its own address; ⋯ edits one, "Add key" opens the form in a sheet.
-      if (ord && isGw(p.id)) {
-        const gws = accts[p.id] || [];
-        const ready = gws.filter(g => g.enabled && !(g.resting_until > nowS));
-        const rows = gws.map((g) => {
-          const cls = !g.enabled ? "off" : g.resting_until > nowS ? "rest" : "ready";
-          const st = cls === "off" ? t("models.acct_off") : cls === "rest"
-            ? t("models.acct_rest", { gio: new Date(g.resting_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
-            : t("models.acct_ready");
-          const live = !!ready[0] && ready[0].id === g.id && R.chat_in_use === p.id;
-          return `<li class="ord-acct${g.enabled ? "" : " off"}${live ? " inuse" : ""}" data-dnd="adv:${esc(p.id)}" data-id="${esc(g.id)}">
-              <span class="ord-ai">${ic("key-round")}</span>
-              <span class="ord-atxt"><span class="ord-aname">${esc(g.label)}</span>
-                <span class="ord-ast ${cls}">${ic(ST_IC[cls])}${esc(g.host)}${g.key ? " · " + esc(g.key) : ""} · ${esc(st)}</span></span>
-              <span class="ord-actl"><button type="button" class="ord-ib" data-adv-menu="1" aria-haspopup="dialog" aria-label="${esc(t("models.acct_menu", { ten: g.label }))}">${ic("ellipsis")}</button></span>
-            </li>`;
-        }).join("");
-        return `${cardOpen(p, ord)}
-          ${provHead(p, on, "", esc(t("models.adv_status", { ok: ready.length, n: gws.length })), true, ord)}
-          ${infoBody(esc(t("models.adv_note")))}
-          <ol class="ord-accts" data-p="${esc(p.id)}">${rows}</ol>
-          ${ordActs(p, ord, { add: "key" })}
-        </div>`;
-      }
       if (p.id === "openai-compat") {
         // OpenAI Compatible, the advanced API keys (owner 05/11/2026): any seller speaking the OpenAI API (NVIDIA Build, Kimi, OpenRouter
         // clones, LiteLLM, vLLM...). The key may be blank for a server that needs none; the model list comes from the
         // seller, and the model box opens only for a seller that lists none.
-        return `${cardOpen(p, ord)}
-          ${provHead(p, on, "MCP Javis", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", true, ord)}
+        return `${cardOpen(p)}
+          ${provHead(p, on, (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", true)}
           ${infoBody(esc(t("models.oc_note")))}
           <div class="prov-action" style="flex-wrap:wrap">
             <input class="js-input" id="ocLabel" spellcheck="false" style="flex:1 1 100%" placeholder="${esc(t("models.adv_label_ph"))}">
@@ -950,8 +841,8 @@
         // 0.254.0: a gateway speaking the Anthropic Messages API. Most of them list no models, so
         // the card also takes the model names the seller gave (comma separated).
         const typed = (m.anthropic_compat_models || []).join(", ");
-        return `${cardOpen(p, ord)}
-          ${provHead(p, on, "MCP Javis", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", true, ord)}
+        return `${cardOpen(p)}
+          ${provHead(p, on, (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", true)}
           ${infoBody(esc(t("models.ac_note")))}
           <div class="prov-action" style="flex-wrap:wrap">
             <input class="js-input" id="acLabel" spellcheck="false" style="flex:1 1 100%" placeholder="${esc(t("models.adv_label_ph"))}">
@@ -965,16 +856,143 @@
           </div>
         </div>`;
       }
-      return `${cardOpen(p, ord)}
-        ${provHead(p, on, p.kind === "cli" ? "MCP/skill" : "MCP Javis", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", false, ord)}
-        ${ord && multiKey.indexOf(p.id) >= 0 ? acctList(p) : p.needs_key
-          ? `<div class="prov-action">${!on && multiKey.indexOf(p.id) >= 0 ? acctNameField(p.id) : ""}<input class="js-input" id="pk-${p.id}" ${SECRET_ATTRS} placeholder="${on ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.key_ph"))}"><button class="gcard-btn" data-pk="${p.id}">${on ? esc(t("models.key_change")) : esc(t("models.connect"))}</button>${on && !ord ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}</div>`
+      return `${cardOpen(p)}
+        ${provHead(p, on, (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", false)}
+        ${p.needs_key
+          ? `<div class="prov-action">${!on && multiKey.indexOf(p.id) >= 0 ? acctNameField(p.id) : ""}<input class="js-input" id="pk-${p.id}" ${SECRET_ATTRS} placeholder="${on ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.key_ph"))}"><button class="gcard-btn" data-pk="${p.id}">${on ? esc(t("models.key_change")) : esc(t("models.connect"))}</button>${on ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}</div>`
           : `<div class="prov-note">${esc(t("models.no_key_note"))}</div>`}
-        ${ordActs(p, ord, { add: ord && multiKey.indexOf(p.id) >= 0 ? "key" : "" })}
       </div>`;
     };
 
-    const swapRow = (i) => `<div class="ord-swap-row"><button type="button" class="ord-swap" data-swap="${i}" aria-label="${esc(t("models.ord_swap_aria", { a: connList[i - 1].label, b: connList[i].label }))}">${ORD_SWAP} ${esc(t("models.ord_swap"))}</button></div>`;
+    // ---- A card in the order: two short lines, a tap opens its popup (approved design, 21/12/2026) ----
+    // {cls, text, alert: [text, button, attributes]}: what the card says about itself, and at most one thing to do now.
+    // `cc` is a fresh /claude/status, which knows more about the Claude sign-in than the settings do.
+    const cardState = (p, cc) => {
+      const look = (k) => [t(k), t("models.cs_see"), `data-panel-open="${esc(p.id)}"`];
+      if (limitedAt[p.id]) {
+        const next = R.chat_in_use && R.chat_in_use !== p.id && order[0] === p.id;
+        return { cls: "rest", text: t("models.cs_rest", { gio: clock(limitedAt[p.id]) }),
+                 alert: [t(next ? "models.cs_next" : "models.cs_quota"), t("models.retry_now"), `data-retry="${esc(p.id)}"`] };
+      }
+      const gone = (cc && cc.cli_missing) || p.cli_found === false;
+      if (gone) return { cls: "off", text: bare(t("models.st_no_cli", { ten: p.id === "openai-oauth" ? "Codex" : cardName(p) })), alert: look("models.cs_nocli") };
+      if (p.id === "muse" && (p.muse || {}).ok === false) return { cls: "off", text: t("models.muse_gw_down"), alert: look("models.cs_gw") };
+      if (p.id === "muse" && (p.muse || {}).checking) return { cls: "rest", text: t("models.checking") };
+      if (p.id === "anthropic-cli" && cc && !byKey(p)) {
+        const login = `data-panel-open="${esc(p.id)}" data-part="login"`, tk = cc.auth_token || {};
+        if (cc.unknown && !cc.connected) return { cls: "off", text: bare(t("models.st_unknown")) };
+        if (!cc.connected && !(cc.auth_mode === "token" && tk.set && !tk.expired)) {
+          return tk.expired ? { cls: "rest", text: t("models.cs_tok_out"), alert: [t("models.cs_tok_out_d"), t("models.tok_new"), login] }
+            : { cls: "off", text: bare(t("models.st_no_login")), alert: [t("models.cs_login"), t("models.cs_see"), login] };
+        }
+        if (tk.set && tk.expires_at && (tk.expired || (tk.days_left || 0) <= 14)) {
+          return { cls: "on", text: readyText(p), alert: [tk.expired ? t("models.cs_tok_out_d")
+            : t("models.cs_tok_left", { n: Math.max(0, tk.days_left || 0) }), t("models.tok_new"), login] };
+        }
+      }
+      if (!byKey(p) && (accts[p.id] || []).some(a => a.locked)) return { cls: "rest", text: readyText(p), alert: look("models.cs_locked") };
+      const some = !hasRows(p) || readyOf(p).ok > 0;
+      return { cls: some ? "on" : "rest", text: readyText(p), alert: some ? null : look("models.cs_none") };
+    };
+    const readyOf = (p) => {
+      const l = p.id === "muse" ? (p.muse || {}).accounts || [] : accts[p.id] || [];
+      const good = p.id === "muse" ? (a) => a.enabled && !(a.error && !a.online)
+        : PLAN_CLI.indexOf(p.id) >= 0 ? planReady : acctReady;
+      return { n: l.length, ok: l.filter(good).length, key: !(p.id === "muse" || PLAN_CLI.indexOf(p.id) >= 0) };
+    };
+    const readyText = (p) => {
+      if (!hasRows(p)) return t("models.acct_ready");
+      const c = readyOf(p);
+      if (!c.n) return t("models.acct_ready");
+      if (c.ok < c.n) return t(c.key ? "models.cs_part_key" : "models.cs_part_acct", { ok: c.ok, n: c.n });
+      return t("models.acct_ready") + " · " + t((c.key ? "models.cs_key" : "models.cs_acct") + (c.n === 1 ? "1" : ""), { n: c.n });
+    };
+    const alertHtml = (a) => a ? `<div class="ord-alert">${WARN_ICON}<span>${esc(a[0])}</span><button type="button" class="ord-act" ${a[2]}>${esc(a[1])}</button></div>` : "";
+    const ordCard = (p, ord) => {
+      const st = cardState(p, p.id === "anthropic-cli" ? claudeSt : null);
+      return `<div class="prov-card ord-card${ord.idx === 0 ? " main" : ""}${chatLive(p, ord) ? " ord-inuse" : ""}" data-dnd="prov" data-p="${esc(p.id)}">
+          <div class="ord-head">
+            ${logoTile(p, st.cls === "on", st.cls === "rest")}
+            <div class="ord-tx">
+              <button type="button" class="ord-open" aria-haspopup="dialog"><span>${esc(cardName(p))}</span>${ic("chevron-right")}</button>
+              <div class="ord-st ${st.cls}" data-ord-st>${esc(st.text)}</div>
+            </div>
+            ${arrows("prov", p.id, cardName(p), ord.idx, connList.length)}
+          </div>
+          ${ordBadges(p, ord)}
+          <div data-ord-alert>${alertHtml(st.alert)}</div>
+        </div>`;
+    };
+    // The popup of a card, top to bottom: background work, the model, its accounts, the sign-in, the version, Disconnect.
+    const sec = (id, title, html, info) => `<section class="ord-sec" data-sec="${id}">
+          <div class="ord-sec-h"><h4>${esc(title)}</h4>${info ? infoBtn() : ""}</div>${info ? infoBody(info) : ""}${html}</section>`;
+    const bgRow = (p, ord) => {
+      const on = isBg(p), lock = on && ord.idx === 0;
+      const note = on ? t(lock ? (bgCfg.auto ? "models.bg_sw_auto" : "models.bg_sw_main") : "models.bg_sw_off") : "";
+      return `<label class="ord-swrow"><span>${esc(t("models.bg_sw"))}${note ? `<small>${esc(note)}</small>` : ""}</span>
+          <span class="toggle"><input type="checkbox" role="switch" data-bgsw="${esc(p.id)}"${on ? " checked" : ""}${lock ? " disabled" : ""}><span></span></span></label>`;
+    };
+    const btn = (attr, icon, text) => `<button type="button" class="ord-act" ${attr}>${ic(icon)}<span>${esc(text)}</span></button>`;
+    const updFold = (id) => `<details class="ord-upd" hidden><summary><b>${esc(t("models.sec_upd"))}</b><small class="ord-upd-s"></small>${ic("chevron-down")}</summary><div class="prov-note" id="${id}" style="display:none"></div></details>`;
+    const PANEL_CHECK = { "anthropic-cli": "data-cccheck", "grok-cli": "data-grokcheck", "antigravity-cli": "data-agycheck" };
+    const PANEL_NOTE = { "grok-cli": "models.grok_note", "antigravity-cli": "models.agy_note", "openai-compat": "models.adv_note",
+                         "anthropic-compat": "models.adv_note" };
+    const gwRows = (p) => {
+      const gws = accts[p.id] || [], live = gws.find(acctReady);
+      return gws.map((g, i) => {
+        const cls = !g.enabled ? "off" : g.resting_until > nowS ? "rest" : "ready";
+        const st = cls === "off" ? t("models.acct_off") : cls === "rest" ? t("models.acct_rest", { gio: clock(g.resting_until) })
+          : t("models.acct_ready");
+        return acctRow({ dnd: "adv:" + p.id, id: g.id, name: g.label, icon: "key-round", cls, off: !g.enabled,
+                         st: g.host + (g.key ? " · " + g.key : "") + " · " + st, chat: !!live && live.id === g.id && R.chat_in_use === p.id,
+                         bg: !!live && live.id === g.id && !!bgUse && bgUse.provider === p.id,
+                         menu: 'data-adv-menu="1"', i, n: gws.length });
+      }).join("");
+    };
+    const ordPanel = (p, ord) => {
+      const plan = PLAN_CLI.indexOf(p.id) >= 0 && !byKey(p), isKey = multiKey.indexOf(p.id) >= 0, claude = p.id === "anthropic-cli";
+      const muse = p.id === "muse", gw = isGw(p.id);
+      const rows = muse ? museRows(p) : gw ? gwRows(p) : isKey ? acctList(p) : plan ? planAccts(p) : "";
+      const check = PANEL_CHECK[p.id] ? btn(PANEL_CHECK[p.id] + '="1"', "refresh-cw", t("models.check_short")) : "";
+      const msg = { "openai-oauth": "oauthMsg", "grok-cli": "grokMsg", "antigravity-cli": "agyMsg" }[p.id];
+      const tail = (p.id === "grok-cli" ? `<div id="grokBox" class="prov-steps" style="display:none"></div>` : "")
+        + (msg ? `<div id="${msg}" class="gcard-meta ord-pmsg"></div>` : "");
+      // Muse keeps this section with no account listed: its gateway may be down, and its address is set from here.
+      const hasAcc = !!rows || muse;
+      const accSec = hasAcc ? sec("acc", t(gw || isKey ? "models.sec_keys" : "models.pacct_h"), `${rows ? `<ol class="ord-accts" data-p="${esc(p.id)}">${rows}</ol>` : ""}
+          <div class="ord-alert" data-share-warn hidden></div>
+          <div class="ord-acts">${plan && multiPlan.indexOf(p.id) >= 0 ? btn(`data-addacc="${esc(p.id)}"`, "user-plus", t("models.pacct_add")) : ""}${
+            gw || isKey ? btn(`data-addkey="${esc(p.id)}"`, "plus", t("models.acct_add")) : ""}${
+            muse ? btn('data-museadd="1"', "user-plus", t("models.pacct_add")) + btn('data-musegw="1"', "plug-zap", t("models.muse_gw_t")) : ""}${check}</div>
+          <div data-share-form></div>${tail}`,
+          plan ? esc(t(p.id === "antigravity-cli" ? "models.agy_pacct_note" : "models.pacct_note")) : "") : "";
+      const key = p.needs_key && KEYFIELD[p.id] && !hasAcc ? `<div class="prov-action"><input class="js-input" id="pk-${esc(p.id)}" ${SECRET_ATTRS} placeholder="${esc(t("models.key_change_ph", { duoi: (m[KEYFIELD[p.id]] || "").slice(-4) }))}"><button class="gcard-btn" data-pk="${esc(p.id)}">${esc(t("models.key_change"))}</button></div>` : "";
+      const login = (claude ? `<div id="cliAction"></div>${claudeAuth(p)}` : key) + (hasAcc ? "" : (check ? `<div class="ord-acts">${check}</div>` : "") + tail);
+      const st = claude ? (p.cli_found === false ? bare(t("models.st_no_cli", { ten: "Claude Code" })) : t("models.checking"))
+        : p.id === "openai-oauth" ? bare(t("models.st_connected")) + acctLine(p.id, [p.plan])
+        : p.id === "grok-cli" ? bare(t("models.st_logged_in")) + acctLine(p.id, [p.account, p.plan])
+        : p.id === "antigravity-cli" ? bare(t("models.st_logged_in")) + acctNameTag(p.id) + (p.auth_method ? " · " + p.auth_method : "")
+        : muse && (p.muse || {}).ok === false ? t("models.muse_gw_down") : bare(t("models.st_connected"));
+      const models = !claude && (p.models || []).length ? " · " + p.models.length + " model" : "";
+      const note = PANEL_NOTE[p.id] ? infoBody(esc(t(PANEL_NOTE[p.id]))) : muse ? infoBody(esc(t("models.muse_note")) + " " + museGuide()) : "";
+      return `<div class="ord-panel" data-panel="${esc(p.id)}" hidden><div class="ord-panel-box" role="dialog" aria-modal="true" aria-label="${esc(cardName(p))}" tabindex="-1">
+          <div class="ord-ph">${logoTile(p, p.cli_found !== false)}
+            <div class="ord-ph-t"><b>${esc(cardName(p))}</b><small>${esc(kindTag(p))} · <span${claude ? ' id="cliStatus"' : ""}>${esc(st + models)}</span></small></div>
+            ${note ? infoBtn() : ""}<button type="button" class="ord-sheet-x ord-panel-x" aria-label="${esc(t("common.close"))}">${X_ICON}</button></div>
+          ${note}
+          ${limitedAt[p.id] ? alertHtml([t("models.cs_rest", { gio: clock(limitedAt[p.id]) }), t("models.retry_now"), `data-retry="${esc(p.id)}"`]) : ""}
+          ${claude ? cliWarn(p, "claude") : p.id === "openai-oauth" ? cliWarn(p, "codex") : p.id === "grok-cli" ? cliSetup(p, "Grok Build")
+            : p.id === "antigravity-cli" ? cliSetup(p, "Antigravity CLI") : muse ? museDown(p.muse || {}) : ""}
+          ${sec("bg", t("models.sec_bg"), bgRow(p, ord))}
+          ${sec("model", t("models.sec_model"), ordChips(p))}
+          ${accSec}
+          ${login ? sec("login", t("models.sec_login"), login) : ""}
+          ${claude ? updFold("cliUpd") : p.id === "openai-oauth" ? updFold("codexUpd") : p.id === "grok-cli" ? updFold("grokUpd")
+            : p.id === "antigravity-cli" ? updFold("agyUpd") : ""}
+          ${byKey(p) ? "" : `<button type="button" class="ord-disc" data-disccard="${esc(p.id)}">${esc(t("models.disc_card", { ten: cardName(p) }))}</button>`}
+        </div></div>`;
+    };
+
     const bgName = bgCfg.model || defName(bgCfg.provider);
     // Automatic (10/11/2026): Javis picks two models of MAIN's provider, one for its own work, one for handed-over jobs.
     const bgAuto = !!bgCfg.auto;
@@ -993,14 +1011,17 @@
             + (offList.length > 4 ? " " + t("models.connect_more_n", { n: offList.length - 4 }) : ""))}</span></span>
           ${ic("chevron-down", { cls: "ord-more-c" })}
         </button>
-        <div class="prov-list ord-off" id="ordOff" ${showOff ? "" : "hidden"}>${offList.map(p => provCard(p, null)).join("")}</div>
+        <div class="prov-list ord-off" id="ordOff" ${showOff ? "" : "hidden"}>${offList.map(p => provCard(p)).join("")}</div>
       </div>` : "";
-    el.innerHTML = `
+    const MP = window.JavisModelsPanel;
+    MP.remember(el);
+    el._ordDrawn = true;
+    el.innerHTML = `<div class="ord-page">
       ${connList.length ? "" : moreHtml}
       ${connList.length ? `<div class="cview-section">
         <h3>◆ ${esc(t("models.h_order"))} <span style="opacity:.5">${esc(t("models.h_order_sub"))}</span>${infoBtn()}</h3>
         ${infoBody(esc(t("models.order_note")))}
-        <div class="prov-list ord-list">${connList.map((p, i) => (i ? swapRow(i) : "") + provCard(p, { idx: i })).join("")}</div>
+        <div class="prov-list ord-list">${connList.map((p, i) => ordCard(p, { idx: i })).join("")}</div>
       </div>` : ""}
       <div class="cview-section">
         <h3>◆ ${esc(t("models.h_aux"))} <span style="opacity:.5">${esc(t("models.h_aux_sub"))}</span>${infoBtn()}</h3>
@@ -1021,14 +1042,41 @@
           ${bgLine}
         </div>
       </div>
-      ${connList.length ? moreHtml : ""}`;
+      ${connList.length ? moreHtml : ""}</div>
+      ${connList.map((p, i) => ordPanel(p, { idx: i })).join("")}`;
 
-    bindOrderCards(el, { order, connList, offList, prof, accts, bgCfg, effName, multiKey, multiPlan, limited: limitedAt,
-                         fast: m.fast === true, kindTag,
+    // The Claude card's line and its one alert follow /claude/status, asked again after each draw (refreshClaudeCard).
+    el._ordClaude = (cc) => {
+      const card = el.querySelector('.ord-card[data-p="anthropic-cli"]');
+      if (!card) return;
+      const st = cardState(claudeP, cc), line = card.querySelector("[data-ord-st]"), box = card.querySelector("[data-ord-alert]");
+      line.className = "ord-st " + st.cls;
+      card.querySelector(".prov-dot").className = "prov-dot " + (st.cls === "off" ? "" : st.cls);
+      line.textContent = st.text;
+      box.innerHTML = alertHtml(st.alert);
+      const b = box.querySelector("[data-panel-open]");
+      if (b) b.onclick = () => MP.open(el, b.dataset.panelOpen, b.dataset.part || "");
+      const rt = box.querySelector("[data-retry]");
+      if (rt) rt.onclick = () => el._ordRetry(rt);
+      // Account 1 is this very sign-in: a slow answer drew its row as ready before it was known to be signed out.
+      const row = !byKey(claudeP) && st.cls === "off" && !cc.unknown && el.querySelector('.ord-panel[data-panel="anthropic-cli"] li[data-id="main"] .ord-ast');
+      if (row && !row.classList.contains("off")) {
+        row.className = "ord-ast off";
+        row.innerHTML = `${ic(ST_IC.off)}<span>${esc(t("models.pacct_out"))}<span data-share-sub></span></span>`;
+      }
+    };
+    el._ordNoModels = (pid) => {
+      const box = el.querySelector(`.ord-card[data-p="${pid}"] [data-ord-alert]`);
+      if (!box || box.firstChild) return;
+      box.innerHTML = alertHtml([t("models.cs_nomodel"), t("models.cs_see"), `data-panel-open="${esc(pid)}" data-part="acc"`]);
+      box.querySelector("[data-panel-open]").onclick = () => MP.open(el, pid, "acc");
+    };
+    bindOrderCards(el, { order, connList, offList, prof, accts, bgCfg, effName, limited: limitedAt, fast: m.fast === true,
                          again: () => renderModelsCloudTab(el) });
-    // AI accounts for staff (2026-12-22): a plugin that runs it draws who may use each account at the end of the card
+    MP.restore(el);
+    // AI accounts for staff (2026-12-22): a plugin that runs it says who may use each account on the rows of the popup
     // (ai-share-slot.js). Nothing is drawn without one.
-    if (window.JavisAiSlot) window.JavisAiSlot.mountCards(el);
+    if (window.JavisAiSlot) window.JavisAiSlot.mountCards(el, () => renderModelsCloudTab(el));
     // Nguồn xác thực của gói Claude Code. Vẽ lại cả trang sau khi lưu vì cảnh báo phụ thuộc
     // cả lựa chọn này LẪN model việc nền - chỉ server mới ghép được hai thứ đó.
     el.querySelectorAll('input[name="claudeAuth"]').forEach((r) => {
@@ -1132,7 +1180,8 @@
       const name = takeAcctName(el, "antigravity-cli");
       if (name === null) return;
       try { await savePlanName("antigravity-cli", name); } catch (e) {}
-      agk.disabled = true; const cu2 = agk.textContent; agk.textContent = t("models.trying");
+      const agT = agk.querySelector("span") || agk;   // the popup's button has an icon in front of its words
+      agk.disabled = true; const cu2 = agT.textContent; agT.textContent = t("models.trying");
       if (msg) msg.textContent = t("models.testing");
       let r = null;
       // Gửi kèm brain đang mở: phần `mcp` của câu trả lời soi cấu hình theo ĐÚNG brain đó
@@ -1141,7 +1190,7 @@
       try { r = await (await fetch(`/antigravity/check?brain=${encodeURIComponent(_br)}`,
                                    { method: "POST" })).json(); }
       catch (e) { r = { ok: false, error: t("common.net_err") }; }
-      agk.disabled = false; agk.textContent = cu2;
+      agk.disabled = false; agT.textContent = cu2;
       // Nói RIÊNG chuyện tool của Javis. "Chat được" và "gọi được tool của Javis" là hai
       // chuyện khác nhau, và suốt các bản 0.30-0.42 cái thứ hai luôn hỏng trong khi cái thứ
       // nhất vẫn xanh - nên thẻ này chỉ báo "Dùng được" là báo thiếu đúng chỗ đau.
@@ -1197,7 +1246,7 @@
     const museP = providers.find(p => p.id === "muse");
     if (museP && museP.muse && museP.muse.checking && !el._museAsked) {
       el._museAsked = true;
-      fetch("/provider/muse/status").then(r => r.json()).then(() => { if (el.isConnected) renderModelsCloudTab(el); })
+      fetch("/provider/muse/status").then(r => r.json()).then(() => redrawWhenIdle(el))
         .catch(() => {});
     } else if (museP && museP.muse && !museP.muse.checking) el._museAsked = false;
     // ---- Grok Build CLI: đăng nhập device code ngay trên trang ----
@@ -1279,7 +1328,8 @@
     const gkc = el.querySelector("[data-grokcheck]");
     if (gkc) gkc.onclick = async () => {
       const msg = el.querySelector("#grokMsg");
-      gkc.disabled = true; const cu3 = gkc.textContent; gkc.textContent = t("models.trying");
+      const gkT = gkc.querySelector("span") || gkc;
+      gkc.disabled = true; const cu3 = gkT.textContent; gkT.textContent = t("models.trying");
       if (msg) msg.textContent = t("models.testing");
       let r = null;
       // Gửi kèm brain đang mở, cùng lý do với nút của `agy`: phần `mcp` soi cấu hình theo
@@ -1288,7 +1338,7 @@
       try { r = await (await fetch(`/grok/check?brain=${encodeURIComponent(_br2)}`,
                                    { method: "POST" })).json(); }
       catch (e) { r = { ok: false, error: t("common.net_err") }; }
-      gkc.disabled = false; gkc.textContent = cu3;
+      gkc.disabled = false; gkT.textContent = cu3;
       // Nói RIÊNG chuyện tool của Javis: "chat được" và "gọi được tool của Javis" là hai
       // chuyện khác nhau, và cái thứ hai mới là chỗ đã ba lần hỏng câm với `agy`.
       const mcpTxt2 = (r && r.mcp)
@@ -1329,65 +1379,54 @@
       renderModelsCloudTab(el);
     };
     refreshClaudeCard(el);   // nạp trạng thái đăng nhập Claude Code (bất đồng bộ)
-    paintPlanMeters(el);   // hạn mức gói dưới mỗi thẻ gói (bất đồng bộ)
+    paintRings(el, (pid) => prof(pid).model || "");   // hạn mức của từng tài khoản gói (bất đồng bộ)
     askMissingModels(el, provList);   // thẻ "0 model" của provider đã kết nối: hỏi danh sách thật
     JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => {
       ["openai-oauth", "grok-cli", "antigravity-cli"].forEach(pid => _askedModels.delete(pid));   // an update may bring models
-      renderModelsCloudTab(el);
+      redrawWhenIdle(el);
     }));
   }
 
-  // ---- Plan usage meters on the plan cards (2026-12-14) ----
-  // The composer's ring shows the plan of the model in use only; here every plan card in the order shows its own 5-hour
-  // and weekly meters under its chips. Numbers, thresholds and reset wording come from plan-limit.js (GET /plan-limits),
-  // so the card and the ring never disagree. A card leaves an empty [data-plan-meter="<provider id>"] block (planMeter in
-  // renderModelsCloudTab); it stays hidden for a brain with no plan here and until /plan-limits answers.
-  function planMeterRow(label, w, n, PL) {
-    const lv = PL.level(w.pct, n && n.canh_bao, n && n.sat), rs = PL.resetText(w), used = t("lim.used", { n: w.pct });
-    return `<div class="lim-row"><div class="lim-row-h"><span class="lim-name">${esc(label)}</span>`
-      + `<span class="lim-pct lim-${lv}" title="${esc(used)}" aria-label="${esc(used)}">${w.pct}%</span></div>`
-      + `<div class="lim-bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.pct}">`
-      + `<i class="lim-${lv}" style="width:${Math.min(100, w.pct)}%"></i></div>`
-      + (rs ? `<div class="lim-reset">${esc(rs)}</div>` : "") + `</div>`;
-  }
-  // `model`: the card's chosen model ("" = the CLI's default). A refusal paints the card red by the ring's own rule
-  // (PL.hetApplies): one model's own limit stays an amber note on a card set to another model.
-  function planMeterHtml(brain, d, n, PL, model) {
-    const hm = (s) => new Date(s * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
-    const meter = d && (d.five_hour || d.seven_day), h = d && d.het;
-    if (!meter && !h) {
-      // Nothing to draw yet (no turn so far) or ever (Grok, Antigravity): one quiet line, not an empty box.
-      return `<p class="lim-none">${esc(t("lim.title") + ": "
-        + t(brain === "grok" || brain === "agy" ? "lim.no_meter" : "lim.none_short"))}</p>`;
-    }
-    const at = meter && d.at ? hm(d.at) + (Date.now() / 1000 - d.at > 86400 ? " " + new Date(d.at * 1000).toLocaleDateString(LOC()) : "") : "";
-    let out = `<div class="lim-card-h"><span class="lim-card-t">${esc(t("lim.title"))}</span>`
-      + (at ? `<span class="lim-card-at">${esc(t("lim.card_at", { time: at }))}</span>` : "") + `</div>`;
-    if (h && PL.hetApplies(h, model)) {
-      out += `<div class="lim-het"><p class="lim-het-h">${esc(t("lim.het", { time: hm(h.at) }))}</p><p class="lim-het-r">${esc(h.reset
-        ? PL.resetText({ resets_at: h.reset }) : t("lim.het_no_reset", { brand: (PL.BRAND || {})[brain] || "" }))}</p></div>`;
-    } else if (h) {
-      out += `<p class="lim-het-o">${esc(t("lim.het_other", { model: h.model, time: hm(h.at) }))}</p>`;
-    }
-    if (d.five_hour) out += planMeterRow(t("lim.session"), d.five_hour, n, PL);
-    if (d.seven_day) out += planMeterRow(t("lim.week"), d.seven_day, n, PL);
-    return out;
-  }
-  function drawPlanMeters(el) {
-    const PL = window.JavisPlanLimit, data = PL && PL.data && PL.data();
-    el.querySelectorAll("[data-plan-meter]").forEach((box) => {
-      const b = data ? PL.brainOf(box.getAttribute("data-plan-meter"), data.plan) : "";
-      box.hidden = !b;
-      if (!b) return;
-      box.innerHTML = planMeterHtml(b, data[b], data.nguong, PL, box.getAttribute("data-plan-model") || "");
-      box.classList.toggle("quiet", !box.querySelector(".lim-card-h"));
+  // ---- The quota ring of each plan account (2026-12-27; before, one meter per card, account 1's or the one in use) ----
+  // A ring on every account row of Claude Code and ChatGPT, filled with the larger of its own 5-hour and weekly meters
+  // (GET /plan-limits/accounts). A tap opens both under the row. Thresholds and reset wording come from plan-limit.js, so
+  // a row and the composer's ring never disagree. An account that has not run a turn yet shows a dashed ring. The panel
+  // under a row is models-panel.js meterHtml.
+  // `modelOf(pid)`: the model chosen on that card.
+  async function paintRings(el, modelOf) {
+    const PL = window.JavisPlanLimit, MP = window.JavisModelsPanel, rings = el.querySelectorAll(".ord-ring[data-ring]");
+    if (!rings.length || !PL || !MP) return;
+    let r = el._ordRings || null;
+    const dataOf = (b) => {
+      const pid = b.dataset.ring, d = r && ((r.accounts || {})[pid] || {})[b.dataset.ringId];
+      // A refusal is kept per plan, not per account: it belongs to the account the card runs on now.
+      const all = PL.data && PL.data(), brain = PL.brainOf(pid, all && all.plan), li = b.closest(".ord-acct");
+      const het = all && brain && all[brain] && all[brain].het;
+      const mine = het && (li.classList.contains("inuse") || li.classList.contains("inuse-bg"));
+      return { brain, d: mine ? Object.assign({}, d || {}, { het }) : d || null };
+    };
+    const paint = () => rings.forEach((b) => {
+      const { d } = dataOf(b), pid = b.dataset.ring;
+      const hit = d && d.het && PL.hetApplies(d.het, modelOf(pid));
+      const w = hit ? { max: 100, muc: "bad" } : d && (d.five_hour || d.seven_day) ? d : null;
+      b.innerHTML = MP.ringSvg(w);
+      const a = (ACCT_ITEMS[pid] || []).find(x => x.id === b.dataset.ringId) || {};
+      const name = planAcctName(a, (ACCT_ITEMS[pid] || []).indexOf(a));
+      b.title = w ? t("lim.used", { n: Math.round(w.max) }) : t("models.ring_none");
+      b.setAttribute("aria-label", t("models.ring_open", { ten: name }) + ", " + b.title);
+      b.onclick = () => {
+        const x = dataOf(b), plan = (x.d && x.d.goi) || a.plan || "";
+        MP.openMeters(el, b, MP.meterHtml(x.brain, x.d, r && r.nguong, modelOf(pid), name + (plan ? " · " + plan : "")),
+                      t("models.ring_open", { ten: name }));
+      };
     });
-  }
-  function paintPlanMeters(el) {
-    const PL = window.JavisPlanLimit;
-    if (!PL || !PL.load || !el.querySelector("[data-plan-meter]")) return;
-    drawPlanMeters(el);
-    PL.load().then(() => drawPlanMeters(el)).catch(() => {});
+    paint();
+    const got = await Promise.all([
+      fetch("/plan-limits/accounts").then(x => x.json()).catch(() => null),
+      PL.load ? PL.load().catch(() => null) : null,
+    ]);
+    if (got[0] && got[0].ok) r = el._ordRings = got[0];
+    if (el.isConnected && rings[0].isConnected) paint();
   }
 
   // Provider nào ĐÃ kết nối mà thẻ vẫn hiện "0 model" thì đi hỏi danh sách thật ngay tại đây.
@@ -1398,7 +1437,14 @@
   // "● Đã kết nối · 0 model" và nằm im như vậy cho tới khi ai đó mở hộp chọn model - trông y
   // hệt đăng nhập hỏng. Máy cũ không thấy lỗi này chỉ vì catalog đã có sẵn từ lần trước.
   const _askedModels = new Set();   // hỏi HỤT thì thôi, không quay vòng vô tận
+  const _modelsErr = {};            // provider -> why its list did not come, said again after every redraw
   async function askMissingModels(el, provList) {
+    const say = (p) => {
+      const box = el.querySelector("#oauthMsg");
+      if (box && !box.textContent.trim()) box.innerHTML = Icons.warn(_modelsErr[p.id]);
+      if (el._ordNoModels) el._ordNoModels(p.id);      // the reason is in the popup: the card says there is one
+    };
+    (provList || []).forEach(p => { if (_modelsErr[p.id] && p.configured && !(p.models || []).length) say(p); });
     const rong = (provList || []).filter(p => p.configured && !(p.models || []).length
                                               && !_askedModels.has(p.id));
     if (!rong.length) return;
@@ -1408,14 +1454,22 @@
       try {
         const r = await (await fetch("/provider/models?provider=" + encodeURIComponent(p.id) + "&refresh=1")).json();
         // `live` = vừa lấy được thật và server đã ghi vào catalog → vẽ lại là con số đúng.
-        if (r && r.live && r.models && r.models.length) gotMore = true;
-        else if (r && r.error) {
-          const box = el.querySelector("#oauthMsg");
-          if (box && p.kind === "oauth" && !box.textContent.trim()) box.innerHTML = Icons.warn(r.error);
-        }
+        if (r && r.live && r.models && r.models.length) { gotMore = true; delete _modelsErr[p.id]; }
+        else if (r && r.error && p.kind === "oauth") { _modelsErr[p.id] = r.error; say(p); }
       } catch (e) {}
     }
-    if (gotMore && el.isConnected) renderModelsCloudTab(el);
+    if (gotMore) redrawWhenIdle(el);
+  }
+
+  // A redraw nobody asked for (a CLI updated itself, a model list or a gateway answered late) waits while a sheet is
+  // open or a box holds words not saved yet: drawn at once, it would throw away what is being typed.
+  function redrawWhenIdle(el) {
+    clearTimeout(el._ordIdle);
+    if (!el.isConnected) return;
+    const typing = Array.prototype.some.call(el.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea"),
+      (x) => x === document.activeElement || x.value !== x.defaultValue);
+    if (el._ordPop || typing || document.querySelector(".jb-layer")) { el._ordIdle = setTimeout(() => redrawWhenIdle(el), 1500); return; }
+    renderModelsCloudTab(el);
   }
 
   // ---- Card Claude Code: status + login/logout (giống OpenAI OAuth) ----
@@ -1478,6 +1532,13 @@
       return true;
     }).map(x => " · " + x).join("");
   };
+  // The name an account of a plan card goes by, whether its row, its menu or its quota panel shows it.
+  const planAcctName = (a, i) => a.held ? t("models.pacct_held") : a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i + 1 }));
+  const tokenEnd = (a) => a.token_expired ? t("models.tok_expired")
+    : t("models.tok_until", { ngay: new Date(a.token_expires_at * 1000).toLocaleDateString(LOC(), { dateStyle: "medium" }),
+                              n: Math.max(0, a.token_days_left || 0) });
+  // "● Connected" without its dot, where a drawn dot stands already.
+  const bare = (st) => String(st).replace(/^[●○◐]\s*/, "");
   // A subscription CLI with nothing set picks its own model by plan, which Javis cannot read: say so instead of "default".
   const PLAN_CLI = ["anthropic-cli", "openai-oauth", "grok-cli", "antigravity-cli"];
   const defName = (pid) => MODEL_DEFAULTS[pid] ? t("models.mp_default_is", { m: MODEL_DEFAULTS[pid] })
@@ -1490,16 +1551,24 @@
     // `removed` names the accounts to delete; one merely missing from `list` (a stale page) is kept by the server.
     const saveAcc = (pid, list, removed) => save({ accounts: { provider: pid, items: list, removed: removed || [] } });
 
-    el.querySelectorAll(".ord-swap[data-swap]").forEach(b => b.onclick = () => {
-      b.disabled = true;
-      save({ order: MO.swapAt(c.order, Number(b.dataset.swap)) });
+    // One way to move a card, a key or an account, whether by an arrow or by dragging: `key` is the item's data-dnd.
+    const moveItem = (key, from, to) => {
+      const pid = key.slice(key.indexOf(":") + 1);
+      if (key === "prov") return save({ order: MO.move(c.order, from, to) });
+      const l = MO.move(items(pid), from, to);
+      return key.indexOf("adv:") === 0 ? save({ adv_keys: { provider: pid, items: l } }) : saveAcc(pid, l);
+    };
+    el.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => {
+      const key = b.dataset.mv, id = b.dataset.mvId, d = Number(b.dataset.d);
+      const ids = key === "prov" ? c.order : items(key.slice(key.indexOf(":") + 1)).map(a => a.id);
+      const i = ids.indexOf(id);
+      if (i < 0 || i + d < 0 || i + d >= ids.length) return;
+      // Every arrow waits for the redraw: a second press would count from the old order.
+      el.querySelectorAll("[data-mv]").forEach(x => { x.disabled = true; });
+      el._ordUi.refocus = `[data-mv="${key}"][data-mv-id="${id}"][data-d="${d}"]`;
+      moveItem(key, i, i + d);
     });
-    MO.bindDrag(el, { onDrop: (key, from, to) => {
-      if (key === "prov") save({ order: MO.move(c.order, from, to) });
-      else if (key.indexOf("acct:") === 0) saveAcc(key.slice(5), MO.move(items(key.slice(5)), from, to));
-      else if (key.indexOf("pacct:") === 0) saveAcc(key.slice(6), MO.move(items(key.slice(6)), from, to));
-      else if (key.indexOf("adv:") === 0) save({ adv_keys: { provider: key.slice(4), items: MO.move(items(key.slice(4)), from, to) } });
-    } });
+    MO.bindDrag(el, { onDrop: moveItem });
 
     // ---- pull-up sheets: every picker, menu, form and confirmation of this page ----
     // 0.352.0 gave a phone a bottom sheet and kept a popover under the chip on a computer. The owner asked on 05/11/2026
@@ -1507,95 +1576,14 @@
     // docs/design/models-page-redesign.html). The model list, the Effort slider, the background model, a card's ⋯, a
     // key's or an account's ⋯, the add forms and the Disconnect question all slide up from the bottom on every
     // screen, with a title and a close button; nothing unfolds inside a card any more.
-    let openPop = null;
-    const closePop = () => {
-      if (!openPop) return;
-      const o = openPop;
-      openPop = null;
-      if (o.slider) o.slider.destroy();
-      if (o.onClose) o.onClose();
-      o.el.remove();
-      if (o.back) o.back.remove();
-      if (o.btn) o.btn.setAttribute("aria-expanded", "false");
-    };
-    // A phone keeps its keyboard down until a box is tapped; a computer types at once.
-    const phone = () => window.matchMedia("(max-width: 600px)").matches;
-    const shell = (wrap, cls, title, sub, logo) => {
-      const back = document.createElement("div");
-      back.className = "ord-sheet-back";
-      const pop = document.createElement("div");
-      pop.className = "ord-pop ord-sheet " + cls;
-      pop.setAttribute("aria-modal", "true");
-      pop.innerHTML = `<div class="ord-sheet-grab" aria-hidden="true"></div>
-        <div class="ord-sheet-head">${logo || ""}<b>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ""}</b>
-          <button type="button" class="ord-sheet-x" aria-label="${esc(t("common.close"))}">${X_ICON}</button></div>
-        <div class="ord-sheet-body"></div>`;
-      document.body.appendChild(back);
-      document.body.appendChild(pop);
-      pop.querySelector(".ord-sheet-x").onclick = () => closePop();
-      return { pop: pop, body: pop.querySelector(".ord-sheet-body"), sheet: true, back: back };
-    };
-    el._ordClose = closePop;
-    // One pair of document listeners for every visit of the page (2026-11-10): `el` is a new element each time, and
-    // a pair bound per element stayed on the document with its old page for good. They act on the page drawn last.
-    MO._closeOwner = el;
-    if (!MO._closeBound) {
-      MO._closeBound = true;
-      document.addEventListener("pointerdown", (e) => {
-        const o = MO._closeOwner;
-        if (o && o._ordClose && !(e.target.closest && e.target.closest(".ord-chips, .ord-pop"))) o._ordClose();
-      }, true);
-      document.addEventListener("keydown", (e) => { const o = MO._closeOwner; if (e.key === "Escape" && o && o._ordClose) o._ordClose(); });
-    }
-    const opened = (btn, sh, slider, onClose) => {
-      openPop = { el: sh.pop, btn: btn || null, slider: slider || null, back: sh.back || null, onClose: onClose || null };
-      if (btn) btn.setAttribute("aria-expanded", "true");
-    };
+    // The sheets themselves are models-panel.js, shared with a person's own Models page.
+    const { closePop, phone, shell, opened, menuSheet, confirmSheet, modelSheet } = window.JavisModelsPanel.sheets(el);
     const cardOf = (pid) => c.connList.concat(c.offList || []).find(p => p.id === pid) || { id: pid, label: pid };
     const logoOf = (pid) => {
       const L = window.JavisProviderLogos, s = L ? L.svg(pid) : "";
       return `<span class="prov-logo sm${s ? "" : " ic-tile"}">${s || ic("key-round")}</span>`;
     };
-    // A menu in the Tasks page's style: groups of finger-sized rows, an icon tile in front, a short line under the
-    // label, the risky one in red at the end. Row: { ic, label, sub, tone, danger, sel, run }. A falsy row is skipped.
-    const menuSheet = (btn, title, groups, sub, logo) => {
-      closePop();
-      const sh = shell(null, "ord-msheet", title, sub, logo);
-      sh.pop.setAttribute("role", "dialog");
-      sh.pop.setAttribute("aria-label", title);
-      const flat = [];
-      sh.body.innerHTML = groups.map(g => (g || []).filter(Boolean)).filter(g => g.length).map(g => `<div class="ord-mgrp">${g.map(m => {
-        flat.push(m);
-        return `<button type="button" class="ord-mi${m.danger ? " danger" : ""}${m.tone ? " " + m.tone : ""}" data-mi="${flat.length - 1}"${m.sel ? ' aria-current="true"' : ""}><span class="ord-mic">${ic(m.ic)}</span><span class="ord-mt">${esc(m.label)}${m.sub ? `<span class="ord-ms">${esc(m.sub)}</span>` : ""}</span></button>`;
-      }).join("")}</div>`).join("");
-      sh.body.onclick = (e) => {
-        const b = e.target.closest(".ord-mi[data-mi]");
-        if (!b) return;
-        const m = flat[Number(b.dataset.mi)];
-        if (m.sel) return;
-        closePop();
-        m.run();
-      };
-      opened(btn, sh);
-      return sh;
-    };
-    // The browser's confirm box is replaced by a sheet: Keep, and the risky button in red.
-    const confirmSheet = (btn, title, text, okLabel, okIcon, run) => {
-      closePop();
-      const sh = shell(null, "ord-msheet", title);
-      sh.pop.setAttribute("role", "alertdialog");
-      sh.pop.setAttribute("aria-label", title);
-      sh.body.innerHTML = `<p class="ord-cq">${esc(text)}</p>
-        <div class="ord-btns"><button type="button" class="ord-btn" data-cf="no">${esc(t("models.keep"))}</button>
-          <button type="button" class="ord-btn red" data-cf="yes">${ic(okIcon)}${esc(okLabel)}</button></div>`;
-      sh.body.onclick = (e) => {
-        const b = e.target.closest("[data-cf]");
-        if (!b) return;
-        closePop();
-        if (b.dataset.cf === "yes") run();
-      };
-      opened(btn, sh);
-    };
+    // `li._shareMenu`: rows a plugin adds to an account's ⋯ (ai-share-slot.js), between the core's own and Remove.
     // A small form in a sheet. `fields`: [{ f, ph, secret, mode, value }]. `onSave(val)` returns nothing when done (the
     // sheet closes), an error text to show, or true to stay open quietly (it focused the box that needs filling).
     const formSheet = (btn, title, sub, fields, okLabel, onSave, note) => {
@@ -1676,6 +1664,7 @@
       return r.warn || undefined;
     });
     el.querySelectorAll("[data-museadd]").forEach(b => b.onclick = () => museAddSheet(b));
+    el.querySelectorAll("[data-musegw]").forEach(b => b.onclick = () => museGwSheet(b));
     el.querySelectorAll("[data-muse-menu]").forEach(b => b.onclick = () => {
       const list = museInfo().accounts || [];
       const a = list.find(x => x.id === b.dataset.museMenu) || { id: b.dataset.museMenu };
@@ -1736,7 +1725,7 @@
           { ic: "pencil", label: t("models.adv_edit"), sub: t("models.adv_edit_d"), run: () => advSheet(btn, g, ADV) },
           i > 0 && { ic: "arrow-up", label: t("models.move_up"), run: () => saveAdv(MO.move(items(ADV), idx(), idx() - 1)) },
           i < n - 1 && { ic: "arrow-down", label: t("models.move_down"), run: () => saveAdv(MO.move(items(ADV), idx(), idx() + 1)) },
-        ], [
+        ], li._shareMenu, [
           { ic: "trash-2", label: t("models.acct_rm"), danger: true, run: () => confirmSheet(btn, t("models.rm_t", { ten: g.label }),
             t(n > 1 ? "models.acct_rm_q" : "models.acct_rm_last_q", { ten: g.label }), t("models.acct_rm"), "trash-2", () => {
               if (n > 1) { const l = items(ADV); l.splice(idx(), 1); saveAdv(l, [id]); }
@@ -1774,7 +1763,7 @@
             }) },
           i > 0 && { ic: "arrow-up", label: t("models.move_up"), run: () => saveAcc(pid, MO.move(items(pid), idx(), idx() - 1)) },
           i < n - 1 && { ic: "arrow-down", label: t("models.move_down"), run: () => saveAcc(pid, MO.move(items(pid), idx(), idx() + 1)) },
-        ], [
+        ], li._shareMenu, [
           { ic: "trash-2", label: t("models.acct_rm"), danger: true, run: () => confirmSheet(btn, t("models.rm_t", { ten: name }),
             t(n > 1 ? "models.acct_rm_q" : "models.acct_rm_last_q", { ten: name }), t("models.acct_rm"), "trash-2", () => {
               const l = items(pid);
@@ -1976,7 +1965,7 @@
       li.querySelector("[data-acct-menu]").onclick = (ev) => {
         const btn = ev.currentTarget, a = (c.accts[pid] || []).find(x => x.id === id) || {};
         const i0 = idx(), n = items(pid).length;
-        const name = a.held ? t("models.pacct_held") : a.label || (a.main ? t("models.pacct_main") : t("models.pacct_n", { n: i0 + 1 }));
+        const name = planAcctName(a, i0);
         const rows = [{ ic: a.enabled ? "pause" : "play", label: t(a.enabled ? "models.acct_disable" : "models.acct_enable"),
           sub: a.enabled ? t("models.acct_disable_d") : "", run: () => {
             const l = items(pid);
@@ -1989,12 +1978,13 @@
         if (!a.main && !a.held) rows.push({ ic: "log-in", label: t("models.pacct_relogin"), run: () => planSheet(btn, pid, id, a.label || "") });
         if (i0 > 0) rows.push({ ic: "arrow-up", label: t("models.move_up"), run: () => saveAcc(pid, MO.move(items(pid), idx(), idx() - 1)) });
         if (i0 < n - 1) rows.push({ ic: "arrow-down", label: t("models.move_down"), run: () => saveAcc(pid, MO.move(items(pid), idx(), idx() + 1)) });
-        menuSheet(btn, name, [rows, a.main || a.held ? [] : [{ ic: "trash-2", label: t("models.acct_rm"), danger: true, run: () =>
+        menuSheet(btn, name, [rows, li._shareMenu, a.main || a.held ? [] : [{ ic: "trash-2", label: t("models.acct_rm"), danger: true, run: () =>
           confirmSheet(btn, t("models.rm_t", { ten: name }), t("models.pacct_rm_q", { ten: name }), t("models.acct_rm"), "trash-2", () => {
             const l = items(pid), i = idx();
             const gone = l.splice(i, 1)[0];
             saveAcc(pid, l, [gone.id]);
-          }) }]], cardOf(pid).label);
+          }) }]], [cardOf(pid).label, a.email !== a.label ? a.email : "", a.plan, a.signed_in && a.token_expires_at ? tokenEnd(a) : ""]
+            .filter(Boolean).join(" · "));
       };
     });
 
@@ -2016,7 +2006,7 @@
     };
 
     el.querySelectorAll("[data-ordpop]").forEach(btn => btn.onclick = () => {
-      const was = !!openPop && openPop.btn === btn;
+      const was = !!el._ordPop && el._ordPop.btn === btn;
       closePop();
       if (was) return;
       const wrap = btn.closest(".ord-chips"), pid = wrap.dataset.p, isBg = pid === "__bg";
@@ -2052,60 +2042,12 @@
         if (slider.focus && !phone()) slider.focus();
         return;
       }
-      // One card's own models: "Default" (the provider picks) first, then the model in use, then the rest A-Z, so a
-      // long catalog (Groq lists dozens of odd ids) never buries the one row people look for.
-      const label = (c.connList.find(p => p.id === pid) || {}).label || pid;
-      const sh = shell(wrap, "mb-pop", label);
-      const pop = sh.pop;
-      pop.setAttribute("role", "listbox");
-      sh.body.innerHTML = `<input class="mb-search" type="search" enterkeyhint="search" placeholder="${esc(t("mpick.search_ph"))}">`
-        + `<div class="ord-mlist"></div>`;
-      const ML = window.JavisModelList;
-      // Every open asks the server again (2026-11-23, owner's report "the Models page shows only 3 GPT models"). It
-      // used to open on `peek` and ask only when nothing was in hand, so a list kept from earlier stayed for good: 3
-      // models of a switched-off account while the account in use had 10. What is in hand is drawn at once, with a
-      // "loading" line under it, and the fresh list replaces it when it comes.
-      let ids = ML ? ML.peek(pid) : [], q = "", loading = !!ML;
-      const row = (id) => {
-        const on = id === (cur.model || "");
-        return `<div class="mb-item${on ? " cur" : ""}" role="option" tabindex="0" aria-selected="${on}" data-m="${esc(id)}"><span class="tick">${on ? ic("check", { cls: "ic-ok" }) : ""}</span><span class="ord-mname">${esc(id || defName(pid))}</span></div>`;
-      };
-      const wait = `<div class="mb-empty pg-loading">${esc(t("mpick.loading"))}</div>`;
-      const draw = () => {
-        const box = sh.body.querySelector(".ord-mlist");
-        if (ids == null) { box.innerHTML = wait; return; }
-        const f = q.trim().toLowerCase();
-        const hit = (id) => !f || (id || defName(pid)).toLowerCase().includes(f);
-        const now = cur.model || "";
-        const rest = ids.filter(id => id && id !== now).sort((a, b) => a.localeCompare(b));
-        const top = [""].concat(now ? [now] : []).filter(hit);
-        const all = rest.filter(hit);
-        box.innerHTML = (!top.length && !all.length ? `<div class="mb-empty">${esc(t("mpick.no_match"))}</div>`
-          : top.map(row).join("") + (all.length ? `<div class="mb-prov ord-msec"><span>${esc(t("models.sheet_all"))}</span></div>`
-            + all.slice(0, 200).map(row).join("") : ""))
-          + (loading ? wait : "");   // last, so the rows above never jump when the fresh list lands
-      };
-      draw();
-      opened(btn, sh);
-      if (ML) ML.refresh(pid).then(x => {
-        loading = false;
-        // An empty answer does not wipe a list already in hand (the server or the network failed this once).
-        if ((x && x.length) || ids == null) ids = x || [];
-        if (openPop && openPop.el === pop) draw();
-      });
-      const inp = sh.body.querySelector(".mb-search");
-      inp.oninput = () => { q = inp.value; draw(); };
-      sh.body.onclick = (e) => {
-        const it = e.target.closest(".mb-item[data-m]");
-        if (!it) return;
-        const mid = it.dataset.m;
-        closePop();
-        btn.querySelector(".ord-mtxt").textContent = mid || defName(pid);
-        save({ profile: { provider: pid, model: mid } });
-      };
-      sh.body.onkeydown = (e) => { if (e.key === "Enter" && e.target.classList.contains("mb-item")) e.target.click(); };
-      // A computer types at once; a phone keeps the keyboard down until the search box is tapped.
-      if (!phone()) inp.focus();
+      modelSheet(btn, { title: (c.connList.find(p => p.id === pid) || {}).label || pid, now: cur.model || "", none: defName(pid),
+        source: window.JavisModelList && { peek: () => window.JavisModelList.peek(pid), refresh: () => window.JavisModelList.refresh(pid) },
+        pick: (mid) => {
+          btn.querySelector(".ord-mtxt").textContent = mid || defName(pid);
+          save({ profile: { provider: pid, model: mid } });
+        } });
     });
 
     // Background model: the composer-style list in a pull-up sheet on every screen (05/11/2026; the two-column picker only
@@ -2121,7 +2063,7 @@
         });
         return;
       }
-      const was = !!openPop && openPop.btn === auxChg;
+      const was = !!el._ordPop && el._ordPop.btn === auxChg;
       closePop();
       if (was) return;
       const sh = shell(auxChg.closest(".ord-chips"), "mb-pop ord-bgpop", t("models.h_aux"));
@@ -2135,7 +2077,7 @@
                     selected: c.bgCfg.auto ? { provider: "", model: "" } : { provider: c.bgCfg.provider, model: c.bgCfg.model },
                     searchId: "ordBgSearch" };
         const html = await window.JavisModelList.render(o);
-        if (!openPop || openPop.el !== pop) return;
+        if (!el._ordPop || el._ordPop.el !== pop) return;
         const typing = document.activeElement && document.activeElement.id === "ordBgSearch";
         // First row: back to Automatic. Picking any model below is a choice by hand, which Javis then never replaces.
         const autoRow = `<div class="mb-item ${c.bgCfg.auto ? "cur" : ""}" data-bgauto="1" role="option"><span class="tick">`
@@ -2146,7 +2088,7 @@
           inp.oninput = () => { st.filter = inp.value; draw(); };
           if (typing) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
         }
-        if (o.cho.length) Promise.all(o.cho).then(() => { if (openPop && openPop.el === pop) draw(); });
+        if (o.cho.length) Promise.all(o.cho).then(() => { if (el._ordPop && el._ordPop.el === pop) draw(); });
       };
       sh.body.onclick = (e) => {
         if (e.target.closest("[data-goto]")) { closePop(); return; }   // "fix it on the Models page": this IS that page
@@ -2166,11 +2108,14 @@
       try { await fetch("/routing/retry", { method: "POST", body: fd }); } catch (e) {}
       c.again();
     };
-    el.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => { b.disabled = true; retry(b.dataset.retry); });
+    el._ordRetry = (b) => { b.disabled = true; retry(b.dataset.retry); };
+    el.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => el._ordRetry(b));
 
-    // ---- background work runs on this card (owner 05/11/2026: "the card should say which one does background work") --
-    const setBg = (pid) => save({ auxiliary: { provider: pid, model: c.prof(pid).model || "" } });
-    el.querySelectorAll("[data-setbg]").forEach(b => b.onclick = () => { b.disabled = true; setBg(b.dataset.setbg); });
+    // ---- background work runs on this card: on = this card, off = Automatic, which follows MAIN ----
+    el.querySelectorAll("[data-bgsw]").forEach(b => b.onchange = () => {
+      b.disabled = true;
+      save({ auxiliary: b.checked ? { provider: b.dataset.bgsw, model: c.prof(b.dataset.bgsw).model || "" } : { auto: true } });
+    });
     el.querySelectorAll("[data-cccheck]").forEach(b => b.onclick = () => refreshClaudeCard(el, true));
 
     // ---- Disconnect asks in a sheet first; each provider then leaves its own way (disconnectCard) ----
@@ -2182,42 +2127,6 @@
         () => disconnectCard(el, pid, btn, p.label, true));
     };
     el.querySelectorAll("[data-disccard]").forEach(b => b.onclick = () => discSheet(b, b.dataset.disccard));
-
-    // ---- a card's ⋯: every action of the card in one pull-up sheet, grouped as in the approved design ----
-    el.querySelectorAll("[data-cmenu]").forEach(b => b.onclick = () => {
-      const pid = b.dataset.cmenu, p = cardOf(pid);
-      const i = c.order.indexOf(pid), n = c.order.length;
-      const card = b.closest(".prov-card");
-      const q = (sel) => card && card.querySelector(sel);
-      const chip = (k) => () => { const x = q(`.ord-chips[data-p="${pid}"] [data-ordpop="${k}"]`); if (x) x.click(); };
-      const pr = c.prof(pid);
-      const check = q("[data-agycheck], [data-grokcheck]");
-      const until = c.limited[pid] ? new Date(c.limited[pid] * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "";
-      menuSheet(b, p.label, [
-        [{ ic: "cpu", label: t("models.change_model").replace(/\s*▾$/, ""), sub: pr.model || defName(pid), run: chip("model") },
-         { ic: "gauge", label: t("models.eff_title"), sub: c.effName(pr.reasoning), run: chip("eff") }],
-        [c.limited[pid] && { ic: "rotate-cw", label: t("models.retry_now"), sub: t("models.retry_now_d", { gio: until }), tone: "warn", run: () => retry(pid) }],
-        [c.bgCfg.provider === pid
-          ? { ic: "workflow", label: t("models.bg_running"), sub: t("models.bg_d"), tone: "bgsel", sel: true }
-          : { ic: "workflow", label: t("models.use_bg"), sub: t("models.bg_d"), run: () => setBg(pid) }],
-        [i > 0 && { ic: "star", label: t("models.make_main"), sub: t("models.make_main_d"), tone: "acc", run: () => save({ order: MO.move(c.order, i, 0) }) },
-         i > 1 && { ic: "arrow-up", label: t("models.move_up"), run: () => save({ order: MO.move(c.order, i, i - 1) }) },
-         i >= 0 && i < n - 1 && { ic: "arrow-down", label: t("models.move_down"), run: () => save({ order: MO.move(c.order, i, i + 1) }) }],
-        [q("[data-addkey]") && { ic: "key-round", label: t("models.acct_add"), sub: t("models.acct_add_d"), run: () => (isGw(pid) ? advSheet(b, null, pid) : addKeySheet(b, pid)) },
-         q("[data-museadd]") && { ic: "user-plus", label: t("models.pacct_add"), sub: t("models.muse_add_note"), run: () => museAddSheet(b) },
-         pid === "muse" && { ic: "plug-zap", label: t("models.muse_gw_t"), sub: museInfo().base || "", run: () => museGwSheet(b) },
-         q("[data-addacc]") && { ic: "user-plus", label: t("models.pacct_add"), sub: t("models.pacct_add_d"), run: () => planSheet(b, pid) },
-         // A plan card with one account has no list to rename it from: its name is edited here.
-         PLAN_CLI.indexOf(pid) >= 0 && (c.accts[pid] || []).length < 2 && !(pid === "anthropic-cli" && p.auth_mode === "api_key")
-           && { ic: "pencil", label: t("models.acname_edit"), sub: ACCT_NAMES[pid] || t("models.acname_none"),
-                run: () => renamePlan(b, pid, "main", p.label, ACCT_NAMES[pid]) },
-         pid === "anthropic-cli" ? { ic: "refresh-cw", label: t("qs.recheck"), sub: t("models.check_d"), run: () => refreshClaudeCard(el, true) }
-           : check && { ic: "refresh-cw", label: t("qs.recheck"), sub: t("models.check_d"), run: () => check.click() }],
-        // Claude Code on an API key: the key is chosen with the card's own switch, there is no plan login to drop.
-        [!(pid === "anthropic-cli" && p.auth_mode === "api_key") && { ic: "log-out", label: t("models.disconnect_full"), sub: t("models.disc_d"),
-          danger: true, run: () => discSheet(b, pid) }],
-      ], i === 0 ? "MAIN · " + c.kindTag(p) : t("models.ord_backup", { n: i }) + " · " + c.kindTag(p), logoOf(pid));
-    });
   }
 
   // One Disconnect for every card (owner 05/11/2026: "check that every model card can be disconnected"). Each
@@ -2247,10 +2156,16 @@
   async function refreshClaudeCard(el, ep) {
     const st = el.querySelector("#cliStatus"), act = el.querySelector("#cliAction");
     if (!st || !act) { el._cliRedrawn = false; return; }
+    const inOrd = !!(act.closest && act.closest(".ord-panel"));   // the popup of a card in the order, or a card to connect
+    const say = (text, on) => {
+      if (!inOrd) st.className = "prov-status" + (on ? " on" : "");
+      st.textContent = inOrd ? bare(text) : text;
+    };
     let d;
     try { d = await (await fetch("/claude/status" + (ep ? "?refresh=1" : ""))).json(); }
     catch (e) { el._cliRedrawn = false; st.textContent = t("models.cant_check"); return; }
     drawClaudeUpdate(el, d);
+    if (el._ordClaude) el._ordClaude(d);   // the short card behind the popup says the same
     // The install box is drawn with the card from the provider list. A check made later can
     // disagree (installed or removed meanwhile), so redraw the tab once; the flag stops a loop
     // when the two sources keep disagreeing.
@@ -2264,32 +2179,28 @@
     if (d.cli_missing) {
       // Nothing to sign in to yet: the box above says how to install, so the card offers only
       // Check again. A login button here could only fail with the same message again.
-      st.className = "prov-status";
-      st.textContent = t("models.st_no_cli", { ten: "Claude Code" });
+      say(t("models.st_no_cli", { ten: "Claude Code" }));
       act.innerHTML = `<div class="prov-action">
           <button class="gcard-btn ghost" id="cliRecheck">${esc(t("models.recheck"))}</button></div>`;
       el.querySelector("#cliRecheck").onclick = () => refreshClaudeCard(el, true);
       return;
     }
-    const inOrd = !!(act.closest && act.closest(".ord-card"));
     const box = (mode) => {
       act.innerHTML = `<div class="prov-tok" id="cliTok">${claudeTokenBox(d, mode, inOrd)}</div>`;
       bindClaudeToken(el, d, mode);
     };
     // A machine still on an Anthropic API key here (before 22/11/2026): its choice above says what runs.
     if (d.auth_mode === "api_key") {
-      st.className = "prov-status" + (d.connected ? " on" : "");
-      st.textContent = d.connected ? t("models.st_connected") + " · " + t("models.auth_key") : t("models.st_no_login");
+      say(d.connected ? t("models.st_connected") + " · " + t("models.auth_key") : t("models.st_no_login"), d.connected);
       act.innerHTML = "";
       return;
     }
     if (d.auth_mode === "token" && d.auth_token && d.auth_token.set) {
-      st.className = "prov-status" + (d.auth_token.expired ? "" : " on");
       // 2026-12-02 (customer report): while the claude.ai sign-in runs (token as backup) the line names its e-mail and
       // plan, as the plain sign-in does. It used to show nothing, so a sign-in on another account than the token's
       // went unseen.
-      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected")
-        + acctLine("anthropic-cli", d.auth_runs_on === "login" ? [d.email, d.plan] : []);
+      say(d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected")
+        + acctLine("anthropic-cli", d.auth_runs_on === "login" ? [d.email, d.plan] : []), !d.auth_token.expired);
       box("saved");
       return;
     }
@@ -2298,8 +2209,7 @@
     // thẻ bày ra nút Đăng nhập, người dùng tưởng mất tài khoản rồi đi nối lại - trong khi
     // chẳng có gì mất cả (chủ repo báo 2026-08-13). Chưa biết thì nói là chưa biết.
     if (!d.connected && d.unknown) {
-      st.className = "prov-status";
-      st.textContent = t("models.st_unknown");
+      say(t("models.st_unknown"));
       box("gate");
       act.insertAdjacentHTML("beforeend", `<div class="prov-steps">
           ${esc(t("models.cli_unk1"))} <b>${esc(t("models.cli_unk2"))}</b>
@@ -2309,16 +2219,14 @@
     }
     if (d.connected) {
       // On the CLI's own sign-in with no token behind it: one button adds the token.
-      st.className = "prov-status on";
-      st.textContent = t("models.st_connected") + acctLine("anthropic-cli", [d.email, d.plan])
-        + (d.stale ? " · " + t("models.st_stale") : "");
+      say(t("models.st_connected") + acctLine("anthropic-cli", [d.email, d.plan])
+        + (d.stale ? " · " + t("models.st_stale") : ""), true);
       box("switch");
       return;
     }
     // The status line stays short; a CLI error (it can run to several sentences) goes in the
     // message line under the buttons, where it has the full width of the card.
-    st.className = "prov-status";
-    st.textContent = t("models.st_no_login");
+    say(t("models.st_no_login"));
     box("gate");
   }
 
@@ -2331,14 +2239,15 @@
     el._ccDraw = () => drawClaudeUpdate(el, d);
     // No CLI here: nothing to version or update (the last update's record outlives an uninstall).
     box.style.display = d.cli_missing ? "none" : "";
-    if (d.cli_missing) { box.innerHTML = ""; return; }
     const U = globalThis.JavisCliUpdates;
+    if (d.cli_missing) { box.innerHTML = ""; if (U) U.fold(box, ""); return; }
     if (!U) return;
     const cn = d.cap_nhat || {};
     const up = (el._cliUpd || {}).claude || {};
     const ver = up.installed || cn.sau;
     const K = { ver: "models.cc_upd_ver", btn: "models.cc_upd_btn", label: "models.cc_auto_label",
                 info: "models.cc_auto_info", envOff: "models.cc_auto_env_off" };
+    U.fold(box, ver || d.version || "?", !d.cap_nhat_docker && !d.auto_update_env_off && d.auto_update !== false, up, d.cap_nhat);
     // Docker: the image brings Claude Code; the version stays, the explanation folds into (i) (0.214.0).
     if (d.cap_nhat_docker) { box.innerHTML = U.frame({ k: K, ver, docker: "models.cc_upd_docker" }); return; }
     // JAVIS_CLAUDE_AUTO_UPDATE=0 on the server: the switch shows off and locked.

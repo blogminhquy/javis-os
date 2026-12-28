@@ -697,9 +697,11 @@
 
   // One file to /upload, the staging folder every chat box uses. The chip spins until the server keeps it.
   async function upload(c, a) {
-    var f = new FormData();
-    f.append("file", a.file, a.name);
     try {
+      var small = await window.JavisUpload.shrink(a.file, a.name);
+      a.name = small.name;
+      var f = new FormData();
+      f.append("file", small.file, a.name);
       var r = await fetch("/upload", { method: "POST", body: f, credentials: "same-origin" });
       var j = {};
       try { j = await r.json(); } catch (e) { j = {}; }

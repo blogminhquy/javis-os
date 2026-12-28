@@ -43,8 +43,9 @@ check("a Partners page of its own, in the menu once the server lists something i
   assert.deepEqual(L.memberGroups([{ id: "viec", ids: ["tasks", "workspace", "teams"] }]), [{ id: "viec", ids: ["workspace"] }]);
   L.setMemberExtra([]);
   assert.ok(src.includes('ask("workspace", "/me/agents?brain=*&first=1"'));
-  assert.ok(src.includes('get: () => isMember() ? ["account"] : ["congviec"]'));
-  assert.ok(src.includes('if (id === "workspace" && isMember()) return window.JavisMemberAgents?.render(el);'));
+  assert.ok(src.includes("get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]]"), "the owner keeps its own group");
+  assert.ok(src.includes('if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);'));
+  assert.ok(/workspace: \["account", "congviec", "JavisMemberAgents"\]/.test(src));
   assert.ok(!read("member-account.js").includes("JavisMemberAgents"));
 });
 check("rows of more than one brain name theirs", () => {

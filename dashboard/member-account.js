@@ -11,8 +11,6 @@
      button off and "Ask the owner to turn this channel on". Every explanation sits behind a closed (i).
    - "Sign out" right under it (2026-12-24): ends the session on this device;
    - rows other features add (JavisMemberAccount.addRow, used by the menu order of D7);
-   - "My background work" (member-background.js, C7 2026-12-20): its own reminders, loops and jobs, each with a switch
-     and a cancel, drawn only when its provider grants background work;
    - a collapsed Security section before the danger zone (2026-12-20): "Change password", the shared form of
      set-password.js (mode "change": current password, the new one twice), a toast when done and no reload; the (i)
      says other devices are signed out (POST /me/password ends every other session of the account).
@@ -70,8 +68,6 @@
   var page = null, data = { links: [], channels: {} }, name = "", codes = {}, busy = {}, errs = {}, askAll = false;
   var ticker = 0, poller = 0, ppFresh = true;
   var secOpen = false, pwHost = null;   // the Security section, and the form kept across redraws
-  var bgHost = null;                     // "My background work" (member-background.js, C7), kept across redraws
-  var aiHost = null;                     // AI accounts for staff (ai-share-slot.js), kept across redraws
   var botHost = null;     // handed channels (member-agents.js, 2026-12-22), the same way
 
   async function getJson(url, opts) {
@@ -179,26 +175,6 @@
         (info_ ? info_.btn(t("info.more")) : "") + "</div>" + (info_ ? info_.body(esc(t("macc.pw_info"))) : "") +
         '<div class="ma-pw"></div></div>' : "") + "</section>";
   }
-  function placeBackground() {
-    var slot = page.querySelector(".ma-bg");
-    if (!slot) return;
-    if (!bgHost) {
-      bgHost = document.createElement("div");
-      root.JavisMemberBackground.mount(bgHost);
-    }
-    slot.appendChild(bgHost);
-  }
-  // AI accounts for staff (2026-12-22, ai-share-slot.js): the accounts this member uses or may add, drawn by the
-  // plugin that runs it; empty without one. Kept across redraws like the form below.
-  function placeAi() {
-    var slot = page.querySelector(".ma-ai");
-    if (!slot) return;
-    if (!aiHost) {
-      aiHost = document.createElement("div");
-      root.JavisAiSlot.mountMember(aiHost);
-    }
-    slot.appendChild(aiHost);
-  }
   function placeAgents() {
     var b = page.querySelector(".ma-bots");
     if (b && root.JavisMemberBots) {
@@ -234,13 +210,10 @@
       }).join("") + "</section>" : "") +
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
       CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") +
-      (root.JavisAiSlot ? '<div class="ma-ai"></div>' : "") +
       (root.JavisMemberBots ? '<div class="ma-bots"></div>' : "") +
-      (root.JavisMemberBackground ? '<div class="ma-bg"></div>' : "") + securityHtml() + dangerHtml();
+      securityHtml() + dangerHtml();
     placeForm();
     placeAgents();
-    placeBackground();
-    placeAi();
     if (inForm) try { inForm.focus(); } catch (e) {}
     var pp = page.querySelector(".ma-pp");
     if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role"), fresh: ppFresh });
@@ -338,8 +311,6 @@
   async function render(el) {
     stop();
     ppFresh = true;
-    bgHost = null;      // a new page loads the account's background work afresh
-    aiHost = null;      // and its AI accounts
     botHost = null;
     page = document.createElement("div");
     page.className = "ma-page";

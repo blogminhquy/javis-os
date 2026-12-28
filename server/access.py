@@ -479,6 +479,32 @@ def model_allowed(user_id, provider, model, /, **about) -> bool:
         return False
 
 
+def models_allowed(user_id, provider, models, /):
+    """`model_allowed` for a list of one engine's models: yields the ones the account may pick, in their order. The
+    provider and the account are looked up once and each model is still asked by itself, so a catalog of hundreds
+    (OpenRouter) does not cost hundreds of look-ups. Never raises."""
+    try:
+        principal, provider = identity.user(user_id), str(provider or "")
+        if principal.is_owner:
+            yield from models
+            return
+        if not principal.known or not provider:
+            return
+        ask = _current_provider()
+        if ask is None:
+            return
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "model", "provider": provider}
+        for model in models:
+            if ask({**base, "model": str(model or "")}) is True:
+                yield model
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell which models are granted, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def engine_allowed(user_id, engine, /, **about) -> bool:
     """May an account's turns use Grok Build's or Antigravity's own tools (2026-12-17, D8; engine_grants.py). Without
     a yes the engine still answers that account, held as before: Grok with no tools, Antigravity tripped at its first

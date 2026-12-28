@@ -573,6 +573,8 @@ Javis chỉ gửi khi đủ các điều kiện:
 - Đúng là ảnh (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`), có thật, không quá 10 MB. File tài liệu như PDF hay ghi chú `.md` thì không gửi.
 - Tối đa 4 ảnh mỗi câu trả lời.
 
+Trong chat riêng trên Messenger, các ảnh đặt liền nhau (không có chữ xen giữa) tới khách thành **một album**, chú thích của từng ảnh gom vào một tin ngay dưới album, theo thứ tự ảnh. Có chữ xen giữa thì ảnh đi theo đúng đoạn chữ đó. Facebook không nhận album thì Javis gửi từng ảnh. Bình luận Fanpage và Instagram vẫn nhận từng ảnh.
+
 Ảnh không qua được điều kiện thì cú pháp ảnh ở lại nguyên trong câu chữ, để bạn thấy trong Hộp thư bot đã định gửi gì. Javis **không** tự đính kèm file nào bot vừa tạo ra: người đang lái bot là khách lạ, nên chỉ ảnh mà Agent chủ động gọi tên mới đi.
 
 ## Bot nói như người, không lộ trạng thái máy

@@ -2254,8 +2254,8 @@ function sendMessage(text, opts) {
   // Keep upload URLs for previews after reload.
   const draftTurn = recordTurn("user", msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })));
   if (_pinWait || modelClaim || execution) {
-    draftTurn.unsent = atts.map(({name, kind, path, url, sources, attachments}) =>
-      ({name, kind, path, url, sources, attachments}));
+    draftTurn.unsent = atts.map(({name, kind, path, url, size, sources, attachments}) =>
+      ({name, kind, path, url, size, sources, attachments}));
     persistSession();
   }
   if (_goalRound) { convo[convo.length - 1].goalRound = _goalRound; persistSession(); }
@@ -2307,10 +2307,12 @@ function sendMessage(text, opts) {
   if (execution) {
     _pinWait = Promise.resolve(_pinWait).then(async () => {
       if (cancelled || !modelSaved || sid !== savedSessionId) { modelSaved = false; return; }
+      const uploads = execution.effective_target !== "cloud" ? [] : execution.provider === "anthropic-cli"
+        ? await window.JavisUpload.fit(atts, payload.brain) : atts.map(a => a.name);
       payload.execution = await window.JavisExecution.claim(sid, execution);
       if (execution.effective_target === "cloud") {
         payload.execution_text = outMsg;
-        if (atts.length) payload.execution_uploads = atts.map(a => a.name);
+        if (uploads.length) payload.execution_uploads = uploads;
       }
     }).catch(e => {
       modelSaved = false; sendingTurn.executionRejected = true;
@@ -5078,6 +5080,7 @@ async function uploadFile(file, att) {
 function _mb(b) { return (b / 1048576).toFixed(1).replace(/\.0$/, ""); }
 async function _taiLen(file, att) {
   // Chỉ STAGE để Javis đọc - KHÔNG tự convert/lưu. Lưu Sources chỉ khi user yêu cầu.
+  ({ file, name: att.name } = await window.JavisUpload.shrink(file, att.name));
   let ve = 0;
   const onTien = (daGui, tong) => {
     if (daGui < 0) att.statusText = window.t("app.att_saving");

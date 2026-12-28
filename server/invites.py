@@ -9,8 +9,9 @@ Rules this module holds:
 - The raw token is shown once, in the link `create` returns, and never stored: the store keeps its SHA-256 only. The
   token is 32 random bytes, so the hash cannot be turned back into a link.
 - The token rides in the URL FRAGMENT (`/invite#<token>`), which a browser never sends: it stays out of the access log,
-  proxies and the Referer header. The page reads it, drops it from the address bar and posts it in the body of
-  POST /invite/redeem. The access log masks any `/invite/<anything>` too (voice_privacy.py).
+  proxies and the Referer header. The page posts it in the body of POST /invite/redeem and keeps it in the address
+  bar until then (2026-12-27), so a reload or "open in browser" does not lose the link; used up, it is dropped. The
+  access log masks any `/invite/<anything>` too (voice_privacy.py).
 - One use. Redeeming deletes the link; so does a newer link for the same account (one live link per account).
 - Expiry: 7 days by default (`DEFAULT_TTL`), never more than `MAX_TTL`. An expired link is deleted when it is met.
 - Bound to the account's id AND its record's `created` time (`accounts.since`): an id that was removed and given out

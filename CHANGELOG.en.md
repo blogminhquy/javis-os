@@ -8,6 +8,74 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.804.0] - 2026-12-28
+### Improved
+- **Page bots send several photos as one album.** A customer in a private chat gets photos that follow each other in one message instead of one message per photo. Their captions come together in one message right under the album.
+- When the bot writes words between photos (a name or price for each item), the order stays as before. Page comments and Instagram still get one photo per message.
+### Fixed
+- **Albums sent by hand from the Conversations page** are now uploaded the way Facebook asks. When Facebook refuses an album, Javis sends the photos one by one.
+
+## [0.803.0] - 2026-12-27
+### Added
+- **Send images to Claude in the cloud.** Paste or attach them in the first message or any later one, and Claude sees them in the session. About 3 MB of images per message, Javis shrinks heavy ones for you.
+- **Merge PR button in cloud chats.** Once CI has passed, one press merges. If CI has not passed or the PR has conflicts, Javis tells you why.
+### Improved
+- **Chat images are much lighter.** Javis turns them into WebP, longest edge 1920, before they are uploaded and stored. GIF and SVG images stay as they are.
+- **Post WebP images to a Facebook Page.** Javis converts them to JPEG or PNG first.
+
+## [0.802.0] - 2026-12-27
+### Added
+- **Staff get a Models page of their own**, with the same cards as the owner's. Each person orders the vendors and picks the model, the thinking level and the account, within what the owner allows.
+- It shows only while a pack that manages staff is on (Javis Business, for example). An install with one person sees no change.
+### Improved
+- The "AI accounts" card of a staff member's Account page moved to the Models page, so everything about AI is in one place.
+
+## [0.801.0] - 2026-12-27
+### Added
+- **A shorter Models page: all your AI providers fit on one screen.** A card shows only its name, one state line and its badges. Tap it to open its settings: background work, model, accounts, sign-in, version, disconnect.
+- **Every account has its own quota ring** (Claude Code, ChatGPT). Press the ring to see how much of the 5 hours and of the week is used.
+### Improved
+- **Reorder with two small arrows** on each card and each account, in place of the Swap button. Dragging still works.
+- **A card that needs you says so in the list** (out of quota, not signed in, a locked account, a token about to end), with one button.
+
+## [0.800.5] - 2026-12-27
+### Fixed
+- Staff who may set reminders and background jobs now have a **Tasks** item in the left menu, instead of a card at the bottom of the Account page.
+- The page lists that person's own work: switch it on or off, cancel it, and one button to ask Javis for something new in chat.
+
+## [0.800.4] - 2026-12-27
+### Improved
+- **Fixes reach you sooner.** New code finishes its checks faster before a release, with every test still run. Nothing in the app itself changes in this version.
+
+## [0.800.3] - 2026-12-27
+### Fixed
+- **Send more while Javis works on this machine.** A chat with a project that runs here takes another message mid-turn like any other chat, and no longer claims to be running in the cloud.
+- **Cloud answers keep their code.** A line with the word token, password or cookie is no longer replaced. Javis hides only a value that really is a key, and now also knows the keys of Stripe, GitLab, AWS, Slack and npm. A message that only mentions "token:" is no longer refused.
+- **No lost answers.** Commands with a lot of output, a restart of Javis, GitHub out of reach or a disk that fails for a moment no longer cost the result. An answer that is too long loses only its middle, and says so.
+- **A pushed branch is not reported as missing** when GitHub fails once: Javis looks again later. Work done after a pull request was merged shows as new work.
+- **The line under the chat box says the right thing at the right time.** "Press send again" no longer gets stuck, the reason of a failure stays, a waiting message is shown and can be edited, and an empty quota says when it opens again.
+- **Projects linked to Claude with a report file.** Stop and answers also survive a restart of Javis. Older chats stay connected when you unlink and link again within a day. In a project that was linked before, press Update the report file in the link box.
+
+## [0.800.2] - 2026-12-27
+### Fixed
+- **Invite links no longer break half way.** Reloading the page, "Open in browser" from a chat app, and a new link opened in the same tab all work.
+- **Links sent out carry the right address** while remote access through Cloudflare is on, even with no domain set in Settings.
+### Improved
+- **Once the password is set, the page shows the sign-in name** for the next device. Whoever opens a used link again gets a Sign in button, and a link that lost its end says what to do.
+
+## [0.800.1] - 2026-12-27
+### Improved
+- **Older messages show their full date.** Under each message in the chats with Javis, assistants, Coding and Team, a message from today still shows only the time, and one from another day shows its date next to it, for example 22:58 · 22/12/2026. On a phone, tap the message to see it.
+- **Team on a phone shows when a message was sent.** Hold a message: its time and date sit on top of the Reply and Copy card.
+
+## [0.800.0] - 2026-12-27
+### Added
+- **Pick Claude Code, pick Cloud, send.** Javis opens the session on claude.ai with the Claude plan you are signed in to. The four linking steps are gone.
+- **Follow it in the chat.** Each step, the full answer, follow-up messages and Stop all work. A restart of Javis does not lose the session.
+### Improved
+- **Linking the hook file is now optional.** Projects that are already linked work as before.
+- **Errors say how to fix them.** When Claude may not open a project, a button leads to the right permission page.
+
 ## [0.799.0] - 2026-12-27
 ### Added
 - **Bookmarks on the Browser page.** Press the star to save a page, put it in a folder, open it again from the bookmarks bar or a new tab. Bookmarks import from Chrome, Edge and Firefox.

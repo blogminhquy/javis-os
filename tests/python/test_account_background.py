@@ -183,12 +183,14 @@ async def run():
     out = await as_user("minh", lambda: sched_shop({"op": "create", "name": "Kiem kho", "prompt": "Dem hang ton",
                                                     "schedule": "0 7 * * *", "chat_id": "123456"}), sid_minh)
     check("2. level reminder: a reminder is made (a daily one)", "id r_" in str(out), out)
+    said = [str(out)]
     out = await as_user("lan", lambda: sched_shop({"op": "create", "name": "Loop shop", "prompt": "x",
                                                    "schedule": "mỗi 2 tiếng"}), sid_lan)
     check("2. level loop: never in a brain that is not its own Sub Brain", str(out).startswith("ERROR"), out)
     out = await as_user("lan", lambda: sched_lan({"op": "create", "name": "Doc tin", "prompt": "Tom tat tin moi",
                                                   "schedule": "mỗi 2 tiếng", "muc_quyen": "auto"}), sid_lan)
     check("2. level loop: a loop in its own Sub Brain", "Javis/loops/doc-tin.md" in str(out), out)
+    said.append(str(out))
     for bad in ({"script": "x.py"}, {"agent": "seller"}, {"speak": True}, {"notify_agent": "seller"}):
         out = await as_user("minh", lambda: sched_shop({"op": "create", "name": "B", "prompt": "b",
                                                         "schedule": "30 phut nua", **bad}), sid_minh)
@@ -198,6 +200,11 @@ async def run():
     out = await as_user("minh", lambda: task_shop({"op": "add", "title": "Gom don hom nay", "intent": "gom",
                                                    "chat_id": "999"}), sid_minh)
     check("2. a one-off job in a brain it may write", "t_" in str(out) and not str(out).startswith("ERROR"), out)
+    said.append(str(out))
+    # 2026-12-27: the list is the Tasks item of the account's menu, no card on its Account page any more.
+    check("2. each answer sends the account to Tasks in its menu", all(
+        "Tasks in" in x or "Nhiệm vụ trong menu" in x for x in said) and not any(
+        w in x for x in said for w in ("Account page", "trang Tài khoản", "no Tasks page")), said)
     out = await as_user("lan", lambda: plugin_call("javis_task", SHOP)({"op": "add", "title": "Khong duoc"}), sid_lan)
     check("2. not in a brain it may not write", str(out).startswith("ERROR"), out)
 
@@ -297,6 +304,20 @@ async def run():
           and got["reminders"] == [] and got["tasks"] == [], got)
     check("7. each brain is named as in the brain list, never a folder path",
           got["loops"][0]["brain"] == LANB.name and str(_TMP) not in json.dumps(got), got)
+    menu = lan_cl.get("/me/background?menu=1", headers={"host": "localhost"}).json()
+    check("7. the menu question: a level shows the page, no item in the answer", menu == {"ok": True, "level": "loop", "shown": True}, menu)
+    access.clear_provider()
+    access.set_provider(lambda q: False if q.get("kind") == "background" else provider(q), "test-bg",
+                        kinds=["background"])
+    menu = lan_cl.get("/me/background?menu=1", headers={"host": "localhost"}).json()
+    check("7. no level but items left: the page stays in the menu", menu == {"ok": True, "level": "", "shown": True}, menu)
+    _items = account_background.own_items
+    for status, shown in (("done", False), ("cancelled", False), ("blocked", True)):
+        account_background.own_items = lambda uid, s=status: {"reminders": [], "loops": [], "tasks": [{"status": s}]}
+        menu = lan_cl.get("/me/background?menu=1", headers={"host": "localhost"}).json()
+        check(f"7. no level and only a {status} job: shown {shown}", menu.get("shown") is shown, menu)
+    account_background.own_items = _items
+    access.set_provider(provider, "test-bg", kinds=["background"])
     got_m = minh_cl.get("/me/background", headers={"host": "localhost"}).json()
     check("7. minh sees its reminder and its job", [x["title"] for x in got_m["reminders"]] == ["Kiem kho"]
           and [x["title"] for x in got_m["tasks"]] == ["Gom don hom nay"], got_m)
@@ -368,6 +389,7 @@ async def run():
     # ---- 9. jobs in its own Sub Brain start without the board's switch (decision 2026-12-20) ----
     out = await as_user("lan", lambda: plugin_call("javis_task", LANB)({"op": "add", "title": "Tom tat tuan"}), sid_lan)
     check("9. lan queues a job in its own Sub Brain", "t_" in str(out) and not str(out).startswith("ERROR"), out)
+    check("9. ... and is sent to Tasks in its menu", "Nhiệm vụ trong menu" in str(out) or "Tasks in your menu" in str(out), out)
     lan_job = next(t for t in tf.store.user_tasks("lan") if t["title"] == "Tom tat tuan")
     check("9. ... told it runs there, not that orchestration is off",
           "AI tự vận hành" not in str(out) and "self-driving" not in str(out) and "orchestration" not in str(out), out)
@@ -454,11 +476,12 @@ async def run():
           and got["main"]["model"] == "grok-4", got.get("main"))
     real_own = main._member_model_cfg
     main.user_prefs.update("minh", {"main_model": {"provider": "openrouter", "model": "x/y"}})
-    main._member_model_cfg = lambda uid, settings: {"main": {"provider": "openrouter", "model": "x/y"}}
+    main._member_model_cfg = lambda uid, settings, top="": {"main": {"provider": "openrouter", "model": "x/y"},
+                                                                   "openrouter_key": "k"}
     try:
         got = main._member_background_cfg("minh", st, "reminder")
         check("11. its own granted model first", got["main"] == {"provider": "openrouter", "model": "x/y"}, got)
-        main._member_model_cfg = lambda uid, settings: settings["model"]     # its pick cannot run: refused
+        main._member_model_cfg = lambda uid, settings, top="": settings["model"]     # its pick cannot run: refused
         got = main._member_background_cfg("minh", st, "reminder")
         check("11. its pick refused: the background model again", got["main"]["provider"] == "grok-cli", got)
     finally:

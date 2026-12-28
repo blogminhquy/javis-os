@@ -1,5 +1,5 @@
-"""Personal preferences of each account (2026-12-15): menu order, voice, default brain, main model, and since
-2026-12-17 the dashboard language (`ui_lang`).
+"""Personal preferences of each account (2026-12-15): menu order, voice, default brain, main model, since 2026-12-17
+the dashboard language (`ui_lang`), and since 2026-12-27 the rest of their Models page (`ai`, member_models.py).
 
 The owner's own choices stay where they always were (settings.json, the Models page, the default-brain pointer): the
 owner IS the install. An account other than the owner keeps its four choices here, one entry per account id, in
@@ -17,16 +17,20 @@ import threading
 
 import config as cfgmod
 import identity
+import member_models
+import model_routing
 import voice_note
 from private_files import staged_bytes
 
-KEYS = ("menu_order", "voice", "default_brain", "main_model", "ui_lang")
+KEYS = ("menu_order", "voice", "default_brain", "main_model", "ui_lang", "ai")
 # The shape of a dashboard language code (lang_registry._DICT_NAME). Whether the app offers it is the caller's question
 # (main.me_prefs_set asks main._ui_lang_choices), as for a brain or a model.
 _UI_LANG = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
 MENU_MAX = 100                                  # rail items and plugin items, with room to grow
 _MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,67}$")   # "ext:" plus a plugin slug of up to 64
 _BRAIN_MAX = 200
+_CARD = re.compile(r"^[a-z0-9-]{1,40}$")         # a card of the Models page
+_ACCOUNT = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")   # passed as one argv item to the plan CLIs
 
 _lock = threading.Lock()
@@ -141,20 +145,58 @@ def clean(patch) -> dict:
             if not isinstance(v, dict) or set(v) - {"provider", "model"}:
                 raise PrefsError("main_model: only provider and model")
             prov, model = str(v.get("provider") or "").strip(), str(v.get("model") or "").strip()
-            if (not prov or len(prov) > 40 or not re.match(r"^[a-z0-9-]+$", prov)
-                    or (model and not _MODEL.match(model))):
+            if not _CARD.match(prov) or (model and not _MODEL.match(model)):
                 raise PrefsError("main_model: bad provider or model")
             out[k] = {"provider": prov, "model": model}
+        elif k == "ai":
+            out[k] = _clean_ai(v) or None
     return out
 
 
+def model_ok(name) -> bool:
+    """Whether a model name has the shape a choice can be stored in."""
+    return bool(_MODEL.match(str(name or "")))
+
+
+def _clean_ai(v) -> dict:
+    """The `ai` choices (member_models.py) with empty parts left out."""
+    if not isinstance(v, dict) or set(v) - {"order", "cards", "background", "accounts"}:
+        raise PrefsError("ai: only order, cards, background and accounts")
+    line, cards, bg, accs = v.get("order") or [], v.get("cards") or {}, v.get("background") or "", v.get("accounts") or {}
+    if not isinstance(line, list) or not isinstance(cards, dict) or not isinstance(accs, dict) \
+            or max(len(line), len(cards), len(accs)) > member_models.ORDER_MAX:
+        raise PrefsError("ai: bad shape")
+    if not all(isinstance(p, str) and _CARD.match(p) for p in [*line, *cards, *accs, *([bg] if bg else [])]):
+        raise PrefsError("ai: bad card")
+    out = {"order": list(dict.fromkeys(line)), "cards": {}, "background": bg, "accounts": {}}
+    for p, c in cards.items():
+        if not isinstance(c, dict) or set(c) - {"model", "reasoning"}:
+            raise PrefsError("ai: only model and reasoning on a card")
+        model, level = str(c.get("model") or ""), str(c.get("reasoning") or "")
+        if (model and not _MODEL.match(model)) or (level and level not in model_routing.LEVELS):
+            raise PrefsError("ai: bad model or reasoning")
+        if model or level:
+            out["cards"][p] = {a: b for a, b in (("model", model), ("reasoning", level)) if b}
+    for p, ids in accs.items():
+        if not isinstance(ids, list) or len(ids) > member_models.ACCOUNTS_MAX \
+                or not all(isinstance(x, str) and _ACCOUNT.match(x) for x in ids):
+            raise PrefsError("ai: bad account list")
+        if ids:
+            out["accounts"][p] = list(dict.fromkeys(ids))
+    return {a: b for a, b in out.items() if b}
+
+
 def update(user_id, patch) -> dict:
-    """Merge a cleaned patch into one account's choices and return them. Raises PrefsError for the owner."""
+    """Merge a cleaned patch into one account's choices and return them. `patch` may be a function: it is given the
+    choices as they are on disk, under the lock, and returns the patch (two taps in a row then both count). Raises
+    PrefsError for the owner."""
     uid = _uid(user_id)
-    changes = clean(patch)
+    changes = None if callable(patch) else clean(patch)
     with _lock:
         data = _read_all(strict=True)
         rec = dict(data.get(uid) or {})
+        if changes is None:
+            changes = clean(patch({k: rec[k] for k in KEYS if k in rec}))
         for k, v in changes.items():
             if v is None:
                 rec.pop(k, None)

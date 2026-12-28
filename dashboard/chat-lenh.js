@@ -362,8 +362,10 @@
   }
 
   async function lenhTasks() {
-    var r = await layJson("/kanban?brain=" + encodeURIComponent(brainHienTai()));
+    var me = window.JavisAccount && window.JavisAccount.member();
+    var r = await layJson(me ? "/me/background?menu=1" : "/kanban?brain=" + encodeURIComponent(brainHienTai()));
     if (!r.ok) return ghi(tw("lenh.err_net"));
+    if (me) return r.d.shown ? window.JavisNav.go("tasks") : ghi(tw("mbg.none"));
     ghi(dinhDangViec(r.d));
   }
 

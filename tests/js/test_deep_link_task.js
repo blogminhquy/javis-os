@@ -67,10 +67,10 @@ const cut = (src, head) => {
   // 3. openTaskLink: Tasks page first, then the item, once tasks.js has its data
   const olSrc = cut(CONSOLE, "  async function openTaskLink(id) {");
   check("console.js has openTaskLink", !!olSrc);
-  const mk = (page, open = true) => {
+  const mk = (page, member = false) => {
     const log = [];
     const c = {
-      window: { JavisTasks: page }, log, pageOpen: () => open,
+      window: { JavisTasks: page }, log, isMember: () => member,
       Alpine: { store: () => ({ go: (id) => log.push("go:" + id) }) },
       toast: (m, err) => log.push("toast:" + m + ":" + err), t: (k) => k,
       setTimeout: (f) => setTimeout(f, 0), Promise,
@@ -89,8 +89,9 @@ const cut = (src, head) => {
   c = mk(undefined);
   r = await c.openTaskLink("m:t1");
   check("the page never loads: gives up quietly", r === false && JSON.stringify(c.log) === '["go:tasks"]', c.log);
-  // Member dashboard (2026-12-17): a member cannot open the Tasks page; the link stops at the "only the owner" line.
-  c = mk({ ready: () => true, openItem: async () => { c.log.push("item"); return true; } }, false);
+  // Member dashboard (2026-12-17): a member lands on its own Tasks page (2026-12-27) or on the "only the owner" line,
+  // which navigateTo decides; no item opens by link either way.
+  c = mk({ ready: () => true, openItem: async () => { c.log.push("item"); return true; } }, true);
   r = await c.openTaskLink("m:t1");
   check("a member: no wait, no item, no toast", r === false && JSON.stringify(c.log) === '["go:tasks"]', c.log);
 

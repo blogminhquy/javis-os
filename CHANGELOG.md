@@ -6,6 +6,74 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.804.0] - 2026-12-28
+### Cải thiện
+- **Bot Fanpage gửi nhiều ảnh thành một album.** Khách nhắn riêng cho Trang nhận các ảnh liền nhau trong một tin, thay vì mỗi ảnh một tin. Chú thích của các ảnh gom vào một tin ngay dưới album.
+- Bot viết chữ xen giữa các ảnh (tên, giá từng mẫu) thì vẫn giữ đúng thứ tự như trước. Bình luận Fanpage và Instagram vẫn gửi từng ảnh.
+### Sửa lỗi
+- **Album gửi tay từ trang Hội thoại** được tải lên đúng cách Facebook yêu cầu. Facebook không nhận album thì Javis tự gửi từng ảnh.
+
+## [0.803.0] - 2026-12-27
+### Thêm mới
+- **Gửi ảnh cho Claude trên cloud.** Dán hoặc đính kèm ảnh ở tin đầu và các tin sau, Claude xem được ngay trong phiên. Mỗi tin khoảng 3 MB ảnh, Javis tự thu nhỏ khi ảnh nặng.
+- **Nút Merge PR ngay trong chat cloud.** CI đạt thì bấm một lần là gộp. CI chưa đạt hoặc PR xung đột thì Javis nói rõ lý do.
+### Cải thiện
+- **Ảnh trong khung chat nhẹ hơn hẳn.** Javis đổi ảnh sang WebP, cạnh dài tối đa 1920, trước khi tải lên và lưu. Ảnh GIF và SVG giữ nguyên.
+- **Đăng ảnh WebP lên Trang Facebook.** Javis tự chuyển sang JPEG hoặc PNG trước khi đăng.
+
+## [0.802.0] - 2026-12-27
+### Thêm mới
+- **Nhân viên có trang Models của riêng mình**, cùng kiểu thẻ với trang của chủ. Mỗi người tự xếp nhà nào chạy trước, chọn model, mức suy nghĩ và tài khoản trong phần chủ cho phép.
+- Trang này chỉ hiện khi có gói quản lý nhân viên đang bật (ví dụ Javis Business). Máy chỉ một người dùng không có gì thay đổi.
+### Cải thiện
+- Thẻ "Tài khoản AI" ở trang Tài khoản của nhân viên chuyển sang trang Models, để mọi thứ về AI nằm một chỗ.
+
+## [0.801.0] - 2026-12-27
+### Thêm mới
+- **Trang Models gọn lại, nhìn một màn là thấy hết các nhà AI.** Mỗi thẻ chỉ còn tên, một dòng trạng thái và nhãn. Bấm vào thẻ để mở cài đặt: việc nền, model, tài khoản, đăng nhập, phiên bản, ngắt kết nối.
+- **Mỗi tài khoản có vòng tròn hạn mức riêng** (Claude Code, ChatGPT). Bấm vào vòng để xem đã dùng bao nhiêu phần trăm trong 5 giờ và trong tuần.
+### Cải thiện
+- **Đổi thứ tự bằng hai mũi tên nhỏ** ngay trên thẻ và trên từng tài khoản, thay cho nút Đảo. Vẫn kéo thả được.
+- **Thẻ cần xử lý thì báo ngay ở ngoài** (hết lượt, chưa đăng nhập, tài khoản bị khoá, token sắp hết hạn), kèm một nút.
+
+## [0.800.5] - 2026-12-27
+### Sửa lỗi
+- Nhân viên được phép đặt nhắc hẹn, việc chạy nền nay thấy mục **Nhiệm vụ** ngay trong menu bên trái, không phải tìm ở cuối trang Tài khoản nữa.
+- Trang này liệt kê việc của chính nhân viên đó: bật, tắt, huỷ, và một nút sang chat để nhờ Javis việc mới.
+
+## [0.800.4] - 2026-12-27
+### Cải thiện
+- **Bản sửa lỗi tới tay bạn nhanh hơn.** Mã mới được kiểm tra xong nhanh hơn trước khi phát hành, vẫn đủ mọi bài kiểm tra. Bản này không đổi gì trong ứng dụng.
+
+## [0.800.3] - 2026-12-27
+### Sửa lỗi
+- **Nhắn tiếp khi Javis đang làm trên máy.** Chat có dự án chạy trên máy nhận thêm tin giữa chừng như chat thường, không còn báo nhầm là đang làm trên cloud.
+- **Câu trả lời trên cloud giữ nguyên mã.** Dòng mã có chữ token, password hay cookie không còn bị thay mất. Javis chỉ che giá trị thật sự là khoá, và nhận ra thêm khoá của Stripe, GitLab, AWS, Slack, npm. Câu nhắn chỉ nhắc tới "token:" không còn bị từ chối.
+- **Không mất câu trả lời.** Lệnh in ra rất nhiều chữ, Javis khởi động lại, GitHub chưa kết nối được hay ổ đĩa lỗi một nhịp đều không làm mất kết quả. Câu quá dài chỉ lược phần giữa và nói rõ.
+- **Nhánh đã đẩy không bị báo là chưa đẩy** khi GitHub lỗi một lần, Javis tự kiểm tra lại sau. Việc làm thêm sau khi PR đã gộp hiện đúng là việc mới.
+- **Dòng thông báo dưới khung chat đúng lúc và đúng việc.** Hết dòng "Bấm gửi lại" bị kẹt, lý do lỗi không tự biến mất, tin đang chờ hiện rõ và sửa được, hết hạn mức thì cho biết giờ có lại.
+- **Dự án đã nối tệp báo tin với Claude.** Nút Dừng và câu trả lời giữ được cả khi Javis khởi động lại. Chat cũ vẫn nhận trả lời khi bỏ nối rồi nối lại trong một ngày. Dự án nối từ trước thì bấm Cập nhật tệp báo tin trong hộp nối.
+
+## [0.800.2] - 2026-12-27
+### Sửa lỗi
+- **Link mời không còn hỏng giữa chừng.** Tải lại trang, bấm "Mở bằng trình duyệt" từ Zalo, hay mở link mới ngay trong tab đang mở đều dùng được.
+- **Link gửi ra ngoài dùng đúng địa chỉ** khi bạn đang bật truy cập từ xa bằng Cloudflare, kể cả khi chưa đặt tên miền trong Cài đặt.
+### Cải thiện
+- **Đặt xong mật khẩu thì trang hiện tên đăng nhập** để lần sau vào bằng máy khác. Ai mở lại link đã dùng thì có nút Đăng nhập, link bị cắt mất phần cuối thì trang nói rõ cách làm.
+
+## [0.800.1] - 2026-12-27
+### Cải thiện
+- **Tin nhắn cũ hiện cả ngày tháng năm.** Dưới mỗi tin trong khung chat với Javis, cộng sự, Coding và Team, tin hôm nay vẫn chỉ ghi giờ, tin ngày khác ghi thêm ngày ngay cạnh, ví dụ 22:58 · 22/12/2026. Trên điện thoại, chạm vào tin để xem.
+- **Team trên điện thoại xem được giờ gửi.** Nhấn giữ một tin, giờ và ngày hiện ở đầu bảng Trả lời, Sao chép.
+
+## [0.800.0] - 2026-12-27
+### Thêm mới
+- **Chọn Claude Code, chọn Cloud, gửi là chạy.** Javis tự mở phiên trên claude.ai bằng gói Claude đã đăng nhập, không còn bốn bước nối dự án.
+- **Theo dõi ngay trong khung chat.** Từng bước, câu trả lời đầy đủ, nhắn tiếp và nút Dừng đều dùng được. Khởi động lại Javis cũng không mất phiên.
+### Cải thiện
+- **Nối tệp báo tin giờ là tuỳ chọn.** Dự án đã nối vẫn chạy như cũ.
+- **Lỗi nói rõ cách sửa.** Claude chưa được vào dự án thì có nút mở đúng trang cấp quyền.
+
 ## [0.799.0] - 2026-12-27
 ### Thêm mới
 - **Dấu trang cho trang Trình duyệt.** Bấm ngôi sao để lưu trang, xếp vào thư mục, mở lại từ thanh dấu trang hoặc tab mới. Nhập được dấu trang từ Chrome, Edge, Cốc Cốc, Firefox.

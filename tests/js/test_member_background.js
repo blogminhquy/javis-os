@@ -1,11 +1,14 @@
-/* C7 (2026-12-20): "My background work" on the Account page of an account that is not the owner.
+/* C7 (2026-12-20): "My background work", the Tasks page of an account that is not the owner (2026-12-27; a card on its
+   Account page before).
 
        node tests/js/test_member_background.js
 
    - rows come in the order loops, reminders, jobs; a loop or reminder has a switch, a job does not unless it was
      handed over and waits to be read;
    - a paused item shows as off whatever its stored state, and a finished job cannot be cancelled;
-   - the card is drawn when the account may make background work or still has items;
+   - the page is in the menu once the server says so, and is the member's own, never the owner's tasks.js;
+   - drawn: a level with no item shows the example and the way to the chat, no level and no item says who can grant it,
+     a failed read says so;
    - the module is in the lazy group "account" before member-account.js, its routes are in the member list, and every
      screen word is in vi.json and en.json. */
 "use strict";
@@ -63,7 +66,7 @@ check("a finished job cannot be cancelled, a running one can", () => {
   assert.equal(B.cancellable(rows[5]), false);
   assert.equal(B.cancellable(rows[0]), true);
 });
-check("the card shows for a level, or for items left over", () => {
+check("the list shows for a level, or for items left over", () => {
   assert.equal(B.show("reminder", 0), true);
   assert.equal(B.show("loop", 0), true);
   assert.equal(B.show("", 0), false);
@@ -74,6 +77,21 @@ check("loaded in the lazy group 'account', before member-account.js", () => {
   const html = read("index.html");
   const a = html.indexOf('"/static/member-background.js'), b = html.indexOf('"/static/member-account.js');
   assert.ok(a > 0 && b > a);
+});
+check("a Tasks page of its own, in the menu once the server says so", () => {
+  const L = require("../../dashboard/rail-layout.js"), src = read("console.js");
+  const viec = [{ id: "viec", ids: ["tasks", "workspace", "teams"] }];
+  L.setMemberExtra([]);
+  assert.equal(L.memberPage("tasks"), false);
+  L.setMemberExtra(["tasks"]);
+  assert.deepEqual(L.memberGroups(viec), [{ id: "viec", ids: ["tasks"] }]);
+  L.setMemberExtra([]);
+  assert.ok(src.includes('ask("tasks", "/me/background?menu=1", d => !!d.shown)'));
+  assert.ok(src.includes("get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]]"), "the owner keeps its own group");
+  assert.ok(src.includes('if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);'));
+  assert.ok(/tasks: \["account", "nhiemvu", "JavisMemberBackground"\]/.test(src));
+  assert.ok(src.indexOf('if (MEMBER_VIEWS[id] && isMember())') < src.indexOf('if (id === "tasks") {'));
+  assert.ok(!read("member-account.js").includes("JavisMemberBackground"));
 });
 check("its routes are in the member list of account-mode.js", () => {
   const src = read("account-mode.js");
@@ -86,11 +104,47 @@ check("every screen word is in vi.json and en.json", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
   const keys = new Set([...src.matchAll(/t\("(mbg\.[a-z_.]+)"/g)].map((m) => m[1]).filter((k) => !k.endsWith(".")));
   for (const st of ["triage", "todo", "ready", "running", "review", "blocked", "done", "cancelled"]) keys.add("mbg.st." + st);
-  for (const k of ["mbg.cancel_loop", "mbg.cancel_reminder", "mbg.cancel_task"]) keys.add(k);
+  for (const k of ["mbg.cancel_loop", "mbg.cancel_reminder", "mbg.cancel_task", "mbg.none", "mbg.err"]) keys.add(k);
   assert.ok(keys.size > 8);
   for (const k of keys) { assert.ok(vi[k], "vi " + k); assert.ok(en[k], "en " + k); }
 });
 check("no em dash", () => assert.ok(!read("member-background.js").includes("\u2014")));
 
-if (failed) { console.error(failed + " failed"); process.exit(1); }
-console.log("ALL OK");
+// The page drawn by the real file on a stand-in document.
+async function drawn(answer) {
+  const vm = require("node:vm");
+  const vi = JSON.parse(read("i18n/vi.json")), went = [];
+  let click = null;
+  const host = { innerHTML: "", isConnected: true, contains: () => true, addEventListener: (n, fn) => { if (n === "click") click = fn; } };
+  const win = { t: (k, v) => String(vi[k] || k).replace(/\{(\w+)\}/g, (m, x) => (v && x in v ? v[x] : m)), ic: (n) => "<i " + n + ">",
+    addEventListener() {}, JavisNav: { go: (id) => went.push(id) } };
+  const ctx = { window: win, document: { addEventListener() {}, hidden: false }, console,
+    fetch: async () => { if (!answer) throw new Error("offline"); return { ok: true, json: async () => answer }; } };
+  vm.runInNewContext(read("member-background.js"), ctx);
+  await win.JavisMemberBackground.render({ set innerHTML(x) { this.h = x; }, querySelector: () => host });
+  return { html: host.innerHTML, went, press: (data) => click({ target: { closest: () => ({ dataset: data, disabled: false }) } }) };
+}
+(async () => {
+  const vi = JSON.parse(read("i18n/vi.json"));
+  const empty = await drawn({ ok: true, level: "reminder", loops: [], reminders: [], tasks: [] });
+  check("a level and no item: the example and a button to the chat", () => {
+    assert.ok(empty.html.includes(vi["mbg.empty"]) && empty.html.includes(vi["mbg.ask"]));
+    empty.press({ bchat: "1" });
+    assert.deepEqual(empty.went, ["chat"]);
+  });
+  const full = await drawn(Object.assign({ ok: true, level: "loop" }, data));
+  check("items are listed, with a switch and a cancel button", () => {
+    assert.ok(full.html.includes("Doc tin") && full.html.includes('data-bsw="loop:doc-tin"') && full.html.includes('data-bx="task:t_1"'));
+    assert.ok(!full.html.includes(vi["mbg.empty"]));
+  });
+  const taken = await drawn({ ok: true, level: "", loops: [], reminders: [], tasks: [] });
+  check("no level and no item: who can grant it, no button to a chat that would refuse", () => {
+    assert.ok(taken.html.includes(vi["mbg.none"]) && !taken.html.includes("data-bchat"));
+  });
+  const off = await drawn(null);
+  check("a read that failed says so, not that nothing is allowed", () => {
+    assert.ok(off.html.includes(vi["mbg.err"]) && !off.html.includes(vi["mbg.none"]));
+  });
+  if (failed) { console.error(failed + " failed"); process.exit(1); }
+  console.log("ALL OK");
+})();

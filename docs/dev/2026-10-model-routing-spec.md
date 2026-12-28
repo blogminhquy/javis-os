@@ -17,8 +17,8 @@ Việc nền có model riêng, cố định, không chạy theo MAIN. Trang Mode
 
 1. Phần **Thứ tự dùng** chỉ có các nhà **đã đăng nhập / đã kết nối**. Thẻ trên cùng là **MAIN**,
    các thẻ sau là **Dự phòng 1, 2, 3...**
-2. Đổi thứ tự bằng **kéo thả** (chuột: giữ phần đầu thẻ rồi kéo; cảm ứng: giữ biểu tượng 6 chấm,
-   hoặc giữ yên phần đầu thẻ khoảng 350ms) hoặc bấm nút **⇅ Đảo** nằm giữa hai thẻ liền nhau.
+2. Đổi thứ tự bằng **hai mũi tên nhỏ** ngay trên thẻ, hoặc **kéo thả** (chuột: giữ phần đầu thẻ rồi kéo;
+   cảm ứng: giữ yên phần đầu thẻ khoảng 350ms). Từ 27/12/2026, thay cho biểu tượng 6 chấm và nút **⇅ Đảo**.
 3. Mỗi thẻ có hai chip giống hệt khung chat: **chip model** (chấm xanh, tên, ▾) và **chip Effort**
    (mức, ▾). Bấm đầu thẻ hoặc chip model mở bảng chọn model của nhà đó. Chip Effort mở thanh trượt
    6 nấc như khung chat.

@@ -13,7 +13,8 @@ const path = require("path");
 const NI = require("../../dashboard/note-images.js");
 
 const ROOT = path.join(__dirname, "..", "..");
-const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "note-images.js"), "utf8");
+// The canvas work moved to picture-shrink.js (lazy group "picture", 2026-12-27): both files are read.
+const SRC = ["note-images.js", "picture-shrink.js"].map((f) => fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8")).join("\n");
 const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
 const EN = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
 

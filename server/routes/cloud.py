@@ -114,7 +114,11 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             # the hooks of the project (cloud_watch). Other hosted Claude sessions have no such command.
             stop = (os.name == "posix" if b.get("provider") == "openai-oauth" else
                     (b.get("provider"), b.get("env_ref")) == ("anthropic-cli", policy.DIRECT))
-            return dict(ok=True, binding=public(b), run=run, stop=stop, gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
+            from cloud_process import stopping
+            if run.get("error") in ("linkToken", "linkGone") and cloud_link.renewed(
+                    db.store, b.get("full_name"), run["updated_at"]):
+                run = dict(run, status="", error="")  # The project has been linked again since.
+            return dict(ok=True, binding=public(b), run=run, stop=stop, stopping=stopping(sid), gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
@@ -137,8 +141,10 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
                     raise cs.Conflict("stale")
                 store.create_session(session_id=sid, brain=brain)
             current = db.get()
-            if current.get("locked_at") or busy(sid):
+            if current.get("locked_at"):
                 raise cs.Conflict("locked")
+            if busy(sid):
+                raise cs.Conflict("busy")
             if current.get("revision", 0) != data.get("revision"):
                 raise cs.Conflict("stale")
             m = config.read_settings().get("model", {})
@@ -168,11 +174,11 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         import cloud_results
         db = cs.Execution(get_store(), sid, brain_key(data.get("brain") or "brain"))
         try:
-            create = data.get("create") is True
-            if create and not policy.enabled("picker"):
+            create, merge = data.get("create") is True, data.get("merge") is True
+            if (create or merge) and not policy.enabled("picker"):
                 raise cs.Conflict("disabled")
-            result = cloud_results.update(db, str(data.get("run_id")), str(data.get("branch")),
-                                          str(data.get("sha")), create)
+            commit = str(data.get("run_id")), str(data.get("branch")), str(data.get("sha"))
+            result = cloud_results.merge(db, *commit) if merge else cloud_results.update(db, *commit, create)
             return dict(ok=True, **result)
         except (cs.Conflict, repos.RepoError, GitHubError) as exc:
             return error(exc)
@@ -245,7 +251,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
         import json
         import cloud_watch
         store = await asyncio.to_thread(get_store)
-        repo = await asyncio.to_thread(cloud_link.reporter, store, request.headers.get("authorization"))
+        repo, limit = await asyncio.to_thread(cloud_link.reporter, store, request.headers.get("authorization"))
         if not repo:
             return JSONResponse({"error": "unauthorized"}, 401)
         body = b""
@@ -254,7 +260,7 @@ def register(app, brain_key, resolve, ready, busy, codex_model):
             if len(body) > cloud_watch.BODY_LIMIT:
                 return JSONResponse({"error": "too large"}, 413)
         try:
-            return await cloud_watch.receive(store, repo, json.loads(body))
+            return await cloud_watch.receive(store, repo, json.loads(body), limit)
         except (ValueError, cs.Conflict):
             return JSONResponse({"error": "not a report"}, 400)
 

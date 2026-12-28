@@ -211,6 +211,7 @@ import invites           # one-time links for an account to set its own password
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
+import member_models     # what each person chose on their Models page (2026-12-27)
 import account_agents       # 2026-12-22: agents and workflows of an account (the agent question)
 import channel_holder       # 2026-12-22: a channel account handed to one person (the plugin's holder call)
 import account_background   # C7: background work of an account, run in its own confined lane
@@ -2816,8 +2817,8 @@ async def me_password(request: Request):
 @app.get("/invite")
 async def invite_page():
     """The page of an invite link, `/invite#<token>`. The token is in the fragment, which the browser never sends: it
-    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (then drops it from the
-    address bar). The page is the same for everyone, so opening it tells nothing."""
+    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (it leaves the address
+    bar once the link is used). The page is the same for everyone, so opening it tells nothing."""
     return set_password_page()
 
 
@@ -2843,8 +2844,10 @@ async def invite_redeem(request: Request):
         _sec(request, "invite_refused", user=e.user, detail=e.reason)
         await asyncio.sleep(0.5)
         return JSONResponse({"ok": False, "error": localefmt.chu(
-            "Link này không còn dùng được. Hãy xin người gửi một link mới.",
-            "This link no longer works. Ask whoever sent it for a new one.")}, status_code=400)
+            "Link này không còn dùng được. Đã đặt mật khẩu rồi thì bấm Đăng nhập bên dưới, chưa thì xin người gửi "
+            "link mới.",
+            "This link no longer works. If you already set a password, tap Sign in below. If not, ask whoever sent it "
+            "for a new one.")}, status_code=400)
     _sec(request, "invite_redeemed", user=user, detail="the account set its password through an invite link")
     if not access.account_open(user):
         # D12: the password is set, but nothing can say what this account may do while user management is off. The
@@ -2854,8 +2857,9 @@ async def invite_redeem(request: Request):
             "đăng nhập.",
             "Your password is saved. The account is paused: ask the owner of this Javis to turn user management back "
             "on, then sign in.")}, status_code=403)
-    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, user, "invite link", account=user),
-                           request)
+    # `user`: the name this person signs in with next time; the page shows it once (set-password.js).
+    return _session_cookie(JSONResponse({"ok": True, "user": user}),
+                           _new_login_session(request, user, "invite link", account=user), request)
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -3201,6 +3205,7 @@ aux_engine.CONNECTED_IDS = lambda cfg: _routing_connected_ids(cfg)
 # import main.
 ai_accounts.API_CARDS = _routing_key_fields()
 ai_accounts.CONNECTED = lambda cfg: _routing_connected_ids(cfg)
+ai_accounts.FIRST_OUT = lambda prov: _first_account_out(prov)
 aux_engine.LINK_EFFORT = lambda eng, prov, level: _link_effort(eng, prov, level)
 
 
@@ -4541,7 +4546,7 @@ def _chat_provider(mcfg):
         # Only cards still signed in can take over (the stored order keeps a card that lost its login until the
         # Models page saves again). Computed here only, MAIN being unable to run is the rare path.
         try:
-            connected = _routing_connected_ids(cfgmod.read_settings())
+            connected = _connected_ids_now(cfgmod.read_settings())
             signed_in = set(connected)
         except Exception:  # noqa: BLE001
             connected, signed_in = None, None
@@ -4752,6 +4757,7 @@ def _plan_main_signed_in(provider: str) -> None:
         model_routing.clear_rest(provider, plan_accounts.MAIN)
     except Exception as e:  # noqa: BLE001 - a sign-in must never fail on this
         print(f"[plan accounts] clear rest {provider}: {type(e).__name__}: {e}", file=sys.stderr)
+    plan_limits.forget_account(provider, plan_accounts.MAIN)   # 2026-12-27: the ring starts empty, never another login's
     _PIN_LIMITED.pop(provider, None)
     _SIGNED_OUT.pop(provider, None)        # 2026-11-12: a fresh sign-in lifts the signed-out mark at once
     _SIGNED_OUT_TOLD.pop(provider, None)   # and the next loss is worth telling the owner again
@@ -5237,7 +5243,7 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
                   f"{old_lab or f'account {old_no}'} {why_en}.")
         return {"route": (prov, kind, key, model), "status": localefmt.chu(vi, en), "tried": tried}
     try:
-        connected = _routing_connected_ids(cfgmod.read_settings())
+        connected = _connected_ids_now(cfgmod.read_settings())
         signed_in = set(connected)
     except Exception:  # noqa: BLE001
         connected, signed_in = None, None
@@ -8972,6 +8978,7 @@ def _plan_login_ok(provider: str, account_id: str, entry: dict) -> dict:
     holder = p.get("holder") or identity.OWNER_ID
     folder = plan_accounts.home(provider, account_id)
     plan_accounts.mark_signed_in(provider, folder)
+    plan_limits.forget_account(provider, account_id)       # its ring starts empty: another login may stand here now
     with cfgmod._SETTINGS_LOCK:
         cfg = cfgmod.read_settings()
         m = cfg["model"]
@@ -9088,6 +9095,224 @@ def me_ai_accounts(request: Request):
             cards.append({"id": pid, "label": _card_label(p), "signin": bool(signin)})
     slug = ai_accounts.hooks_slug() if on else ""
     return {"ok": True, "on": on, "script": f"/ext/{slug}/ai.js" if slug else "", "cards": cards}
+
+
+def _member_ai_rows(uid, mcfg, prov, connected) -> list:
+    """The AI accounts of one card a person sees on their Models page, in the order their turns use them: their own
+    sign-ins in full, and the accounts others let them use with no name, plan, quota or token (the plugin that shares
+    them says the name their holder gave). `connected`: the cards whose account 1 is signed in on this install. Called
+    inside `ai_accounts.acting_as(uid)`."""
+    plan = prov in plan_accounts.KIND
+    if plan:
+        accs = plan_accounts.accounts(mcfg, prov) if plan_accounts.in_use(prov) else []
+        if prov not in connected:
+            accs = [a for a in accs if a["id"] != plan_accounts.MAIN]
+    else:
+        field = ai_accounts.API_CARDS.get(prov)
+        accs = [a for a in model_routing.accounts(mcfg, prov, field) if a.get("key")] if field else []
+    own = {a["id"] for a in accs if ai_accounts.holder(mcfg, prov, a["id"]) == uid}
+    usable = ai_accounts.keep(mcfg, prov, accs)
+    lock = plan_ban.locked(prov) if plan else ()
+    out = []
+    # An own sign-in the person may no longer use stays listed, last, so they can take it off the machine.
+    for a in usable + [a for a in accs if a["id"] in own and a not in usable]:
+        mine = a["id"] in own
+        until = model_routing.resting_until(prov, a["id"])
+        signed = plan_accounts.signed_in(prov, a["id"]) if plan else True
+        row = {"id": a["id"], "mine": mine, "until": int(until),
+               "state": ("lock" if a["id"] in lock else "off" if not a["enabled"] or a not in usable
+                         else "out" if not signed else "rest" if until else "ready")}
+        if mine:
+            row["label"] = a["label"]
+            if prov == "anthropic-cli" and signed:
+                info = plan_accounts.claude_token_info(plan_accounts.home(prov, a["id"], create=False))
+                row["token_until"], row["token_days"] = info.get("token_expires_at") or 0, info.get("token_days_left")
+                if info.get("token_expired") and row["state"] == "ready":
+                    row["state"] = "out"
+        elif row["state"] in ("lock", "off", "out"):
+            row["state"] = "down"      # why another person's account does not run is theirs to know
+        out.append(row)
+    return out
+
+
+def _member_ai_now(mcfg, prov) -> str:
+    """The account a turn on this card takes now, for the person `ai_accounts.acting_as` names ("" none)."""
+    try:
+        if prov in plan_accounts.KIND:
+            return plan_accounts.current(mcfg, prov) if plan_accounts.in_use(prov) else ""
+        field = ai_accounts.API_CARDS.get(prov)
+        acc = model_routing.active_account(mcfg, prov, field) if field else None
+        return acc["id"] if acc else ""
+    except ai_accounts.NoAccount:
+        return ""
+
+
+def _member_models_view(uid) -> dict:
+    """GET /me/models: the Models page of an account that is not the owner (approved design 8). One card per vendor the
+    person's turns can run on, in the order they do, each with what it runs for them, its state and its AI accounts.
+    `granted` false: the owner chose what the card runs, the person may not change it. `move`: the card may be moved."""
+    import plan_limits
+    settings = cfgmod.read_settings()
+    install, prefs = settings.get("model") or {}, user_prefs.get(uid)
+    signed_in, connected = _member_connected_ids(uid, settings), _routing_connected_ids(settings)
+    may_bg = access.background_level(uid) != ""
+    chat_cfg, chat, _k, _key, _m, why = _member_engine(uid, settings)
+    if why:
+        chat = ""
+    bg = ""
+    if may_bg:
+        _c, bg, _k, _key, _m, why = _member_engine(uid, settings, background=True)
+        bg = "" if why else bg
+    first, cards, meters = model_routing.main_provider(install), [], {}
+    known = [p["id"] for p in PROVIDER_DEFS]
+    line = [p for p in model_routing.order(chat_cfg, signed_in) if p in known]
+    with ai_accounts.acting_as(uid):
+        for prov in line + [p for p in known if p not in line]:
+            rows = _member_ai_rows(uid, install, prov, connected)
+            has_list = prov in ai_accounts.API_CARDS or (prov in plan_accounts.KIND and plan_accounts.in_use(prov))
+            # A card with no account list (a custom endpoint, Claude on an API key) is there once it is theirs to run.
+            if not rows and (prov not in signed_in or has_list or not _ai_card_open(install, prov)):
+                continue
+            mine = _member_card(uid, install, prefs, prov)
+            if not rows and not mine and prov not in (chat, bg):
+                continue
+            d = _provider_def(prov)
+            runs = model_routing.profile(chat_cfg, prov)
+            ready, until = _route_ready(install, prov), 0
+            if rows and not any(r["state"] == "ready" for r in rows):
+                until = min((r["until"] for r in rows if r["state"] == "rest"), default=0)
+            elif not ready:
+                # The whole card is out of quota or paused, which says nothing on the accounts themselves. Read only
+                # here: the mark may come from an account this person does not use.
+                until = _pin_limited_until(prov)
+                for r in rows:
+                    if r["state"] == "ready":
+                        r["state"], r["until"] = ("rest", int(until)) if until else ("down", 0)
+            now = _member_ai_now(install, prov) if prov == chat else ""
+            for r in rows:
+                r["chat"] = bool(now) and r["id"] == now
+            cards.append({
+                "id": prov, "label": _card_label(d), "kind": d["kind"], "model": runs["model"],
+                "reasoning": runs["reasoning"], "default": _default_model_name(install, prov),
+                "follow": bool(mine and mine["follow"]), "granted": bool(mine and mine["granted"]),
+                "move": bool(mine) and prov in signed_in, "ready": ready, "until": int(until),
+                "accounts": rows, "signin": prov in plan_accounts.KIND and prov not in ai_accounts.NO_MEMBER_SIGNIN})
+            brain = {"anthropic-cli": "claude", "openai-oauth": "codex"}.get(prov)
+            own = [r["id"] for r in rows if r["mine"]]
+            if brain and own:
+                meters[brain] = {i: (_codex_sessions_of(i) if brain == "codex" else None) for i in own}
+    with ai_accounts.acting_as(uid, background=True):
+        for c in cards:
+            now = _member_ai_now(install, c["id"]) if c["id"] == bg else ""
+            for r in c["accounts"]:
+                r["bg"] = bool(now) and r["id"] == now
+    got = plan_limits.by_account(meters)
+    for c in cards:
+        seen = got.get({"anthropic-cli": "claude", "openai-oauth": "codex"}.get(c["id"], "")) or {}
+        for r in c["accounts"]:
+            if r["mine"] and r["id"] in seen:
+                r["meter"] = seen[r["id"]]
+    there = {c["id"] for c in cards}
+    return {"ok": True, "on": True, "cards": cards, "chat": chat, "first": first,
+            "background": {"may": may_bg, "card": bg, "picked": member_models.background(prefs)},
+            "more": [{"id": p, "label": _card_label(_provider_def(p))} for p in ai_accounts.PLAN_CARDS
+                     if p not in there and p not in ai_accounts.NO_MEMBER_SIGNIN and _plan_cli_found(p)],
+            "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+def _member_models_off() -> dict:
+    return {"ok": True, "on": False, "cards": [], "more": []}
+
+
+@app.get("/me/models")
+async def me_models(request: Request, provider: str = ""):
+    """The Models page of an account that is not the owner, only while a plugin runs AI accounts for staff
+    (`_member_models_view`; {on: false} without one). `provider`: the model names of that card this account may pick."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    if not ai_accounts.ready():
+        return _member_models_off()
+    if not provider:
+        return await asyncio.to_thread(_member_models_view, who.user_id)
+
+    def names():
+        install = cfgmod.read_settings().get("model") or {}
+        return list(access.models_allowed(who.user_id, provider,
+                                          [x for x in _card_models(install, provider) if user_prefs.model_ok(x)]))
+    return {"ok": True, "models": await asyncio.to_thread(names)}
+
+
+@app.post("/me/models")
+async def me_models_set(request: Request):
+    """Change one thing on the account's own Models page and answer the page as it is now. Body, one of: {order: [card,
+    ...]}, {card: {provider, model?, reasoning?}} ("" gives that part back to the owner's choice), {background: card or
+    ""}, {accounts: {provider, order: [account id, ...]}}. Nothing here grants anything: every choice is checked again
+    on every turn (member_models.py)."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    if not ai_accounts.ready():
+        return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+    raw = await _read_capped_body(request, 16 * 1024)
+    try:
+        body = json.loads(raw or b"{}") if raw is not None else {}
+    except (ValueError, UnicodeDecodeError):
+        body = {}
+    try:
+        await asyncio.to_thread(_member_models_change, who.user_id, body if isinstance(body, dict) else {})
+    except user_prefs.PrefsError as e:
+        return JSONResponse({"ok": False, "error": str(e)[:200]}, status_code=400)
+    return await asyncio.to_thread(_member_models_view, who.user_id)
+
+
+def _member_models_change(uid, body) -> None:
+    """Check one change of a person's Models page against what they may use now, then save it. Raises PrefsError."""
+    settings = cfgmod.read_settings()
+    install = settings.get("model") or {}
+    no = user_prefs.PrefsError(localefmt.chu("Bạn chưa được dùng thẻ hoặc model này. Tải lại trang rồi thử lại.",
+                                             "You may not use this card or model. Reload the page and try again."))
+
+    def card_of(prefs, prov):
+        return _member_card(uid, install, prefs, prov)
+
+    if isinstance(body.get("order"), list) and body["order"]:
+        line = [str(p) for p in body["order"]]
+        signed_in = _member_connected_ids(uid, settings)
+
+        def change(prefs):
+            if not all(p in signed_in and card_of(prefs, p) for p in line):
+                raise no
+            return member_models.moved(prefs, line, lambda p: card_of(prefs, p))
+    elif isinstance(body.get("card"), dict):
+        c = body["card"]
+        prov, model, level = str(c.get("provider") or ""), c.get("model"), c.get("reasoning")
+
+        def change(prefs):
+            if not (card_of(prefs, prov) or {}).get("granted") \
+                    or (model and not access.model_allowed(uid, prov, str(model))):
+                raise no
+            patch = member_models.with_card(prefs, prov, model, level)
+            if not card_of({**prefs, **patch}, prov):
+                raise no
+            return patch
+    elif "background" in body:
+        prov = str(body["background"] or "")
+
+        def change(prefs):
+            if access.background_level(uid) == "" or (prov and not card_of(prefs, prov)):
+                raise no
+            return member_models.with_background(prefs, prov)
+    elif isinstance(body.get("accounts"), dict):
+        prov, ids = str(body["accounts"].get("provider") or ""), body["accounts"].get("order")
+
+        def change(prefs):
+            if not _provider_def(prov) or not isinstance(ids, list):
+                raise no
+            return member_models.with_accounts(prefs, prov, [str(x) for x in ids])
+    else:
+        raise user_prefs.PrefsError("nothing to change")
+    user_prefs.update(uid, change)
 
 
 def _plan_login_fresh(provider: str, account_id: str, folder) -> bool:
@@ -12489,7 +12714,7 @@ async def upload(request: Request, file: UploadFile = File(...), brain: str = Fo
             return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
         os.makedirs(own, exist_ok=True)
         raw = file.filename or ""
-        if not raw or raw in ("blob", "image.png"):
+        if not raw or raw in ("blob", "image.png", "image.webp"):   # a pasted picture, made smaller or not
             ext = os.path.splitext(raw)[1] or ".png"
             raw = f"paste-{int(time.time())}{ext}"
         name = _sanitize_filename(raw)
@@ -21473,7 +21698,11 @@ async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: 
     if status in ("canceled", "queued"):
         return
     text, label = answer, localefmt.chu("Có thêm câu trả lời từ cloud", "One more answer from the cloud") if extra else ""
-    if not text:
+    if status == "needs_input":
+        text = localefmt.chu("Lượt trên cloud đang chờ bạn cho phép hoặc trả lời một bước. Mở chat để xem.",
+                             "The cloud turn waits for your permission or answer. Open the chat to see it.")
+        label = localefmt.chu("Cloud đang chờ bạn", "The cloud waits for you")
+    elif not text:
         text = localefmt.chu("Lượt trên cloud dừng khi chưa có câu trả lời. Mở chat để xem lý do.",
                              "The cloud turn ended without an answer. Open the chat to see why.")
         label = localefmt.chu("Lượt trên cloud chưa xong", "Cloud turn not finished")
@@ -26232,7 +26461,7 @@ def _member_model_refusal(user_id, settings, prov, model="") -> str:
     why = member_chat.engine_refusal(prov, d.get("kind", "cli"), _provider_key(mcfg, d))
     if why:
         return why
-    if prov not in _routing_connected_ids(settings or {}):
+    if prov not in _member_connected_ids(user_id, settings or {}):
         return localefmt.chu("Bộ não này chưa được kết nối trên máy. Nhờ chủ máy kiểm tra trang Models.",
                              "This model is not connected on this install. Ask the owner to check the Models page.")
     if not access.model_allowed(user_id, prov, model):
@@ -26241,33 +26470,103 @@ def _member_model_refusal(user_id, settings, prov, model="") -> str:
     return ""
 
 
-def _member_model_cfg(user_id, settings) -> dict:
-    """The model settings an account's turn runs on: the install's, with MAIN replaced by the account's own choice
-    while that choice can still run here and is still granted. Checked on every turn, so a key removed, a card signed
-    out or a grant taken back later falls back to the install's choice; a card resting for now does too."""
+def _plan_cli_found(prov) -> bool:
+    """Whether the CLI a plan card runs is on this machine."""
+    find = {"openai-oauth": find_codex_cli, "grok-cli": grok_cli.find_grok_cli, "anthropic-cli": find_claude_cli,
+            "antigravity-cli": antigravity_cli.find_antigravity_cli}.get(prov)
+    return bool(find and find())
+
+
+def _first_account_out(prov) -> bool:
+    """Whether account 1 of a plan card is known to be signed out: the card is not connected on this install, or
+    `claude` itself says so. Unknown is no."""
+    settings = cfgmod.read_settings()
+    on = _routing_connected_ids(settings)
+    if on and prov not in on:
+        return True
+    return prov == "anthropic-cli" and claude_cli.last_signed_in() is False and not _claude_own_credential(settings)
+
+
+def _member_connected_ids(user_id, settings) -> list:
+    """The cards signed in for this person: the install's (`_routing_connected_ids`), and a plan card whose first
+    account is signed out but which has another account they may run on, their own or one shared with them
+    (2026-12-27)."""
+    out = _routing_connected_ids(settings or {})
+    m = (settings or {}).get("model") or {}
+    if not user_id or not ai_accounts.ready():
+        return out
+    for prov in plan_accounts.KIND:
+        if prov in out or not plan_accounts.in_use(prov) or not _plan_cli_found(prov):
+            continue
+        if any(a["id"] != plan_accounts.MAIN and a["enabled"] and plan_accounts.signed_in(prov, a["id"])
+               and ai_accounts.allowed(m, prov, a["id"], user_id) for a in plan_accounts.accounts(m, prov)):
+            out.append(prov)
+    return out
+
+
+def _connected_ids_now(settings) -> list:
+    """`_member_connected_ids` of the person whose turn is running; the install's own list for the owner and shared
+    work."""
+    who = ai_accounts.acting()
+    if who in ("", identity.OWNER_ID):
+        return _routing_connected_ids(settings)
+    return _member_connected_ids(who, settings)
+
+
+def _card_models(mcfg, prov) -> list:
+    """The model names Javis knows for a card (the list the Models page last fetched, else the built-in one)."""
+    d = _provider_def(prov) or {}
+    known = ((mcfg or {}).get("catalog") or {}).get(d.get("catalog_key")) or d.get("default_models") or []
+    return [x for x in known if isinstance(x, str) and x]
+
+
+def _member_card(user_id, mcfg, prefs, prov, turn=False):
+    """member_models.card for one person, asking the permission provider."""
+    return member_models.card(mcfg, prefs, prov, lambda p, x: access.model_allowed(user_id, p, x),
+                              lambda: next(access.models_allowed(user_id, prov, _card_models(mcfg, prov)), ""), turn)
+
+
+def _member_model_cfg(user_id, settings, top="") -> dict:
+    """The model settings an account's turn runs on: the install's, with the usage order, models and effort the
+    account chose on its Models page (member_models.settings_for; `top`: a card to put first). Every choice is checked
+    on every turn, so a key removed, a card signed out or a grant taken back later falls back to the install's choice.
+    `settings["model"]` itself when the account chose nothing."""
     mcfg = (settings or {}).get("model") or {}
-    pick = user_prefs.get(user_id).get("main_model") or {}
-    prov = str(pick.get("provider") or "")
-    if not prov:
+    prefs = user_prefs.get(user_id)
+    if not top and not prefs.get("main_model") and not member_models.ai(prefs).get("cards"):
         return mcfg
-    model = str(pick.get("model") or "")
-    if _member_model_refusal(user_id, settings, prov, model) or not _route_ready(mcfg, prov):
-        return mcfg
-    model = model or model_routing.profile(mcfg, prov).get("model") or ""
-    return {**mcfg, "main": {"provider": prov, "model": model}}
+    first = model_routing.main_provider(mcfg)
+    signed_in = _member_connected_ids(user_id, settings)
+
+    def can_lead(prov, _model):
+        d = _provider_def(prov)
+        return bool(d) and (prov == first or (prov in signed_in and not member_chat.engine_refusal(
+            prov, d.get("kind", "cli"), _provider_key(mcfg, d))))
+    return member_models.settings_for(mcfg, prefs, lambda p: _member_card(user_id, mcfg, prefs, p, True), can_lead,
+                                      top)
 
 
 def _member_background_cfg(user_id, settings, tag="account") -> dict:
-    """The model settings an account's BACKGROUND work runs on (C7): the account's own main model when it picked one
-    that can still run here and is still granted (`_member_model_cfg`); otherwise the install's background model (the
-    owner's choice on the Models page, aux_engine.read_spec, budget brake included) when it is ready and has a confined
-    path for accounts; otherwise the install's main model. Whichever it is, the turn spends the owner's key or plan:
-    on a subscription plan that is the shared-account use the plan's terms may not cover (docs/quy-uoc-dev.md)."""
+    """The model settings an account's BACKGROUND work runs on (C7): the card the account chose for it on its Models
+    page (2026-12-27), else its own main model when it picked one, each while it can still run here and is still
+    granted (`_member_model_cfg`); otherwise the install's background model (the owner's choice on the Models page,
+    aux_engine.read_spec, budget brake included) when it is ready and has a confined path for accounts; otherwise the
+    install's main model. An order that still starts with the install's own main card and model picks nothing here, so
+    moving the cards below it leaves background work where the owner put it. Whichever it is, the turn spends the
+    owner's key or plan: on a subscription plan that is the shared-account use the plan's terms may not cover
+    (docs/quy-uoc-dev.md)."""
     mcfg = (settings or {}).get("model") or {}
-    if (user_prefs.get(user_id).get("main_model") or {}).get("provider"):
-        own = _member_model_cfg(user_id, settings)
-        if own is not mcfg:
-            return own
+    prefs = user_prefs.get(user_id)
+    top = member_models.order(prefs)[:1]
+    if top and top[0] == model_routing.main_provider(mcfg):
+        own = member_models.choice(prefs, top[0])["model"]
+        if not own or not access.model_allowed(user_id, top[0], own):
+            top = []
+    for pick in dict.fromkeys((member_models.background(prefs), *top)):
+        if pick:
+            own = _member_model_cfg(user_id, settings, top=pick)
+            if own is not mcfg and model_routing.main_provider(own) == pick and _route_ready(own, pick):
+                return own
     try:
         spec = aux_engine.read_spec(settings, tag=tag)
     except Exception as e:  # noqa: BLE001 - the main model still runs
@@ -26287,7 +26586,7 @@ def _member_engine(user_id, settings, *, background=False, tag="account") -> tup
     `_member_background_cfg` for background work), the card the turn runs on, and why it cannot run there ("" when it
     can). Every pick is made for `user_id`, so a card none of whose AI accounts it may use is passed over, and a turn
     left with no such account is refused (ai_accounts.py, 2026-12-22). Call it in a worker thread or a sync context."""
-    with ai_accounts.acting_as(user_id):
+    with ai_accounts.acting_as(user_id, background=background):
         mcfg = (_member_background_cfg(user_id, settings, tag) if background
                 else _member_model_cfg(user_id, settings))
         prov, kind, api_key, api_model = _chat_provider(mcfg)
@@ -26401,6 +26700,7 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     turn = dict(base) if isinstance(base, dict) else turn_context.make("background")
     turn["la_chu"] = False
     turn["provider"] = prov
+    turn[ai_accounts.BACKGROUND_TURN] = True      # an account shared with the person goes before their own (ai_accounts)
     # The hub never serves this turn above the item's level, whatever an engine's config says (mcp_hub.handle_http).
     turn["hub_mode"] = mode if mode in ("suggest", "auto", "full") else "suggest"
     identity.stamp_turn(turn, principal, root)
@@ -26830,6 +27130,8 @@ async def me_prefs_set(request: Request):
         patch = json.loads(raw or b"{}") if raw is not None else None
         if patch is None:
             raise user_prefs.PrefsError("too large")
+        if isinstance(patch, dict) and "ai" in patch:
+            raise user_prefs.PrefsError("ai is changed at POST /me/models")
         changes = user_prefs.clean(patch)
     except (ValueError, UnicodeDecodeError) as e:
         return JSONResponse({"ok": False, "error": str(e)[:200]}, status_code=400)
@@ -30653,7 +30955,7 @@ async def _gate_bao(sid: str, brain: str, body: str, label: str, dedup: str) -> 
 def _gate_base_url() -> str:
     """Javis Gate: this Javis's public https address for the Javis Sync install command, or "" when unknown (the tool
     then asks the outside AI, which knows the URL it connected to). Order: the domain set in Settings, DOMAIN_NAME,
-    the link the login page found by itself (routes/domain.py)."""
+    the link the login page found by itself, the running Cloudflare tunnel (routes/domain.py)."""
     import routes.domain as _domain
     return _domain.public_base_url()
 
@@ -44505,6 +44807,37 @@ async def plan_limits_get(goi: int = 0):
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
 
 
+@app.get("/plan-limits/accounts")
+async def plan_limits_accounts():
+    """2026-12-27: the ring on each account row of the Models page: every plan account's own 5-hour and weekly meter,
+    as its CLI last reported it. An account a person on the team signed in is left out: its numbers are theirs, as
+    its name and plan are (plan_accounts.view)."""
+    def _read():
+        import plan_limits, ai_accounts
+        m = cfgmod.read_settings().get("model") or {}
+        ask = {}
+        for pid, brain in (("anthropic-cli", "claude"), ("openai-oauth", "codex")):
+            if not plan_accounts.in_use(pid):
+                continue
+            ids = [a["id"] for a in plan_accounts.accounts(m, pid)
+                   if a["id"] == plan_accounts.MAIN or ai_accounts.holder(m, pid, a["id"]) == ai_accounts.OWNER]
+            ask[brain] = {i: (_codex_sessions_of(i) if brain == "codex" else None) for i in ids}
+        got = plan_limits.by_account(ask)
+        return {"anthropic-cli": got.get("claude") or {}, "openai-oauth": got.get("codex") or {}}
+    import plan_limits
+    return {"ok": True, "accounts": await asyncio.to_thread(_read),
+            "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+def _codex_sessions_of(account_id: str) -> str:
+    """Where one ChatGPT account's Codex keeps its session files ("" when the account has no folder)."""
+    import plan_limits
+    if account_id == plan_accounts.MAIN:
+        return plan_limits._codex_dir()
+    folder = plan_accounts.home("openai-oauth", account_id, create=False)
+    return str(Path(folder) / "sessions") if folder else ""
+
+
 @app.get("/plan-limits/account")
 async def plan_limits_account(provider: str = ""):
     """2026-12-18: the account part of the usage sheet for the card the composer runs on. A plan card: its sign-ins
@@ -44700,7 +45033,7 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
     return {"ok": True, "folder": str(brain)}
 
 
-# C7 (2026-12-20): an account's own background work on its Account page (/me/background). Before /batch, so the
+# C7 (2026-12-20): an account's own background work on its Tasks page (/me/background). Before /batch, so the
 # order of every route registered before stays as it was.
 import routes.account_background as account_background_routes   # noqa: E402
 account_background_routes.register(app)

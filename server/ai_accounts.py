@@ -51,6 +51,8 @@ NO_MEMBER_SIGNIN = ("antigravity-cli",)
 # (callable(settings) -> ids). ai_accounts cannot import main.
 API_CARDS: dict = {}
 CONNECTED: Optional[Callable] = None
+# Set by main.py: whether account 1 of a plan card is known to be signed out (callable(card) -> bool).
+FIRST_OUT: Optional[Callable] = None
 
 _lock = threading.Lock()
 _last_stamp = [0.0]
@@ -58,6 +60,9 @@ _last_stamp = [0.0]
 _hooks: dict = {"slug": "", "added": None, "removed": None}
 # Who a pick is for, when the caller says so (ai_accounts.acting_as); else identity.acting_user().
 _ACTING: contextvars.ContextVar = contextvars.ContextVar("javis_ai_account_user", default=None)
+# Whether that pick is for the person's background work (acting_as); a run says so on its turn (BACKGROUND_TURN).
+_ACTING_BG: contextvars.ContextVar = contextvars.ContextVar("javis_ai_account_background", default=False)
+BACKGROUND_TURN = "account_background"
 # The account a person's turn ran on, for usage (track / note / current_key). A mutable box so a pick made in a worker
 # thread (asyncio.to_thread copies the context, not the box) is still seen by the turn that records usage.
 _BOX: contextvars.ContextVar = contextvars.ContextVar("javis_ai_account_box", default=None)
@@ -74,9 +79,9 @@ class NoAccount(Exception):
 def refusal() -> str:
     import localefmt
     return localefmt.chu("Bạn chưa có tài khoản AI nào để dùng. Nhờ chủ máy chia sẻ một tài khoản, hoặc thêm tài "
-                         "khoản của bạn ở trang Tài khoản.",
+                         "khoản của bạn ở trang Models.",
                          "You have no AI account to use yet. Ask the owner to share one, or add your own on the "
-                         "Account page.")
+                         "Models page.")
 
 
 def key(provider, account) -> str:
@@ -310,13 +315,41 @@ def acting() -> str:
 
 
 @contextlib.contextmanager
-def acting_as(user_id):
-    """Pick accounts for `user_id` inside the block (an engine chosen before the turn is bound)."""
+def acting_as(user_id, background=False):
+    """Pick accounts for `user_id` inside the block (an engine chosen before the turn is bound). `background`: for
+    their background work."""
     token = _ACTING.set(identity.clean_user_id(user_id) if user_id else "")
+    bg = _ACTING_BG.set(bool(background))
     try:
         yield
     finally:
+        _ACTING_BG.reset(bg)
         _ACTING.reset(token)
+
+
+def _in_background() -> bool:
+    if _ACTING_BG.get():
+        return True
+    try:
+        import turn_context
+        turn = turn_context.current()
+        return isinstance(turn, dict) and turn.get(BACKGROUND_TURN) is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _in_their_order(m, provider, accs, who) -> list:
+    """The accounts a person may use, in the order they arranged on their Models page (2026-12-27); one they never
+    placed stays behind those, in the card's own order. Their background work takes an account shared with them before
+    one they signed in, so it leaves their own quota for their chats."""
+    if len(accs) < 2:
+        return accs
+    import member_models
+    import user_prefs
+    want = member_models.account_order(user_prefs.get(who), provider)
+    at = {a: i for i, a in enumerate(want)}
+    bg = _in_background()
+    return sorted(accs, key=lambda a: (bg and holder(m, provider, a.get("id")) == who, at.get(a.get("id"), len(at))))
 
 
 def allowed(m, provider, account, user=None) -> bool:
@@ -342,12 +375,33 @@ def allowed(m, provider, account, user=None) -> bool:
 
 
 def keep(m, provider, accs, user=None) -> list:
-    """The accounts of `accs` (dicts with "id") `user` may run on, in their order. The owner's and shared work skip
-    every question when no account is held by someone else."""
+    """The accounts of `accs` (dicts with "id") `user` may run on, in their order (a person's own arrangement:
+    `_in_their_order`). The owner's and shared work skip every question when no account is held by someone else."""
     who = acting() if user is None else (identity.clean_user_id(user) if user else "")
     if who in ("", OWNER) and not any_held(m):
         return list(accs)
-    return [a for a in accs if allowed(m, provider, a.get("id"), who)]
+    mine = [a for a in accs if allowed(m, provider, a.get("id"), who)]
+    if who in ("", OWNER):
+        return mine
+    if any(a.get("id") == MAIN for a in mine) and _first_is_out(m, provider, who):
+        mine = [a for a in mine if a.get("id") != MAIN]
+    return _in_their_order(m, provider, mine, who)
+
+
+def _first_is_out(m, provider, who) -> bool:
+    """Whether account 1 of a plan card is signed out while the person has another account there that is signed in: the
+    card runs for them then (main._member_connected_ids), on that other one. `plan_accounts.signed_in` counts account 1
+    as signed in always, its own card says when it is not."""
+    if provider not in PLAN_CARDS or not callable(FIRST_OUT):
+        return False
+    import plan_accounts
+    try:
+        return any(a["id"] != MAIN and a["enabled"] and plan_accounts.signed_in(provider, a["id"])
+                   and allowed(m, provider, a["id"], who) for a in plan_accounts.accounts(m, provider)) \
+            and bool(FIRST_OUT(provider))
+    except Exception as e:  # noqa: BLE001 - unknown keeps account 1
+        print(f"[ai accounts] account 1 of {provider}: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
 
 
 def member_turn() -> bool:
@@ -513,7 +567,9 @@ def remove(provider, account) -> bool:
 
 def forget_main(provider) -> None:
     """A plan card's own sign-in (account 1) was signed out (its Disconnect): its entry goes, so the next sign-in is a
-    new one, and the plugin is told. Never raises."""
+    new one, and the plugin is told. Its quota meter goes too. Never raises."""
+    import plan_limits
+    plan_limits.forget_account(provider, MAIN)
     try:
         with saving() as box:
             with cfgmod._SETTINGS_LOCK:

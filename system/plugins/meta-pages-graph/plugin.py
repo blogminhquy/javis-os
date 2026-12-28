@@ -542,10 +542,34 @@ def _resolve_media(ref, cctx):
                         "File phải nằm trong vault, hoặc là file vừa gửi qua khung chat/Telegram.")
 
 
+def _from_webp(path, folder):
+    """A JPEG copy of a WebP image in `folder`, or PNG when it has transparent parts. Facebook's list of photo types
+    has no WebP, and images pasted into a chat are stored as WebP. Without ffmpeg, or for an animated file it cannot
+    read, the file goes up as it is and Facebook has the last word."""
+    from pathlib import Path
+    import winproc
+    path = Path(path)
+    ffmpeg = winproc.which_cached("ffmpeg")
+    if not ffmpeg:
+        return path
+    try:
+        with open(path, "rb") as f:
+            head = f.read(25)
+        clear = len(head) == 25 and bool({b"VP8X": head[20], b"VP8L": head[24]}.get(head[12:16], 0) & 0x10)
+        out = Path(folder) / (path.stem + (".png" if clear else ".jpg"))
+        code, _text = winproc.run_capture([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(path), "-frames:v", "1",
+                                           *([] if clear else ["-q:v", "2"]), str(out)], 60)
+        return out if code == 0 and out.is_file() and out.stat().st_size else path
+    except OSError:
+        return path
+
+
 async def _post_multipart(path_in_graph, files, data, token, base=GRAPH, timeout=900):
     """POST multipart with several files: files = {field name: path}. Empty files sends data
     only (e.g. a video by file_url plus its cover image)."""
+    import asyncio
     import mimetypes
+    import tempfile
     import httpx
     from contextlib import ExitStack
     from pathlib import Path
@@ -553,6 +577,9 @@ async def _post_multipart(path_in_graph, files, data, token, base=GRAPH, timeout
         with ExitStack() as stack:
             parts = {}
             for field, fp in (files or {}).items():
+                if Path(fp).suffix.lower() == ".webp":
+                    folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="javis-fb-"))
+                    fp = await asyncio.to_thread(_from_webp, fp, folder)
                 mime = mimetypes.guess_type(str(fp))[0] or "application/octet-stream"
                 parts[field] = (Path(fp).name, stack.enter_context(open(fp, "rb")), mime)
             async with httpx.AsyncClient(timeout=timeout) as c:
@@ -608,7 +635,7 @@ async def _publish_photo(args, cctx):
 
 # Cover image: Meta caps it at 10MB (graph-api/reference/video/thumbnails). Images only.
 THUMB_MAX_BYTES = 10 * 1024 * 1024
-THUMB_EXTS = (".jpg", ".jpeg", ".png")
+THUMB_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 RUPLOAD = "https://rupload.facebook.com/video-upload/" + GRAPH.rsplit("/", 1)[-1]   # same API version as GRAPH
 RUPLOAD_CHUNK = 1024 * 1024
 
@@ -637,7 +664,7 @@ def _resolve_thumb(ref, cctx):
     if err:
         return None, err
     if path.suffix.lower() not in THUMB_EXTS:
-        return None, "ERROR: thumbnail phải là ảnh .jpg hoặc .png."
+        return None, "ERROR: thumbnail phải là ảnh .jpg, .png hoặc .webp."
     if path.stat().st_size > THUMB_MAX_BYTES:
         return None, "ERROR: thumbnail quá 10MB (giới hạn của Facebook). Hãy xuất .jpg nhẹ hơn."
     return path, None
@@ -1131,13 +1158,13 @@ def register(ctx):
         name="fb_page_video", min_mode="full", check_fn=_check, handler=_publish_video,
         description=("ĐĂNG VIDEO lên Trang của bạn - hành động THẬT, công khai. video = đường dẫn file "
                      "video trong vault hoặc URL http(s) (tối đa cỡ 1GB). message = mô tả, title = tiêu đề, "
-                     "thumbnail = ảnh bìa .jpg/.png trong vault (tối đa 10MB, cùng tỉ lệ với video), đều "
+                     "thumbnail = ảnh bìa .jpg/.png/.webp trong vault (tối đa 10MB, cùng tỉ lệ với video), đều "
                      "tuỳ chọn. reel=true đăng dạng Reels (video dọc 9:16, 3-90 giây). Facebook xử lý nền "
                      "vài phút mới hiện bài. Bỏ trống page nếu chỉ có 1 Trang."),
         schema={"type": "object", "properties": {
             "video": {"type": "string", "description": "Đường dẫn video trong vault hoặc URL http(s)"},
             "thumbnail": {"type": "string",
-                          "description": "Ảnh bìa .jpg/.png trong vault, hiện mặc định khi video lên (tuỳ chọn)"},
+                          "description": "Ảnh bìa .jpg/.png/.webp trong vault, hiện mặc định khi video lên (tuỳ chọn)"},
             "reel": {"type": "boolean", "description": "true = đăng dạng Reels (video dọc 3-90 giây)"},
             "message": {"type": "string", "description": "Mô tả video (tuỳ chọn)"},
             "title": {"type": "string", "description": "Tiêu đề video (tuỳ chọn)"},
