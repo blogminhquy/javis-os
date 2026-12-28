@@ -29,6 +29,7 @@ import sys
 import time
 from typing import AsyncIterator, Optional
 
+import plain_prompt
 import turn_lane
 import warm_pool
 
@@ -222,6 +223,8 @@ def _base_parts(cli, opts) -> dict:
         # process would ever be reused (0.387.0). A sign-in or sign-out through Javis drops the Claude slots instead
         # (warm_pool.drop_kind in main's /claude/login* and /claude/logout).
         "strict_mcp": bool(getattr(opts, "strict_mcp_config", False)),
+        # Set when the process starts: a turn that is text only (plain_prompt.py) and one the owner typed never share one.
+        "verbatim_prompts": bool(getattr(opts, "verbatim_prompts", False)),
         # #2252: CLI flags are read at start-up only, so turning Claude in Chrome on (`--chrome`) needs a new process.
         # The prompt file's path changes every turn and is left out, like the prompt text.
         "cli_flags": {k: v for k, v in (getattr(opts, "extra_args", None) or {}).items()
@@ -500,6 +503,8 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
     import turn_context
     from claude_agent_sdk import ResultMessage
 
+    if plain_prompt.reads_only_text(cli):       # this lane does not go through ClaudeSDK.query, where the wrapper sits
+        prompt = await plain_prompt.readable(prompt)
     IDLE = eng.tran_watchdog("JAVIS_CLAUDE_IDLE_TIMEOUT", "0")
     TOOL_IDLE = eng.tran_watchdog("JAVIS_CLAUDE_TOOL_TIMEOUT", "0")
     FIRST_IDLE = eng.tran_watchdog("JAVIS_CLAUDE_FIRST_TIMEOUT", "0")

@@ -11,4 +11,7 @@ from __future__ import annotations
 
 import contextvars
 
+# True only when the turn opens with a report of background work instead of the owner's typing: the follow-up after it, and
+# a rerun of that follow-up. A rerun of the owner's own message is not one (plain_prompt.py, 2026-12-27).
+REPORT_TURN: contextvars.ContextVar[bool] = contextvars.ContextVar("javis_report_turn", default=False)
 SELF_STARTED_TURN: contextvars.ContextVar[bool] = contextvars.ContextVar("javis_self_started_turn", default=False)

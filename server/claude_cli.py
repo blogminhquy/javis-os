@@ -1801,6 +1801,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
         print(f"[claude engine] JAVIS_CLAUDE_ENGINE={mode} đã gỡ từ v0.9.37 - engine Claude "
               "luôn chạy Agent SDK. Gặp lỗi hãy báo issue kèm log.", file=sys.stderr)
     from claude_sdk_engine import ClaudeSDK
+    try:
+        # 2026-12-27: outside the owner's own chat a prompt is text only for Claude Code. The first wrapper of `query`, so
+        # the prompts the later ones build pass it too.
+        import plain_prompt
+        plain_prompt.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[plain prompt] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
     # 0.329.0: Claude Code's rate_limit_event -> the plan usage ring. Hooked here, when the SDK is loaded
     # anyway, not at server import (that would load the whole SDK at startup; test_khoi_dong_nhe).
     # 0.345.0: token cache count on the turn's final event. Installed BEFORE plan_limits so its
