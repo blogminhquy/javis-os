@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.809.1] - 2026-12-28
+### Fixed
+- **Code inside bold text no longer turns into a number on Telegram.** A machine name, file name or command inside bold text, a heading or a link now shows as written. A heading with bold words no longer shows stray asterisks. Shared public pages had the same bug with code or an image inside a link, fixed too.
+
 ## [0.809.0] - 2026-12-28
 ### Added
 - **See at once which bot answer did not reach the customer.** When Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads or WeChat refuses a bot's message, that answer is marked in red in the inbox with the reason. An answer that went out only half way, or whose outcome is unclear, says so too. A chat whose last answer was refused goes back to the ones that need a reply. Before, it looked sent while the customer kept waiting.
