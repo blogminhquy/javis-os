@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.807.1] - 2026-12-28
+### Fixed
+- **Reading cached Zalo history no longer blocks order confirmations.** Cached reads and outgoing messages now have separate rate limits.
+
 ## [0.807.0] - 2026-12-28
 ### Added
 - **Enter keys and tokens in a box of their own, not in the chat.** When coding on the machine that runs Javis needs a key, a box opens over the chat for you to paste it, and Javis goes on once it is saved. The AI only knows the name of the key; Javis hands the key straight to the command that needs it and hides it in the output.
