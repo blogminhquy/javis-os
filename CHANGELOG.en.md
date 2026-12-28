@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.808.0] - 2026-12-28
+### Added
+- **The Groups column of the Javis Store always has an Updates item.** Its number counts the packs to update of every kind. Press it to see them all in one list; on a phone, pick it in the Groups box.
+### Improved
+- **After updating one pack you stay on that list.** Refresh keeps you there too, instead of going back to the whole Store.
+
 ## [0.807.1] - 2026-12-28
 ### Fixed
 - **Reading cached Zalo history no longer blocks order confirmations.** Cached reads and outgoing messages now have separate rate limits.
