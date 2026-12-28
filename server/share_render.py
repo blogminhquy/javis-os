@@ -160,27 +160,37 @@ def _inline(s: str, goc_asset: str) -> str:
     # stored <code>/<img>/<a> fragment swapped into the middle of an attribute value on the last line. Never text: drop it.
     s = s.replace("\x00", "")
     giu = []
+    ma = {}         # placeholder of a piece of code -> its escaped words
 
     def _cat(hm):
         giu.append(hm)
         return "\x00%d\x00" % (len(giu) - 1)
 
-    s = re.sub(r"`([^`\n]+)`", lambda m: _cat("<code>" + _esc(m.group(1)) + "</code>"), s)
+    def _code(m):
+        k = _cat("<code>" + _esc(m.group(1)) + "</code>")
+        ma[k] = _esc(m.group(1))
+        return k
+
+    def _chu(x):
+        """An attribute (an address, an image's name) with code in it takes the code's words, never its tags."""
+        return re.sub("\x00\\d+\x00", lambda m: ma.get(m.group(0), ""), x)
+
+    s = re.sub(r"`([^`\n]+)`", _code, s)
     s = _esc(s)                                   # escape SAU khi cất mã, TRƯỚC khi sinh thẻ
 
     # ![[ảnh.png]] và [[ghi chú]] - quy ước wikilink của vault.
     s = re.sub(r"!\[\[([^\]\|]+?)(?:\|[^\]]*)?\]\]",
                lambda m: _cat('<img src="%s" alt="%s" loading="lazy">'
-                              % (_esc(_url_tai_nguyen(m.group(1), goc_asset)), _esc(m.group(1)))), s)
+                              % (_esc(_url_tai_nguyen(_chu(m.group(1)), goc_asset)), _esc(_chu(m.group(1))))), s)
     s = re.sub(r"\[\[([^\]\|]+?)(?:\|([^\]]*))?\]\]",
                lambda m: _cat("<span class=\"wk\">" + _esc(m.group(2) or m.group(1)) + "</span>"), s)
     # ![alt](src)
     s = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)[^)]*\)",
                lambda m: _cat('<img src="%s" alt="%s" loading="lazy">'
-                              % (_esc(_url_tai_nguyen(m.group(2), goc_asset)), _esc(m.group(1)))), s)
+                              % (_esc(_url_tai_nguyen(_chu(m.group(2)), goc_asset)), _esc(_chu(m.group(1))))), s)
     # [chữ](đích) - chỉ nhận đích an toàn; javascript: bị bỏ hẳn, chỉ còn lại chữ.
     def _link(m):
-        dich = m.group(2)
+        dich = _chu(m.group(2))
         if _la_lien_ket_ngoai(dich):
             return _cat('<a href="%s" target="_blank" rel="noopener noreferrer nofollow">%s</a>'
                         % (_esc(dich), m.group(1)))
@@ -195,8 +205,9 @@ def _inline(s: str, goc_asset: str) -> str:
     s = re.sub(r"(?<![\w*])\*([^*\n]+?)\*(?![\w*])", r"<em>\1</em>", s)
     s = re.sub(r"(?<![\w_])_([^_\n]+?)_(?![\w_])", r"<em>\1</em>", s)
     s = re.sub(r"~~(.+?)~~", r"<del>\1</del>", s)
-    for i, hm in enumerate(giu):
-        s = s.replace("\x00%d\x00" % i, hm)
+    # Newest first: a link stored late holds the placeholder of the code or image in its label (issue #2849).
+    for i in reversed(range(len(giu))):
+        s = s.replace("\x00%d\x00" % i, giu[i])
     return s
 
 
