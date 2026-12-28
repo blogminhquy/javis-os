@@ -522,8 +522,7 @@ class Watch:
                 if self.confirm:
                     await self.confirm()
         elif kind == "result":
-            blocked = not self.mine and _BLOCKED.match(_plain(text.partition(" \u2014 ")[2]))
-            if self.mine or blocked and self.asked and _plain(blocked["asked"] or "").startswith(self.asked):
+            if self.mine or self.repeated(text):
                 return ("canceled", None, "", "") if self.halted else ending(text, self.said)
             self.said, self.thought, self.halted = "", "", False
         if not self.mine:
@@ -541,6 +540,13 @@ class Watch:
         elif kind == "tool_result" and at > self.shown:
             await self.emit("tool_result", {"at": at})
         return None
+
+    def repeated(self, text):
+        """Whether a hook refused this very message. The log may lack its own line, and may cut the copy short."""
+        blocked = _BLOCKED.match(_plain(text.partition(" \u2014 ")[2]))
+        copy = blocked and blocked["asked"] or ""
+        kept = _plain(_CUT.sub("", copy))[:200]
+        return bool(kept) and (self.asked.startswith(kept) if _CUT.search(copy) else kept == self.asked)
 
     async def follow(self, stop, halt, working):
         """(status, error, detail, answer) of the turn. `halt()` tells the session to stop, `working()` asks whether

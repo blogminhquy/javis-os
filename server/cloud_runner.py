@@ -1,6 +1,8 @@
 """Choose a destination before entering any Local turn machinery."""
 import asyncio
+import contextlib
 import logging
+import sqlite3
 import time
 
 import cloud_store as cs
@@ -45,12 +47,14 @@ def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None, name
         return True
     if pick["effective_target"] == "local":
         return False
-    if names:  # The list of chats would show where the first file is.
-        db.store.auto_title(db.sid, prompt)
     # History keeps the typed message and where its files are. What is in them lives for one run.
     if uploads:
         run["upload_text"], run["upload_images"] = uploads
     start_remote(db, pick, run, prompt, publish)
+    if names:
+        with contextlib.suppress(sqlite3.Error):
+            if (db.store.get_session(db.sid) or {}).get("msg_count") == 1:  # The list of chats would show the block.
+                db.store.auto_title(db.sid, prompt)
     return True
 
 
