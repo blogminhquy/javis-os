@@ -138,8 +138,10 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
                 self.assertEqual(db.recent()["status"],"completed")
                 ws.send_json(packet)
                 self.assertTrue(ws.receive_json()["dup"])
+            from cloud_uploads import listed
             self.assertEqual([m["content"] for m in store.get_messages(sid)],
-                             ["one", "fixture answer", "two", "fixture answer"])
+                             [listed(["demo.py", "screen.png"] if uploads else [], "one"), "fixture answer",
+                              listed(["screen.png"] if uploads else [], "two"), "fixture answer"])
             ship.assert_not_called()
             clone.assert_not_called()
 

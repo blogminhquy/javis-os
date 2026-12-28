@@ -450,9 +450,20 @@ def _step(kind, text):
     return {"tool": clean(kind.partition(" ")[2])[:80], "detail": clean(tool_label.chi_tiet({"input": given}))[:240]}
 
 
+# Claude Code ends a turn like this, as a success, when a hook of the project refuses the message. Claude never saw it.
+# The brackets hold the name or the command of the hook, which says nothing to the owner.
+_BLOCKED = re.compile(r"(?:UserPrompt\w+ operation blocked|Operation stopped) by hook\b:? ?(?:\[.*?\]: ?)?"
+                      r"(?P<why>.*?)(?: ?Original prompt: ?(?P<asked>.*))?\Z")
+
+
 def ending(text, said):
     """(status, error, detail, answer) of a `result:` line. `said`: the last thing Claude wrote, which is cut later."""
     head, _, answer = text.partition(" \u2014 ")
+    blocked = not said and _BLOCKED.match(_plain(answer))
+    if blocked:
+        why = clean(_CUT.sub("\u2026", blocked["why"]))[:300]
+        empty = why == "No stderr output" or why.startswith("[") and "]" not in why  # Only the command, cut short.
+        return "failed", "hookBlocked", "" if empty else why, ""
     if "is_error=true" not in head and head.startswith("success"):
         if _CUT.search(answer) and _plain(said).startswith(_plain(_CUT.sub("", answer))[:200]):
             answer = said
@@ -511,7 +522,7 @@ class Watch:
                 if self.confirm:
                     await self.confirm()
         elif kind == "result":
-            if self.mine:
+            if self.mine or self.repeated(text):
                 return ("canceled", None, "", "") if self.halted else ending(text, self.said)
             self.said, self.thought, self.halted = "", "", False
         if not self.mine:
@@ -529,6 +540,14 @@ class Watch:
         elif kind == "tool_result" and at > self.shown:
             await self.emit("tool_result", {"at": at})
         return None
+
+    def repeated(self, text):
+        """Whether a hook refused this very message. The log may lack its own line, and may cut the copy short."""
+        blocked = _BLOCKED.match(_plain(text.partition(" \u2014 ")[2]))
+        copy = blocked and blocked["asked"] or ""
+        kept = _plain(_CUT.sub("", copy))[:200]  # Javis may have added text after the typed words.
+        return bool(kept and self.asked) and (kept.startswith(self.asked) or
+                                              bool(_CUT.search(copy)) and self.asked.startswith(kept))
 
     async def follow(self, stop, halt, working):
         """(status, error, detail, answer) of the turn. `halt()` tells the session to stop, `working()` asks whether

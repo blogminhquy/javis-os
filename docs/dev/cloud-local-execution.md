@@ -14,6 +14,8 @@ Sau khi gửi tin đầu, nơi chạy được khóa và nút hiện ổ khóa. 
 
 Tệp người dùng đính kèm được đọc từ vùng tạm của chủ máy. Codex và Claude trên cloud nhận nội dung văn bản UTF-8. Cả hai còn nhận ảnh PNG, JPEG và WebP ở lượt đầu lẫn lượt tiếp, Codex qua `--image`, Claude qua tác vụ (mục dưới). Mỗi lượt tối đa 8 tệp, tổng 10 MiB và 32.000 ký tự tính cả lời nhắn và nhãn tệp. Riêng Claude nhận tối đa 3.000.000 byte ảnh mỗi tin (`cloud_uploads.CLAUDE_IMAGES`), vì API của claude.ai từ chối yêu cầu quá 4 MiB và base64 làm ảnh nặng thêm một phần ba.
 
+Chat lưu tin có tệp với cùng khối `[File đính kèm để ĐỌC (đường dẫn): …]` mà chat trên máy dùng (`cloud_uploads.listed`), nên mở lại trang vẫn thấy ảnh và tệp. Khối này không gửi đi: Codex và Claude chỉ nhận lời nhắn, và lúc nối lại sau khi Javis khởi động, `cloud_uploads.typed` bỏ khối ra để tìm đúng tin trong nhật ký phiên.
+
 Trình duyệt thu nhỏ ảnh trước khi tải lên khung chat (`JavisUpload.shrink`, phần vẽ nằm ở `picture-shrink.js`, chỉ nạp khi có ảnh đầu tiên): WebP, cạnh dài tối đa 1920, chỉ dùng bản nhỏ khi nó nhẹ hơn. Safari không ghi được WebP nên ảnh chụp thành JPEG. GIF, WebP và SVG giữ nguyên. Tin gửi Claude trên cloud mà các ảnh cộng lại vẫn quá mức trên thì `JavisUpload.fit` tải thêm bản nhỏ hơn cho ảnh nặng. Ảnh không được quét nội dung. Bộ lọc chặn các mẫu khóa bí mật thường gặp nhưng có thể sót, nên đọc lại tin trước khi gửi.
 
 ### Codex chạy thế nào
@@ -42,6 +44,7 @@ CLI không cho script mở phiên cloud: `claude --cloud` báo `requires an inte
 - claude.ai tự cho phiên theo dõi PR mà phiên vừa mở, rồi đánh thức Claude mỗi khi PR có bình luận hoặc CI đổi. Khung chat không thấy các lượt đó, nên lời dặn bảo Claude hủy theo dõi trước khi trả lời. Muốn Claude chờ CI thì nói ngay trong tin.
 - Javis khởi động lại thì đọc tiếp nhật ký của các lượt dở trong 24 giờ. Quá 10 phút không có dòng nào từ phiên mới, hoặc 30 phút giữa chừng mà phiên không còn chạy, thì Javis nói rõ và để lại liên kết.
 - Lỗi thường gặp có nút sửa ngay dưới ô nhập: `claudeRepo` (Claude chưa được mở dự án trên GitHub, nút dẫn tới trang cấp quyền do hãng trả về), `noBranch`, `claudeTool` (Claude Code cũ hoặc đăng nhập không dùng được cloud), `claudeLimit` (hãng giới hạn số lần chạy mỗi giờ, khoảng 30 lần một tác vụ). Phiên không mở được nhánh thì chat được mở khóa để chọn lại.
+- **Hook của dự án chặn tin**: Claude Code kết thúc lượt như thành công, với câu `UserPromptSubmit operation blocked by hook: …` hoặc `Operation stopped by hook: …`, và Claude chưa đọc tin. `cloud_tasks.ending` nhận ra câu này khi trong lượt Claude chưa nói gì, báo `hookBlocked` kèm lý do hook đưa ra. Tên hook, lệnh hook và lời nhắn gốc bị bỏ. Phiên vẫn còn nên chat vẫn khóa: sửa hook rồi gửi tiếp, hoặc mở chat mới ở nhánh khác.
 - Tác vụ hiện ở [claude.ai/code/routines](https://claude.ai/code/routines) và giữ nội dung tin gần nhất. API không có lệnh xóa, chủ xóa ở trang đó, lần gửi sau Javis tạo lại.
 
 #### Dự án từng nối bằng tay (trước 28/12/2026)

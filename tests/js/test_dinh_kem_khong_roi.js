@@ -62,6 +62,11 @@ check("url trỏ về /upload/raw?name=<tên> (đúng URL /upload đã trả lú
   a[0] && a[0].url === "/upload/raw?name=anh-san-pham.png", JSON.stringify(a));
 check("dòng 'Mặc định:' và 'CHỈ khi...' KHÔNG bị hiểu thành file", a.length === 1);
 
+// A chat in the cloud: server/cloud_uploads.py `listed` writes the same block, without the instructions.
+a = fn.docDinhKem("[File đính kèm để ĐỌC (đường dẫn):\n- /data/state/.staging/man hinh.webp\n- /data/state/.staging/ghi-chu.txt\n]\n\nxem giúp");
+check("a cloud message gets its picture and its file back", a.map(x => x.kind + ":" + x.name).join() === "image:man hinh.webp,file:ghi-chu.txt",
+  JSON.stringify(a));
+
 const tinNhieu =
   "[File đính kèm để ĐỌC (đường dẫn):\n- C:\\Users\\quy\\.javis\\upload\\van-ban-dan-124933.txt\n"
   + "- /root/.javis/upload/bao cao.pdf\nMặc định: chỉ đọc.]\n\nlên outline chi tiết cho tôi";

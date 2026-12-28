@@ -1,6 +1,8 @@
 """Choose a destination before entering any Local turn machinery."""
 import asyncio
+import contextlib
 import logging
+import sqlite3
 import time
 
 import cloud_store as cs
@@ -27,7 +29,8 @@ def execution_row(store, sid, requested):
     return None
 
 
-def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None):
+def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None, names=None):
+    from cloud_uploads import listed
     if pick["effective_target"] == "cloud" and not running(db.sid):
         last = db.recent()
         # Its end could not be written, and nothing works on it any more. The same request again is only a repeat.
@@ -39,15 +42,19 @@ def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None):
                 db.record(last["run_id"], "status", {"status": "failed", "error": code}, source="preflight",
                           status="failed", error=code)
                 db.unlock(last["run_id"])
-    run = db.accept(pick, revision, request_id, prompt=prompt)
+    run = db.accept(pick, revision, request_id, prompt=listed(names, prompt))
     if run.get("duplicate"):
         return True
     if pick["effective_target"] == "local":
         return False
-    # Only the typed message goes to history and notifications. The extra input lives for one run.
+    # History keeps the typed message and where its files are. What is in them lives for one run.
     if uploads:
         run["upload_text"], run["upload_images"] = uploads
     start_remote(db, pick, run, prompt, publish)
+    if names:
+        with contextlib.suppress(sqlite3.Error):
+            if (db.store.get_session(db.sid) or {}).get("msg_count") == 1:  # The list of chats would show the block.
+                db.store.auto_title(db.sid, prompt)
     return True
 
 
@@ -93,6 +100,8 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False)
 
 async def resume(store, publish):
     """After a start of Javis: go and get the answers of the turns that were under way (cloud_store.recover)."""
+    from cloud_uploads import typed
+
     def left():
         """(run, binding, question, halted) of each turn, without those whose answer is already in the chat."""
         found = []
@@ -115,7 +124,7 @@ async def resume(store, publish):
                     state = store._read("SELECT json_extract(payload,'$.stopping') OR "
                                         "json_extract(payload,'$.error')='stopUnsure' AS halted FROM cloud_events "
                                         "WHERE run_id=? AND type='status' ORDER BY seq DESC LIMIT 1", (run_id,))
-                    found.append((row, pick, (asked or [""])[-1], bool(state and state[0]["halted"])))
+                    found.append((row, pick, typed((asked or [""])[-1]), bool(state and state[0]["halted"])))
             except Exception as exc:  # noqa: BLE001 - one broken chat must not keep Javis from starting
                 logging.getLogger(__name__).warning("Cloud turn not resumed (%s)", type(exc).__name__)
         return found
@@ -264,7 +273,8 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
                 raise cs.Conflict("context")
             from cloud_uploads import prepare
             uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick, payload["message"])
-        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish, uploads):
+        if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish, uploads,
+                        payload.get("execution_uploads")):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)
             except Exception:  # noqa: BLE001 - Git and filesystem errors must not escape over the socket

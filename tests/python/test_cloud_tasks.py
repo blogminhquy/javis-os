@@ -496,6 +496,34 @@ class Restart(Chat):
         self.assertEqual([f["detail"] for f in self.frames if f["type"] == "tool_call"], ["ls", "/a/b.py"])
         self.assertEqual(len(self.calls("run")), 1)
 
+    async def test_a_message_with_files_after_a_restart(self):
+        """The chat keeps the files in front of the words, and Claude has only the words."""
+        b = self.db.select(dict(self.PICK), 0)
+        cloud_runner.dispatch(self.db, b, b["revision"], "r", "one", self.publish, ("", [PNG]), ["a.png"])
+        await self.sent()
+        kept = self.said()[0]
+        self.assertTrue(kept.startswith("[File đính kèm để ĐỌC (đường dẫn):\n- ") and kept.endswith("a.png\n]\n\none"), kept)
+        self.assertNotIn("a.png", json.dumps(self.calls("create")))
+        self.assertEqual(self.store.get_session(self.db.sid)["title"], "one")
+        await self.down(next(iter(cloud_runner._tasks)))
+        self.copy(("user", "one"), ("assistant", "Done."))
+        self.log(self.done("Done."))
+        await cloud_runner.resume(self.store, self.publish)
+        await asyncio.gather(*cloud_runner._tasks)
+        self.assertEqual((self.last(), self.said()), (("completed", None), [kept, "Done."]))
+        self.assertEqual(self.rang.await_args.args[3], "one")
+
+    async def test_a_later_message_with_files_keeps_the_name_of_the_chat(self):
+        task = self.send("fix the login")
+        await self.sent()
+        self.log(self.done("Done."))
+        await task
+        b = self.db.get()
+        cloud_runner.dispatch(self.db, b, b["revision"], "r", "look at this", self.publish, ("", [PNG]), ["a.png"])
+        await self.until(lambda: len(self.said()) == 3)
+        self.assertFalse(self.store.get_session(self.db.sid)["title"])
+        await self.down(next(iter(cloud_runner._tasks)))
+
     async def test_stop_while_the_checks_fail_after_a_restart(self):
         """The network is not back yet. Claude hears of Stop as soon as it can be reached."""
         task = self.send("one")
@@ -875,6 +903,48 @@ class Refused(Chat):
         await task
         self.assertEqual(self.last(), ("failed", "noBranch"))
         self.assertIsNone(self.db.get()["locked_at"], "another branch can be chosen")
+
+    async def test_a_hook_of_the_project_refuses_the_message(self):
+        """Claude Code calls that a success, and its text is not an answer of Claude."""
+        for text, why in (
+                ("UserPromptSubmit operation blocked by hook: [command hook 1]: Needs a ticket. Original prompt: one", "Needs a ticket."),
+                ("UserPromptSubmit operation blocked by hook: [sh -c 'exit 2']: No stderr output Original prompt: one", ""),
+                ("UserPromptExpansion operation blocked by hook: Needs a ticket", "Needs a ticket"),
+                ("UserPromptSubmit operation blocked by hook: [sh check.sh]: [JIRA] Needs a ticket", "[JIRA] Needs a ticket"),
+                ("UserPromptSubmit operation blocked by hook: [node -e 'long \u2026 [+90 chars]", ""),
+                ("Operation stopped by hook: [policy] closed today", "[policy] closed today")):
+            with self.subTest(text=text):
+                self.db = self.chat()
+                task = self.send("one")
+                await self.sent()
+                self.log("init: model=opus", self.done(text))
+                await task
+                self.assertEqual((self.last(), self.detail(), self.said()), (("failed", "hookBlocked"), why, ["one"]))
+                self.assertTrue(self.db.get()["locked_at"], "another message may pass")
+
+    async def test_a_hook_refuses_a_later_message(self):
+        """The log may leave out a message that Claude never saw. The refusal repeats it, perhaps cut short."""
+        task = self.send("one")
+        await self.sent()
+        self.log(self.done("Done."))
+        await task
+        refused = "UserPromptSubmit operation blocked by hook: "
+        for turn, (typed, copy) in enumerate((("two\nlines", "two lines Attachment 1: notes.txt"), ("three\nlines", "three \u2026 [+6 chars]")), 1):
+            task = self.send(typed)
+            await self.until(lambda: len(self.calls("message")) == turn)
+            self.log(self.done(refused + "Not yours Original prompt: another message"),
+                     self.done(refused + "Needs a ticket Original prompt: " + copy))
+            await task
+            self.assertEqual((self.last(), self.detail()), (("failed", "hookBlocked"), "Needs a ticket"))
+
+    async def test_an_answer_about_a_hook_is_an_answer(self):
+        text = "UserPromptSubmit operation blocked by hook: that line comes from .claude/settings.json"
+        task = self.send("one")
+        await self.sent()
+        self.copy(("user", "one"), ("assistant", text))
+        self.log("assistant: " + text, self.done(text))
+        await task
+        self.assertEqual((self.last(), self.said()), (("completed", None), ["one", text]))
 
     async def test_a_later_message_that_did_not_arrive(self):
         await self.first()
