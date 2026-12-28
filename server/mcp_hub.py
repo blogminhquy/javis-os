@@ -313,6 +313,7 @@ def forget_rate(conn_id) -> None:
     Nhỏ nhưng có thật: `_rate` là dict theo conn_id và không ai pop nó bao giờ, nên id của
     mọi kết nối từng dùng tool sẽ nằm lại trong RAM tới lúc khởi động lại."""
     _rate.pop(conn_id, None)
+    _rate.pop((conn_id, "cached_read"), None)
 
 
 def audit_scrub(conn_id, drop=False) -> int:
@@ -451,12 +452,24 @@ def result_size_stats(days: int = 7, top: int = 10) -> dict:
 # ============================================================
 # Rate limit (catalog rate_limit.calls_per_min - vd Zalo chống spam/ban)
 # ============================================================
-def _rate_ok(conn_id, connector):
+# These Zalo tools read the CLI's captured history, not the remote messaging API.
+_ZALO_CACHED_READS = frozenset({
+    "zalo_get_messages", "zalo_get_history", "zalo_search_history",
+    "zalo_get_group_joins", "zalo_list_threads", "zalo_search_threads",
+})
+
+
+def _rate_ok(conn_id, connector, tool=None):
     lim = ((connector or {}).get("rate_limit") or {}).get("calls_per_min")
     if not lim:
         return True
-    dq = _rate.setdefault(conn_id, deque())
-    now = time.time()
+    # Keep outgoing/unknown actions on the existing shared budget. Cached reads
+    # have a separate bounded budget so background scans cannot starve sends.
+    key = ((conn_id, "cached_read")
+           if (connector or {}).get("id") == "zalo" and tool in _ZALO_CACHED_READS
+           else conn_id)
+    dq = _rate.setdefault(key, deque())
+    now = time.monotonic()
     while dq and now - dq[0] > 60:
         dq.popleft()
     if len(dq) >= int(lim):
@@ -642,7 +655,7 @@ def _guard(ent, fn, mode):
             # (team_gate.py). No live gate means refused.
             full_ok, full_why = mcp_catalog.allowed(connector, perm, "full", tool, args, *strict)
             ok, why, gated_ask = (False, full_why, False) if not full_ok else (False, "", True)
-        if (ok or gated_ask) and not _rate_ok(conn["id"], connector):
+        if (ok or gated_ask) and not _rate_ok(conn["id"], connector, tool):
             ok, gated_ask = False, False
             why = (f"Kết nối '{conn.get('label')}' vượt giới hạn tần suất "
                    f"(chống spam/khoá tài khoản). Chờ 1 phút rồi thử lại.")
