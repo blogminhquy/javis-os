@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.810.0] - 2026-12-28
+### Improved
+- **One way to run Claude in the cloud.** Projects that were linked with the four steps move over when you update. There is nothing to press, and old chats go on. The old linking steps are gone from the dialog.
+### Fixed
+- **No more "Claude took the task but cannot report back".** Javis reads the answer from the session instead of waiting for a report. Answers of the last 7 days that got stuck this way come into the chat after the update, unless the chat has a newer message.
+
 ## [0.809.1] - 2026-12-28
 ### Fixed
 - **Code inside bold text no longer turns into a number on Telegram.** A machine name, file name or command inside bold text, a heading or a link now shows as written. A heading with bold words no longer shows stray asterisks. Shared public pages had the same bug with code or an image inside a link, fixed too.
