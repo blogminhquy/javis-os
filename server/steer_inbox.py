@@ -109,7 +109,7 @@ class SteerInbox:
         self._frozen: set = set()    # turns being cut short: they read nothing more (`cut`)
         self._live: Dict[str, bool] = {}
         self._tags: Dict[str, str] = {}
-        self._ids = itertools.count(1)
+        self._ids = itertools.count(int(time.time() * 1000))  # never one from before a restart: a page may still show it
         self._clock = clock
         self.on_read: Optional[Callable[[str, List[int]], None]] = None
         # Per-turn: where a read message is written into the chat history (0.213.0, chat channels). The web dashboard

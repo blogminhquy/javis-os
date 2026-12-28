@@ -32,7 +32,7 @@ function page(answer) {
   const g = { state: "running", them: ["old", "hi"], moi: true, vong: 3, toiDa: 3 };
   const ctx = {
     document: { createElement: () => new El() }, Icons: { ic: (n) => n }, escapeHtml: (s) => s, encodeURIComponent, console,
-    fetch: async (url, o) => { calls.push([url, o.method]); if (answer instanceof Error) throw answer; return { ok: true, json: async () => answer }; },
+    fetch: async (url, o) => { calls.push([url, o?.method]); if (answer instanceof Error) throw answer; return { ok: true, json: async () => answer }; },
     window: { t: (k) => k, JavisLenh: { goalOf: () => g, goalCap: 20, saveGoals: () => goal.push({ ...g, them: [...g.them] }) } },
   };
   vm.createContext(ctx);
@@ -56,6 +56,19 @@ function page(answer) {
   await p.api.act(5, "recall");
   check("X: asks the server, then the message leaves the chat and the copy kept for a reload",
     p.calls[0].join() === "/sessions/S1/steer/5/recall,POST" && !p.chat.kids.length && !p.convo.length && p.changed.join() === "S1", p.calls);
+
+  // Javis started again while messages waited: they are known by their text, under new numbers. What a Cloud turn left
+  // undone is said, and nothing of it reads "read".
+  const list = { items: [{ id: 91, text: "A", can_now: true }], dropped: [{ text: "B", failed: true }, { text: "C", failed: false }] };
+  p = page(list);
+  p.chat.querySelectorAll = () => [];
+  const [a, b, c, d] = ["A", "B", "C", "D"].map((text, n) => p.add(n + 1, { text }, true));
+  await p.api.redraw("S1");
+  check("after a restart a waiting message keeps its buttons, under its new number", a.buttons().length === 2);
+  await p.api.act(91, "recall");
+  check("and they mean this message", p.calls.at(-1)[0] === "/sessions/S1/steer/91/recall", p.calls);
+  check("a message that a Cloud turn ended without is not called read",
+    [b, c, d].map((x) => x.note.textContent).join() === "app.steer_failed,app.steer_dropped,app.steer_read" && !b.buttons().length);
 
   p = page({ ok: false, code: "late" }); m = p.add(6, {}, true);
   await p.api.act(6, "recall");

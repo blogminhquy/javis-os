@@ -495,38 +495,53 @@
     } catch (_) {}
     return [];
   }
-  /** One after the other in each chat, also when the images of the first are still being made smaller (`uploads`). */
-  function post(id, entry, uploads) {
+  const forget = (id, gone) => outbox(id, list => list.filter(e => !gone.includes(e.client_id)));
+  /** One after the other in each chat, also when the images of the first are still being made smaller (`shrink`). The
+   * server knows a message by its ID, so asking again is safe, and nobody can tell whether the last try got there. So
+   * this goes on until there is a reply. */
+  function post(id, {files, code, ...entry}, shrink) {
     posted.add(entry.client_id);
     const line = (lines.get(id) || Promise.resolve()).catch(() => {}).then(async () => {
-      const body = {...entry, uploads: uploads ? await uploads() : entry.uploads};
-      for (const wait of [1500, 4000, 0]) {  // The server knows the message by its ID, so asking again is safe.
-        try { return await json(endpoint(id) + "/more", body, "POST", AbortSignal.timeout?.(30000)); }
-        catch (e) { if (e.message !== "network" || !wait) throw e; }
-        await new Promise(resolve => setTimeout(resolve, wait));
+      let uploads = shrink ? null : files.map(f => f.name);
+      for (let wait = 1500, n = 1; ; wait = Math.min(wait * 2, 60000), n++) {
+        try {
+          uploads ||= await shrink();
+          const reply = await json(endpoint(id) + "/more", {...entry, uploads}, "POST", AbortSignal.timeout?.(30000));
+          forget(id, [entry.client_id]);
+          return reply;
+        } catch (e) { if (e.message !== "network") throw e; }
+        if (n === 3 && id === sid()) show("offline");
+        await new Promise(resolve => { setTimeout(resolve, wait); window.addEventListener("online", resolve, {once: true}); });
       }
-    }).finally(() => outbox(id, list => list.filter(e => e.client_id !== entry.client_id)));
+    }).finally(() => { if (status === "offline") { status = ""; render(); } });
     lines.set(id, line);
     return line;
   }
+  /** What was refused goes back into the box, when its chat is open. */
+  function handBack(id) {
+    const list = outbox(id).filter(e => e.code), input = $("chatInput");
+    if (id !== sid() || !input) return;
+    try {  // Kept by the version before 2026-12-28, which sent it only after the turn.
+      const old = "javis.execution.waiting." + id, message = sessionStorage.getItem(old);
+      sessionStorage.removeItem(old);
+      if (message) list.push({message, files: []});
+    } catch (_) {}
+    if (!list.length) return;
+    forget(id, list.map(e => e.client_id));
+    input.value = [...list.map(e => e.message), input.value].filter(Boolean).join("\n");
+    list.forEach(e => e.files.forEach(f => window.JavisAttach?.addBrainFile(f)));
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    const {code} = list.at(-1);
+    if (code) show(code);
+  }
   /** After a reload: what had not arrived goes out again. */
   function resend() {
-    const id = sid(), list = outbox(id).filter(e => !posted.has(e.client_id));
-    let back = "", code = "";
-    try {  // Kept by the version before 2026-12-28, which sent it only after the turn.
-      back = sessionStorage.getItem("javis.execution.waiting." + id) || "";
-      sessionStorage.removeItem("javis.execution.waiting." + id);
-    } catch (_) {}
-    const jobs = list.map(e => post(id, e).catch(error => { back += (back && "\n") + e.message; code = error.message; }));
-    Promise.all(jobs).then(() => {
-      if (id !== sid()) return;
-      if (back) {
-        const input = $("chatInput");
-        input.value = back + (input.value ? "\n" + input.value : "");
-        input.dispatchEvent(new Event("input", {bubbles: true}));
-      }
-      if (code) show(code);
-      if (jobs.length) window.JavisSessions?.open(id);  // Drawn from the server: what arrived, and what did not.
+    const id = sid(), jobs = outbox(id).filter(e => !e.code && !posted.has(e.client_id)).map(entry => post(id, entry).catch(
+      error => outbox(id, list => list.map(e => e.client_id === entry.client_id ? {...e, code: error.message} : e))));
+    handBack(id);
+    if (jobs.length) Promise.all(jobs).then(() => {
+      handBack(id);
+      if (id === sid()) window.JavisSessions?.open(id);  // Drawn from the server: what arrived, and what did not.
     });
   }
   /** A message for the turn that runs (app.js guiBoSung): the server hands it to Claude, or runs it right after
@@ -541,10 +556,10 @@
     render();
     const id = sid(), to = brain(), images = binding.provider === "anthropic-cli";
     return (message, atts, client_id) => {
-      const entry = {brain: to, message, client_id, uploads: atts.map(a => a.name)};
+      const entry = {brain: to, message, client_id, files: atts.map(({name, kind, url, path}) => ({name, kind, url, path}))};
       outbox(id, list => [...list, entry]);
       return post(id, entry, atts.length && images && (() => window.JavisUpload.fit(atts, to)))
-        .then(reply => ({...reply, session_id: id, client_ids: [client_id]}));
+        .then(reply => ({...reply, session_id: id, client_ids: [client_id]}), error => { forget(id, [client_id]); throw error; });
     };
   }
   /** These messages get a turn of their own, so they go below the answer they waited behind, as after a reload. */

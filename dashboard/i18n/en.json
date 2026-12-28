@@ -57,6 +57,7 @@
   "execution.locked": "This chat already started in another window.",
   "execution.busy": "Wait for the running turn to end, then choose the project.",
   "execution.network": "No connection. Send again.",
+  "execution.offline": "No connection. The message goes out by itself once it is back.",
   "execution.back": "Connected again. Press send again.",
   "execution.scope": "This chat cannot use that choice.",
   "execution.context": "Cannot read this upload. Cloud takes source code, UTF-8 text and PNG, JPEG or WebP images.",

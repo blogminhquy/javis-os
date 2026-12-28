@@ -123,8 +123,9 @@ async def more(store, sid, brain, text, client_id, files, publish):
         start_remote(db, pick, run, text, publish)
         await publish(cloud_extras.thinking(sid))
         return dict(shown, mode="now")
-    nudge(sid)
     item = next(i for i in extras.waiting() if i["id"] == held["id"])
+    nudge(sid)
+    await extras.note(held=[client_id])
     if item["mode"] == "live" and extras.at_work:
         return shown  # Claude has it within seconds, so there is nothing to take back.
     return dict(steer_id=item["id"], mode=item["mode"], can_now=item["can_now"])
@@ -151,7 +152,8 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False,
                 await asyncio.sleep(RESUME_DELAY)
                 following = await extras.next(end)
                 if not following:
-                    await publish(dict(type="turn_done", session_id=db.sid))
+                    if cloud_extras.of(db.sid) is extras:  # Else a new turn is shown already.
+                        await publish(dict(type="turn_done", session_id=db.sid))
                     return
                 (pick, run, prompt), halted = following, extras.halted()
                 _since[db.sid] = run["created_at"]

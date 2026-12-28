@@ -565,7 +565,7 @@ class Watch:
         return 0 if self.goes else ARRIVE if self.due or self.comes else SETTLE
 
     def outcome(self, told):
-        if self.over[0] == "completed" and self.in_time and (told is None or self.halted == 3 or not self.goes):
+        if self.in_time and (told is None or self.halted == 3 or not self.goes or self.over[0] != "completed"):
             return "canceled", None, "", ""
         if told is None and self.goes and self.open() and (
                 self.extras.rest or len(self.due) < len(self.extras.gone)):

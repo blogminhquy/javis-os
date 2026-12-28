@@ -114,6 +114,13 @@ window.JavisSteerActs = function (host) {
     if (sid !== host.sid()) return;
     mine().forEach(([id, m]) => {
       if (items.some(i => i.id === id)) return;
+      const again = items.find(i => !waiting.has(i.id) && host.sameText(i.text) === host.sameText(m.text));
+      if (again) {   // Javis started again, and it waits under a new number
+        host.notes["s" + again.id] = m.note;
+        armSteer(again.id, m, again.can_now);
+        disarmSteer(id);
+        return;
+      }
       const lost = dropped.find(d => host.sameText(d.text) === host.sameText(m.text));   // a Cloud turn ended without it
       m.note.textContent = window.t(!lost ? "app.steer_read" : lost.failed ? "app.steer_failed" : "app.steer_dropped");
       disarmSteer(id);

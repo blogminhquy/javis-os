@@ -474,6 +474,81 @@ class Claude(More, tasks.Chat):
             task.cancel()
         await asyncio.gather(*cloud_runner._tasks, return_exceptions=True)
 
+    async def next_begins(self, press, *held):
+        """`press` while the answer to the first turn is being fetched, and Claude is in a turn of its own already."""
+        reached, go = asyncio.Event(), asyncio.Event()
+
+        async def full(*args):
+            reached.set()
+            await go.wait()
+            return args[-1]
+        await self.begun()
+        await self.more("two")
+        await self.until(lambda: self.told("steer_sent"))
+        with patch("cloud_tasks.full", full):
+            self.log(self.done("First."), "init: model=opus", "assistant: On it.")
+            await reached.wait()
+            waits = [await self.more(text, files=["a.png"]) for text in held]
+            self.assertTrue(press(*waits))
+            go.set()
+            await self.until(lambda: cloud_tasks.STOP in self.messages())
+        self.log("user: " + cloud_tasks.STOP, self.done("Stopped."))
+
+    async def test_stop_while_claude_is_in_the_next_turn_already(self):
+        await self.next_begins(lambda: cloud_runner.stop(self.db.sid))
+        await self.over()
+        self.assertEqual((self.said(), self.runs()), (["one", "First.", "two"], [("one", "completed"), ("two", "canceled")]))
+
+    async def test_send_now_while_claude_is_in_the_next_turn_already(self):
+        await self.next_begins(lambda held: cloud_extras.send_now(self.db.sid, held["steer_id"])["ok"], "look")
+        await self.turn_of("one", "two", "look")
+        self.log("user: " + " ".join(("look" + cloud_extras.CUT).split()), self.done("I see."))
+        await self.over()
+        self.assertEqual(self.words(), ["one", "First.", "two", "look", "I see."])
+
+    async def test_stop_and_then_an_error(self):
+        await self.begun()
+        cloud_runner.stop(self.db.sid)
+        await self.more("two")
+        await self.until(lambda: self.messages())
+        self.log("user: " + cloud_tasks.STOP, "result: error_during_execution is_error=true")
+        await self.turn_of("one", "two")
+        self.log("user: two", self.done("Second."))
+        await self.over()
+        self.assertEqual((self.runs(), self.rang.await_count), ([("one", "canceled"), ("two", "completed")], 1))
+
+    async def test_a_restart_runs_only_what_was_sent_to_the_cloud(self):
+        """The first turn was stopped before it left, so the chat was free, and went on on this machine for a while."""
+        with patch("cloud_process._slots", asyncio.Semaphore(0)):
+            self.send("one")
+            await self.until(lambda: cloud_extras.of(self.db.sid))
+            cloud_runner.stop(self.db.sid)
+            await self.over()
+        self.store.append_message(self.db.sid, "user", "how is the weather", client_msg_id="local")
+        self.store.append_message(self.db.sid, "assistant", "Fine.")
+        await self.down()
+        self.assertFalse(cloud_runner._tasks)
+        self.assertEqual(self.runs(), [("one", "canceled")])
+
+    async def test_a_new_message_right_after_a_restart(self):
+        """What was left waits for the network a while. The page sees only the turn that runs now."""
+        await self.begun()
+        await self.more("look", files=["a.png"])
+        cloud_runner.stop(self.db.sid)
+        await self.more("three")
+        await self.until(lambda: self.messages() and self.told("steer_dropped"))
+        with patch("cloud_process.RESUME_DELAY", 0.4):
+            await self.down()
+            await self.until(lambda: cloud_extras.of(self.db.sid))
+            cloud_runner.stop(self.db.sid)
+            self.send("four")
+            await self.turn_of("one", "four")
+            await asyncio.sleep(0.5)
+            self.assertNotIn(("turn_done",), self.told())
+        self.log("user: four", self.done("Fourth."))
+        await self.over()
+        self.assertEqual(self.told("response", "turn_done"), [("response",), ("turn_done",)])
+
     async def test_after_a_restart(self):
         await self.begun()
         await self.more("two")

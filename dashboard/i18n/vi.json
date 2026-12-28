@@ -57,6 +57,7 @@
   "execution.locked": "Chat này đã bắt đầu ở một cửa sổ khác.",
   "execution.busy": "Đợi lượt đang chạy xong rồi chọn dự án.",
   "execution.network": "Chưa kết nối được. Bấm gửi lại.",
+  "execution.offline": "Mất kết nối. Tin tự gửi khi có mạng lại.",
   "execution.back": "Đã kết nối lại. Bấm gửi lại.",
   "execution.scope": "Chat này không dùng được lựa chọn đó.",
   "execution.context": "Không đọc được tệp. Trên cloud chỉ gửi được mã nguồn, văn bản UTF-8 và ảnh PNG, JPEG, WebP.",

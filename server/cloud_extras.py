@@ -5,8 +5,8 @@ reads it at its next step, or gives it a turn of its own right after. Codex refu
 works, and the command of Claude takes no image. Such a message waits here and is the next turn. It waits in the inbox
 that chats on this machine use too (steer_inbox), so the owner can take it back or have the turn cut short for it.
 
-Every message joins the chat when it arrives. That is how one that waits outlives a restart of Javis: whatever came
-after the message a turn answers was sent meanwhile, and the `steer` events of the chat name what is taken care of."""
+Every message joins the chat when it arrives. The `steer` events of the turns say which of them waited and what became
+of each, so one that waits outlives a restart of Javis, see `left`."""
 import asyncio
 import json
 import logging
@@ -51,7 +51,7 @@ class Extras:
 
     def start(self, run_id, left=None):
         """The next turn. `left`: from before a restart."""
-        self.run_id, self.at_work, self.hurry = run_id, False, False
+        self.run_id, self.at_work = run_id, False
         if left:
             self.gone, self.goes_on, self.own, self.rest, self.cut = (
                 list(left["gone"]), left["since"], left["own"], left["rest"], left["cut"])
@@ -174,6 +174,8 @@ class Extras:
             return None
         since, self.goes_on = self.goes_on, ""
         cut, self.cut = self.cut and status != "completed", False
+        # Claude is in the next turn already. What was pressed while the answer was being fetched is meant for that one.
+        self.hurry, self.halt = bool(since) and self.hurry, self.halt or bool(since) and stopped
         if since:
             items, self.own = self.own, []
         elif status in ("completed", "queued", "needs_input") or stopped and error in (None, "stopUnsure"):
@@ -277,11 +279,12 @@ def left(store, run, pick, over):
     """After a restart, what there is to do in the chat of `run`, its latest turn: `question` of that turn, `waiting`,
     `gone`, `since`, `own`, `rest` and `cut`, see Extras. All of it follows from the messages and the `steer` events.
     `over`: the turn has its answer. Else its log is read again, and tells once more what became of the messages."""
-    done, sent, last = set(), {}, {}  # `sent`: message -> the turn that gave it to Claude
+    done, held, sent, last = set(), set(), {}, {}  # `sent`: message -> the turn that gave it to Claude
     for row in store._read("SELECT r.run_id,r.request_id,e.payload FROM cloud_runs r LEFT JOIN cloud_events e ON "
                            "e.run_id=r.run_id AND e.type='steer' WHERE r.sid=? ORDER BY r.created_at,e.seq", (run["sid"],)):
         data = json.loads(row["payload"] or "{}")
         done.update([row["request_id"]], data.get("own", ()), data.get("dropped", ()))
+        held.update(data.get("held", ()))
         sent.update(dict.fromkeys(data.get("sent", ()), row["run_id"]))
         for client_id in data.get("kept", ()):
             sent.pop(client_id, None)
@@ -293,10 +296,9 @@ def left(store, run, pick, over):
                  cut=bool(state and state[0]["cut"]))
     rows = store._read("SELECT id,content,client_msg_id AS client_id FROM messages WHERE session_id=? AND role='user' "
                        "ORDER BY id", (run["sid"],))
-    known = [n for n, row in enumerate(rows) if row["client_id"] in done or row["client_id"] in sent]
-    if not known:  # Sent by a version that did not note it.
-        return dict(found, question=cloud_uploads.typed(rows[-1]["content"]) if rows else "")
-    for n, row in enumerate(rows):
+    if rows and "own" not in last and not any(row["client_id"] == run["request_id"] for row in rows):
+        found["question"] = cloud_uploads.typed(rows[-1]["content"])  # Sent by a version that did not note it.
+    for row in rows:
         client_id = row["client_id"]
         item = dict(text=cloud_uploads.typed(row["content"]), client_id=client_id, message_id=row["id"])
         if client_id == run["request_id"]:
@@ -307,7 +309,7 @@ def left(store, run, pick, over):
             found["own"].append(item)
         elif client_id in last["due"] if found["since"] else sent.get(client_id) == run["run_id"]:
             found["gone"].append(item)
-        elif n > known[-1]:  # They are taken in the order in which they came.
+        elif client_id in held and client_id not in done and client_id not in sent:
             try:
                 files = cloud_uploads.names(row["content"])
                 found["waiting"].append(

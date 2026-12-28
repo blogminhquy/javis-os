@@ -78,8 +78,19 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   replies.push("offline", {ok:true, mode:"after", steer_id:4, can_now:true});
   assert.equal((await ui.more("", "x", busy)("x", [], "c3")).steer_id, 4);
   assert.deepEqual(posts.map(p => p[1].client_id), ["c3", "c3"]);
-  replies.push("offline", "offline", "offline");
-  await assert.rejects(ui.more("", "x", busy)("x", [], "c4"), /network/);
+  // Nobody knows whether the last try got there, so it is never given back to be typed, and sent, a second time.
+  replies.push("offline", "offline", "offline", "offline");
+  const timers = [], soon = sandbox.setTimeout;
+  sandbox.setTimeout = fn => timers.push(fn);
+  const lost = ui.more("", "x", busy)("x", [], "c4");
+  for (let n = 1; n < 5; n++) {
+    while (timers.length < n) await new Promise(setImmediate);
+    assert.equal(note.textContent, n < 3 ? "" : "execution.offline");
+    timers[n - 1]();
+  }
+  assert.equal((await lost).mode, "live");
+  sandbox.setTimeout = soon;
+  assert.deepEqual([note.textContent, new Set(posts.map(p => p[1].client_id)).size], ["", 2]);
   posts.length = 0;
   replies.push({ok:false, code:"tooMany"});
   await assert.rejects(ui.more("", "x", busy)("x", [], "c5"), /tooMany/);
@@ -120,6 +131,24 @@ console.log("8 connection variants, no repo, replacement and preference OK");
   await reload();
   assert.deepEqual(posts.map(p => [p[1].message, p[1].client_id, p[1].uploads]), [["slow", "c6", ["b.png"]], ["behind it", "c7", []]]);
   assert.deepEqual([box.value, note.textContent, opened], ["behind it", "execution.tooMany", ["s"]]);
+  // Refused while another chat is open: it waits for its own.
+  box.value = "";
+  saved.set("javis.execution.outbox.s", JSON.stringify([{brain:"brain", message:"refused", client_id:"c8",
+    files:[{name:"a.png", path:"/up/a.png"}]}]));
+  const chips = [];
+  page.JavisAttach = {addBrainFile: f => chips.push(f.path)};
+  replies.push({ok:false, code:"size"});
+  let current = "s";
+  page.JavisSessions.current = () => current;
+  const post = sandbox.fetch;
+  sandbox.fetch = async (url, opts = {}) => { if (opts.method === "POST") current = "other"; return post(url, opts); };
+  await reload();
+  assert.equal(box.value, "");
+  current = "s";
+  sandbox.fetch = post;
+  await page.JavisExecution.reconnect();
+  await tick();
+  assert.deepEqual([box.value, note.textContent, chips], ["refused", "execution.size", ["/up/a.png"]]);
   assert.equal(saved.size, 0);
   // What the version before kept in the tab goes back into the box, once.
   saved.set("javis.execution.waiting.s", "from before");
