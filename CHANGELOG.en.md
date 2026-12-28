@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.805.2] - 2026-12-28
+### Improved
+- **A dictation into a chat on Claude is rewritten by Claude** and no longer spends the ChatGPT plan's quota on that step. A chat on ChatGPT, Groq, OpenAI, Gemini, OpenRouter or DeepSeek is rewritten by its own vendor too.
+- **The discussion with an Agent on the Chatbot page** hears and rewrites with that Agent's model, like the main chat.
+- Hearing the voice in a chat on Claude still uses the best ear on the machine, because Claude offers no Vietnamese speech-to-text to other apps yet.
+
 ## [0.805.1] - 2026-12-28
 ### Security
 - **A customer's message is only ever read as text.** For a bot on Claude Code, a message written in Claude Code's own syntax could make it open a file on the server by itself, although the bot had no right to read files. That no longer happens. Update soon if you have a bot answering customers on Claude Code.
