@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.805.3] - 2026-12-28
+### Fixed
+- **OpenRouter runs GPT-6 Luna by default.** OpenAI ends the old default, GPT-4o mini, on 2027-01-14. The new one costs less.
+- **A card that still has GPT-4o mini saved moves to GPT-6 Luna on that day by itself**, with nothing for you to do. Any other model you picked stays.
+- **The label under an answer and the Usage page name the model that ran** when the OpenAI, Groq or DeepSeek card has no model picked, instead of "?".
+- **Thinking switched off now really is off for GPT models on OpenRouter.** They used to think anyway, which was slower and cost more.
+
 ## [0.805.2] - 2026-12-28
 ### Improved
 - **A dictation into a chat on Claude is rewritten by Claude** and no longer spends the ChatGPT plan's quota on that step. A chat on ChatGPT, Groq, OpenAI, Gemini, OpenRouter or DeepSeek is rewritten by its own vendor too.
