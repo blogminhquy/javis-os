@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.812.2] - 2026-12-28
+### Fixed
+- **The open chat no longer gets lines about jobs from other chats.** A job that is done with points not met still shows in the notification bell, and its card still waits in that job's own chat.
+
 ## [0.812.1] - 2026-12-28
 ### Fixed
 - **Pictures and files you sent stay visible when you reopen a cloud chat.** Until now a reload left only the words. Files stay for 3 days, as in chats on this machine. Messages sent before this version cannot get theirs back.
