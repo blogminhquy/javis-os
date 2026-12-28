@@ -26,6 +26,7 @@ import time
 from typing import AsyncIterator, Callable, Dict, List, Optional
 
 import winproc         # lệnh con câm lặng trên Windows (canary test_windows_no_console)
+import gemini_models
 import localefmt
 import nghe_sua
 import openai_responses
@@ -66,10 +67,12 @@ BRAIN_PROVIDERS = {
     "claude": {"label": "Claude Code (gói Claude)", "key_field": "", "default_model": "haiku"},
     "grok": {"label": "Grok Build (gói SuperGrok / X Premium+)", "key_field": "", "default_model": ""},
     "groq": {"label": "Groq (API)", "key_field": "groq_api_key", "default_model": "openai/gpt-oss-120b"},
-    "gemini": {"label": "Google Gemini (API)", "key_field": "gemini_api_key", "default_model": "gemini-2.5-flash"},
+    "gemini": {"label": "Google Gemini (API)", "key_field": "gemini_api_key",
+               "default_model": gemini_models.DEFAULT_MODEL},
     "openai": {"label": "OpenAI (API)", "key_field": "openai_api_key",
                "default_model": openai_responses.DEFAULT_MODEL},
-    "openrouter": {"label": "OpenRouter", "key_field": "openrouter_key", "default_model": "google/gemini-2.5-flash"},
+    "openrouter": {"label": "OpenRouter", "key_field": "openrouter_key",
+                   "default_model": "google/" + gemini_models.DEFAULT_MODEL},
 }
 
 STT_PROVIDERS = {

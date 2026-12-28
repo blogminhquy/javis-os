@@ -52,9 +52,9 @@ def run(coro):
 
 
 check("tests never ask a vendor for its models", os.environ.get(sm.OFF_ENV) == "1")
-check("the starting points are the models Javis used before",
+check("the starting points are models the vendors still serve",
       (stt.STT_MODEL_MAC_DINH, stt.OPENAI_STT_MODEL, stt.GEMINI_STT_MODEL)
-      == ("whisper-large-v3", "gpt-4o-transcribe", "gemini-2.5-flash"))
+      == ("whisper-large-v3", "gpt-4o-transcribe", "gemini-3.5-flash-lite"))
 
 # ============================================================
 # 1. Ranking on the vendors' own lists
