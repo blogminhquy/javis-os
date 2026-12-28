@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.811.1] - 2026-12-28
+### Fixed
+- **Invited accounts see the pictures an assistant sends.** A picture in a brain the account may read now shows in the chat; before, it was a broken picture box. Other files and the owner's private folders (customer inbox, chat logs) stay closed as before (#2763).
+
 ## [0.811.0] - 2026-12-28
 ### Added
 - **See details for every pack in the Javis Store.** It shows what the pack may do, its tools with the permission level of each, and what it adds to Javis. For a pack you have not installed it shows what the Store has published; the full list still comes before you agree to install.
