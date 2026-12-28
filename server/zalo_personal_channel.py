@@ -587,7 +587,7 @@ def location_of(msg: dict) -> Optional[dict]:
     params = content.get("params")
     plain = msg.get("text") if isinstance(msg.get("text"), str) else ""
     if not params:
-        params = att.get("params")      # javis-zalo 1.17.0
+        params = att.get("params")      # javis-zalo 1.19.0
     values = [json.dumps(params, ensure_ascii=False) if isinstance(params, dict) else str(params or ""),
               json.dumps({k: v for k, v in content.items() if k != "params"}, ensure_ascii=False),
               plain, str(att.get("url") or ""), str(att.get("description") or "")]

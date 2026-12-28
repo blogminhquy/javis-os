@@ -72,7 +72,7 @@ check("a map link gives the coordinates, the title the address",
 e = zc.chuan_hoa_tin(CONN, raw(21, type="chat.location.new", text="[chat.location.new]",
                                attachment={"type": "chat.location.new", "url": None, "description": "Nhà riêng",
                                            "params": '{"latitude":10.776889,"longitude":106.700806}'}), NAMES)
-check("javis-zalo 1.17.0 hands the params over in the attachment (#2646)",
+check("javis-zalo 1.19.0 hands the params over in the attachment (#2646)",
       e and e["text"] == "[location: 10.776889, 106.700806 - Nhà riêng]", e and e["text"])
 
 e = zc.chuan_hoa_tin(CONN, raw(3, msgType="chat.location.new",
