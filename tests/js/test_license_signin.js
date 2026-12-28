@@ -491,7 +491,7 @@ function server(answers, extra) {
   check("the dialog body is 17px", /\.pkm-than\.sgn \{[^}]*font-size: 17px/.test(CSS));
   check("the key link and the checklist rows are 48px", /\.sgn-link \{[^}]*min-height: 48px[^}]*white-space: nowrap/.test(CSS)
     && /\.sgn-row \{[^}]*min-height: 48px/.test(CSS));
-  const sgnRules = CSS.match(/\.(?:sgn-[a-z-]+|pkm-than\.sgn|pkm-canh\.sgn-ask|kho-nut\.kho-nut-paid)[^{]*\{[^}]*\}/g) || [];
+  const sgnRules = CSS.match(/\.(?:sgn-[a-z-]+|pkm-than\.sgn|pkm-canh\.sgn-ask|kho-link)[^{]*\{[^}]*\}/g) || [];
   const small = sgnRules.filter(r => (r.match(/font-size:\s*(\d+)px/g) || []).some(f => parseInt(f.replace(/\D/g, ""), 10) < 16));
   check("nothing under 16px in the sign-in rules", sgnRules.length > 10 && small.length === 0, small);
   check("the six boxes fit a phone: one row of six that can shrink", /\.sgn-boxes \{[^}]*repeat\(6, minmax\(0, 1fr\)\)/.test(CSS));

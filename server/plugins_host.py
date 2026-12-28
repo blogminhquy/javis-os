@@ -1278,6 +1278,12 @@ def _plugin_http() -> List["LoadedPlugin"]:
     return [lp for lp in ent["plugins"] if lp.source in _HTTP_NGUON]
 
 
+def shared_plugins() -> Dict[str, "LoadedPlugin"]:
+    """{slug: LoadedPlugin} of the plugins every brain shares, as loaded now (pack_details.py reads what the plugins of
+    one pack registered)."""
+    return {lp.slug: lp for lp in _load_all(None, scope_vault=False)["plugins"]}
+
+
 def share_strings(slugs) -> dict:
     """{language: {"plugin.<slug>.<key>": text}} of the loaded plugins named in `slugs`, for the labels of their share
     kinds (share_sources.py). A plugin with no menu page has no other way to put its words in the dashboard."""

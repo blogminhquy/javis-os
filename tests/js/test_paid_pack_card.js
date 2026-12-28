@@ -3,8 +3,8 @@
 //     node tests/js/test_paid_pack_card.js
 //
 // Calls the real functions of packs.js: the card of a paid pack offers Buy (the shop link with this install's id and
-// the way back) and Enter code instead of Install until a code is saved, then Install with Change and Remove code; the
-// code form refuses a mistyped code before it reaches the server; the shop's `#license-code=` link is asked about once
+// the way back) and "I have bought it" instead of Install until a code is saved, then Install, with Change and Remove
+// code in the details window; the code form refuses a mistyped code before it reaches the server; the shop's `#license-code=` link is asked about once
 // and saved only on yes. Plus the console.js hook that clears the fragment, the locked "Staff" page handing over to
 // the Store card, the strings in both dictionaries and the 48px buttons.
 const fs = require("fs");
@@ -28,6 +28,7 @@ const oldAlpine = globalThis.Alpine;
 globalThis.Alpine = win.Alpine;
 globalThis.location = { origin: "https://javis.example.vn", pathname: "/", search: "", hash: "" };
 const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "packs.js"), "utf8");
+new Function("window", fs.readFileSync(path.join(ROOT, "dashboard", "pack-details.js"), "utf8"))(win);
 new Function("window", "document", "fetch", SRC)(win, doc, () => Promise.resolve({}));
 const P = win.JavisPacks || {};
 const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
@@ -72,9 +73,13 @@ const before = P.theKho(d.packs[0]);
 check("no code yet: Buy is the main button, with the install id", /class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy/.test(before)
   && before.indexOf("install=" + IID) >= 0 && before.indexOf('target="_blank"') >= 0
   && before.indexOf(VI["store.signin.buy_named"].replace("{name}", "Javis Business")) >= 0, before);
-check("no code yet: \"I have bought it\" under it (the key form is one step further)", /data-kho-act="signin"/.test(before)
-  && before.indexOf(VI["store.signin.have_bought"]) >= 0 && before.indexOf("Buy") < 0
-  && before.indexOf("data-kho-buy") < before.indexOf('data-kho-act="signin"'));
+check("no code yet: \"I have bought it\" on the card too, as a line of text (the key form is one step further)",
+  /class="kho-link" data-kho-act="signin"/.test(before) && before.indexOf(VI["store.signin.have_bought"]) >= 0
+  && before.indexOf("Buy") < 0);
+const beforeInside = P.detailsBody(d.packs[0]), beforeFoot = P.detailsFoot(d.packs[0]);
+check("no code yet: the details window offers both as well", /data-kho-act="signin"/.test(beforeInside)
+  && /class="mp-btn primary" data-kho-buy/.test(beforeFoot) && beforeFoot.indexOf("install=" + IID) >= 0
+  && beforeFoot.indexOf('data-kho-act="cai"') < 0, beforeFoot);
 check("no code yet: no Install button", before.indexOf('data-kho-act="cai"') < 0);
 const noLink = P.theKho(Object.assign(pack({ paid: { product: "javis.business", buy_url: "" } }), { install_id: IID }));
 check("no shop link: \"I have bought it\" becomes the main button", noLink.indexOf("data-kho-buy") < 0
@@ -83,12 +88,20 @@ check("no shop link: \"I have bought it\" becomes the main button", noLink.index
 const saved = P.markPaid({ license: { code_saved: true }, install_id: IID, packs: [pack({})] }).packs[0];
 const after = P.theKho(saved);
 check("code saved: Install is back, through the usual path", after.indexOf('data-kho-act="cai"') >= 0);
-check("code saved: says so, with Change and Remove", after.indexOf(VI["store.paid.saved"]) >= 0
-  && /data-kho-act="doima"/.test(after) && /data-kho-act="xoama"/.test(after));
-check("code saved: Install comes before Change and Remove", after.indexOf('data-kho-act="cai"') < after.indexOf('data-kho-act="doima"'));
-check("code saved: no Buy and no code in the page", after.indexOf("data-kho-buy") < 0 && after.indexOf("JB-") < 0);
-const inst = P.theKho(Object.assign(pack({ installed: true, installed_version: "1.0.0" }), { code_saved: false }));
-check("installed with no code: an \"I have bought it\" row", /data-kho-act="signin"/.test(inst) && inst.indexOf("data-kho-buy") < 0);
+check("code saved: Change and Remove are not on the card", !/data-kho-act="(?:doima|xoama)"/.test(after));
+const inside = P.detailsBody(saved);
+check("code saved: the details window says so, with Change and Remove", inside.indexOf(VI["store.paid.saved"]) >= 0
+  && /data-kho-act="doima"/.test(inside) && /data-kho-act="xoama"/.test(inside));
+check("code saved: Remove is the very last thing in the window, in red with its own icon",
+  inside.lastIndexOf("data-kho-act=") === inside.indexOf('data-kho-act="xoama"')
+  && /kho-btn-ma-xoa" data-kho-act="xoama"[^>]*><svg data-i="trash-2">/.test(inside), inside);
+check("code saved: no Buy and no code in the page", (after + inside + P.detailsFoot(saved)).indexOf("data-kho-buy") < 0
+  && (after + inside).indexOf("JB-") < 0);
+const instPack = Object.assign(pack({ installed: true, installed_version: "1.0.0" }), { code_saved: false });
+const inst = P.theKho(instPack);
+check("installed with no code: \"I have bought it\" in the details, nothing extra on the card",
+  /data-kho-act="signin"/.test(P.detailsBody(instPack, { runs_code: true })) && !/data-kho-act="signin"/.test(inst)
+  && inst.indexOf("data-kho-buy") < 0);
 // 2026-12-24: the core's built-in entry (server/paid_packs.py) when the index does not list the pack: no version and no
 // fingerprint yet, the shop link with no query. Same card: Buy with the install id, then "I have bought it".
 const builtin = P.markPaid({ license: { code_saved: false }, install_id: IID, packs: [pack({ version: "", catalog: "builtin",
@@ -99,6 +112,8 @@ check("built-in entry: Buy opens the shop with the install id", bcard.indexOf("h
   && /data-kho-act="signin"/.test(bcard) && bcard.indexOf('data-kho-act="cai"') < 0 && bcard.indexOf(" · v") < 0, bcard);
 const free = P.theKho({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" });
 check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf('data-kho-act="cai"') >= 0);
+check("a free pack has no code part in its details",
+  !/kho-btn-ma|signin/.test(P.detailsBody({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" })));
 
 (async () => {
   // ---- saving ----

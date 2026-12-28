@@ -377,9 +377,11 @@ check("trang kho có tiêu đề riêng, không mượn tiêu đề Trang chủ"
 check("không còn khối 'Đã cài' lặp lại ở cuối trang", "◆ Đã cài" not in src_js)
 # 2026-12-20: thẻ không còn nút bật/tắt. Cài là bật, không dùng thì gỡ. Chỉ gói đang tắt sẵn (tắt từ
 # trước, bản thay gói của kho khác, bản Javis gói không hỗ trợ) có nút Bật, để không kẹt; không có nút Tắt.
-check("thẻ không còn nút Tắt", 'data-kho-act="tat"' not in src_js and 'tw("cb.tat")' not in src_js)
+# 2026-12-28: nút trên thẻ do `cardButton` dựng từ tên việc; tests/js/test_store_pack_details.js bấm thử trên thẻ thật.
+check("thẻ không còn nút Tắt", 'data-kho-act="tat"' not in src_js and '"tat"' not in src_js
+      and 'tw("cb.tat")' not in src_js)
 check("gói đang tắt sẵn có nút Bật để không kẹt",
-      'data-kho-act="bat"' in src_js and 'n.bat && g.enabled === false' in src_js
+      '"bat", g, tw("cb.bat")' in src_js and 'n.bat && g.enabled === false' in src_js
       and '"/packs/toggle", { id: g.id, enabled: true }' in src_js)
 # Nút chọn tệp nằm TRONG thanh công cụ của lưới, tức trên đầu - không phải cuối trang.
 check("nút cài từ tệp .zip nằm trên thanh công cụ của lưới",

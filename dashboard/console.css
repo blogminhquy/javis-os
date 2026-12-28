@@ -1988,9 +1988,20 @@ label.acc-ck { cursor: pointer; }
 .kho-btn-go { background: transparent; color: var(--danger-ink, #b3261e);
   border-color: var(--border); }
 .kho-btn-go:hover { border-color: var(--danger-ink, #b3261e); }
-/* "Back to the previous version" (E3a): its own row under the main buttons, full width, 48px. Two classes so the
-   phone rule `.kho-btn { min-height: 44px }` further down does not shrink it. */
-.kho-nut .kho-btn-lui { flex: 1; min-height: 48px; display: inline-flex; align-items: center;
+/* A card ends with ONE row (2026-12-28): the main button and "See details", the same width, so the cards of a row are
+   alike whatever a pack offers. A long main label ("Install in this brain") wraps See details under it. */
+.kho-the .kho-nut { flex-wrap: wrap; }
+.kho-the .kho-nut .kho-btn { flex: 1 1 0; min-width: max-content; min-height: 44px; padding: 8px 6px; font-size: 15px;
+  white-space: nowrap; }
+/* "I have bought it" on the card of a paid pack: a line of text in the place of the status line of the other cards. */
+.kho-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; margin: 0;
+  padding: 0; border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 16px;
+  font-weight: 600; cursor: pointer; white-space: nowrap; }
+.kho-link:hover { text-decoration: underline; }
+.kho-link svg { width: 16px; height: 16px; flex: none; }
+/* "Back to the previous version" (E3a): at the end of its line in the details window, 48px. Two classes so the phone
+   rule `.kho-btn { min-height: 44px }` further down does not shrink it. */
+.kho-nut .kho-btn-lui { flex: none; min-height: 48px; display: inline-flex; align-items: center;
   justify-content: center; gap: 8px; }
 .kho-nut .kho-btn-lui svg { width: 17px; height: 17px; }
 /* Paid packs (2026-12-22): Buy, Enter code, Change code and Remove code. Each 48px, 16px words, on one line. Two
@@ -2011,11 +2022,10 @@ label.acc-ck { cursor: pointer; }
 .kho-ma-canh-chu { display: flex; align-items: flex-start; gap: 10px; }
 .kho-ma-canh-chu svg { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--danger-ink, #b3261e); }
 #pkMaHuy, #pkMaLuu, #pkNhapLai, #pkGiaHan { min-height: 48px; padding: 0 20px; }
-.pkm-chan a.mp-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-/* Paid packs, purchase email sign-in (2026-12-22): Buy and "I have bought it" one under the other on the card; the
-   dialog is one column, body 17px, nothing under 16px, every button 48px with its words on one line. */
-.kho-nut.kho-nut-paid { flex-direction: column; }
-.kho-nut.kho-nut-paid .kho-btn-ma { flex: none; width: 100%; }
+.pkm-chan a.mp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.pkm-chan a.mp-btn svg { width: 18px; height: 18px; flex: none; }
+/* Paid packs, purchase email sign-in (2026-12-22): the dialog is one column, body 17px, nothing under 16px, every
+   button 48px with its words on one line. */
 .kho-nut .kho-btn-ma span { overflow: hidden; text-overflow: ellipsis; }
 .pkm-than.sgn { font-size: 17px; line-height: 1.5; gap: 12px; padding-bottom: 16px; }
 .sgn-label { font-size: 16px; font-weight: 600; }
@@ -2122,6 +2132,8 @@ label.acc-ck { cursor: pointer; }
   .kho-the { gap: 12px; }
   .kho-nut { flex-wrap: wrap; }
   .kho-btn { min-height: 44px; }
+  /* 44px to tap, the space of one line to look at. */
+  .kho-link { min-height: 44px; margin: -9px 0; }
   .kho-trang { justify-content: center; }
   .kho-trang > .prov-meta { flex: 1 1 100%; text-align: center; }
   .kho-trang-so { margin: 0 auto; justify-content: center; }
@@ -2257,6 +2269,62 @@ label.acc-ck { cursor: pointer; }
   border-top-color: var(--accent); animation: pkmQuay .7s linear infinite; }
 @keyframes pkmQuay { to { transform: rotate(360deg); } }
 
+/* ---------- The details window of a Store card (2026-12-28, pack-details.js) ----------
+   One column, 16px words, one left edge for every icon. Parts are set apart by space and a hairline, not by boxes. */
+.pkm-than.pkd { gap: 0; padding-bottom: 20px; font-size: 16px; line-height: 1.5; }
+.pkd > .kho-daicai { font-size: 16px; line-height: 1.4; }
+.pkd > .kho-daicai + .kho-daicai { margin-top: 6px; }
+.pkd > .kho-daicai svg { width: 17px; height: 17px; flex: none; }
+.pkd-text { margin: 10px 0 0; color: var(--text2); overflow-wrap: anywhere; }
+.pkd-text:first-child { margin-top: 0; }
+.pkd > .kho-goc { margin-top: 10px; font-size: 16px; }
+.pkd-part { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+.pkd-head { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 17px; font-weight: 700;
+  line-height: 1.3; }
+.pkd-head > svg, .pkd-head > .ic { width: 19px; height: 19px; flex: none; color: var(--text2); }
+.pkd-row { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; }
+.pkd-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.pkd-row > svg, .pkd-row > .ic { width: 19px; height: 19px; flex: none; margin-top: 3px; color: var(--text2); }
+.pkd-row.danger > svg, .pkd-row.danger > .ic { color: var(--danger-ink, #b3261e); }
+.pkd-row.ok > svg, .pkd-row.ok > .ic { color: var(--ok-ink, #2f855a); }
+.pkd-row b { font-weight: 600; }
+.pkd-from { display: flex; align-items: center; gap: 10px; margin: 12px 0 2px; font-weight: 600; }
+.pkd-from svg { width: 17px; height: 17px; flex: none; color: var(--text2); }
+.pkd-level + .pkd-level { border-top: 1px solid var(--border); }
+.pkd-level > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer;
+  list-style: none; }
+.pkd-level > summary::-webkit-details-marker { display: none; }
+.pkd-level > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+/* The colours of the permission words on the Apps page (.acc-perm): red, orange, blue by what the tool can do. */
+.pkd-lv { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text2); }
+.pkd-lv svg { width: 19px; height: 19px; flex: none; }
+.pkd-lv.full { color: var(--red); }
+.pkd-lv.safe { color: var(--warn-ink); }
+.pkd-lv.readonly { color: var(--link-ink); }
+.pkd-count { color: var(--text2); white-space: nowrap; }
+.pkd-arrow { margin-left: auto; display: flex; color: var(--text2); transition: transform .15s ease; }
+.pkd-arrow svg { width: 20px; height: 20px; }
+.pkd-level[open] .pkd-arrow { transform: rotate(180deg); }
+.pkd-tools { list-style: none; margin: 0; padding: 0 0 12px 29px; display: flex; flex-direction: column; gap: 10px; }
+.pkd-tools li { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pkd-tools span { overflow-wrap: anywhere; }
+.pkd-names { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 14px 29px; }
+.pkd code { align-self: flex-start; max-width: 100%; font-size: 14px; line-height: 1.4; padding: 2px 8px; border-radius: 6px;
+  background: var(--surface-2); color: var(--text2); overflow-wrap: anywhere; }
+.pkd-none { color: var(--text2); }
+.pkd > .pkd-none { margin-top: 20px; }
+.pkd-wait { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; min-height: 44px;
+  color: var(--text2); }
+.pkd-wait .mp-btn { margin-left: 0; min-height: 44px; }
+.pkd-head .kho-ma-dong { margin-left: auto; gap: 6px; }
+.pkd-back { align-items: center; gap: 10px; }
+.pkd-back > svg, .pkd-back > .ic { width: 19px; height: 19px; flex: none; color: var(--text2); }
+.pkd-back > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pkd-back b { font-weight: 600; }
+.pkd .kho-nut .kho-btn-lui, .pkd .kho-nut .kho-btn-ma { font-size: 16px; padding: 8px 12px; }
+/* The version and its button stay on one line down to 360px: the button's words say it, its icon goes first. */
+@media (max-width: 380px) { .pkd .kho-nut .kho-btn-lui svg { display: none; } }
+
 /* Danh sách "sẽ mất gì" khi gỡ. Dấu đầu dòng tự vẽ để canh thẳng với chữ ở mọi cỡ phông. */
 .pkm-mat { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
 .pkm-mat li { position: relative; padding-left: 18px; font-size: 13.5px; line-height: 1.55; }
@@ -2297,7 +2365,7 @@ label.acc-ck { cursor: pointer; }
 /* On a phone the footer stacks bottom-up; the progress and result line reads first, above the buttons. */
 @media (max-width: 860px) { #pkUpdNote { order: 1; } }
 
-.pkm-nam { display: none; }
+.pkm-nam { display: none; flex: none; }
 
 /* Hộp XOÁ KẾT NỐI mượn nguyên vỏ .pkm này (console.js openPurgeModal). Chỉ cần thêm hai thứ
    nó không có sẵn: ô icon của dịch vụ ở đầu hộp, và một kiểu chữ mờ dùng chung. */
