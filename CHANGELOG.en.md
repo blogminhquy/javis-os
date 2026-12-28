@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.811.0] - 2026-12-28
+### Added
+- **See details for every pack in the Javis Store.** It shows what the pack may do, its tools with the permission level of each, and what it adds to Javis. For a pack you have not installed it shows what the Store has published; the full list still comes before you agree to install.
+- **Javis Business has its own logo** on its card and in the details window.
+### Improved
+- **Store cards are shorter and equally tall.** Each card keeps its main button and See details. Change code, Remove code and Back to the previous version are in the details window.
+
 ## [0.810.0] - 2026-12-28
 ### Improved
 - **One way to run Claude in the cloud.** Projects that were linked with the four steps move over when you update. There is nothing to press, and old chats go on. The old linking steps are gone from the dialog.
