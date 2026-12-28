@@ -7,7 +7,8 @@ brain B.
 
 The rule. Brains are closed to each other. The owner opens one with the switch in the brain picker (`set_shared`, kept in the
 state folder of this machine): coworkers and background jobs of every other brain may then read it, never write it. A Sub
-Brain reads its main brain as before (sub_brain.py).
+Brain reads its main brain as before (sub_brain.py). That opens the brain's folder. Its customer chats and bot logs lie
+outside it, in stores of all brains, and stay closed until the owner ticks a second switch under the first (`set_chats`).
 
 Whom it holds (`walled`): a coworker, wherever it works (its own chat, Telegram, the CLI, a workflow, a Team), a chatbot,
 and work that runs by itself (loops, reminders, Kanban, webhooks). Not the owner's own chat with Javis Core: that is the
@@ -25,7 +26,8 @@ How it holds, two layers:
 
 With another brain closed, the stores that hold every brain's content in one place are closed too (`_stores`): the databases
 of the state folder, the git mirror of all brains, deleted brains. A script that reads the customer inbox gets a copy with the
-chats of its own brain (brain_inbox.py). What the engines need stays open: files the owner sent into a chat (`.staging`), long
+chats of its own brain, and of those the owner opened with their chats (brain_inbox.py); it reads the logs of the bots of the
+same brains, file by file (`_bot_logs`). What the engines need stays open: files the owner sent into a chat (`.staging`), long
 command output (`coding-terminal`), prompts of running turns (`tmp`), `resonance/outputs`, and the engines' own transcripts in
 the home folder.
 
@@ -81,10 +83,11 @@ class Wall(NamedTuple):
     closed: tuple        # other brains, and the stores of `_STORES`
     read_only: tuple     # brains it may read: shared ones, and the main brain of a Sub Brain
     opened: tuple        # folders inside one of those that the owner attached to this very chat
+    logs: tuple = ()     # files inside a closed store it may read all the same: the logs of its own bots (`_bot_logs`)
 
 
 # ---- what the owner decided, kept outside the brains ------------------------------------------------------------------
-# <state folder>/brain-wall/brains.json: {folder: {"shared": true, "parent": <main brain when first seen>}}. Not in the
+# <state folder>/brain-wall/brains.json: {folder: {"shared": true, "chats": true, "parent": <main brain when first seen>}}. Not in the
 # brain's own Javis/brain.json: the work of a brain can write there, and it would open brains for itself. So the switch
 # belongs to this machine, and a main brain named in that file counts only when Javis saw it before that work began.
 _records_lock = threading.RLock()
@@ -133,11 +136,41 @@ def shared(root) -> bool:
 
 
 def set_shared(root, on: bool) -> bool:
-    """Turn the switch of one brain. Returns the state it is in now."""
+    """Turn the switch of one brain. Returns the state it is in now. Closing it closes its chats as well, and opening it
+    again later does not bring them back."""
     folder = _name_of(root)
     if folder:
+        if not on:
+            set_chats(root, False)
         _record(folder, lambda r: r.update(shared=True) if on else r.pop("shared", None))
     return shared(root)
+
+
+def chat_folders() -> set:
+    """The open brains whose customer chats and bot logs are open too, by folder name (issue #2743: the bots work in one
+    brain, the scripts that watch over them in another)."""
+    return {folder for folder, r in _records().items() if r.get("shared") is True and r.get("chats") is True}
+
+
+def chats_shared(root) -> bool:
+    return _name_of(root) in chat_folders()
+
+
+def set_chats(root, on: bool) -> bool:
+    """Turn the second switch of a brain that is open already. Returns the state it is in now."""
+    folder = _name_of(root)
+    if folder and (shared(root) or not on):
+        was = folder in chat_folders()
+        _record(folder, lambda r: r.update(chats=True) if on else r.pop("chats", None))
+        if was and not on:
+            brain_inbox.drop_copies()        # those of the other brains hold its chats until they are made again
+    return chats_shared(root)
+
+
+def chats_open_to(home) -> list:
+    """The other brains whose customer chats the work of this one may read. Real paths."""
+    home, open_ones = _real(home), chat_folders()
+    return [p for p, folder in brains().items() if folder in open_ones and not _under(home, p) and not _under(p, home)]
 
 
 def parent_ok(root) -> bool:
@@ -181,7 +214,10 @@ def accept_parent(root, new=False) -> None:
 def forget(folder: str) -> None:
     """A brain was deleted: one made later under the same name starts closed, and its copy of the inbox goes."""
     with contextlib.suppress(OSError):
+        had_chats = str(folder) in chat_folders()
         _record(str(folder), lambda r: r.clear())
+        if had_chats:
+            brain_inbox.drop_copies()
     with contextlib.suppress(OSError):
         brain_inbox.prune()
 
@@ -236,6 +272,24 @@ def _stores() -> list:
     return out
 
 
+def _bot_logs(home) -> tuple:
+    """The logs (chatbot_log.py) of the bots of this brain and of the brains whose chats are open to it. They lie next to those
+    of every other bot, so they are opened one file at a time, for reading. None for a chatbot, as with the inbox."""
+    if _for_a_customer():
+        return ()
+    try:
+        import channel_accounts
+        import chatbot_log
+        import chatbot_store
+        mine = [f"path:{b}" for b in (home, *chats_open_to(home))]
+        files = {chatbot_log.path_of(bot) for bot, brain in chatbot_store.brains_of_bots()[0].items()
+                 if bot and any(channel_accounts.in_brain(brain, b) for b in mine)}
+        return tuple(sorted(_real(p) for p in files if p.is_file() and not p.is_symlink()))
+    except Exception as e:  # noqa: BLE001 - they stay closed, and the work goes on
+        print(f"[brain wall] bot logs: {type(e).__name__}: {e}", file=sys.stderr)
+        return ()
+
+
 def wall(home, work=()) -> Optional[Wall]:
     """What stands between the brain `home` and the others, None when there is nothing to close. `work`: the folders the
     owner attached to the chat; one that lies in another brain stays open, the rest of that brain does not."""
@@ -256,7 +310,7 @@ def wall(home, work=()) -> Optional[Wall]:
         parent_ok(home)                      # the first look, before the work begins
     # Also when every other brain is open: open is to read its folder.
     closed += [s for s in _stores() + brain_inbox.others(home) if not _under(s, home)]
-    return Wall(home, tuple(closed), tuple(read_only), tuple(opened))
+    return Wall(home, tuple(closed), tuple(read_only), tuple(opened), _bot_logs(home))
 
 
 def switch() -> str:
@@ -348,6 +402,12 @@ _OWN_COPY = (" The customer chats of this brain are in a copy of their own: in a
              "path opens that copy, for reading.")
 
 
+def _own_logs(w: Wall, path: str) -> str:
+    """Said after the refusal of the folder with the logs of every bot: which of them this work may read."""
+    here = [f for f in w.logs if _under(f, path)]
+    return (" It may read these logs, each by its full path: " + "; ".join(here[:8]) + ".") if here else ""
+
+
 def _own_copy(path: str) -> bool:
     """Is `path` the customer inbox, and does the work running now get its own copy of it (`_args_of`)?"""
     return os.path.normcase(path).startswith(os.path.normcase(_real(brain_inbox.source()))) and not _for_a_customer()
@@ -375,9 +435,11 @@ def path_refusal(w: Wall, path: str, shown: str = "", writing: bool = False, rec
         return _OWN_FILE
     if _under(p, w.home) or any(_under(p, o) for o in w.opened):
         return ""
+    if any(_under(p, f) for f in w.logs):
+        return (f"Javis refused to change '{shown}': Javis keeps this log, and it is open for reading only.") if writing else ""
     hit = next((c for c in w.closed if _under(p, c)), "")
     if hit:
-        return _refusal(shown, hit)
+        return _refusal(shown, hit) + _own_logs(w, hit)
     if writing and any(_under(p, r) for r in w.read_only):
         return (f"Javis refused to change '{shown}': the brain '{_brain_name(p)}' is open to this one for reading only. "
                 "Write in your own brain instead.")
@@ -396,6 +458,7 @@ def _plain(text: str) -> str:
 
 _HOME = re.compile(r"(?<![\w./~-])~(?=/)|\$\{?HOME\}?(?!\w)|\$env:(?:USERPROFILE|HOME)(?!\w)|%USERPROFILE%", re.I)
 _END = re.compile(r"$|[/\s;|&<>()*?,:`]")
+_END_OF_NAME = r"(?![\w.-]|/)"
 _WHOLE = re.compile(r"/*(?:$|[\s;|&<>()*?`])")
 
 
@@ -450,6 +513,9 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
     states = [_slashes(d).rstrip("/") for d in dict.fromkeys((str(STATE_DIR), _state_dir()))]
     # A store: by its path, or by its name where the command names the state folder or leads out of this one.
     near = not by_kernel and (".." in s or any(d in s for d in states))
+    for f in w.logs:         # a log it may read is no mention of the folder with all of them
+        for x in {_slashes(f), *(f"{d}/{_slashes(os.path.relpath(f, _state_dir()))}" for d in states)}:
+            s = re.sub(re.escape(x) + _END_OF_NAME, " ", s)
     for path in (p for p in w.closed if p not in here_now):
         name = _slashes(os.path.basename(path))
         spelled = [_slashes(path), *(f"{d}/{name}" for d in states if _under(path, _state_dir()))]
@@ -459,7 +525,7 @@ def text_refusal(w: Wall, text: str, by_kernel=False) -> str:
                 if re.search(r"\bpython", s):         # it gets the copy, and the kernel refuses anything else
                     continue
                 return _refusal(name, path) + _OWN_COPY
-            return _refusal(name, path)
+            return _refusal(name, path) + _own_logs(w, path)
     return ""
 
 
@@ -485,9 +551,9 @@ def _folder() -> Path:
     return d
 
 
-def _prefix(closed, read_only, opened, env=()) -> list:
+def _prefix(closed, read_only, opened, env=(), logs=()) -> list:
     out = [sys.executable, "-I", "-S", str(LAUNCHER)]
-    for flag, values in (("--closed", closed), ("--read-only", read_only), ("--open", opened), ("--env", env)):
+    for flag, values in (("--closed", closed), ("--read-only", read_only), ("--open", opened), ("--read-file", logs), ("--env", env)):
         for v in values:
             out += [flag, v]
     return out + ["--"]
@@ -598,7 +664,7 @@ def _args_of(w: Wall) -> list:
             env = ("JAVIS_BRAIN_INBOX=" + json.dumps(brain_inbox.settings(w.home)), f"PYTHONPATH={LIB}")
     except Exception as e:  # noqa: BLE001 - without it a script finds the inbox closed, and the engine still starts
         print(f"[brain wall] inbox: {type(e).__name__}: {e}", file=sys.stderr)
-    return _prefix(closed + (() if env else inbox), read_only + (inbox if env else ()), w.opened, env)
+    return _prefix(closed + (() if env else inbox), read_only + (inbox if env else ()), w.opened, env, w.logs)
 
 
 def _for_a_customer() -> bool:
@@ -649,11 +715,12 @@ def script_hint(error: str, home) -> str:
         f"Script này chạy trong bộ não \"{name}\" nên chỉ mở được dữ liệu của bộ não đó. Nếu nó đọc dữ liệu của bộ não khác "
         "hoặc kho chung của Javis thì đó là lý do của lỗi dưới đây, không phải hỏng ổ đĩa: hãy đặt script và lịch chạy ở đúng "
         "bộ não có dữ liệu cần đọc. Tệp ghi chú của bộ não khác thì đọc được (không ghi được) khi bật mục \"Cho cộng sự ở bộ "
-        "não khác đọc\" trong menu của nó.",
+        "não khác đọc\" trong menu của nó; hội thoại khách và nhật ký bot thì tích thêm mục ngay bên dưới.",
         f"This script runs in the brain \"{name}\", so it can only open that brain's data. If it reads another brain, or a "
         "store Javis shares between them, that is the reason for the error below, not a broken disk: put the script and its "
         "schedule in the brain that has the data. The note files of another brain can be read (not written) once \"Let "
-        "coworkers of other brains read this one\" is on in that brain's menu.")
+        "coworkers of other brains read this one\" is on in that brain's menu; its customer chats and bot logs need the box "
+        "right under it as well.")
 
 
 # ---- what the model is told -------------------------------------------------------------------------------------------

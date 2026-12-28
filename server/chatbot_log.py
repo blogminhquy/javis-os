@@ -38,6 +38,11 @@ MAX_CHU = 2_000         # trần độ dài câu hỏi/câu trả lời lưu l�
 _lock = threading.Lock()
 
 
+def path_of(bot_id: str) -> Path:
+    """The file with the log of this bot. brain_wall.py opens it to the work of the bot's own brain."""
+    return _path(bot_id)
+
+
 def _path(bot_id: str) -> Path:
     an = re.sub(r"[^A-Za-z0-9_-]", "", str(bot_id or ""))[:64] or "khong-ten"
     return THU_MUC / f"{an}.jsonl"

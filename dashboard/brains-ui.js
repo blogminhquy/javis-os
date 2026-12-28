@@ -149,6 +149,7 @@
       opt.dataset.parent = b.parent || "";
       // May coworkers of the other brains read it (server/brain_wall.py)? Every brain is closed until the owner says so.
       opt.dataset.shared = b.shared ? "1" : "";
+      opt.dataset.sharedChats = b.shared_chats ? "1" : "";      // and its customer chats and bot logs
       // E2: for an account, whether it may write there ("1") or only read ("0"); the picker says which.
       if (member) opt.dataset.writable = b.writable ? "1" : "0";
       // D11 (2026-12-18): the account's own Sub Brain, listed first by the server; a new chat opens there.
@@ -245,12 +246,13 @@
     return r;
   }
 
-  // Let coworkers of the other brains read this one, or close it again (2026-12-23). Takes effect at once.
-  async function share(value, on) {
-    const r = await post("/brains/share", { brain: value, on: on ? "1" : "" });
+  // Let coworkers of the other brains read this one, or close it again (2026-12-23). Takes effect at once. what "chats":
+  // the second switch, for the customer chats and bot logs of a brain that is open already (issue #2743).
+  async function share(value, on, what) {
+    const r = await post("/brains/share", { brain: value, on: on ? "1" : "", what: what || "" });
     if (!r.ok) return { ok: false, error: r.error || window.t("bpick.share_failed") };
     const opt = optionOf(value);
-    if (opt) opt.dataset.shared = r.shared ? "1" : "";
+    if (opt) { opt.dataset.shared = r.shared ? "1" : ""; opt.dataset.sharedChats = r.shared_chats ? "1" : ""; }
     return r;
   }
 

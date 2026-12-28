@@ -6253,6 +6253,8 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .bp-form { margin: 2px 4px 8px 50px; display: flex; flex-direction: column; gap: 8px; }
 .bp-share { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-top: 6px; border-top: 1px solid var(--border);
   font-size: 15px; line-height: 1.4; color: var(--text); cursor: pointer; }
+.bp-share-sub { padding: 0 0 0 30px; border-top: 0; }
+.bp-share-sub + .bp-form-msg { padding-left: 30px; }
 .bp-share input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .bp-form.danger { margin-left: 4px; padding: 10px 12px; border-radius: 10px; background: var(--danger-wash, rgba(220,38,38,.08)); }
 .bp-form-new { margin: 4px 6px 10px; }

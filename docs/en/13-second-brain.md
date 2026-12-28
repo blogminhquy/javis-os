@@ -101,7 +101,9 @@ An open brain can only be **read** from elsewhere, never changed. Its row shows 
 
 A few places are not split by brain yet, because the AI tools need them: files you just sent into a chat, long command output, the instructions of a running turn, files made by background work, and the transcripts Claude Code, Codex and the others keep in the machine's home folder. A plugin you write in a brain is code that runs inside Javis itself, so it is not limited either.
 
-**Scripts that read customer chats.** The chats of every brain are kept in one database, so that file is closed too. A Python script of a brain that opens it by the same path as before gets a copy with its own brain's chats only: always up to date, for reading, with nothing to change in the script. A chatbot that answers customers has no such copy, unless the bot is at Full access.
+**Scripts that read customer chats.** The chats of every brain are kept in one database, so that file is closed too. A Python script of a brain that opens it by the same path as before gets a copy with its own brain's chats only: always up to date, for reading, with nothing to change in the script. The logs of that brain's own bots (`chatbot-logs/<bot id>.jsonl`) can be read by the same path as before too. A chatbot that answers customers has neither, unless the bot is at Full access.
+
+**Bots in one brain, the scripts that watch them in another.** On the brain with the bots, tick **Let coworkers of other brains read this one**, then **Customer chats and bot logs too** right under it. Scripts, coworkers and background work of the other brains can then read the customer chats and bot logs of this brain as well, never change them. This box is off by default; unticking either box closes them at once. Your own chats with Javis, Kanban and Teams stay closed, because those stores hold the content of every brain.
 
 `JAVIS_BRAIN_WALL` in [.env configuration](16-env-configuration.md) turns this off.
 

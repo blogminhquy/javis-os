@@ -143,15 +143,19 @@ check("an account gets no create, upload, folder, export, rename, star, delete o
 // 2026-12-23: brains are closed to each other for coworkers (server/brain_wall.py); the owner opens one here.
 check("the rename form carries the switch that opens a brain to the others' coworkers", () => {
   const src = read("brain-picker.js"), ui = read("brains-ui.js");
-  assert.ok(src.includes('data-in="share"') && src.includes("+ shareHtml(x) +"));
+  assert.ok(src.includes('data-in="\' + what + \'"') && src.includes('box("share", x.shared,') && src.includes("+ shareHtml(x) +"));
   assert.ok(src.includes(".managed; }).length < 2) return \"\";"), "not shown while Javis has one brain");
-  assert.ok(src.includes('=== "share") { setShared(e.target); return; }'), "takes effect at once, without Save");
+  assert.ok(src.includes('/^share(-chats)?$/.test(e.target.getAttribute("data-in") || "")) { setShared(e.target); return; }'), "takes effect at once, without Save");
+  // #2743: customer chats and bot logs are a switch of their own, there only while the brain is open.
+  assert.ok(src.includes('(x.shared ? box("share-chats", x.chats,'));
+  assert.ok(src.includes('mine.wantIn === "share-chats" ? "chats" : ""'));
+  assert.ok(ui.includes('opt.dataset.sharedChats = b.shared_chats ? "1" : "";'));
   assert.ok(src.includes("var openTag = x.shared && !isMember() ?"), "a brain that is open says so in its row");
-  assert.ok(ui.includes('post("/brains/share", { brain: value, on: on ? "1" : "" })'));
+  assert.ok(ui.includes('post("/brains/share", { brain: value, on: on ? "1" : "", what: what || "" })'));
   assert.ok(ui.includes('opt.dataset.shared = b.shared ? "1" : "";'));
   assert.ok(/window\.JavisBrains = \{[^}]*share/.test(ui));
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
-  for (const k of ["share", "share_hint", "share_soft", "share_failed", "shared", "rename_share"].map((x) => "bpick." + x)) {
+  for (const k of ["share", "share_hint", "share_soft", "share_failed", "shared", "rename_share", "share_chats", "share_chats_hint", "shared_chats"].map((x) => "bpick." + x)) {
     assert.ok(vi[k] && en[k], k);
     assert.ok(!/[\u2013\u2014]/.test(vi[k] + en[k]), k);
   }
