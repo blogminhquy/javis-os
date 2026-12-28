@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.805.2] - 2026-12-28
+### Cải thiện
+- **Đọc vào khung chat chạy Claude thì Claude viết lại câu**, không còn tốn hạn mức gói ChatGPT cho bước này. Khung chat chạy ChatGPT, Groq, OpenAI, Gemini, OpenRouter hay DeepSeek cũng được chính hãng đó viết lại.
+- **Khung bàn luận với Agent ở trang Chatbot** cũng nghe và viết lại theo model của Agent đó, như khung trò chuyện chính.
+- Bước nghe giọng khi chat bằng Claude vẫn dùng tai tốt nhất trên máy, vì Claude chưa có phần nghe tiếng Việt cho ứng dụng khác dùng.
+
 ## [0.805.1] - 2026-12-28
 ### Bảo mật
 - **Tin nhắn của khách chỉ được đọc như chữ.** Với bot chạy bằng Claude Code, một tin viết theo cú pháp riêng của Claude Code có thể khiến nó tự mở file trên máy chủ, dù bot không được cấp quyền đọc file. Nay điều đó không còn xảy ra. Nên cập nhật sớm nếu anh chị có bot trả lời khách bằng Claude Code.
