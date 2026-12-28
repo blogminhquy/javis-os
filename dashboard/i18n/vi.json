@@ -2401,8 +2401,6 @@
   "viec.kiem_s_other": "Việc đã chuyển sang trạng thái khác, xem ở trang Nhiệm vụ",
   "viec.kiem_s_closed": "Việc đã đóng",
   "viec.kiem_note_ph": "Cần sửa gì? (không bắt buộc)",
-  "viec.kiem_nudge": "Việc \"{title}\" xong nhưng còn chỗ chưa đạt, đang chờ bạn chọn ở một cuộc trò chuyện khác.",
-  "viec.kiem_nudge_open": "Mở",
   "viec.hoi_ph": "Gõ câu trả lời...",
   "viec.hoi_gui": "Gửi",
   "viec.hoi_da_gui": "Đã gửi, việc đang chạy tiếp.",

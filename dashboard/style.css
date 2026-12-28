@@ -1676,10 +1676,6 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 .msg-ghichu.msg-open-notice { font-size: 16px; opacity: 1; padding: 6px 12px; display: flex; flex-wrap: wrap;
   align-items: center; justify-content: center; gap: 8px; color: var(--text2, var(--text3)); }
 .msg-open-notice .older-btn { font-size: 15px; padding: 5px 16px; color: var(--accent); border-color: var(--accent); }
-/* 2026-12-15: a failed-check job waits in another chat (app.js nhacKiem): same shape as the line above. */
-.msg-ghichu.msg-kiem-nudge { font-size: 16px; opacity: 1; padding: 6px 12px; display: flex; flex-wrap: wrap;
-  align-items: center; justify-content: center; gap: 8px; color: var(--text2, var(--text3)); }
-.msg-kiem-nudge .older-btn { font-size: 15px; padding: 5px 16px; color: var(--warn-ink); border-color: var(--warn-ink); }
 /* A stored message the renderer could not draw, shown as plain text instead of cutting the chat short. */
 .msg-plain .bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Trả lời của lệnh "/" hệ thống (/status, /usage, /tasks...). Nền nhạt, chữ nhỏ hơn và viền

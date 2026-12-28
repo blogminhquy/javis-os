@@ -2401,8 +2401,6 @@
   "viec.kiem_s_other": "The job moved on to another state, see the Tasks page",
   "viec.kiem_s_closed": "The job is closed",
   "viec.kiem_note_ph": "What to fix? (optional)",
-  "viec.kiem_nudge": "\"{title}\" is done but some points are not met; it waits for your pick in another conversation.",
-  "viec.kiem_nudge_open": "Open",
   "viec.hoi_ph": "Type your answer...",
   "viec.hoi_gui": "Send",
   "viec.hoi_da_gui": "Sent, the job is carrying on.",
