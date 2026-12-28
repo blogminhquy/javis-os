@@ -1736,12 +1736,12 @@
           return Object.assign({}, m, { text: window.t("ht.zalo_recall"), message_type: "text", metadata: { recalled: true } });
         });
         if (Object.keys(taken).length) _msgs = _msgs.map(function (m) { return withoutQuote(m, taken); });
-        // Metadata on an existing AI message changes after the Zalo send.
+        // Metadata on an existing AI message changes once the channel has taken or refused it.
         // An "after=id" poll returns no such edits; refresh only while pending,
         // and repaint once the transport has reported an outcome. Only the last 30 are asked for, so an older one
         // must not keep this second request going on every beat.
         if (_msgs.slice(-30).some(function (m) {
-          return m.metadata && m.metadata.zalo_delivery && m.metadata.zalo_delivery.state === "sending";
+          return receiptState(m) === "sending";
         })) {
           var receiptData = await api("/conversations/" + id + "/messages?limit=30");
           if (_chon !== id) return;
@@ -1750,9 +1750,8 @@
           var updatedReceipt = false;
           _msgs = _msgs.map(function (m) {
             var fresh = byId[m.id];
-            var oldState = m.metadata && m.metadata.zalo_delivery && m.metadata.zalo_delivery.state;
-            var newState = fresh && fresh.metadata && fresh.metadata.zalo_delivery && fresh.metadata.zalo_delivery.state;
-            if (oldState === "sending" && newState && newState !== oldState) {
+            // No state left = the channel reported nothing: the "sending" line goes too.
+            if (receiptState(m) === "sending" && fresh && receiptState(fresh) !== "sending") {
               updatedReceipt = true;
               return fresh;
             }
@@ -3402,6 +3401,11 @@
   // reply shows no line. The reasons are the codes of `conversations.ZALO_DELIVERY_REASONS`, plus "stale".
   var ZALO_RECEIPT = { sending: "ht.zalo_sending", failed: "ht.zalo_failed", unknown: "ht.zalo_unknown",
     cancelled: "ht.zalo_cancelled" };
+  // The same on every other channel (`conversations.set_delivery`, issue #2814).
+  var RECEIPT = { sending: "ht.reply_sending", failed: "ht.reply_failed", partial: "ht.reply_partial",
+    unknown: "ht.reply_unknown" };
+  function receiptOf(m) { var md = (m && m.metadata) || {}; return md.zalo_delivery || md.delivery || null; }
+  function receiptState(m) { var r = receiptOf(m); return (r && r.state) || ""; }
   // What the bot passed on to another chat with a send tool, and how it went (issue #2164, `send_receipt.take`).
   var SEND_OUTCOME = { sent: "ht.send_sent", failed: "ht.send_failed", unknown: "ht.send_unknown" };
   var ZALO_WHY = { superseded: "ht.zalo_why.superseded", silent: "ht.zalo_why.silent",
@@ -3493,16 +3497,17 @@
         ' ' + esc(t.message_type) + '</span>' : "";
     var errorHtml = t.metadata && t.metadata.loi
       ? '<div class="ht-msg-loi">' + ic("triangle-alert") + ' ' + esc(t.metadata.loi) + '</div>' : "";
-    // A bot answer in the inbox is not proof of successful Zalo transmission: the receipt comes from the transport's
-    // result, not the model output. A reply that went out shows nothing (the normal case needs no line); only one
+    // A bot answer in the inbox is not proof that it was sent: the receipt comes from the transport's result, not the
+    // model output. A reply that went out shows nothing (the normal case needs no line); only one
     // still going out, not sent, or of unknown outcome says so, with the reason.
-    var delivery = t.sender_type === "ai" && t.metadata && t.metadata.zalo_delivery;
+    var delivery = t.sender_type === "ai" && receiptOf(t);
     var deliveryHtml = "";
-    if (delivery && ZALO_RECEIPT[delivery.state]) {
+    var receiptWords = delivery && (t.metadata.zalo_delivery ? ZALO_RECEIPT : RECEIPT)[delivery.state];
+    if (receiptWords) {
       var why = ZALO_WHY[delivery.reason] ? window.t(ZALO_WHY[delivery.reason]) : (delivery.error || "");
-      var bad = delivery.state === "failed" || delivery.state === "unknown";
+      var bad = delivery.state !== "sending" && delivery.state !== "cancelled";
       deliveryHtml = '<div class="' + (bad ? "ht-msg-loi" : "ht-msg-h") + '">' + (bad ? ic("triangle-alert") + ' ' : '') +
-        esc(window.t(ZALO_RECEIPT[delivery.state])) + (why ? ' · ' + esc(why) : '') + '</div>';
+        esc(window.t(receiptWords)) + (why ? ' · ' + esc(why) : '') + '</div>';
     }
     // On the bot's reply, or on the customer's message when the turn ended without one (a silent hand-off).
     var sends = t.metadata && t.metadata.sends;

@@ -1524,25 +1524,27 @@ def set_message_id(row_id: int, external_message_id: str) -> bool:
 
 
 # Why a reply is not shown as sent, as a short code the inbox translates (never a sentence: the screen has two
-# languages). `stale` is never stored: `_zalo_delivery_view` gives it to a reply left on "sending" for too long.
+# languages). `stale` is never stored: `_delivery_view` gives it to a reply left on "sending" for too long.
 ZALO_DELIVERY_REASONS = ("superseded", "silent", "image_unconfirmed", "bot_stopped", "interrupted")
 # A send takes seconds. A reply still "sending" after this long was never settled (the server stopped mid-send, or
 # the transport never ran): the inbox then says the outcome is unknown instead of "sending" for ever.
 ZALO_SENDING_STALE = 300.0
 
 
-def _zalo_delivery_view(md, created_at, now: float):
+def _delivery_view(md, created_at, now: float):
     """The receipt as the inbox should show it: a "sending" older than ZALO_SENDING_STALE reads as unknown. The
-    stored row is left alone, so a transport that does settle late still wins on the next read."""
-    dl = md.get("zalo_delivery") if isinstance(md, dict) else None
-    if not isinstance(dl, dict) or dl.get("state") != "sending":
-        return
-    try:
-        old = float(now) - float(created_at or 0) > ZALO_SENDING_STALE
-    except (TypeError, ValueError):
-        old = False
-    if old:
-        md["zalo_delivery"] = {"state": "unknown", "error": "", "reason": "stale"}
+    stored row is left alone, so a transport that does settle late still wins on the next read. Both receipts:
+    personal Zalo's `zalo_delivery` and the other channels' `delivery` (`set_delivery`)."""
+    for key in ("zalo_delivery", "delivery"):
+        dl = md.get(key) if isinstance(md, dict) else None
+        if not isinstance(dl, dict) or dl.get("state") != "sending":
+            continue
+        try:
+            old = float(now) - float(created_at or 0) > ZALO_SENDING_STALE
+        except (TypeError, ValueError):
+            old = False
+        if old:
+            md[key] = {"state": "unknown", "error": "", "reason": "stale"}
 
 
 def set_zalo_delivery(message_id: int, state: str, error: str = "", reason: str = "") -> bool:
@@ -1585,6 +1587,60 @@ def set_zalo_delivery(message_id: int, state: str, error: str = "", reason: str 
         return True
     except Exception as ex:  # noqa: BLE001 - failed receipt never interrupts sending
         print(f"[conversations] set_zalo_delivery failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return False
+
+
+# The outcomes of `set_delivery`. "" = the transport reported nothing: the mark is dropped, the message reads as it
+# did before receipts existed.
+DELIVERY_STATES = ("accepted", "partial", "failed", "unknown", "")
+DELIVERY_REASONS = ("interrupted",)
+
+
+def _customer_waits_again(db, message_id: int) -> None:
+    """The newest message of a chat is an answer that did not go out: the customer's last message is still the last word
+    there, so the list shows that one and the chat counts as unanswered. Without this the chat read as answered and the
+    failure showed only to whoever opened it. Runs inside the caller's transaction."""
+    row = db.execute("SELECT conversation_id FROM messages WHERE id=?", (message_id,)).fetchone()
+    cid = row["conversation_id"]
+    newest = db.execute("SELECT id FROM messages WHERE conversation_id=? ORDER BY COALESCE(seq, id) DESC LIMIT 1",
+                        (cid,)).fetchone()
+    asked = db.execute("SELECT text, message_type FROM messages WHERE conversation_id=? AND sender_type='customer'"
+                       " ORDER BY COALESCE(seq, id) DESC LIMIT 1", (cid,)).fetchone()
+    if not asked or not newest or int(newest["id"]) != message_id:
+        return
+    words = str(asked["text"] or "").strip().replace("\n", " ")[:200] or f"[{asked['message_type']}]"
+    db.execute("UPDATE conversations SET last_sender_type='customer', last_message=? WHERE id=? AND last_sender_type='ai'",
+               (words, cid))
+
+
+def set_delivery(message_id: int, state: str, error: str = "", reason: str = "") -> bool:
+    """Settle one bot answer that is still "sending", on any channel but personal Zalo (`set_zalo_delivery`, which has
+    its own states). Called once per answer by `bot_delivery`. Same rules: only a pending answer of the bot is settled,
+    and a settled one is never overwritten. `error` is what the channel said, `reason` one of DELIVERY_REASONS."""
+    if state not in DELIVERY_STATES:
+        return False
+    try:
+        with _lock:
+            db = _conn()
+            row = db.execute("SELECT metadata_json FROM messages WHERE id=? AND sender_type='ai'",
+                             (int(message_id),)).fetchone()
+            md = _loads(row["metadata_json"], {}) if row else None
+            pending = md.get("delivery") if isinstance(md, dict) else None
+            if not isinstance(pending, dict) or pending.get("state") != "sending":
+                return False
+            if state:
+                bad = state != "accepted"
+                md["delivery"] = {"state": state, "error": str(error or "")[:300] if bad else "",
+                                  "reason": reason if bad and reason in DELIVERY_REASONS else ""}
+            else:
+                md.pop("delivery")
+            db.execute("UPDATE messages SET metadata_json=? WHERE id=?", (_json(md), int(message_id)))
+            if state == "failed":
+                _customer_waits_again(db, int(message_id))
+            db.commit()
+        return True
+    except Exception as ex:  # noqa: BLE001 - a receipt never interrupts sending
+        print(f"[conversations] set_delivery failed: {type(ex).__name__}: {ex}", file=sys.stderr)
         return False
 
 
@@ -2493,7 +2549,7 @@ def tin_nhan(conversation_id: int, limit: int = 100, before_id: int = 0, after_i
     for r in (rows if moi else reversed(rows)):
         d = _row(r)
         d["metadata"] = _loads(d.pop("metadata_json", "{}"), {})
-        _zalo_delivery_view(d["metadata"], d.get("created_at"), now)
+        _delivery_view(d["metadata"], d.get("created_at"), now)
         out.append(d)
     return out
 

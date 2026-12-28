@@ -17,6 +17,7 @@ import re
 import sys
 import time
 
+import bot_delivery
 import localefmt
 import steer_inbox
 
@@ -259,6 +260,10 @@ class HangLuot:
     # `precheck_fn` runs after them (a customer bot answers /id to people it does not talk to yet).
     gate_fn = None
 
+    # True on a class whose sends call `bot_delivery.note`: the inbox then shows whether an answer went out (issue
+    # #2814). A class that does not report keeps its answers without a mark.
+    REPORTS_DELIVERY = False
+
     async def _refused(self, client, chat, meta) -> bool:
         """True when `gate_fn` turns this sender away; its reply, if any, is sent here. Fails CLOSED: a gate that breaks
         lets nobody in. A channel calls it before it downloads or transcribes anything, `_dispatch` calls it again."""
@@ -286,6 +291,7 @@ class HangLuot:
                 return
             path, caption = bot_images.path_and_caption(f)
             ok, err = await self.send_file(path, caption, chat=chat)
+            bot_delivery.note(ok, err)
             if not ok:
                 print(f"[{type(self).__name__} send file] {err}", file=sys.stderr)
             yield [f], ok, err
@@ -510,7 +516,17 @@ class HangLuot:
                 previous = current.pop("_queued_questions", [])
                 meta = dict(current, _queued_questions=previous,
                             _defer_if_waiting=lambda: self._carry_if_waiting(chat, current, previous, text))
-            return await self._handle_turn(client, chat, text, meta)
+            if not self.REPORTS_DELIVERY:
+                return await self._handle_turn(client, chat, text, meta)
+            delivery, token = bot_delivery.begin()
+            interrupted = True
+            try:
+                out = await self._handle_turn(client, chat, text, meta)
+                interrupted = False
+                return out
+            finally:
+                bot_delivery.end(token)
+                delivery.settle(interrupted)
         sid = self._steer_sid(chat)
         token = steer_inbox.INBOX.open(sid)
         try:

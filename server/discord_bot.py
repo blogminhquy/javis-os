@@ -38,6 +38,7 @@ import httpx
 
 import localefmt
 import stt
+import bot_delivery
 from bot_gateway import HangLuot, dong_vet, parse_chat_ids, ten_tool, trace_wanted
 
 API = "https://discord.com/api/v10"
@@ -96,6 +97,8 @@ def _chunks(text: str, size: int = MAX_MSG) -> list:
 class DiscordBot(HangLuot):
     """Same contract as `TelegramBot`: start(), stop(), status, last_error, _task, send_text,
     send_file, plus the attributes `bot_gateway.HangLuot` needs."""
+
+    REPORTS_DELIVERY = True         # `_send` and the file sends call `bot_delivery.note`
 
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
@@ -189,6 +192,7 @@ class DiscordBot(HangLuot):
         reply_to = self._reply_to.get(chat)
         for i, chunk in enumerate(_chunks(text)):
             st, d = await self._post_message(client, chat, chunk, reply_to if i == 0 else None)
+            bot_delivery.note(st in (200, 201), str((d or {}).get("message") or f"HTTP {st}"))
             if st not in (200, 201):
                 print(f"[discord send] HTTP {st} {str((d or {}).get('message'))[:200]}", file=sys.stderr)
 
@@ -412,6 +416,7 @@ class DiscordBot(HangLuot):
         for f in files:
             fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
             ok, err = await self.send_file(fpath, fcap, chat=chat)
+            bot_delivery.note(ok, err)
             if not ok:
                 print(f"[discord send file] {fpath}: {err}", file=sys.stderr)
                 if not self.giau_trang_thai:
