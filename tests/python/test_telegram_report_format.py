@@ -48,6 +48,25 @@ web = tb.md_to_mdv2("[Javis](https://example.com/a_(b))")
 check("a web link is still a MarkdownV2 link", web == "[Javis](https://example.com/a_(b\\))", web)
 check("bold and headings still convert", tb.md_to_mdv2("### Tóm tắt\n**12tr**") == "*Tóm tắt*\n*12tr*")
 
+# Code inside bold, a heading or a link came out as a bare number (issue #2849). Telegram allows no code inside bold or a
+# link, so the bold is split around the code and a link label keeps the words only.
+for name, md, want in (
+        ("code alone in bold", "Máy chính là **`may-a`** (qua **`Ket noi 1`**), máy phụ là `may-b`.",
+         "Máy chính là `may-a` \\(qua `Ket noi 1`\\), máy phụ là `may-b`\\."),
+        ("code between bold words", "**Chạy `npm i` nhé**", "*Chạy *`npm i`* nhé*"),
+        ("code in a heading", "### Bước `npm i`", "*Bước *`npm i`"),
+        ("bold in a heading", "### **Tóm tắt**", "*Tóm tắt*"),
+        ("a bold link", "**[Javis](https://example.com/a_(b))**", "*[Javis](https://example.com/a_(b\\))*"),
+        ("code in a link label", "[mở `a_b`](https://example.com)", "[mở a\\_b](https://example.com)"),
+        ("plain numbers next to code", "12 `a` **b** 0", "12 `a` *b* 0"),
+        ("the mark itself in the text", "a\x000\x00b `c`", "a0b `c`")):
+    check(f"{name}: the words arrive", tb.md_to_mdv2(md) == want, tb.md_to_mdv2(md))
+import share_render  # noqa: E402
+page = share_render._inline("[mở `a<b`](https://e.com) [![sơ đồ](a.png)](https://e.com) [x](`b.md`) ![`q`](a.png)", "/s/T/")
+check("a shared page: code and an image inside a link are shown, and no tag lands in an address",
+      "mở <code>a&lt;b</code></a>" in page and 'alt="sơ đồ"' in page and "\x00" not in page
+      and 'href="<' not in page and 'alt="q"' in page and page.count("<code>") == 1, page)
+
 
 # ---- 2. send_message: MarkdownV2, plain fallback, chunks, buttons on the last ----
 calls = []
