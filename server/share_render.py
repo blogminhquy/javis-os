@@ -160,7 +160,7 @@ def _inline(s: str, goc_asset: str) -> str:
     # stored <code>/<img>/<a> fragment swapped into the middle of an attribute value on the last line. Never text: drop it.
     s = s.replace("\x00", "")
     giu = []
-    ma = {}         # placeholder of a piece of code -> its escaped words
+    code_words = {}     # placeholder of a piece of code -> its escaped words
 
     def _cat(hm):
         giu.append(hm)
@@ -168,12 +168,12 @@ def _inline(s: str, goc_asset: str) -> str:
 
     def _code(m):
         k = _cat("<code>" + _esc(m.group(1)) + "</code>")
-        ma[k] = _esc(m.group(1))
+        code_words[k] = _esc(m.group(1))
         return k
 
-    def _chu(x):
+    def _plain(x):
         """An attribute (an address, an image's name) with code in it takes the code's words, never its tags."""
-        return re.sub("\x00\\d+\x00", lambda m: ma.get(m.group(0), ""), x)
+        return re.sub("\x00\\d+\x00", lambda m: code_words.get(m.group(0), ""), x)
 
     s = re.sub(r"`([^`\n]+)`", _code, s)
     s = _esc(s)                                   # escape SAU khi cất mã, TRƯỚC khi sinh thẻ
@@ -181,16 +181,16 @@ def _inline(s: str, goc_asset: str) -> str:
     # ![[ảnh.png]] và [[ghi chú]] - quy ước wikilink của vault.
     s = re.sub(r"!\[\[([^\]\|]+?)(?:\|[^\]]*)?\]\]",
                lambda m: _cat('<img src="%s" alt="%s" loading="lazy">'
-                              % (_esc(_url_tai_nguyen(_chu(m.group(1)), goc_asset)), _esc(_chu(m.group(1))))), s)
+                              % (_esc(_url_tai_nguyen(_plain(m.group(1)), goc_asset)), _esc(_plain(m.group(1))))), s)
     s = re.sub(r"\[\[([^\]\|]+?)(?:\|([^\]]*))?\]\]",
                lambda m: _cat("<span class=\"wk\">" + _esc(m.group(2) or m.group(1)) + "</span>"), s)
     # ![alt](src)
     s = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)[^)]*\)",
                lambda m: _cat('<img src="%s" alt="%s" loading="lazy">'
-                              % (_esc(_url_tai_nguyen(_chu(m.group(2)), goc_asset)), _esc(_chu(m.group(1))))), s)
+                              % (_esc(_url_tai_nguyen(_plain(m.group(2)), goc_asset)), _esc(_plain(m.group(1))))), s)
     # [chữ](đích) - chỉ nhận đích an toàn; javascript: bị bỏ hẳn, chỉ còn lại chữ.
     def _link(m):
-        dich = _chu(m.group(2))
+        dich = _plain(m.group(2))
         if _la_lien_ket_ngoai(dich):
             return _cat('<a href="%s" target="_blank" rel="noopener noreferrer nofollow">%s</a>'
                         % (_esc(dich), m.group(1)))
