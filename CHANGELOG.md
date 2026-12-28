@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.807.1] - 2026-12-28
+### Sửa lỗi
+- **Đọc lịch sử Zalo đã lưu không còn làm gián đoạn việc gửi tin xác nhận đơn hàng.** Việc đọc lịch sử đã lưu và gửi tin có giới hạn tần suất riêng.
+
 ## [0.807.0] - 2026-12-28
 ### Thêm mới
 - **Nhập khoá, token ở một ô riêng, không dán vào khung chat.** Khi code trên máy chạy Javis mà cần khoá, một ô bật lên trên khung chat để bạn dán vào, lưu xong Javis tự làm tiếp. AI chỉ biết tên khoá; Javis đưa khoá thẳng cho lệnh cần dùng và che khoá trong kết quả.
