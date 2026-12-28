@@ -304,7 +304,7 @@ async function places() {
   const store = initial => { const m = new Map(Object.entries(initial)); return {
     getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
   async function open(provider, local, cap = {}) {
-    const opened = [], copied = [], server = {ok: true, run: {}, binding: {}, events: []};
+    const opened = [], copied = [], clicks = [], server = {ok: true, run: {}, binding: {}, events: []};
     let id = "";
     const element = tag => ({ tag, children: [], dataset: {}, style: {}, textContent: "", lastChild: {},
       setAttribute(){}, addEventListener(){}, insertAdjacentHTML(){}, remove(){}, dispatchEvent(){}, close(){ this.open = false; },
@@ -322,7 +322,7 @@ async function places() {
       navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
       setTimeout: () => 0,
       fetch: async url => ({ok: true, json: async () => url.startsWith("/github/session/") ? server : {...info}}),
-      document: {readyState: "complete", addEventListener(){}, createElement: element, body: element("body"),
+      document: {readyState: "complete", addEventListener: (type, heard) => type === "click" && clicks.push(heard), createElement: element, body: element("body"),
         getElementById: id => elements[id] ??= element(id)} };
     const under = sandbox.document.getElementById("cpUnder");
     under.prepend = child => under.children.unshift(child);
@@ -336,7 +336,10 @@ async function places() {
     const find = label => all(dialog()).find(n => n?.onclick && n.children.some(c => c.textContent === vi["execution." + label]));
     const press = async label => { await find(label).onclick(); await tick(); };
     return {sandbox, tick, ui: page.JavisExecution, note: elements.executionNote, opened, copied, dialog, all, find, press, info,
-      server, sid: value => { id = value; }};
+      server, sid: value => { id = value; },
+      // Whether a tap on this button of the model bar still reaches the bar.
+      tap: button => { let through = true; clicks.forEach(heard => heard({target: {closest: list => list.split(",").includes(button)},
+        preventDefault(){}, stopImmediatePropagation(){ through = false; }})); return through; }};
   }
   const PLACES = "javis.execution.place";
   const text = key => vi["execution." + key];
@@ -422,6 +425,8 @@ async function places() {
     page.ui.dialog();
     assert.equal(page.all(page.dialog()).some(n => n?.textContent === text("noEffort")), told, [provider, effort, target].join());
     assert.equal(page.note.textContent, "");
+    assert.equal(page.tap("#effBtn"), target === "cloud", "the effort can change after the first message, in Cloud only");
+    assert.equal(page.tap("#mbOpen"), false, "the model cannot");
   }
 
   // A pull request from Cloud merges by one press here, on the commit whose checks are on screen.

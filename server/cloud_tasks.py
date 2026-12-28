@@ -426,7 +426,8 @@ async def start(store, api, pick, prompt, stop, find, images=(), remote="", effo
 
 _ENTRY = re.compile(r"\[(\d{4}-\d\d-\d\dT[\d:]+)(\.\d+)?Z?\] (tool_use \S+|[\w\[\]]+): ?(.*)")
 _EFFORT = re.compile(r"(?:<command-\w+>[^<]*</command-\w+>\s*)*(?:<command-name>)?/effort\b")
-_LEVEL = re.compile(r"(<local-command-\w+>\s*)?(?:Set effort level|Effort level) ")  # What Claude Code replies to it.
+# What Claude Code replies to it.
+_LEVEL = re.compile(r"(<local-command-\w+>\s*)?(?:Set effort level to|Effort level set to) \w")
 _CUT = re.compile(r"\s*\u2026 \[\+\d+ chars\]\s*$")
 
 
@@ -507,11 +508,12 @@ def ending(text, said):
     return "failed", code, detail, ""
 
 
-def _aside(text):
-    """Is this `result:` line the reply to `/effort`? The command runs without the model, so it takes no turns."""
+def _aside(text, due=False):
+    """Is this `result:` line the reply to `/effort`? The command runs without the model, so it takes no turns. `due`:
+    this turn sent one, so its reply may read otherwise. One from an earlier turn can still come as well."""
     head, _, answer = text.partition(" \u2014 ")
-    answer = _plain(answer)
-    return bool(_LEVEL.match(answer) or head.startswith("success") and " turns=0 " in head and not _BLOCKED.match(answer))
+    answer, idle = _plain(answer), head.startswith("success") and " turns=0 " in head
+    return bool((idle or due) and _LEVEL.match(answer) or idle and due and not _BLOCKED.match(answer))
 
 
 class Watch:
@@ -617,8 +619,9 @@ class Watch:
                     await self.confirm()
             else:
                 self.arrived(text)
-        elif self.aside and (kind == "result" and _aside(text) or kind == "assistant" and _LEVEL.match(text)):
-            self.aside = kind != "result"
+        elif not self.asked.startswith("/effort") and (
+                kind == "result" and _aside(text, self.aside) or kind == "assistant" and _LEVEL.match(text)):
+            self.aside = self.aside and kind != "result"
             return None
         elif kind == "result":
             if self.mine or self.repeated(text):
@@ -827,7 +830,7 @@ async def _missed(db, api, remote, push):
     known = await asyncio.to_thread(_known, db.store, db.sid, lines)
     for at, kind, text in lines:
         status, _, _, answer = ending(text, "") if known and kind == "result" and at > known else ("", "", "", "")
-        if status == "completed":
+        if status == "completed" and not _aside(text):
             answer = tidy(_CUT.sub("\u2026", answer) + ("\n\nhttps://claude.ai/code/" + remote if _CUT.search(answer) else ""))
             await push(answer)
 

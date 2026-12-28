@@ -403,6 +403,46 @@ class Effort(Chat):
         (self.home / "calls.jsonl").unlink()
         self.assertEqual(await self.next("three", "high"), ["/effort high", "three"])
 
+    async def test_the_reply_to_the_level_of_an_earlier_message(self):
+        """The owner pressed Stop after the level went in, and sent again while Claude was still away."""
+        for level, sent in (("low", ["three"]), ("max", ["/effort max", "three"])):
+            with self.subTest(level):
+                self.db, self.level = self.chat(), "high"
+                await self.first()
+                queue = cloud_tasks.queue
+
+                async def stopped(process, binary, env, cwd, remote, text):
+                    await queue(process, binary, env, cwd, remote, text)
+                    cloud_runner.stop(self.db.sid)
+                self.level = "low"
+                with patch("cloud_tasks.queue", stopped):
+                    await self.send("two")
+                self.log(self.COMMAND)
+                (self.home / "calls.jsonl").unlink()
+                self.level = level
+                task = self.send("three")
+                await self.sent()
+                self.assertEqual([c["text"] for c in self.calls("message")], sent)
+                self.log("user: three", *["result: success is_error=false turns=0 duration=0s \u2014 " + self.SET] * len(sent))
+                await asyncio.sleep(0.1)
+                self.assertFalse(task.done())
+                self.copy(("user", "three"), ("assistant", "Three done."))
+                self.log(self.done("Three done."))
+                await task
+                self.assertEqual((self.last(), self.said()[-1]), (("completed", None), "Three done."))
+                (self.home / "calls.jsonl").unlink()
+
+    async def test_stop_while_the_level_is_read(self):
+        def slow(*_):
+            time.sleep(0.2)
+            return "high"
+        with patch("cloud_runner.turn_effort", slow):
+            task = self.send("one")
+            await asyncio.sleep(0.05)
+            self.assertTrue(cloud_runner.stop(self.db.sid))
+            await task
+        self.assertEqual((self.last()[0], self.calls("run")), ("canceled", []))
+
     async def test_a_level_that_may_not_have_arrived_goes_out_again(self):
         await self.first()
         queue = cloud_tasks.queue

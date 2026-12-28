@@ -690,7 +690,9 @@
   });
   window.addEventListener("javis:i18n", render);
   document.addEventListener("click", e => {
-    if (e.target.closest("#mbOpen,#effBtn,#mbPop .mb-item") && guard()) {
+    // The project and the model are fixed after the first message. In Cloud the effort is not.
+    const fixed = "#mbOpen,#mbPop .mb-item" + (active() && where() === "cloud" ? "" : ",#effBtn");
+    if (e.target.closest(fixed) && guard()) {
       e.preventDefault(); e.stopImmediatePropagation();
     }
   }, true);

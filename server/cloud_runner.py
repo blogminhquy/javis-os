@@ -174,8 +174,10 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False,
                             db.sid, db.brain, run["run_id"], prompt, status, answer, time.time() - began)))
 
                 extras.start(run.get("run_id", ""), left if resumed else None)
+                effort = await _effort(db, pick)
+                halted = extras.halted() or halted  # Stop meanwhile. Nothing may wait between this and `execute`.
                 end = await execute(db, pick, run, prompt, publish, resumed=resumed, halted=halted, over=over,
-                                    extras=extras, effort=await _effort(db, pick))
+                                    extras=extras, effort=effort)
                 following = await extras.next(end)
                 if not following:
                     break
