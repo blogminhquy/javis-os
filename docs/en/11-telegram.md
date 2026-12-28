@@ -166,6 +166,7 @@ Limits and behaviour:
 
 - At most **10 files per turn**, each under **50MB** (Telegram's document ceiling).
 - Only files **created or edited during that turn** are sent. Mentioning an old file's name does not make the bot resend it, which avoids spam.
+- **Javis's own files are not sent by themselves** (since 28 Dec 2026): memories, skills, agents, workflows, plugins, the `Javis/` folder and `CLAUDE.md` in the brain. Javis often updates them while doing something else. To get one, ask Javis to send that file.
 - Images (`.jpg .jpeg .png .webp .gif`) under **10MB** are sent as photos (previewable in chat); everything else goes as a document. An image Telegram rejects falls back to being sent as a document.
 - If an image was sent separately, the matching `![...](...)` markdown line is stripped from the answer so you do not see a bare text fragment next to the real photo.
 - On a failure the bot says so plainly: "⚠ Could not send file `<name>`: `<reason>`".

@@ -23,6 +23,29 @@ MAX_FILE_MB = 50          # trần sendDocument của Telegram bot
 # Không bao giờ auto-gửi file nằm trong các folder nội bộ/rác này
 _EXCLUDE_PARTS = {".git", "__pycache__", "node_modules", ".obsidian", ".trash", ".tmp"}
 
+# Folders at the root of a brain whose files run Javis itself: memory, skills, agents, workflows, plugins, and the state
+# under `Javis/`. Written in passing on many turns; nobody asked to receive them (issue #2818).
+OPERATING_DIRS = frozenset({"javis", "plugins", "skills", "agents", "workflows", "memory"})
+# Files with the same job, wherever they lie in the brain.
+OPERATING_NAMES = frozenset({"claude.md", "agents.md", "gemini.md", "memory.md"})
+
+
+def is_operating_file(path: str, vault_root: str) -> bool:
+    """Is `path` a file Javis runs on (`OPERATING_DIRS`, `OPERATING_NAMES`, a hidden folder of the brain)? Judged from the
+    root of the brain, so a folder named "skills" in the owner's own project elsewhere is an ordinary folder."""
+    if not vault_root:
+        return False
+    try:
+        parts = Path(os.path.abspath(path)).relative_to(os.path.abspath(vault_root)).parts
+    except ValueError:
+        try:        # the same place spelled through a link (/tmp and /private/tmp on a Mac)
+            parts = Path(path).resolve().relative_to(Path(vault_root).resolve()).parts
+        except (ValueError, OSError):
+            return False
+    low = [p.lower() for p in parts]
+    return bool(low) and (low[0] in OPERATING_DIRS or low[-1] in OPERATING_NAMES
+                          or any(p.startswith(".") for p in low[:-1]))
+
 
 # Chat apps that share one block (see the branch in `build_channel_block`):
 # source -> (name, what a group chat is called there, lines only that app needs).
@@ -220,7 +243,10 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
             "Write tool in this turn, a file whose ABSOLUTE PATH is in your final answer, OR an image/file "
             "in the vault embedded as markdown ![](attachments/...) (e.g. an IMAGE Javis just made) - Javis "
             "attaches each of them to Telegram right after the answer (at most "
-            f"{MAX_FILES_PER_TURN} files per turn, each under {MAX_FILE_MB}MB). For an image you just made, "
+            f"{MAX_FILES_PER_TURN} files per turn, each under {MAX_FILE_MB}MB). Files Javis runs on (memory/, "
+            "skills/, agents/, workflows/, plugins/, Javis/ and CLAUDE.md in the brain) are NOT attached because you "
+            "wrote or mentioned them: only when you link one as `[name](path)`, so link one only when the user "
+            "asks for that file. For an image you just made, "
             "embedding ![](attachments/...) is ENOUGH for the user to receive it; NO curl needed (curl "
             "easily sends it to the bot owner by mistake).",
             "2. SEND NOW / a file that already existed: use the Bash tool to call "
@@ -359,7 +385,8 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
             "",
             f"## Sending files via {ten}",
             "- Javis attaches images and documents by itself when you embed `![](attachments/...)` or "
-            "link a file in the brain as usual. Do not say \"sent\" when nothing was embedded.",
+            "link a file in the brain as usual. Do not say \"sent\" when nothing was embedded. Link a file Javis "
+            "runs on (memory/, skills/, agents/, workflows/, plugins/, Javis/) only when the user asks for it.",
             "- Files the user sends are already downloaded by the gateway - the path is right in the "
             "message.",
             "",
@@ -699,6 +726,9 @@ def collect_turn_files(reply_text: str, written_paths: list, t0: float,
     vừa thay đổi trong lượt (mtime >= t0) - nhắc tới file cũ sẽ không spam gửi lại; muốn
     gửi file cũ thì agent gọi endpoint /telegram/send-file. exclude = set path (normcase)
     đã gửi trong lượt qua endpoint, tránh gửi trùng.
+
+    A file Javis runs on (`is_operating_file`) is not sent because the turn wrote it or named its path: only when the
+    answer links it in markdown (issue #2818: a lesson saved or a skill edited in passing filled the owner's Telegram).
     """
     cands = []
     for p in (written_paths or []):
@@ -712,7 +742,9 @@ def collect_turn_files(reply_text: str, written_paths: list, t0: float,
     cands += extract_paths(reply_text)
     # Ảnh/tệp Javis tạo trong lượt thường được NHÚNG dạng path tương đối trong vault
     # (![](attachments/x.png)); resolve về gốc vault để tự đính kèm về ĐÚNG phiên chat.
-    cands += resolve_vault_relative(reply_text, vault_root)
+    linked = resolve_vault_relative(reply_text, vault_root)
+    cands += linked
+    asked = {os.path.normcase(os.path.normpath(x)) for x in linked}
 
     seen = set(exclude or ())
     out = []
@@ -726,6 +758,8 @@ def collect_turn_files(reply_text: str, written_paths: list, t0: float,
             if not p.is_file():
                 continue
             if any(part in _EXCLUDE_PARTS for part in p.parts):
+                continue
+            if key not in asked and is_operating_file(rp, vault_root):
                 continue
             st = p.stat()
             if not (0 < st.st_size <= MAX_FILE_MB * 1024 * 1024):
