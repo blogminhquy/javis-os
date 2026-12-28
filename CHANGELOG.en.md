@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.805.1] - 2026-12-28
+### Security
+- **A customer's message is only ever read as text.** For a bot on Claude Code, a message written in Claude Code's own syntax could make it open a file on the server by itself, although the bot had no right to read files. That no longer happens. Update soon if you have a bot answering customers on Claude Code.
+- **It covers every turn outside your own chat:** bots at every permission level, webhooks, reminders, loops and background jobs, also when a job reports back into the chat. What you type in your own chat does not change.
+
 ## [0.805.0] - 2026-12-28
 ### Added
 - **A picture sent to a Zalo group can really mention people.** Ask Javis to send a picture with @Name in the caption and that person is notified. Needs the Zalo extras pack 2.2.0 from the Store.
