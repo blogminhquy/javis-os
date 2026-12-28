@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.808.0] - 2026-12-28
+### Thêm mới
+- **Mục Cập nhật luôn có trong phần Nhóm của Javis Store.** Con số là tổng gói cần cập nhật của mọi loại. Bấm vào là thấy hết trong một danh sách, trên điện thoại chọn ở ô Nhóm.
+### Cải thiện
+- **Cập nhật xong một gói vẫn ở lại danh sách đó.** Bấm Làm mới cũng vậy, không còn bị đưa về cả kho.
+
 ## [0.807.1] - 2026-12-28
 ### Sửa lỗi
 - **Đọc lịch sử Zalo đã lưu không còn làm gián đoạn việc gửi tin xác nhận đơn hàng.** Việc đọc lịch sử đã lưu và gửi tin có giới hạn tần suất riêng.
