@@ -4,7 +4,7 @@ title: The inbox says when a bot's answer did not reach the customer
 ---
 ## vi
 ### Thêm mới
-- **Biết ngay câu nào của bot chưa tới khách.** Khi Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads hay WeChat từ chối tin của bot, câu đó trong Hộp thư có dấu đỏ kèm lý do. Gửi dở một nửa hoặc chưa rõ khách nhận chưa cũng nói rõ. Trước đây câu ấy trông như đã gửi, còn khách thì vẫn chờ.
+- **Biết ngay câu nào của bot chưa tới khách.** Khi Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads hay WeChat từ chối tin của bot, câu đó trong Hộp thư có dấu đỏ kèm lý do. Gửi dở một nửa hoặc chưa rõ khách nhận chưa cũng nói rõ. Cuộc chat có câu cuối chưa gửi được thì quay lại nhóm cần trả lời. Trước đây câu ấy trông như đã gửi, còn khách thì vẫn chờ.
 - **Chuông báo khi bot không gửi được**, mỗi bot tối đa một lần trong 3 giờ, kèm số câu lỗi từ lần báo trước. Khách chặn Trang hay chặn bot thì chỉ đánh dấu, không báo chuông.
 
 ### Sửa lỗi
@@ -13,7 +13,7 @@ title: The inbox says when a bot's answer did not reach the customer
 
 ## en
 ### Added
-- **See at once which bot answer did not reach the customer.** When Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads or WeChat refuses a bot's message, that answer is marked in red in the inbox with the reason. An answer that went out only half way, or whose outcome is unclear, says so too. Before, it looked sent while the customer kept waiting.
+- **See at once which bot answer did not reach the customer.** When Messenger, WhatsApp, Telegram, Zalo OA, Zalo Bot, Slack, Discord, Lark, Threads or WeChat refuses a bot's message, that answer is marked in red in the inbox with the reason. An answer that went out only half way, or whose outcome is unclear, says so too. A chat whose last answer was refused goes back to the ones that need a reply. Before, it looked sent while the customer kept waiting.
 - **The bell rings when a bot cannot deliver**, at most once per bot in 3 hours, with how many more failed since. A customer who blocked the Page or the bot is only marked, without a bell.
 
 ### Fixed

@@ -266,7 +266,8 @@ class ThreadsBot(HangLuot):
         c = await self._post(client, f"{self.user_id}/threads",
                              {"media_type": "TEXT", "text": text, "reply_to_id": str(to)})
         if not c.get("ok"):
-            return c
+            # Nothing is public before the publish call, so a timeout here is a plain failure (`bot_delivery`).
+            return {**c, "error": f"container: {c.get('error') or ''}"}
         if not c.get("id"):
             return {"ok": False, "error": localefmt.chu("Threads không trả mã bài", "Threads returned no container id")}
         return await self._post(client, f"{self.user_id}/threads_publish", {"creation_id": str(c["id"])})

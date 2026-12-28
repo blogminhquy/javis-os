@@ -257,7 +257,8 @@ class LarkBot(HangLuot):
         try:
             tok = await self._tenant_token(client)
         except Exception as e:
-            return {"code": -1, "msg": str(e)}
+            # Named, so a timeout here is not read as a message that may have arrived (`bot_delivery`): none was sent yet.
+            return {"code": -1, "msg": f"access token: {e}"}
         headers = {"Authorization": f"Bearer {tok}"}
         try:
             r = await client.request(method, self.base + path, headers=headers, **kw)

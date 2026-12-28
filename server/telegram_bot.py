@@ -573,7 +573,7 @@ class TelegramBot(HangLuot):
                         break
                     if not use_md:
                         # 403: this person blocked the bot, nothing the owner can fix.
-                        bot_delivery.note(False, _refusal(r), quiet=r.status_code == 403)
+                        bot_delivery.note(False, _refusal(r), unsure=r.status_code >= 500, quiet=r.status_code == 403)
                         print(f"[telegram send] plain vẫn lỗi: {r.text[:200]}", file=sys.stderr)
                 except Exception as e:
                     bot_delivery.note(False, f"{type(e).__name__}: {e}")

@@ -1773,28 +1773,40 @@ def _settle_held_staff(key: tuple, times: list) -> None:
         _keep_mark(_STAFF_AT, key, held)
 
 
+def _row_metadata(row: dict) -> dict:
+    try:
+        md = json.loads(row.get("metadata_json") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return md if isinstance(md, dict) else {}
+
+
 def _restore_staff_mark(cfg: dict, meta: dict, key: tuple, now: float) -> None:
     """Put back the step-aside mark a restart lost, from the staff messages in the inbox. The same rules as when they
     came in (`note_staff_message`): not the channel's automatic reply to a customer message, not the welcome message
-    written before the customer's first one. Reads the inbox once per chat, and only for a bot that steps aside."""
+    written before the customer's first one. And not a message the bot answered after: it checks its mark before every
+    answer, so that one was no person's. Reads the inbox once per chat, and only for a bot that steps aside."""
     window = staff_yield_seconds(cfg)
     if window <= 0 or key in _STAFF_RESTORED or now - _STARTED_AT >= window:
         return
     if len(_STAFF_RESTORED) >= _STAFF_AT_MAX:
         _STAFF_RESTORED.clear()
     _STAFF_RESTORED.add(key)
-    limit = 30
+    limit = 200         # a busy group writes many messages within the step-aside time
     rows = conversations.tin_gan_day(*key, limit)
-    customer = [float(r.get("created_at") or 0) for r in rows if r.get("sender_type") == "customer"]
+    customer, answered = [], 0.0
+    for r in rows:
+        md, written = _row_metadata(r), float(r.get("created_at") or 0)
+        if r.get("sender_type") == "customer":
+            customer += [written, *bot_gateway.received_times(md)]
+        elif r.get("sender_type") == "ai" and not md.get("automatic") and not md.get("loi"):
+            answered = max(answered, written)
     for r in reversed(rows):
         written = float(r.get("created_at") or 0)
         if r.get("sender_type") != "human" or written >= _STARTED_AT:
             continue
-        try:
-            md = json.loads(r.get("metadata_json") or "{}")
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(md, dict) or not md.get("staff_app"):
+        md = _row_metadata(r)
+        if not md.get("staff_app"):
             continue        # typed in Javis itself: the inbox has its own switch for that
         at = float(md.get("staff_at") or written)
         if now - at >= window:
@@ -1802,7 +1814,7 @@ def _restore_staff_mark(cfg: dict, meta: dict, key: tuple, now: float) -> None:
         if md.get("staff_confirmed"):
             _keep_mark(_CONFIRMED_STAFF, key, at)
             return
-        if any(is_auto_reply(at, t) for t in customer):
+        if answered > at or any(is_auto_reply(at, t) for t in customer):
             continue
         if customer and at < min(customer) - AUTO_REPLY_EARLY_S and len(rows) < limit:
             continue
@@ -3106,6 +3118,7 @@ def record_customer_message(cfg: dict, meta: dict, text: str) -> Optional[dict]:
     try:
         meta = meta or {}
         text, recordings = _inbox_recordings(meta, text)
+        arrived = [round(t, 1) for t in bot_gateway.received_times(meta)][:20]
         kind = conversations.loai_tin_tu_chu(text)
         if recordings:
             kind = recordings[0]["kind"]
@@ -3119,7 +3132,10 @@ def record_customer_message(cfg: dict, meta: dict, text: str) -> Optional[dict]:
             sender_avatar=meta.get("user_avatar") or "",
             message_type=kind, text=text,
             external_message_id=str(meta.get("message_id") or ""),
-            metadata={"username": meta.get("username") or "", **({"recordings": recordings} if recordings else {})},
+            # `received_times`: the row is written after the quiet wait, so only this says when the customer wrote
+            # (`_restore_staff_mark` tells the channel's automatic reply from a person by it).
+            metadata={"username": meta.get("username") or "", **({"recordings": recordings} if recordings else {}),
+                      **({"received_times": arrived} if arrived else {})},
             # What the channel keeps on the whole conversation (the post a comment sits under, 2026-11-24).
             conversation_metadata=meta.get("conversation_metadata") or {}))
     except Exception as e:
@@ -3191,8 +3207,7 @@ _NOT_DELIVERED: Dict[str, list] = {}      # bot id -> [time of the last bell, fa
 def _bell_not_delivered(bot_id: str, cfg: dict, meta: dict, error: str, state: str, now: Optional[float] = None) -> bool:
     """Tell the owner a customer is still waiting: the bot wrote an answer and the channel did not deliver it. Returns
     True when the bell rang. The answer itself carries the mark in the inbox every time."""
-    fn = _deps.get("notify")
-    if not fn:
+    if not _deps.get("notify"):
         return False
     now = time.time() if now is None else float(now)
     seen = _NOT_DELIVERED.setdefault(bot_id, [0.0, 0])
@@ -3218,13 +3233,8 @@ def _bell_not_delivered(bot_id: str, cfg: dict, meta: dict, error: str, state: s
         f"Các câu lỗi tiếp theo trong {hours} giờ tới chỉ đánh dấu ở Hộp thư, không báo chuông.",
         "Open the inbox to see the marked answer and write to the customer. "
         f"Further failures in the next {hours} hours are only marked in the inbox.")
-    try:
-        r = fn(text)
-        if asyncio.iscoroutine(r):
-            asyncio.ensure_future(r)
-    except Exception as e:      # noqa: BLE001 - the bell must never cost the turn anything
-        print(f"[chatbot {bot_id}] not-delivered bell: {type(e).__name__}: {e}", file=sys.stderr)
-    return True
+    # Opens that customer's chat, and tells whoever holds this channel account too, as the "needs a person" bell does.
+    return _notify_owner(cfg, text, meta)
 
 
 def keep_turn_sends(cfg: dict, meta: dict, sends) -> None:

@@ -74,6 +74,7 @@ check("outside a turn there is no delivery", bot_delivery.current() is None)
 # ---- 2. Messenger, end to end --------------------------------------------------------------------------------------
 ANSWER = {"text": "", "files": []}
 BELLS = []
+LINKS = []
 
 
 async def engine(text, meta=None, progress=None, channel="telegram", bot=None):
@@ -81,7 +82,7 @@ async def engine(text, meta=None, progress=None, channel="telegram", bot=None):
 
 
 rt.wire(answer=engine, brain_root=lambda b: str(BRAIN), read_agent=lambda b, s: ({"name": "Hoa"}, ""),
-        notify=BELLS.append)
+        notify=lambda text, channel="": (BELLS.append(text), LINKS.append(channel)))
 BOT, _err = chatbot_store.create_bot({"name": "Shop bot", "agent_slug": "cskh", "brain": "b", "token": "1:delivery"})
 REAL_ANSWER = rt._make_answer_fn(BOT)
 
@@ -157,11 +158,27 @@ check("the log has Meta's code, subcode, type, trace and words",
       all(x in log for x in ("code=10", "subcode=2018300", "type=OAuthException", "trace=TRACE9", "(#10) another app")), log)
 check("the log never has the token", TOKEN not in log and "EAAB" not in log, log)
 check("the owner's bell rang once, naming the customer", len(BELLS) == 1 and "Lan" in BELLS[0], BELLS)
+check("a tap on it opens that chat", LINKS[-1].startswith("chatbot-chat:"), LINKS)
+
+
+def in_list(chat):
+    cid = conversations.conversation_id_of("messenger", PAGE, chat)
+    return next(c for c in conversations.cho_tra_loi(hours=0) if c["id"] == cid) if any(
+        c["id"] == cid for c in conversations.cho_tra_loi(hours=0)) else None
+
+
+check("the chat counts as unanswered and the list shows the customer's words, not the answer that never left",
+      (in_list("p2") or {}).get("last_message") == "Còn hàng không?" and in_list("p1") is None, (in_list("p2"), in_list("p1")))
+held = conversations._conn().execute("SELECT SUM(unanswered) FROM inbox_counts").fetchone()[0]
+check("the count beside the filter agrees", held == 1, held)
 
 got, _log, graph = messenger_turn("p3", LONG, "ok", refusal(10, 2018278))
 check("the second message refused: partial", got and got["state"] == "partial" and got["error"] and len(graph.sent) == 1, got)
 got, _log, _g = messenger_turn("p4", "Dạ còn ạ", httpx.ReadTimeout("slow"))
 check("no answer from Meta: unknown, never sent twice", got and got["state"] == "unknown", got)
+check("an answer that may have arrived does not put the chat back", in_list("p4") is None)
+got, _log, _g = messenger_turn("p8", "Dạ còn ạ", httpx.Response(504, text="<html>gateway timeout"))
+check("a gateway that gave up waiting: unknown, not failed", got and got["state"] == "unknown", got)
 got, log, _g = messenger_turn("p5", "Menu đây ạ\n\n![](menu.jpg)", "ok", refusal(100, 2018047, "upload failed"))
 check("the words went out, the photo did not: partial, and the log says why",
       got and got["state"] == "partial" and "2018047" in log, (got, log))
@@ -175,11 +192,14 @@ cfg = chatbot_store.get_bot(BOT)
 at = rt._NOT_DELIVERED[BOT][0] + rt.NOT_DELIVERED_BELL_S + 1
 check("after the pause it rings again, saying how many more failed",
       rt._bell_not_delivered(BOT, cfg, {"user_name": "Mai"}, "x", "failed", now=at) and "Mai" in BELLS[-1]
-      and "3" in BELLS[-1].split("Lỗi")[-1].split("Error")[-1], BELLS[-1])
+      and "4" in BELLS[-1].split("Lỗi")[-1].split("Error")[-1], BELLS[-1])
 rt._NOT_DELIVERED.clear()
 n = len(BELLS)
 got, _log, _g = messenger_turn("p7", "Dạ còn ạ", refusal(551, 1545041, "This person isn't available"))
 check("a person who blocked the Page: marked in the inbox, no bell", got and got["state"] == "failed" and len(BELLS) == n, got)
+
+got, _log, _g = messenger_turn("p9", "Menu đây ạ\n\n![](menu.jpg)", refusal(551, 1545041, "gone"), refusal(551, 1545041, "gone"))
+check("the photo after the refused text does not ring either", got and got["state"] == "failed" and len(BELLS) == n, (got, BELLS[n:]))
 
 # ---- 4. Every core channel reports ---------------------------------------------------------------------------------
 import discord_bot  # noqa: E402
@@ -243,6 +263,28 @@ for name, (cls, method, good, bad) in CHANNELS.items():
     e = send_with(cls, method, bad)
     check(f"{name}: says so when it went out and when it did not", cls.REPORTS_DELIVERY and d.state() == "accepted"
           and e.state() == "failed" and "refused" in e.error, (d.state(), e.state(), e.error))
+for name, method, body in (("telegram", "_post", tg(502, {"ok": False, "description": "Bad Gateway"})),):
+    d = send_with(CHANNELS[name][0], method, body)
+    check(f"{name}: a 5xx may have gone through", d.state() == "unknown", d.state())
+
+
+class Hangs:
+    async def post(self, *_a, **_k):
+        raise httpx.ReadTimeout("slow")
+
+
+async def before_the_message(bot, chat):
+    d, token = bot_delivery.begin()
+    try:
+        await bot._send(Hangs(), chat, "hello")
+    finally:
+        bot_delivery.end(token)
+    return d.state()
+with contextlib.redirect_stderr(io.StringIO()):
+    lark = asyncio.run(before_the_message(lark_bot.LarkBot({"app_id": "a", "app_secret": "b"}, "", None, giau_trang_thai=True), "oc_1"))
+    threads = asyncio.run(before_the_message(threads_bot.ThreadsBot({"user_id": "1", "access_token": "t"}, "", None, giau_trang_thai=True), "p"))
+check("a timeout on the call before the message (Lark's token, Threads' container): failed, nothing went out",
+      (lark, threads) == ("failed", "failed"), (lark, threads))
 src = {n: (ROOT / "server" / f"{n}_bot.py").read_text(encoding="utf-8") for n in list(CHANNELS) + ["messenger"]}
 check("no channel sends the files of an answer without reporting them", all(
     s.count("ok, err = await self.send_file(") == s.count("bot_delivery.note(ok, err)\n") - (n == "messenger")

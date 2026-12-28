@@ -96,7 +96,7 @@ Tin đi qua đúng kênh của cuộc chat: bot Telegram hay Zalo Bot gửi bằ
 
 Gửi tay ở một cuộc chat đang **A.I. tự trả lời** là bạn **tiếp quản** cuộc đó: A.I. im với khách này cho tới khi bạn chọn lại A.I. tự trả lời. Không thì khách đọc hai giọng một lúc. Chọn **Tôi trả lời** làm y như vậy mà không cần gửi gì; chọn xong bạn trả lời trong app của kênh cũng được.
 
-**Câu của bot chưa tới khách thì có dấu đỏ** (từ 28/12/2026, mọi kênh có sẵn của Javis; Zalo cá nhân đã có từ trước, kênh cài từ Javis Store thì tuỳ bản của gói). Kênh từ chối thì dưới câu đó hiện **Chưa gửi được cho khách** kèm lý do; câu dài gửi dở thì **Khách mới nhận được một phần câu trả lời**; mạng đứt giữa chừng thì **Chưa rõ khách đã nhận tin này chưa** và bot không tự gửi lại, để khách khỏi nhận hai lần. Chuông cũng báo cho bạn, mỗi bot tối đa một lần trong 3 giờ, kèm số câu lỗi từ lần báo trước. Khách chặn Trang hay chặn bot thì chỉ đánh dấu, không báo chuông. Câu đã tới khách không hiện gì thêm.
+**Câu của bot chưa tới khách thì có dấu đỏ** (từ 28/12/2026, mọi kênh có sẵn của Javis; Zalo cá nhân đã có từ trước, kênh cài từ Javis Store thì tuỳ bản của gói). Kênh từ chối thì dưới câu đó hiện **Chưa gửi được cho khách** kèm lý do; câu dài gửi dở thì **Khách mới nhận được một phần câu trả lời**; mạng đứt giữa chừng thì **Chưa rõ khách đã nhận tin này chưa** và bot không tự gửi lại, để khách khỏi nhận hai lần. Chuông cũng báo cho bạn, mỗi bot tối đa một lần trong 3 giờ, kèm số câu lỗi từ lần báo trước. Khách chặn Trang hay chặn bot thì chỉ đánh dấu, không báo chuông. Câu không gửi được là câu cuối thì cuộc chat trở lại **Cần trả lời**, và danh sách hiện lại tin của khách. Câu đã tới khách không hiện gì thêm.
 
 ## Bảng Thông tin
 

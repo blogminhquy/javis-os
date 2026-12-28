@@ -1596,6 +1596,23 @@ DELIVERY_STATES = ("accepted", "partial", "failed", "unknown", "")
 DELIVERY_REASONS = ("interrupted",)
 
 
+def _customer_waits_again(db, message_id: int) -> None:
+    """The newest message of a chat is an answer that did not go out: the customer's last message is still the last word
+    there, so the list shows that one and the chat counts as unanswered. Without this the chat read as answered and the
+    failure showed only to whoever opened it. Runs inside the caller's transaction."""
+    row = db.execute("SELECT conversation_id FROM messages WHERE id=?", (message_id,)).fetchone()
+    cid = row["conversation_id"]
+    newest = db.execute("SELECT id FROM messages WHERE conversation_id=? ORDER BY COALESCE(seq, id) DESC LIMIT 1",
+                        (cid,)).fetchone()
+    asked = db.execute("SELECT text, message_type FROM messages WHERE conversation_id=? AND sender_type='customer'"
+                       " ORDER BY COALESCE(seq, id) DESC LIMIT 1", (cid,)).fetchone()
+    if not asked or not newest or int(newest["id"]) != message_id:
+        return
+    words = str(asked["text"] or "").strip().replace("\n", " ")[:200] or f"[{asked['message_type']}]"
+    db.execute("UPDATE conversations SET last_sender_type='customer', last_message=? WHERE id=? AND last_sender_type='ai'",
+               (words, cid))
+
+
 def set_delivery(message_id: int, state: str, error: str = "", reason: str = "") -> bool:
     """Settle one bot answer that is still "sending", on any channel but personal Zalo (`set_zalo_delivery`, which has
     its own states). Called once per answer by `bot_delivery`. Same rules: only a pending answer of the bot is settled,
@@ -1618,6 +1635,8 @@ def set_delivery(message_id: int, state: str, error: str = "", reason: str = "")
             else:
                 md.pop("delivery")
             db.execute("UPDATE messages SET metadata_json=? WHERE id=?", (_json(md), int(message_id)))
+            if state == "failed":
+                _customer_waits_again(db, int(message_id))
             db.commit()
         return True
     except Exception as ex:  # noqa: BLE001 - a receipt never interrupts sending

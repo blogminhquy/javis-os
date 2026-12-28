@@ -959,7 +959,9 @@ class MessengerBot(HangLuot):
             if (r.status_code == 429 or code_i in RETRY_CODES) and attempt < RETRIES:
                 await asyncio.sleep(2 * (attempt + 1))
                 continue
+            # A 5xx page without Meta's own error is a gateway that gave up waiting: the message may have gone through.
             return {"ok": False, "code": e.get("code") or r.status_code, "status": r.status_code,
+                    **({"net_error": True} if r.status_code >= 500 and not e else {}),
                     "subcode": e.get("error_subcode"), "detail": self._meta_detail(e, r.status_code),
                     "error": _explain_error(e.get("code"), e.get("message") or f"HTTP {r.status_code}",
                                             e.get("error_subcode"))}

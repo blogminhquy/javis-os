@@ -33,7 +33,7 @@ _MAYBE_ARRIVED = re.compile(r"(?:Read|Write)(?:Error|Timeout)\b|RemoteProtocolEr
 
 
 class Delivery:
-    __slots__ = ("row", "sent", "refused", "unsure", "error", "quiet", "_on_trouble", "_settled")
+    __slots__ = ("row", "sent", "refused", "unsure", "error", "quiet", "_person", "_on_trouble", "_settled")
 
     def __init__(self):
         self.row = 0
@@ -45,6 +45,7 @@ class Delivery:
         self.sent = self.refused = self.unsure = 0
         self.error = ""
         self.quiet = True
+        self._person = False        # this one person was refused, so the rest of the answer will be too
 
     def attach(self, row: int, on_trouble: Optional[Callable[["Delivery", str], None]] = None) -> None:
         """The inbox row of the answer about to be sent. What was noted before it belongs to something else (a line sent
@@ -66,8 +67,10 @@ class Delivery:
         else:
             self.refused += 1
         self.error = self.error or text[:300]
-        # Worth the owner's bell unless every failure of the answer is about this one person (they blocked the Page).
-        self.quiet = self.quiet and bool(quiet)
+        # Worth the owner's bell unless every failure of the answer is about this one person (they blocked the Page). The
+        # photo after a refused text fails for the same reason, though a file send does not say which.
+        self._person = self._person or bool(quiet)
+        self.quiet = self.quiet and (bool(quiet) or (self._person and not self.sent))
 
     def state(self, interrupted: bool = False) -> str:
         """The outcome, or "" when the transport reported nothing at all."""
