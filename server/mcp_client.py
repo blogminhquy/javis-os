@@ -1276,6 +1276,15 @@ def warm_parallel() -> int:
     return max(1, min(v, _DIAL_SONG_SONG))
 
 
+def _error_text(conn, e) -> str:
+    """An error of a connection for the server log. One made from a saved key may quote that key (key_box.clean)."""
+    text = f"{type(e).__name__}: {e}"
+    if not conn.get("owner_only"):
+        return text
+    import key_box
+    return key_box.clean(conn, text)
+
+
 async def warm_pool(conns):
     """Mở sẵn phiên MCP cho từng connection. Trả (id đã nóng, id còn nguội). Không bao giờ raise.
 
@@ -1327,7 +1336,7 @@ async def warm_pool(conns):
                     pool.invalidate(spec.get("key") or _spec_hash(spec))
                     print(f"[mcp warm] {conn.get('label')}: quá hạn làm nóng", file=sys.stderr)
             except Exception as e:
-                print(f"[mcp warm] {conn.get('label')}: {type(e).__name__}: {e}", file=sys.stderr)
+                print(f"[mcp warm] {conn.get('label')}: {_error_text(conn, e)}", file=sys.stderr)
         con_lanh.append(conn["id"])
 
     if conns:
@@ -1402,7 +1411,7 @@ async def discover_resolved(conns, bo_qua=None):
                     print(f"[mcp discover] {conn.get('label')}: quá hạn dò tool - bỏ qua vòng này",
                           file=sys.stderr)
             except Exception as e:
-                print(f"[mcp discover] {conn.get('label')}: {type(e).__name__}: {e}", file=sys.stderr)
+                print(f"[mcp discover] {conn.get('label')}: {_error_text(conn, e)}", file=sys.stderr)
         if bo_qua is not None:
             bo_qua.add(conn["id"])
         return spec, None

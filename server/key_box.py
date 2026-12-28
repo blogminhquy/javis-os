@@ -548,6 +548,23 @@ class Caller:
     why: str = ""              # why no key may be used here
 
 
+# chat -> id of the last message that joined a running turn there from somewhere else than the owner's page (an outside AI)
+_FROM_OUTSIDE: Dict[str, int] = {}
+
+
+def message_joins(sid: str, message_id, via: str) -> None:
+    """A message is put into the running turn of a chat. When it is not from the owner's page, neither that turn nor what
+    Javis does after it by itself may use a key. The owner's next message may again."""
+    if via not in PAGE:
+        _FROM_OUTSIDE[sid] = max(int(message_id or 0), _FROM_OUTSIDE.get(sid, 0))
+
+
+def turn_via(via: str, self_started: bool) -> str:
+    """How a dashboard turn came in, for `caller`. `via`: of the connection it belongs to (identity.Principal). A turn
+    Javis opened by itself is only the owner's when the turn it goes on from was."""
+    return "follow-up" if self_started and via in PAGE else via
+
+
 def caller() -> Caller:
     """The owner's own typed chat, or why this is not one. Read from what the host knows about the turn (turn_context),
     never from an argument, and a call without a turn is nobody's."""
@@ -562,7 +579,9 @@ def caller() -> Caller:
     channel, via = str(turn.get("kenh") or ""), str(turn.get("via") or "")
     if channel == "dashboard":
         sid = str(turn.get("session_id") or "").strip()
-        return Caller(f"web:{sid}", sid, via == "follow-up") if sid and via in (*PAGE, "follow-up") else Caller(why=NOT_OWNER)
+        if not sid or via not in (*PAGE, "follow-up") or int(turn.get("message_id") or 0) <= _FROM_OUTSIDE.get(sid, -1):
+            return Caller(why=NOT_OWNER)
+        return Caller(f"web:{sid}", sid, via == "follow-up")
     who = str(turn.get("chat_id") or "").strip()
     if not channel or channel == "cli" or not who:       # "cli": the /chat routes, which take an API token, and voice calls
         return Caller(why=NOT_OWNER)
@@ -580,9 +599,14 @@ def may_connect() -> bool:
                                or turn.get("chat_type") == "group")
 
 
-def has_connections() -> bool:
-    """Whether any connection was made from a saved key."""
-    return bool(_CURRENT and _CURRENT.store.links())
+def edited_by_hand(conn_id: str, patch: dict) -> None:
+    if _CURRENT:
+        _CURRENT.edited_by_hand(conn_id, patch)
+
+
+def clean(conn: dict, said):
+    """What a connection answered, or the text of its error. One made from a saved key may be quoting that key."""
+    return _CURRENT.hide_answer(conn["id"], said) if conn.get("owner_only") and _CURRENT else said
 
 
 def has_slot(*values) -> bool:

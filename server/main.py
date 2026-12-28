@@ -10048,6 +10048,8 @@ async def mcp_probe_route(request: Request):
 async def mcp_update(request: Request):
     data = await request.json()
     ok = mcp_store.update_server(data.get("id"), data)
+    if ok:
+        await asyncio.to_thread(key_box.edited_by_hand, str(data.get("id") or ""), data)
     mcp_hub.invalidate_cache()
     return {"ok": ok}
 
@@ -10555,7 +10557,7 @@ async def connect_update(request: Request):
     before = (mcp_store.connection_secrets(cid) or {}) if gateway else {}
     ok = mcp_store.update_connection(data.get("id"), data)
     if ok:
-        await asyncio.to_thread(key_box.current().edited_by_hand, cid, data)
+        await asyncio.to_thread(key_box.edited_by_hand, cid, data)
     mcp_hub.invalidate_cache()
     if ok and gateway:
         _api_map_after_update(cid, before)
@@ -10719,6 +10721,7 @@ async def connect_oauth_start(request: Request):
             conn_id = pend["id"]
             if fields:   # cập nhật lại client_id/secret nếu user nhập mới ở lần bấm này
                 mcp_store.update_connection(conn_id, {"fields": fields})
+                await asyncio.to_thread(key_box.edited_by_hand, conn_id, {"fields": fields})
         else:
             conn_id, err = mcp_store.add_connection(data["connector_id"],
                 {"label": (data.get("label") or "").strip(), "auth": "oauth", "fields": fields})
@@ -10726,6 +10729,7 @@ async def connect_oauth_start(request: Request):
                 return {"ok": False, "error": err}
     elif conn_id and fields:
         mcp_store.update_connection(conn_id, {"fields": fields})
+        await asyncio.to_thread(key_box.edited_by_hand, conn_id, {"fields": fields})
     # Địa chỉ quay về NHƯ NGƯỜI DÙNG THẤY: sau reverse proxy (VPS https) phải theo
     # X-Forwarded-Proto/Host, không thì dựng ra http://... và Meta/Google từ chối.
     redirect = web_security.external_base(
@@ -19649,9 +19653,16 @@ async def run_workflow(slug: str = Query(...), brain: str = Query("brain"), inpu
         return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
     async def gen():
-        with brain_wall.coworker(_brain_root(brain)):     # no turn stands behind this run: its steps are coworkers' work
-            async for ev in execute_workflow(brain, slug, input):
-                yield sse(ev)
+        # Background work of the owner, as a webhook's run is: a call without any turn gets no connection that was made
+        # from a saved key (key_box.may_connect).
+        turn = turn_context.bind({**turn_context.make("background"), "brain": str(brain or "")})
+        try:
+            with brain_wall.coworker(_brain_root(brain)):     # no chat stands behind this run: its steps are coworkers' work
+                async for ev in execute_workflow(brain, slug, input):
+                    yield sse(ev)
+        finally:
+            with contextlib.suppress(ValueError):             # a stream closed from another context
+                turn_context.reset(turn)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -26410,9 +26421,12 @@ async def _bridge_chat_socket(ws):
     route is public to the guard, because the Gate checks its own OAuth token, so the guard bound NOBODY there and
     the turn would run as a stranger's: no owner tools, no owner chat id. Only code in this process can reach this
     function, after its own check of the caller, so a request with no known account is the owner acting through the
-    system, as it was before the guard bound anything. A known account keeps its own principal."""
+    system, as it was before the guard bound anything. A known account keeps its own principal. On an install without a
+    password the guard binds the owner ("local") to every request from this machine, an outside AI's included, so that
+    one does not count as the owner's page (key_box.PAGE) and acts through the system too."""
     who = identity.connection()
-    token = identity.bind_connection(who if who is not None and who.known else identity.owner("system"))
+    kept = who is not None and who.known and who.via != "local"
+    token = identity.bind_connection(who if kept else identity.owner("system"))
     try:
         await _chat_socket(ws)
     finally:
@@ -29801,7 +29815,8 @@ async def _chat_socket(ws):
             # person's own words, except in a turn Javis opened with a text of its own.
             from turn_origin import SELF_STARTED_TURN
             # How this turn came in, for key_box.caller: a signed-in page, or Javis going on after background work.
-            _luot_turn["via"] = "follow-up" if SELF_STARTED_TURN.get() else getattr(_principal, "via", "")
+            from key_box import turn_via      # local, like the import above: tests run this function on their own globals
+            _luot_turn["via"] = turn_via(getattr(_principal, "via", ""), SELF_STARTED_TURN.get())
             _luot_turn["notice_request"] = request_text(
                 user_text if user_text is not None or SELF_STARTED_TURN.get()
                 else nghe_sua.split_ui_context(user_message)[1])
@@ -30633,6 +30648,7 @@ async def _chat_socket(ws):
                     if not _row or not _txt:
                         continue
                     _mid = store.append_message(_sid, "user", _txt)
+                    key_box.message_joins(_sid, _mid, getattr(_principal, "via", ""))
                     _it = steer_inbox.INBOX.put(_sid, _txt, goal=_goal, message_id=_mid)
                     if _it:
                         _mode, _id = ("live" if steer_inbox.INBOX.live(_sid) else ("goal" if _goal else "after")), _it["id"]

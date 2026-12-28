@@ -18,6 +18,7 @@ import threading
 import time
 from pathlib import Path
 
+import key_box
 import mcp_client
 import mcp_store
 
@@ -298,10 +299,10 @@ async def check_one(conn, pool=None) -> dict:
                        message="Đang khởi động (lần chạy đầu có thể phải tải gói cài đặt) - chưa "
                                "phải lỗi. Chờ một lát rồi bấm Kiểm tra.")
         elif timed_out and pool.init_error(spec):
-            kind, msg = classify_error(pool.init_error(spec), conn)
+            kind, msg = classify_error(key_box.clean(conn, pool.init_error(spec)), conn)
             rec.update(kind=kind, message=msg)
         else:
-            kind, msg = classify_error(f"{type(e).__name__}: {e}", conn)
+            kind, msg = classify_error(key_box.clean(conn, f"{type(e).__name__}: {e}"), conn)
             rec.update(kind=kind, message=msg)
     _state[conn["id"]] = rec
     return rec
@@ -382,7 +383,7 @@ async def note_key_check(conn_id, res) -> dict | None:
         return None
     if (res or {}).get("stage") != "validate":
         return None
-    msg = str(res.get("error") or "")
+    msg = key_box.clean(conn, str(res.get("error") or ""))
     rec = {"ok": False, "kind": "auth", "message": msg, "message_en": msg, "checked_at": time.time(),
            "tools": int(res.get("tools") or 0), "key_failed": _key_sig(conn)}
     _state[conn_id] = rec

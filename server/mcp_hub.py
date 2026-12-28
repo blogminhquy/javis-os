@@ -662,9 +662,7 @@ def _guard(ent, fn, mode):
 
         async def _direct(a):
             answer = await mcp_client.call_route({fn: {"spec": ent["spec"], "tool": tool}}, fn, a)
-            if conn.get("owner_only") and key_box.current():      # a service may quote the key it was sent
-                answer = await asyncio.to_thread(key_box.current().hide_answer, conn["id"], answer)
-            return answer
+            return await asyncio.to_thread(key_box.clean, conn, answer) if conn.get("owner_only") else answer
 
         async def _send(a):
             # Issue #1775: a Zalo message a model sends comes back to the inbox as the account's own. Noting it here
@@ -1215,6 +1213,8 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
         level = _account_level(who, c) if who else ""
         if who and not level:
             continue        # an account that is not the owner only learns of the connections it was granted
+        if c.get("owner_only") and not key_box.may_connect():
+            continue        # nor does a chatbot learn of one made from the owner's private key
         rec = {"connector": con.get("name") or c.get("connector_id"), "label": c.get("label"),
                "namespace": c.get("slug"), "perm": mcp_catalog.stricter(c.get("perm"), level) if who else c.get("perm"),
                "enabled": c.get("enabled"),
@@ -2842,9 +2842,20 @@ async def discover_all(mode="full", vault_root=None, include_plugins=True, inclu
         tool_allowlist=tool_allowlist, use_pins=use_pins)
 
 
+_private_at = (None, False)      # (store mtime, whether a connection was made from a saved key then)
+
+
+def _any_private(mtime) -> bool:
+    """Whether any connection was made from a saved key (key_box.py). Read again only when the store has changed."""
+    global _private_at
+    if _private_at[0] != mtime:
+        _private_at = (mtime, any(c.get("owner_only") for c in mcp_store.list_connections()))
+    return _private_at[1]
+
+
 async def _discover_all_cached(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                                force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
+                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True, private=None):
     """(tools_spec, route) đầy đủ cho 1 mode. route entries ĐÃ bọc quyền + audit.
     use_pins=False (Javis Gate, 2026-12-13): no pinned tools (tool_pins) in this list, and no call through it is
     counted. Pins follow what the brain itself calls, so they name single accounts (one Zalo account out of three)
@@ -2904,15 +2915,17 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         key = key[:-1] + (tool_allowlist,) + key[-1:]
     if who:
         key = key[:-1] + ("account:" + who,) + key[-1:]      # the owner's keys stay as they were
-    private = key_box.may_connect()          # connections made from a saved key: in this turn's list or not
-    if private and key_box.has_connections():
+    mt = _store_mtime()
+    # Connections made from a saved key: in this turn's list or not. A background refresh runs outside the turn it was
+    # started in, so it is told (`private`) and does not ask.
+    private = key_box.may_connect() if private is None else private
+    if private and _any_private(mt):
         key = key[:-1] + ("private",) + key[-1:]
     from improvement_task_skill_scope import current, ScopeUnavailable
     task_scope = current(vault_root or '')
     cache = task_scope._hub_cache if task_scope is not None else _cache
     epoch = _cache_epoch
     ent = cache.get(key)
-    mt = _store_mtime()
     if (not force_refresh and ent and time.time() - ent["ts"] < ent.get("ttl", _CACHE_TTL)
             and ent["mtime"] == mt and ent.get('epoch') == epoch):
         if task_scope is not None:
@@ -2929,7 +2942,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                                                force_refresh=True, force_lazy=force_lazy, staging=staging,
                                                workspace_root=workspace_root,
                                                coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-                                               tool_allowlist=tool_allowlist, use_pins=use_pins)
+                                               tool_allowlist=tool_allowlist, use_pins=use_pins, private=private)
                 except Exception as e:  # noqa: BLE001 - the next caller simply dials again
                     print(f"[hub] background refresh failed: {type(e).__name__}: {e}", file=sys.stderr)
                 finally:
@@ -4408,7 +4421,7 @@ async def validate_connection(conn_id, *, api_test_path=None):
         # Giữ ĐUÔI chứ không giữ đầu: traceback Python để nguyên nhân ở dòng CUỐI, mà một
         # dòng "File .../.cache/uv/..." đã ~135 ký tự nên cắt [:160] từ đầu là NUỐT đúng
         # dòng "ModuleNotFoundError: ..." với mọi lỗi import của gói chạy qua uvx.
-        chi_tiet = str(e)
+        chi_tiet = key_box.clean(conn, str(e))
         if len(chi_tiet) > 400:
             chi_tiet = "..." + chi_tiet[-400:]
         # Crash vì phụ thuộc của gói MCP thì bảo đi kiểm key là dẫn user đi sai hướng
@@ -4452,6 +4465,6 @@ async def validate_connection(conn_id, *, api_test_path=None):
             # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
             # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.
             return {"ok": False, "label": "", "tools": len(tools), "stage": "validate",
-                    "error": _friendly_tool_error(str(res)[7:], conn_id)}
+                    "error": _friendly_tool_error(key_box.clean(conn, str(res))[7:], conn_id)}
         label = _extract_label(str(res), val.get("label_paths"))
     return {"ok": True, "label": label, "tools": len(tools), "error": ""}

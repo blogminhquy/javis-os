@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import coding_ctx  # noqa: E402
 import coding_terminal  # noqa: E402
+import connect_health  # noqa: E402
 import key_box  # noqa: E402
 import key_mask  # noqa: E402
 import key_run  # noqa: E402
@@ -130,11 +131,12 @@ def test_a_value_split_over_two_reads_is_masked_all_the_same():
     base64.encodebytes(b"x-access-token:" + VALUE.encode() * 4).decode(),        # wrapped, as base64 and openssl print it
     "\x1b[01;31m\x1b[Ktok_\x1b[m\x1b[K9f8e7d6c5b4a3210ZZ",                       # grep --color
     " ".join(VALUE.encode().hex()[i:i + 2] for i in range(0, 44, 2)),            # od -tx1
-    VALUE.encode("utf-16-le").decode("utf-8")], ids=["base64", "colour", "hex", "utf-16"])
+    VALUE.encode("utf-16-le").decode("utf-8"),
+    VALUE[:9] + "\n\x1b[0m" + VALUE[9:]], ids=["base64", "colour", "hex", "utf-16", "wrapped-and-coloured"])
 def test_what_ordinary_tools_do_to_a_value_does_not_bring_it_through(shown):
-    masker = key_mask.Masker({"TOK": VALUE * 4 if "\n" in shown else VALUE})
+    masker = key_mask.Masker({"TOK": VALUE * 4 if shown.count("\n") > 1 else VALUE})
     out = masker.text("a " + shown + " b")
-    assert "[hidden:TOK]" in out and shown[8:30] not in out and out.startswith("a ") and out.endswith(" b")
+    assert "[hidden:TOK]" in out and shown[8:30] not in out and shown[-9:] not in out and out.startswith("a ") and out.endswith(" b")
 
 
 def test_quoting_does_not_bring_a_value_through():
@@ -153,6 +155,15 @@ def test_only_what_reads_like_a_key_is_hidden_in_every_text():
     code = 'region = "ap-southeast-1"\nproject = "my-project-123456"\n"type": "service_account",\n"auth_uri": "https://accounts.google.com/"'
     assert mask(code) == code
     assert "0a1b2c3d" not in mask("id 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567") and VALUE not in mask(VALUE)
+    assert key_mask.random_looking("AKIAIOSFODNN7EXAMPLE") and not key_mask.random_looking("VERSION-2026")
+
+
+def test_a_quiet_command_shows_its_last_words():
+    """`73` may be the start of a value in hex, but too short a piece to give anything away: a port must read whole."""
+    stream = key_mask.Masker({"TOK": "s" + VALUE}).stream()
+    assert stream.feed(b"listening on port 5173\n") + stream.waiting() == b"listening on port 5173\n"
+    stream.feed(b"s" + VALUE[:12].encode())
+    assert stream.waiting() == b""
 
 
 # ---------------------------------------------------------------- routes and storage
@@ -272,6 +283,33 @@ def test_after_background_work_javis_goes_on_only_with_the_keys_the_owners_messa
     assert "exit=0" in s.tool(turn=later, op="run", keys=["MY_TOKEN"], command="echo hi")
     assert s.tool(turn=later, op="run", keys=["MY_TOKEN", "OTHER_KEY"], command="echo hi").startswith("ERROR")
     assert s.tool(turn={**later, "session_id": "s2"}, op="run", keys=["MY_TOKEN"], command="echo hi").startswith("ERROR")
+
+
+def test_a_turn_that_read_a_message_from_outside_the_owners_page_loses_the_keys(s, monkeypatch):
+    monkeypatch.setattr(key_box, "_FROM_OUTSIDE", {})
+    s.box.save("MY_TOKEN", VALUE)
+
+    def allowed(message_id, via="session"):
+        return "MY_TOKEN" in s.tool(turn={**OWNER, "message_id": message_id, "via": via}, op="list")
+    key_box.message_joins("s1", 7, "session")                    # the owner adds something while Javis works
+    assert allowed(5)
+    key_box.message_joins("s1", 8, "system")                     # an outside AI does, through Javis Gate
+    assert not allowed(5) and not allowed(0, "follow-up")        # nor the turn that runs what was left unread
+    assert allowed(9)                                            # the owner writes again
+    assert key_box.turn_via("session", True) == "follow-up" and key_box.turn_via("system", True) == "system"
+
+
+@pytest.mark.parametrize("slug", ["javis-schedule", "javis-task"])
+def test_a_job_made_by_a_chatbots_job_stays_that_chatbots(slug):
+    """Otherwise the second job would pass for the owner's and get the connections made from a key."""
+    source = (ROOT / "system" / "plugins" / slug / "plugin.py").read_text(encoding="utf-8")
+    assert 'get("bot_id") or ' in source and '.get("by_bot")' in source
+    if slug == "javis-schedule":
+        token = turn_context.bind({**turn_context.make("kanban", job="kanban:1"), "by_bot": "b1"})
+        try:
+            assert _plugin(slug)._turn_bot() == "b1"
+        finally:
+            turn_context.reset(token)
 
 
 def test_the_tool_is_closed_to_customer_bots_in_the_hub():
@@ -434,6 +472,55 @@ def test_a_chatbot_never_gets_a_connection_made_from_a_key(s, monkeypatch):
         assert reach(turn, for_bot)[0] == {"Open"}, turn
         if not for_bot:
             assert "SHOP_TOKEN" not in reach(turn, route=route)[1] and "ERROR" in reach(turn, route=route)[1]
+
+
+def test_the_state_of_a_connection_does_not_show_its_key(s, monkeypatch, capsys):
+    _connected(s, monkeypatch)
+    conn = mcp_store.resolved()[0]
+
+    async def refuses(_spec, **_):
+        raise RuntimeError(f"key {VALUE} may not use this endpoint")
+    monkeypatch.setattr(mcp_client.pool, "list_tools", refuses)
+    monkeypatch.setattr(connect_health, "_state", {})
+    asyncio.run(connect_health.check_one(conn))
+    asyncio.run(mcp_client.discover_resolved([conn]))
+    said = json.dumps(connect_health._state) + capsys.readouterr().err
+    assert "[hidden:SHOP_TOKEN]" in said and VALUE not in said
+
+    def listed(turn):
+        token = turn_context.bind(turn)
+        try:
+            return "Shop" in mcp_hub._connections_json()
+        finally:
+            turn_context.reset(token)
+    assert listed(OWNER) and not listed({**OWNER, "la_chu": False, "bot_id": "b1", "bot_full": True})
+
+
+def test_the_background_refresh_builds_the_list_of_the_turn_that_asked(s, monkeypatch):
+    """The refresh runs after that turn's request is over, where nobody's turn is bound any more."""
+    _connected(s, monkeypatch)
+
+    async def one_tool(_spec):
+        return [{"name": "ping", "description": "ping", "inputSchema": {"type": "object"}}]
+    monkeypatch.setattr(mcp_client.pool, "list_tools", one_tool)
+    monkeypatch.setattr(mcp_hub, "_lazy_config", lambda: (False, 40, 8))
+    monkeypatch.setattr(mcp_hub, "_cache", type(mcp_hub._cache)())
+
+    async def go():
+        token = turn_context.bind(OWNER)
+        await mcp_hub.discover_all("full", str(s.work), include_plugins=False)
+        (key, entry), = mcp_hub._cache.items()
+        entry["ts"] -= mcp_hub._CACHE_TTL + 1
+        await mcp_hub.discover_all("full", str(s.work), include_plugins=False)
+        turn_context.reset(token)
+        for _ in range(200):
+            if key not in mcp_hub._refreshing:
+                break
+            await asyncio.sleep(0.01)
+        return key, entry["ts"]
+    key, old = asyncio.run(go())
+    assert list(mcp_hub._cache) == [key] and mcp_hub._cache[key]["ts"] > old
+    assert "Shop" in {r["conn"]["label"] for r in mcp_hub._cache[key]["route"].values() if r.get("conn")}
 
 
 def test_with_the_hub_off_the_value_is_not_written_into_a_client_config(s, monkeypatch):

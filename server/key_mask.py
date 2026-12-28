@@ -32,7 +32,8 @@ _LINES = re.compile(r"\\n|\r?\n")
 _RUN = re.compile(r"[A-Za-z0-9+/=_-]{32,}")
 _IGNORED = bytes(range(0x21)) + b"\x7f\"'\\"
 _COLOUR = rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[ -/]*[0-Z\\^-~])"
-_SKIPPED = re.compile(_COLOUR + rb"|[" + re.escape(_IGNORED) + rb"]+")
+# A run stops before an escape character, so the colour code it opens is skipped whole and not half.
+_SKIPPED = re.compile(_COLOUR + rb"|[" + re.escape(_IGNORED.replace(b"\x1b", b"")) + rb"]+|\x1b")
 _COLOUR_CUT = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]{0,2048}\x1b?|[ -/]*)?\Z")
 
 
@@ -70,6 +71,8 @@ def random_looking(text: str) -> bool:
         return False
     kinds = ["a" if c.isalpha() else "1" if c.isdigit() else "" if c in "-_./:@, " else "#" for c in text]
     turns = sum(1 for x, y in zip(kinds, kinds[1:]) if {x, y} == {"a", "1"})
+    if len(text) >= 16 and set(kinds) == {"a", "1"} and text.isupper():
+        return True                          # capitals and digits only, as in AKIA...
     mixed = any(c.isupper() for c in text) and any(c.islower() for c in text)
     return turns >= 3 or ("#" in kinds and "1" in kinds and "a" in kinds) or (mixed and "1" in kinds and len(text) >= 20)
 
@@ -190,6 +193,12 @@ class Stream:
 
     def finish(self) -> bytes:
         return self._take(self._held, final=True)
+
+    def waiting(self) -> bytes:
+        """What is held back but too short to be a value: for a look at a command that has gone quiet, so that it does not
+        read `port 51` while `73` waits as the possible start of a key in hex."""
+        held, covered = self._held, self._covered
+        return held if not covered and len(squeeze(held)) < MIN_VALUE else b""
 
     def _held_from(self, data: bytes) -> int:
         """Where the longest tail starts that could still grow into a value (or into a colour code)."""

@@ -679,6 +679,7 @@ class TienTrinh:
         self.job_id = job_id          # mã việc bên tien_trinh_nen (để báo khi xong)
         self.bi_dung = False
         self.mask = None              # hides the keys this process was given (key_run.py)
+        self.waiting = None           # the last bytes that are not in the log yet (key_run.py)
 
     def cap_nhat(self) -> None:
         if self.rc is None:
@@ -801,7 +802,7 @@ def _doc_log(tt: TienTrinh) -> List[str]:
             raw = f.read()
     except OSError:
         return []
-    text = lam_sach(raw.decode("utf-8", errors="replace"))
+    text = lam_sach((raw + (tt.waiting() if tt.waiting else b"")).decode("utf-8", errors="replace"))
     return (tt.mask(text) if tt.mask else text).split("\n")
 
 

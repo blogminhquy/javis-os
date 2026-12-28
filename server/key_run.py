@@ -115,8 +115,9 @@ def run(command: str, keys: Dict[str, str], masker: key_mask.Masker, sid: str, r
     terminal._yield_cpu(process)
     job = terminal.TienTrinh(sid, command, cwd, process, folder / "pending.log")
     job.log = folder / f"{job.id}.log"
-    job.mask = masker.text
-    reader = threading.Thread(target=_drain, args=(process.stdout, job.log, masker.stream()), daemon=True)
+    output = masker.stream()
+    job.mask, job.waiting = masker.text, output.waiting
+    reader = threading.Thread(target=_drain, args=(process.stdout, job.log, output), daemon=True)
     reader.start()
     with terminal._NEN_KHOA:
         terminal._NEN[job.id] = job
