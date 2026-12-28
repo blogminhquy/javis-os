@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.805.1] - 2026-12-28
+### Bảo mật
+- **Tin nhắn của khách chỉ được đọc như chữ.** Với bot chạy bằng Claude Code, một tin viết theo cú pháp riêng của Claude Code có thể khiến nó tự mở file trên máy chủ, dù bot không được cấp quyền đọc file. Nay điều đó không còn xảy ra. Nên cập nhật sớm nếu anh chị có bot trả lời khách bằng Claude Code.
+- **Áp dụng cho mọi lượt ngoài khung chat của chính anh chị:** bot ở mọi mức quyền, webhook, lịch hẹn, vòng lặp và việc nền, kể cả khi việc nền báo kết quả vào khung chat. Tin anh chị tự gõ trong khung chat không đổi.
+
 ## [0.805.0] - 2026-12-28
 ### Thêm mới
 - **Ảnh gửi nhóm Zalo tag được người thật.** Nhờ Javis gửi ảnh kèm lời nhắn có @Tên, người đó nhận được thông báo. Cần gói Zalo mở rộng 2.2.0 trong Kho cài đặt.
