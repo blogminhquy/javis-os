@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.812.2] - 2026-12-28
+### Sửa lỗi
+- **Khung chat không còn chen dòng báo việc của cuộc trò chuyện khác.** Việc "xong nhưng còn chỗ chưa đạt" vẫn báo ở chuông Thông báo, và thẻ để bạn chọn vẫn nằm trong đúng cuộc trò chuyện của việc đó.
+
 ## [0.812.1] - 2026-12-28
 ### Sửa lỗi
 - **Mở lại chat chạy trên cloud vẫn thấy ảnh và tệp đã gửi.** Trước đây tải lại trang thì tin chỉ còn chữ. Tệp giữ 3 ngày như chat trên máy. Tin gửi trước bản này không lấy lại được.
