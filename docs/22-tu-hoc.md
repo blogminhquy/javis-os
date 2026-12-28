@@ -75,10 +75,11 @@ Về công tắc **Việc**: nó mặc định tắt và Javis **chủ động t
 
 Khi hội thoại cho thấy một skill, agent hay workflow **đang có** làm sai, thiếu bước, thừa bước hay giao nhầm vai, Javis sửa thẳng vào đúng file đó thay vì tạo một bản gần giống bên cạnh.
 
-Riêng **skill** có thêm hai rào nữa, vì hai đường hỏng này không tồn tại với agent và workflow:
+Riêng **skill** có thêm ba rào nữa:
 
 - **Skill hệ thống là cấm.** `javis-builder`, `ingest-source`, `query-wiki`, `lint-wiki`, `notes`, `html-to-webcake`, `security-audit` do app ship và tự cập nhật theo bản mới. Sửa một cái là bản đó thành của bạn và app ngừng cập nhật đè lên, tức bạn mất im lặng một năng lực mặc định.
 - **Skill bạn đã tắt là cấm.** Sửa nó chẳng khác gì bật lại thứ bạn cố ý tắt.
+- **Không dòng nào đang có bị mất.** Điều mới học được nối vào mục `## Bổ sung (tự học)` ở cuối skill, giữ 20 dòng gần nhất, phần còn lại của skill đứng yên. Nếu vòng học trả về cả một bản viết lại mà thiếu dù chỉ một dòng cũ (đường dẫn script, tham số lệnh, một bước) thì bản đó bị bỏ và Nhật ký học ghi lý do. Muốn gọn lại thì bạn tự gộp các dòng trong mục đó vào thân skill, hoặc bảo Javis làm trong chat.
 
 Ngoài ra vòng học chỉ được đổi phần chuyên môn: tên hiển thị, nhóm, trạng thái, ngày tạo và mọi field lạ bạn tự thêm vào frontmatter đều giữ nguyên. Bỏ trống mô tả nghĩa là "không đụng", không phải "xoá". Việc ghi đè này có bốn rào, tất cả đều do code ép chứ không phải dặn bằng lời:
 
@@ -160,7 +161,7 @@ Chỉ một mẻ học chạy tại một thời điểm. Tự học, Curator v�
 **Kỹ năng:**
 - Trước khi ghi, Javis mở **một lượt kiểm tra thứ hai độc lập**, giả định các skill vừa đề xuất là sai hoặc thừa, và chỉ giữ lại cái được duyệt.
 - `description` dài quá **150 ký tự** là bị chặn (bộ định tuyến cắt đúng ở đó nên phần dư mất im lặng), mở đầu bằng cụm sáo rỗng kiểu "Kích hoạt khi..." cũng bị chặn.
-- **Không bao giờ ghi đè skill đã có**, và **không hồi sinh skill bạn đã tắt**.
+- **Không bao giờ ghi đè skill đã có** (chỉ nối thêm vào mục `## Bổ sung (tự học)`), và **không hồi sinh skill bạn đã tắt**.
 
 **Việc (Kanban), khi bạn bật công tắc đó:**
 - Tối đa 3 việc mỗi mẻ, độ tự tin từ 2 trở lên.
