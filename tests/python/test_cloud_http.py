@@ -117,6 +117,7 @@ with tempfile.TemporaryDirectory() as root:
         assert response.status_code == 409 and response.json()["error"] == "running", response.text
         assert store.get_session(sid)
     cloud_runner.finish_local(store, sid, "completed")
+    assert not store.set_pinned_reasoning(sid, "high"), "a Local chat keeps the effort it began with"
     for path in ("model", "project", "reasoning"):
         r = api.post(f"/sessions/{sid}/{path}", data={})
         assert r.status_code == 409, (path, r.text)

@@ -236,10 +236,11 @@ def _image_args(cwd, images):
     return args
 
 
-async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False, over=None, extras=None):
+async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False, over=None, extras=None, effort=""):
     """One Cloud turn, from the checks to the answer. `resumed`: the message was sent before Javis restarted, so only
     the answer is still to be fetched. `halted`: Stop was pressed then, and Claude has not heard of it. `over(status, answer)` hears how it ended.
-    `extras`: what the owner sends meanwhile (cloud_extras). Returns (status, error, was Stop pressed)."""
+    `extras`: what the owner sends meanwhile (cloud_extras). `effort`: how hard the provider is to think, in its own
+    words, "" for its default. Returns (status, error, was Stop pressed)."""
     rid = run["run_id"]
     provider = pick["provider"]
     stage = run["status"]
@@ -277,7 +278,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
         await stop.slot()
         slot = True
 
-    async def speak(binary, flag, env, cwd, text, images=()):
+    async def speak(binary, flag, env, cwd, text, images=(), effort=""):
         """Send one message to the thread and read the turn to its end."""
         parser = codex.Codex(reached)
 
@@ -295,7 +296,9 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
                 if kind == "turn" and extras:
                     extras.begun()
 
-        argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote)
+        if effort and not await asyncio.to_thread(policy.codex_takes_effort):
+            effort = ""
+        argv = codex.command(binary, flag, "" if direct else pick["env_ref"], pick["model_id"], parser.remote, effort)
         if images:
             argv[-1:-1] = await asyncio.to_thread(_image_args, cwd, images)
         stop.check()
@@ -365,7 +368,7 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
         # Say the project and the branch until a turn of this thread is known to have started with them.
         first = direct and not await asyncio.to_thread(db.confirmed, run["remote_id"])
         parser, state, text = await speak(binary, flag, env, cwd, codex.opening(pick, prompt) if first else prompt,
-                                          run.get("upload_images", ()))
+                                          run.get("upload_images", ()), effort)
         # Only the provider's own end of the turn proves that no work goes on there. A CLI that died proves nothing.
         ended = parser.failed and not parser.worked
         if stop.asked.is_set() or state == "completed":
@@ -415,7 +418,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
             await publish(dict(type="push", session_id=db.sid, content=split_branch(text)[1], message_id=mid))
 
         state, error, detail, text = await cloud_tasks.turn(db, pick, run, prompt, stop, emit, sent, push, process,
-                                                            binary, env, cwd, resumed=resumed, extras=extras)
+                                                            binary, env, cwd, resumed=resumed, extras=extras,
+                                                            effort=effort)
         refused = error == "noBranch"  # The session never had the project, so it is of no use to the chat.
         return state, text
 

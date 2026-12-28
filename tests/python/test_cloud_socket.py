@@ -263,7 +263,8 @@ else:
                 self.assertEqual(saved["run"]["remote_id"], remote)
                 self.assertEqual(len(store.get_messages(sid)),2)
                 self.assertFalse(store.set_pinned_model(sid,"gemini","x"))
-                self.assertFalse(store.set_pinned_reasoning(sid,"high"))
+                self.assertEqual(api.post(f"/sessions/{sid}/reasoning", data={"level": "low"}).json()["pinned_reasoning"], "low")
+                self.assertEqual(main._cloud_turn_effort(sid, "anthropic-cli", "opus"), "low")
                 self.assertFalse(store.set_project(sid,"other"))
                 fork_sid = "another_" + sid
                 fork = api.put(f"/github/session/{fork_sid}/execution", json=dict(data, fork_from=sid))

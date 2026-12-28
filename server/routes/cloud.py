@@ -114,7 +114,8 @@ def register(app, brain_key, resolve, ready, busy, codex_model, publish):
             stop = (os.name == "posix" if b.get("provider") == "openai-oauth" else
                     (b.get("provider"), b.get("env_ref")) == ("anthropic-cli", policy.DIRECT))
             from cloud_process import stopping
-            return dict(ok=True, binding=public(b), run=run, stop=stop, stopping=stopping(sid), gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
+            effort = b.get("provider") != "openai-oauth" or policy.codex_takes_effort() is not False
+            return dict(ok=True, binding=public(b), run=run, stop=stop, effort=effort, stopping=stopping(sid), gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 

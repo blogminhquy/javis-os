@@ -59,6 +59,22 @@ Chat đã kết nối bằng bước thiết lập cũ (0.782.0 đến 0.786.x) 
 
 Với nhiều repo, từ nút nơi chạy trong chat mới chọn **Làm nhiều dự án trên máy**. Chat riêng của trợ lý và các kênh khác giữ luồng cũ.
 
+### Mức suy nghĩ trên cloud
+
+Mỗi lượt trên cloud chạy theo mức đang hiện ở nút **Effort** của chat, tính bằng `main._session_reasoning` như chat trên máy (`main._cloud_turn_effort`). Model và dự án vẫn khóa sau tin đầu, riêng mức suy nghĩ đổi được. Đổi lúc đang chạy thì áp dụng từ lượt kế tiếp. Trước 28/12/2026 cloud bỏ qua nút này và chạy ở mức mặc định của model, với phần lớn model mới là Medium.
+
+| | Claude | Codex |
+| --- | --- | --- |
+| Tin đầu | `session_context.effort_level` trong tác vụ: `low`, `medium`, `high`, `xhigh`, `max`. claude.ai trả mã 400 thì Javis gửi lại không kèm mức, vì lúc đó chưa có gì chạy. | `codex exec --cloud --effort <mức>`. Mức lấy từ danh sách của chính model (`codex_models.muc_cho`). |
+| Tin sau | Mức khác lần trước thì lệnh `/effort <mức>` vào phiên trước tin. Lệnh không cần model. Lệnh không vào được thì tin vẫn đi, và lần sau thử lại. | `codex exec resume --cloud --effort <mức>` ở mỗi lượt. |
+| **Off** | Không gửi mức. Phiên đã có mức thì gửi `/effort auto`. | Mức mặc định của model, vì phiên giữ mức gần nhất. |
+
+- Mức đã gửi cho Claude nằm trong sự kiện `turn` (`effort`), và `cloud_tasks._effort_of` đọc lại. Đổi mức ngay trên trang Claude thì Javis không biết.
+- `Watch` bỏ qua dòng `/effort` và câu đáp của nó trong nhật ký, để không nhận nhầm là câu trả lời.
+- Codex cần CLI 0.180.0 trở lên (`cloud_policy.codex_takes_effort` đọc từ help). Bản cũ chạy ở mức mặc định, và bảng **Trên cloud** nhắc cập nhật.
+- Mức cao hơn dùng nhiều token hơn, nên tốn hạn mức nhanh hơn, giống chat trên máy.
+- `effort_level` chưa có trong tài liệu của hãng. Căn cứ: [issue 67518](https://github.com/anthropics/claude-code/issues/67518). Tài liệu chính thức nói `/effort` dùng được trong [phiên cloud](https://code.claude.com/docs/en/claude-code-on-the-web#manage-context). Cả hai đường chưa thử với phiên thật.
+
 ### Gửi thêm lúc đang chạy
 
 Từ 28/12/2026, tin gửi khi lượt trên cloud chưa xong đi thẳng lên máy chủ qua `POST /github/session/{sid}/execution/more` và vào chat ngay, kèm dòng trạng thái như chat trên máy. Trang gửi lại cùng `client_id` khi rớt mạng, máy chủ nhận ra nên tin không vào hai lần. Tin chưa có trả lời của máy chủ được giữ trong tab, gửi lại tới khi có mạng, kể cả sau khi tải lại trang. Chữ chỉ quay về ô nhập khi máy chủ từ chối, vì mất trả lời không có nghĩa là tin chưa tới. Phần máy chủ là `cloud_extras.py`, một `Extras` cho mỗi chat từ lúc lượt bắt đầu tới khi không còn gì phải làm.
@@ -165,6 +181,6 @@ Schema SQLite bổ sung `cloud_bindings`, `cloud_runs`, `cloud_events`, `cloud_r
 
 ## Nguồn đối chiếu và kiểm thử
 
-- [Codex changelog](https://learn.chatgpt.com/docs/changelog) và [Codex PR 65586](https://github.com/openai/codex/pull/65586). Kiểm tra help của cả exec và exec resume. Bản 0.179.0 nhận `--env`. Bản cũ không hỗ trợ bị chặn.
+- [Codex changelog](https://learn.chatgpt.com/docs/changelog) và [Codex PR 65586](https://github.com/openai/codex/pull/65586). Kiểm tra help của cả exec và exec resume. Bản 0.179.0 nhận `--env`. Bản cũ không hỗ trợ bị chặn. Từ 0.180.0 có `--effort` ([PR 68370](https://github.com/openai/codex/pull/68370)).
 - [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) và [Cloud environments](https://code.claude.com/docs/en/cloud-environments). Khi tự mở phiên trên pool, Javis cần nhánh trên GitHub và dùng Git tạm với độ sâu 1 và filter tree:0, đối chiếu origin và SHA, không checkout. Nếu CLI cần tải thêm dữ liệu thì không coi adapter đã được xác minh.
 - `python tests/run.py test_cloud_ github project_repos test_route_access --jobs 3 -v` chạy hợp đồng giả lập và tích hợp nội bộ. `python tests/run.py --js --jobs 3 -v` và `python tests/run.py --py --jobs 4 --timeout 1200 -v` chạy hồi quy. Phân biệt test fixture với lệnh smoke dùng quota ở trên.

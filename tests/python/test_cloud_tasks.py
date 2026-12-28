@@ -67,6 +67,8 @@ def trigger(a):
     name = a.get("trigger_id") or "trig_%d" % (len(tasks) + 1)
     if action != "create" and name not in tasks:
         return 404, dict(error=dict(message="not found")), ""
+    if load("strict.json", "") == action and "effort_level" in json.dumps(a.get("body") or tasks.get(name)):
+        return 400, dict(error=dict(message="invalid effort")), ""
     if action in ("create", "update"):
         tasks[name] = dict(tasks.get(name, {}), **dict(a["body"], id=name))
         (home / "tasks.json").write_text(json.dumps(tasks))
@@ -108,7 +110,8 @@ elif "--cloud" in argv:
     note("message", argv=argv, text=text)
     answer = load("refuse.json", {}).get("message")
     if answer != "lost":
-        say("user", text)
+        say("user", "<command-name>%s</command-name> <command-args>%s</command-args>" % tuple(text.split(" ", 1))
+            if text.startswith("/effort ") else text)
     print(json.dumps(answer) if isinstance(answer, dict) else "" if answer else json.dumps(
         dict(ok=True, session_id="session_01abc", url="https://claude.ai/code/session_01abc")))
 elif "--teleport" in argv:
@@ -232,6 +235,129 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await task
         self.assertEqual((self.last(), self.said()), (("completed", None), ["one", "Done."]))
         (self.home / "calls.jsonl").unlink()
+
+
+class Effort(Chat):
+    """Each message goes out with the effort the chat has at that time."""
+    level = "high"
+
+    def setUp(self):
+        super().setUp()
+        ctx = patch("cloud_runner.turn_effort", lambda sid, provider, model: self.level)
+        ctx.start()
+        self.addCleanup(ctx.stop)
+
+    def context(self, call):
+        return call["given"]["body"]["job_config"]["ccr"]["session_context"]
+
+    async def next(self, text, level):
+        """What goes into the session for this message."""
+        self.level = level
+        task = self.send(text)
+        await self.sent()
+        self.copy(("user", text), ("assistant", text + " done"))
+        self.log("user: " + text, self.done(text + " done"))
+        await task
+        self.assertEqual((self.last(), self.said()[-1]), (("completed", None), text + " done"))
+        calls = [c["text"] for c in self.calls("message")]
+        (self.home / "calls.jsonl").unlink()
+        return calls
+
+    async def test_a_new_session_begins_with_it(self):
+        task = self.send("one")
+        await self.sent()
+        self.assertEqual(self.context(self.calls("create")[0])["effort_level"], "high")
+        self.log(self.done("Done."))
+        self.copy(("user", "one"), ("assistant", "Done."))
+        await task
+
+    async def test_the_default_of_the_model_is_not_named(self):
+        self.level = ""
+        await self.first()
+        self.assertNotIn("effort_level", (self.home / "tasks.json").read_text())
+        self.assertEqual(await self.next("two", ""), ["two"])
+
+    async def test_a_new_level_goes_ahead_of_the_next_message(self):
+        await self.first()
+        self.assertEqual(await self.next("two", "high"), ["two"])
+        self.assertEqual(await self.next("three", "low"), ["/effort low", "three"])
+        self.assertEqual(await self.next("four", "low"), ["four"])
+        self.assertEqual(await self.next("five", ""), ["/effort auto", "five"])
+        self.assertEqual(await self.next("six", ""), ["six"])
+        self.assertEqual(await self.next("seven", "max"), ["/effort max", "seven"])
+
+    async def test_a_session_from_before_hears_it_once(self):
+        self.level = ""
+        await self.first()
+        self.assertEqual(await self.next("two", "medium"), ["/effort medium", "two"])
+        self.assertEqual(await self.next("three", "medium"), ["three"])
+
+    async def test_a_level_that_is_refused_does_not_cost_the_message(self):
+        await self.refused_by("create")
+
+    async def test_a_level_that_the_run_refuses(self):
+        await self.refused_by("run")
+
+    async def refused_by(self, action):
+        self.put("strict.json", action)
+        await self.first()
+        self.assertNotIn("effort_level", (self.home / "tasks.json").read_text())
+        self.assertEqual(await self.next("two", "high"), ["/effort high", "two"], "the session has its own say")
+
+    async def test_another_refusal_is_told_as_before(self):
+        self.refuse(create=[400, dict(error=dict(message="no such model"))])
+        await self.send("one")
+        self.assertEqual((self.last(), self.detail()), (("failed", "failed"), "no such model"))
+        self.assertEqual(self.calls("run"), [])
+
+    async def test_the_message_goes_out_when_the_level_cannot(self):
+        await self.first()
+        queue = cloud_tasks.queue
+
+        async def broken(process, binary, env, cwd, remote, text):
+            if text.startswith("/effort"):
+                raise cloud_tasks.SendError("failed")
+            await queue(process, binary, env, cwd, remote, text)
+        with patch("cloud_tasks.queue", broken):
+            self.assertEqual(await self.next("two", "low"), ["two"])
+        self.assertEqual(await self.next("three", "low"), ["/effort low", "three"], "tried again")
+
+    async def test_the_reply_to_the_level_is_not_the_answer(self):
+        """A command of the owner is not found in the log by its words, so it could take the first one for its own."""
+        await self.first()
+        self.level = "low"
+        task = self.send("/review")
+        await self.sent()
+        self.log("user: <command-name>/effort</command-name> <command-message>effort</command-message> "
+                 "<command-args>low</command-args>", "assistant: Set effort level to low", self.done("Set effort level to low"))
+        await asyncio.sleep(0.1)
+        self.assertFalse(task.done())
+        self.log("user: <command-name>/review</command-name>", self.done("Looks good."))
+        self.copy(("user", "/review"), ("assistant", "Looks good."))
+        await task
+        self.assertEqual(self.said()[-1], "Looks good.")
+
+    async def test_the_owner_sets_it_by_hand(self):
+        await self.first()
+        self.level = "low"
+        task = self.send("/effort max")
+        await self.sent()
+        self.log("user: <command-name>/effort</command-name> <command-args>max</command-args>",
+                 self.done("Set effort level to max"))
+        await task
+        self.assertEqual([c["text"] for c in self.calls("message")], ["/effort max"])
+        self.assertEqual(self.said()[-1], "Set effort level to max")
+
+    async def test_a_chat_goes_on_when_its_level_cannot_be_read(self):
+        with patch("cloud_runner.turn_effort", side_effect=OSError):
+            await self.first()
+
+    async def test_the_level_of_a_running_chat_can_change(self):
+        await self.first()
+        self.assertFalse(self.store.set_pinned_model(self.db.sid, "gemini", "x"))
+        self.assertTrue(self.store.set_pinned_reasoning(self.db.sid, "low"))
+        self.assertFalse(cs.fixes_effort(self.store, self.db.sid))
+        self.assertEqual(await self.next("two", "high"), ["two"])
 
 
 class Turns(Chat):

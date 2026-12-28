@@ -236,13 +236,18 @@ class PolicyTests(unittest.TestCase):
             with patch.dict("os.environ", JAVIS_CODEX_BIN=str(exe)), \
                  patch("cloud_policy.profile", return_value={"PATH": os.environ["PATH"], "CODEX_HOME": tmp}), \
                  patch("codex_steer._codex_account", return_value="me"):
+                self.assertIsNone(policy.codex_takes_effort(), "nobody asked this CLI yet")
                 for _ in range(2):
                     self.assertEqual(policy.probe("openai-oauth", "main")[2], "--env")
+                self.assertIs(policy.codex_takes_effort(), False)
                 self.assertEqual(log.read_text().count("exec --help"), 1)
                 self.assertEqual(log.read_text().count("login status"), 2)
                 exe.write_text(script + "# newer\n")
                 policy.probe("openai-oauth", "main")
                 self.assertEqual(log.read_text().count("exec --help"), 2)
+                exe.write_text(script.replace("--env;", "--env --effort;"))
+                policy.probe("openai-oauth", "main")
+                self.assertIs(policy.codex_takes_effort(), True)
 
 
     def test_account_changed_in_same_slot_or_ref_moved(self):

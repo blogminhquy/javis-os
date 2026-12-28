@@ -25,6 +25,7 @@
   "execution.disabled": "Tính năng này đang tắt. Mở chat mới để tiếp tục.",
   "execution.cli": "Máy cài Javis cần Codex bản mới hơn. Cập nhật ở trang Models.",
   "execution.login": "Codex chưa đăng nhập ChatGPT. Đăng nhập ở trang Models.",
+  "execution.noEffort": "Máy cài Javis cần Codex bản mới hơn để chỉnh mức suy nghĩ trên cloud. Cập nhật ở trang Models.",
   "execution.account": "Tài khoản của model đã đổi. Kiểm tra ở trang Models.",
   "execution.unavailable": "Model này chưa đăng nhập hoặc đã hết hạn mức.",
   "execution.quota": "Tài khoản đã hết hạn mức. Đợi có lại hoặc mở chat mới với model khác.",

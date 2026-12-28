@@ -62,6 +62,7 @@ def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None, name
 _tasks: dict[asyncio.Task, str] = {}
 _since: dict[str, float] = {}  # chat -> when its turn began, for the clock a page shows after it comes back
 turn_over = None  # main.py: async (sid, brain, run_id, question, status, answer, seconds), rings the bell
+turn_effort = None  # main.py: (sid, provider, model) -> the effort the chat is set to, in the words of the provider
 
 
 def running(sid):
@@ -139,6 +140,14 @@ def snapshot():
             for task, sid in _tasks.items() if not task.done() and not stopping(sid)]
 
 
+async def _effort(db, pick):
+    try:
+        return await asyncio.to_thread(turn_effort, db.sid, pick["provider"], pick["model_id"]) if turn_effort else ""
+    except Exception as exc:  # noqa: BLE001 - the message matters more than its effort
+        logging.getLogger(__name__).warning("Effort of a Cloud turn not read (%s)", type(exc).__name__)
+        return ""
+
+
 def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False, left=None, end=None):
     """A turn, and one after the other those for what the owner sends meanwhile. After a restart, `left`: what was sent
     before (cloud_extras.left), and `end`: how the turn ended, when only what comes after it is to be done."""
@@ -165,7 +174,7 @@ def start_remote(db, pick, run, prompt, publish, *, resumed=False, halted=False,
 
                 extras.start(run.get("run_id", ""), left if resumed else None)
                 end = await execute(db, pick, run, prompt, publish, resumed=resumed, halted=halted, over=over,
-                                    extras=extras)
+                                    extras=extras, effort=await _effort(db, pick))
                 following = await extras.next(end)
                 if not following:
                     break

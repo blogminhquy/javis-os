@@ -412,6 +412,18 @@ async function places() {
   assert.deepEqual(page.all(page.dialog()).filter(n => n?.onclick && /ex-(row|main)/.test(n.className))
     .map(n => n.children.at(-1).textContent), [text("branch"), text("multi")]);
 
+  // The effort works on Cloud with a newer Codex only. The dialog says so, and only where it matters.
+  for (const [provider, effort, target, told] of [["openai-oauth", false, "cloud", true], ["openai-oauth", true, "cloud", false],
+    ["openai-oauth", false, "local", false], ["anthropic-cli", true, "cloud", false]]) {
+    page = await open(provider, store({}));
+    page.sid("saved");
+    Object.assign(page.server, {effort, binding: {...chosen, provider, effective_target: target, locked_at: 1, revision: 3}});
+    await page.ui.reconnect();
+    page.ui.dialog();
+    assert.equal(page.all(page.dialog()).some(n => n?.textContent === text("noEffort")), told, [provider, effort, target].join());
+    assert.equal(page.note.textContent, "");
+  }
+
   // A pull request from Cloud merges by one press here, on the commit whose checks are on screen.
   for (const ci of ["green", "no_ci", "none", "running", "red", "merged", "stale"]) {
     page = await open("anthropic-cli", store(claude));

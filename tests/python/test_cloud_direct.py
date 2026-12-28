@@ -93,12 +93,12 @@ class Direct(unittest.IsolatedAsyncioTestCase):
     def calls(self):
         return [json.loads(line) for line in (self.home / "calls.jsonl").read_text().splitlines()]
 
-    async def turn(self, text, name=None):
+    async def turn(self, text, name=None, effort=""):
         b = self.db.get()
         if not b.get("locked_at"):
             b = self.db.select(self.pick, b.get("revision", 0))
         run = self.db.accept(b, b["revision"], name or text, prompt=text)
-        await cloud_process.execute(self.db, b, run, text, self.sent)
+        await cloud_process.execute(self.db, b, run, text, self.sent, effort=effort)
         return self.db.recent()
 
     def chat(self):
@@ -118,6 +118,18 @@ class Direct(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["text"], "and the logout")
         self.assertNotIn("remote", second["git"])
         self.assertEqual(self.chat(), ["fix the login", "done", "and the logout", "again"])
+
+    async def test_each_turn_names_its_effort(self):
+        self.plan(*[dict(thread=A, answer="done")] * 3)
+        with patch("cloud_policy.codex_takes_effort", return_value=True):
+            await self.turn("one", effort="high")
+            await self.turn("two", effort="low")
+        with patch("cloud_policy.codex_takes_effort", return_value=False):
+            await self.turn("three", effort="low")
+        self.assertEqual([c["argv"] for c in self.calls()], [
+            ["exec", "--cloud", "--json", "--model", "gpt", "--effort", "high", "-"],
+            ["exec", "resume", "--cloud", "--json", "--effort", "low", A, "-"],
+            ["exec", "resume", "--cloud", "--json", A, "-"]])
 
     async def test_warnings_and_reconnects_do_not_lose_the_answer(self):
         self.plan(dict(thread=A, stderr=HUMAN, answer="kept"),

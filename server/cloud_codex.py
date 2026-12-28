@@ -125,7 +125,7 @@ def step(item):
     return clean(tool_label.chi_tiet({"item": shown}))[:240]
 
 
-def command(binary, flag, env, model, remote):
+def command(binary, flag, env, model, remote, effort=""):
     args = [binary, "exec"]
     if remote:
         args.append("resume")
@@ -134,6 +134,8 @@ def command(binary, flag, env, model, remote):
     # original model makes Codex 0.179 reject the request before reading stdin.
     if model and not remote:
         args += ["--model", model]
+    if effort:  # Every turn may name its own. The thread keeps the last one.
+        args += ["--effort", effort]
     if remote:
         args.append(thread(remote))
     elif env:

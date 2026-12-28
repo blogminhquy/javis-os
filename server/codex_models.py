@@ -113,8 +113,18 @@ def _nho_tiers(items) -> None:
             _TIERS[x["id"]] = list(x.get("service_tiers") or [])
 
 
+_DEFAULT_EFFORTS: dict = {}
+
+
+def default_effort(model: str) -> str:
+    """The effort Codex gives this model when nobody asks for one. "" = not known yet."""
+    return str(_DEFAULT_EFFORTS.get(str(model or "").strip()) or "")
+
+
 def _nho_efforts(items) -> None:
     for x in items or []:
+        if x.get("id"):
+            _DEFAULT_EFFORTS[x["id"]] = x.get("default_reasoning_effort")
         muc = [m for m in (x.get("supported_reasoning_efforts") or []) if m]
         if x.get("id") and muc:
             _EFFORTS[x["id"]] = muc
