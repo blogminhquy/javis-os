@@ -226,7 +226,7 @@ check("chờ mãi không nối lại thì TRẢ CHỮ về ô nhập",
   /function traTinDutMang\(\)[\s\S]{0,400}chatInput\.value = ds\.concat/.test(app));
 check("hàng đợi có trần, không phình vô hạn", /if \(_tinDutMang\.length >= 5\) _tinDutMang\.shift\(\);/.test(app));
 check("mất mạng được báo NGAY TRONG khung chat (orb bị ẩn ở trang Trò chuyện)",
-  /function baoDutMang\(dut\)/.test(app) && /showActivity\(Icons\.warn\(window\.t\("app\.ws_mat_ket_noi"\)\)\)/.test(app));
+  /function baoDutMang\(dut\)/.test(app) && /showActivity\(Icons\.warn\(window\.t\("app\.ws_mat_ket_noi"\)\), true\)/.test(app));
 check("chờ một nhịp mới báo, khỏi nhấp nháy khi iOS ẩn trang", /\}, 2500\);/.test(app));
 check("ws.onclose gọi baoDutMang", /ws\.onclose = \(e?\) => \{[\s\S]{0,320}baoDutMang\(true\);/.test(app));
 ["app.ws_mat_ket_noi", "app.ws_giu_tin", "app.ws_tra_tin"].forEach(k => {

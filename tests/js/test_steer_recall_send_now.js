@@ -1,5 +1,5 @@
 // 2026-12-28: a message sent while Javis works has two buttons until it is read (take back, send now), and the status
-// box shown while tools run keeps one size. Runs the real functions of app.js on a small fake page.
+// box shown while tools run keeps one size. Runs the real steer-acts.js on a small fake page.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -26,26 +26,26 @@ class El {
   addEventListener(n, f) { this.on[n] = f; }
   querySelectorAll() { return this.kids; }
 }
-const cut = (from, to) => { const a = app.indexOf(from), b = app.indexOf(to, a); if (a < 0 || b < 0) throw new Error("not found: " + from); return app.slice(a, b); };
+const acts = read("dashboard/steer-acts.js");
 function page(answer) {
-  const chat = new El(), calls = [], notices = [], goal = [];
+  const chat = new El(), calls = [], notices = [], goal = [], convo = [], notes = {}, changed = [];
+  const g = { state: "running", them: ["old", "hi"], moi: true, vong: 3, toiDa: 3 };
   const ctx = {
-    document: { createElement: () => new El() }, Icons: { ic: (n) => n }, escapeHtml: (s) => s, encodeURIComponent,
+    document: { createElement: () => new El() }, Icons: { ic: (n) => n }, escapeHtml: (s) => s, encodeURIComponent, console,
     fetch: async (url, o) => { calls.push([url, o.method]); if (answer instanceof Error) throw answer; return { ok: true, json: async () => answer }; },
-    ghiChuThoang: (s) => notices.push(s), persistSession() {}, notifySessions() {}, console,
-    window: { t: (k) => k, JavisLenh: { nextRoundNow: (s, on) => goal.push(on), dropAddition: (...a) => goal.push(a) } },
+    window: { t: (k) => k, JavisLenh: { goalOf: () => g, goalCap: 20, saveGoals: () => goal.push({ ...g, them: [...g.them] }) } },
   };
   vm.createContext(ctx);
-  vm.runInContext("const _steerMsgs = new Map(), _boSungEl = {}, _phienCache = new Map(); let convo = [];"
-    + cut("function armSteer(id, m, canNow) {", "// A round of a /goal ended")
-    + ";globalThis.api = { armSteer, disarmSteer, steerAct, removeSteerMessage, waiting: () => _steerMsgs.size, convo: () => convo, _boSungEl };", ctx);
+  vm.runInContext(acts, ctx);
+  const api = ctx.window.JavisSteerActs({ chatArea: chat, notes, notice: (s) => notices.push(s), sameText: (s) => s,
+    sid: () => "S1", convo: () => convo, changed: (s) => changed.push(s) });
   const add = (id, over, canNow) => {
     const div = chat.appendChild(new El()), note = div.appendChild(new El()), entry = { role: "user", text: "hi" };
-    ctx.api.convo().push(entry); ctx.api._boSungEl["s" + id] = note;
-    ctx.api.armSteer(id, { div, note, entry, sid: "S1", text: "hi", goal: false, ...over }, canNow);
+    convo.push(entry); notes["s" + id] = note;
+    api.arm(id, { div, note, entry, sid: "S1", text: "hi", goal: false, ...over }, canNow);
     return { div, note, buttons: () => (div.kids[1] ? div.kids[1].kids : []) };
   };
-  return { ctx, chat, calls, notices, goal, add, api: ctx.api };
+  return { chat, calls, notices, goal, add, api, convo, changed };
 }
 
 (async () => {
@@ -53,30 +53,40 @@ function page(answer) {
   check("a waiting message has both buttons, each with a name for screen readers",
     m.buttons().length === 2 && m.buttons().map((b) => b.attrs["aria-label"]).join() === "app.steer_now_tip,app.steer_recall");
   check("no turn to cut: only the X", page({}).add(5, {}, false).buttons().length === 1);
-  await p.api.steerAct(5, "recall");
+  await p.api.act(5, "recall");
   check("X: asks the server, then the message leaves the chat and the copy kept for a reload",
-    p.calls[0].join() === "/sessions/S1/steer/5/recall,POST" && !p.chat.kids.length && !p.api.convo().length && !p.api.waiting(), p.calls);
+    p.calls[0].join() === "/sessions/S1/steer/5/recall,POST" && !p.chat.kids.length && !p.convo.length && p.changed.join() === "S1", p.calls);
 
   p = page({ ok: false, code: "late" }); m = p.add(6, {}, true);
-  await p.api.steerAct(6, "recall");
+  await p.api.act(6, "recall");
   check("X too late: said plainly, the message stays, its buttons go",
     p.notices.join() === "app.steer_late" && p.chat.kids.length === 1 && m.note.textContent === "app.steer_read" && !m.buttons().length, p.notices);
 
   p = page({ ok: true }); m = p.add(7, {}, true);
-  await p.api.steerAct(7, "now");
+  await p.api.act(7, "now");
   check("send now: the message stays and says it is being read", p.calls[0][0].endsWith("/steer/7/now") && p.chat.kids.length === 1
     && m.note.textContent === "app.steer_now_doing" && !m.buttons().length);
 
   p = page(new Error("offline")); m = p.add(8, {}, true);
-  await p.api.steerAct(8, "recall");
+  await p.api.act(8, "recall");
   check("network down: nothing changes, the buttons can be pressed again",
     p.notices.join() === "app.steer_act_err" && m.buttons().length === 2 && m.buttons().every((b) => !b.disabled) && p.chat.kids.length === 1);
 
   p = page({ ok: true }); p.add(9, { goal: true }, true);
-  await p.api.steerAct(9, "recall");
-  check("a message of a /goal leaves the goal too", JSON.stringify(p.goal) === JSON.stringify([["S1", "hi", false]]), p.goal);
+  await p.api.act(9, "recall");
+check("a message of a /goal leaves the goal too", p.goal.length === 1 && p.goal[0].them.join() === "old" && p.goal[0].moi === false, p.goal);
+  p = page({ ok: true }); p.add(10, { goal: true }, true);
+  await p.api.act(10, "now");
+  check("send now in a /goal: the next round starts at once and one is allowed", p.goal[0].tiepNgay === true && p.goal[0].toiDa === 4, p.goal);
+  p = page({ ok: false, code: "late" }); p.add(11, { goal: true }, true);
+  await p.api.act(11, "now");
+  check("too late in a /goal: the round goes on as usual", p.goal[1].tiepNgay === false, p.goal);
+  check("chat-lenh.js lends the goal", /goalOf: mucTieuCua, goalCap: GOAL_TRAN, saveGoals/.test(read("dashboard/chat-lenh.js")));
 
-  check("read, running or dropped: the buttons go", /\(data\.ids \|\| \[\]\)\.forEach\(disarmSteer\)/.test(app));
+  check("read, running or dropped: the buttons go", /steerActs\("disarm", data\.ids\)/.test(app)
+    && (() => { const x = page({}), y = x.add(1, {}, true); x.api.disarm([1]); return !y.buttons().length; })());
+  check("the buttons' code is fetched on demand, and calls reach it in order", /"steeracts": \[\s*"\/static\/steer-acts\.js/.test(read("dashboard/index.html"))
+    && !/<script[^>]*steer-acts\.js/.test(read("dashboard/index.html")) && /_steerActs\.then\(a => a\[op\]\(\.\.\.args\)\)/.test(app));
   const panel = read("dashboard/inbox-agent-chat.js");
   check("the inbox agent panel has the same two actions", /recall/.test(panel) && /"now"/.test(panel) && /steer-btn/.test(panel));
   const keys = ["app.steer_now", "app.steer_now_tip", "app.steer_recall", "app.steer_now_doing", "app.steer_late", "app.steer_now_late",
