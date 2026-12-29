@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.814.0] - 2026-12-29
+### Added
+- **Cloud chats run at the effort you pick.** The **Effort** button of the chat now works for Claude and Codex on Cloud. Until now Cloud ignored it and used the default of the model, usually Medium. Change it at any time: the next message runs at the new level.
+### Improved
+- **A higher effort uses up your plan faster.** A chat where you changed nothing is set to High, so work on Cloud now thinks harder and uses more of your plan than before. Pick **Medium** to keep it as it was. Codex needs version 0.180.0 or later, which you get on the **Models** page.
+
 ## [0.813.1] - 2026-12-28
 ### Fixed
 - **ChatGPT Live calls no longer get stuck on a 404.** When OpenAI does not accept the call the usual way, Javis tries two other ways to open it. If none works, the call moves to the next path at once, and about 30 minutes later Javis tries ChatGPT Live again.
