@@ -382,7 +382,9 @@ check("giao diện có nhãn tiếng Việt cho đường bot",
 import context_compiler  # noqa: E402
 
 _cc = context_compiler
-_capsule = (_cc.CORE_CONTRACT + "Runtime identity: provider=x; model=y. "
+# With real names, as a turn sends it. One-letter names left the two so close that the check failed on Tuesdays and
+# Wednesdays, whose names are one letter shorter in the clock line.
+_capsule = (_cc.CORE_CONTRACT + "Runtime identity: provider=anthropic-cli; model=opus. "
             + _cc.ContextCompiler._channel_contract("dashboard") + _cc.dong_ho()
             + _cc.ContextCompiler._output_contract_text("dashboard"))
 _p_bot = chatbot_runtime.build_bot_prompt(bot)
