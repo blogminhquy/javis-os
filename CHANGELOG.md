@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.814.0] - 2026-12-29
+### Thêm mới
+- **Chat trên cloud chạy đúng mức suy nghĩ bạn chọn.** Nút **Effort** trong khung chat giờ có tác dụng với cả Claude và Codex trên cloud. Trước đây cloud bỏ qua nút này và dùng mức mặc định của model, thường là Medium. Bạn đổi được mức bất cứ lúc nào, tin gửi kế tiếp chạy theo mức mới.
+### Cải thiện
+- **Mức cao tốn hạn mức nhanh hơn.** Chat chưa chỉnh gì đang để High, nên việc trên cloud sẽ nghĩ kỹ hơn và dùng nhiều hạn mức hơn trước. Muốn như cũ thì chọn **Medium**. Codex cần bản 0.180.0 trở lên, cập nhật ở trang **Models**.
+
 ## [0.813.1] - 2026-12-28
 ### Sửa lỗi
 - **Gọi ChatGPT Live không còn kẹt ở lỗi 404.** Khi OpenAI không nhận cuộc gọi theo cách cũ, Javis tự thử thêm hai cách mở khác. Vẫn không được thì cuộc gọi chuyển ngay sang đường kế tiếp, và khoảng 30 phút sau Javis thử lại ChatGPT Live.
