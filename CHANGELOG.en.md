@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.813.1] - 2026-12-28
+### Fixed
+- **ChatGPT Live calls no longer get stuck on a 404.** When OpenAI does not accept the call the usual way, Javis tries two other ways to open it. If none works, the call moves to the next path at once, and about 30 minutes later Javis tries ChatGPT Live again.
+- **Call errors are in plain words.** The screen no longer shows OpenAI's address and long codes.
+
 ## [0.813.0] - 2026-12-28
 ### Added
 - **Send more while a cloud chat is running.** With Claude, the message goes straight into the session at work: Claude reads it at its next step, or handles it right after. Codex takes no message halfway, so Javis holds it and runs it as soon as the turn ends. Press **Send now** to cut the running turn short and have it done first.

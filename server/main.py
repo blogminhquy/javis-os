@@ -25824,7 +25824,10 @@ async def voice_live_ws(ws: WebSocket, session_id: str = Query(""), brain: str =
             if getattr(prov, "quota", None) is not None:
                 await _j(_voice_quota_frame(prov))
                 return
-            await _j({"type": "error", "message": str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}"})
+            frame = {"type": "error", "message": str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}"}
+            if getattr(e, "frame_code", ""):   # voice_live.CallOpenError: "refused" sends the page to the next path
+                frame["code"] = e.frame_code
+            await _j(frame)
             return
         await _j({"type": "webrtc_answer", "sdp": answer})
 
