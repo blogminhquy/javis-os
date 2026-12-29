@@ -37,7 +37,7 @@
   const params = values => "?" + new URLSearchParams(values);
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
-  let failure = null, failedModel = "", canStop = false, retry = 0;
+  let failure = null, failedModel = "", canStop = false, oldCodex = false, retry = 0;
   let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
   let defaults = [];
   let editing = false, pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
@@ -166,6 +166,7 @@
         if (status === "network") status = "";  // The server answers again.
         if (state.binding.revision > 0) keepRejected(null);
         binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
+        oldCodex = state.effort === false;
         if (canStop !== !!state.stop) { canStop = !!state.stop; window.JavisSyncActiveUI?.(); }
         // A project group offers its repository before anything is saved: apply the last choice there too.
         if (binding.full_name && !binding.revision && !rejectedDraft()) binding.target_preference = preference();
@@ -436,6 +437,7 @@
     if (!active() || pending) return;
     const d = shell(locked() ? t(where() === "cloud" ? "onCloud" : "onLocal") : t("where"));
     d.append(node("p", binding.full_name + (binding.base_ref ? " · " + binding.base_ref : ""), "ex-repo"));
+    if (oldCodex && !claude() && where() === "cloud") d.append(node("p", t("noEffort"), "ex-why"));
     if (locked()) {
       if (where() === "cloud") resultPanel(d);
       d.append(node("p", t("explain")));
@@ -688,7 +690,9 @@
   });
   window.addEventListener("javis:i18n", render);
   document.addEventListener("click", e => {
-    if (e.target.closest("#mbOpen,#effBtn,#mbPop .mb-item") && guard()) {
+    // The project and the model are fixed after the first message. In Cloud the effort is not.
+    const fixed = "#mbOpen,#mbPop .mb-item" + (active() && where() === "cloud" ? "" : ",#effBtn");
+    if (e.target.closest(fixed) && guard()) {
       e.preventDefault(); e.stopImmediatePropagation();
     }
   }, true);

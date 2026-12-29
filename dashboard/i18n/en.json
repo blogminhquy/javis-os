@@ -25,6 +25,7 @@
   "execution.disabled": "This feature is turned off. Open a new chat to continue.",
   "execution.cli": "This Javis machine needs a newer Codex. Update it on the Models page.",
   "execution.login": "Codex is not signed in to ChatGPT. Sign in on the Models page.",
+  "execution.noEffort": "This Javis machine needs a newer Codex to set the effort on Cloud. Update it on the Models page.",
   "execution.account": "The model’s account changed. Check it on the Models page.",
   "execution.unavailable": "This model is signed out or out of quota.",
   "execution.quota": "This account is out of quota. Wait for the reset or open a new chat with another model.",

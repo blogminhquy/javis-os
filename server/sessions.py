@@ -2475,7 +2475,7 @@ class SessionStore:
             return False
         return self._write(lambda c: c.execute(
             "INSERT INTO session_prefs(session_id, pinned_reasoning) SELECT ?, ? WHERE NOT EXISTS "
-            "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL) "
+            "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL AND effective_target<>'cloud') "
             "ON CONFLICT(session_id) DO UPDATE SET pinned_reasoning = excluded.pinned_reasoning",
             (session_id, lv, session_id)).rowcount == 1)
 

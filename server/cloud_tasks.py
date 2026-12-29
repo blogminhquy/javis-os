@@ -321,7 +321,7 @@ async def environment(api, process, binary, env, cwd, repo):
 
 # ---- a new session ----
 
-def body(pick, prompt, where, images=(), remote=""):
+def body(pick, prompt, where, images=(), remote="", effort=""):
     """`images`: [(kind, bytes)]. `remote`: the runs go on in this session instead of a new one, which claude.ai
     accepts only when the task is made."""
     repo = pick["full_name"]
@@ -331,6 +331,8 @@ def body(pick, prompt, where, images=(), remote=""):
                "append_system_prompt": RULES.format(repo=repo, ref=pick["base_ref"])}
     if pick["model_id"]:
         context["model"] = pick["model_id"]
+    if effort:
+        context["effort_level"] = effort
     content = [{"type": "text", "text": prompt}, *(
         {"type": "image", "source": {"type": "base64", "media_type": "image/" + ("jpeg" if kind == "jpg" else kind),
                                      "data": base64.b64encode(raw).decode()}} for kind, raw in images)]
@@ -351,9 +353,9 @@ def _task_key(pick):
     return pick["principal"] + "/" + pick["full_name"].lower()
 
 
-async def start(store, api, pick, prompt, stop, find, images=(), remote=""):
-    """Open a session with this message, or take the message into the session `remote`. Returns the id of the session.
-    `find()` picks the environment of a first task."""
+async def start(store, api, pick, prompt, stop, find, images=(), remote="", effort=""):
+    """Open a session with this message, or take the message into the session `remote`. `find()` picks the environment
+    of a first task. Returns the id of the session and the effort it took."""
     key = pick["principal"] + "/" + remote if remote else _task_key(pick)
 
     def known():
@@ -363,23 +365,18 @@ async def start(store, api, pick, prompt, stop, find, images=(), remote=""):
     def keep(trigger):
         store._write(lambda c: c.execute("INSERT OR REPLACE INTO cloud_tasks VALUES(?,?,?)",
                                          (key, trigger, time.time())))
-    lock = _filling.setdefault(key, asyncio.Lock())
-    async with lock:
+    trigger = where = ""
+
+    async def attempt(effort):
+        """The reply of claude.ai. A 400 means that nothing began."""
+        nonlocal trigger
+        # A run uses whatever the task holds, so nothing may run unless the new message is in.
+        filled = body(pick, prompt, where, images, remote, effort)
         try:
-            trigger, where = await asyncio.to_thread(known), ""
-            if trigger:
-                status, data, _ = await api.call("get", trigger_id=trigger)
-                if status == 404:
-                    trigger = ""  # The owner deleted it on claude.ai.
-                else:
-                    check(status, data)
-                    where = _environment_of(data.get("trigger") or {})
-            where = where or await find()
-            stop.check()
-            # A run uses whatever the task holds, so nothing may run unless the new message is in.
-            filled = body(pick, prompt, where, images, remote)
             status, data, _ = await (api.call("update", trigger_id=trigger, body=filled) if trigger
                                      else api.call("create", body=filled))
+            if status == 400:
+                return status, data
             check(status, data)
             made = data.get("trigger") if isinstance(data.get("trigger"), dict) else data
             trigger = trigger or str(made.get("id") or "")
@@ -395,6 +392,26 @@ async def start(store, api, pick, prompt, stop, find, images=(), remote=""):
             raise SendError("claudeUnsure") from None  # Never run it again: the session may exist.
         if status >= 500:
             raise SendError("claudeUnsure")
+        return status, data
+    lock = _filling.setdefault(key, asyncio.Lock())
+    async with lock:
+        try:
+            trigger = await asyncio.to_thread(known)
+            if trigger:
+                status, data, _ = await api.call("get", trigger_id=trigger)
+                if status == 404:
+                    trigger = ""  # The owner deleted it on claude.ai.
+                else:
+                    check(status, data)
+                    where = _environment_of(data.get("trigger") or {})
+            where = where or await find()
+        except Lost:
+            raise SendError("claudeOffline") from None
+        stop.check()
+        status, data = await attempt(effort)
+        if status == 400 and effort:  # Not every model and organization has each effort. The message matters more.
+            effort = ""
+            status, data = await attempt(effort)
         check(status, data)
         if images:  # The session has them now. Left in the task, they would come along with every list of the tasks.
             with contextlib.suppress(Lost, SendError):
@@ -402,12 +419,15 @@ async def start(store, api, pick, prompt, stop, find, images=(), remote=""):
         opened = str(data.get("session_id") or "")
         if not re.fullmatch(SESSION, opened) or remote and opened.partition("_")[2] != remote.partition("_")[2]:
             raise SendError("claudeUnsure")
-        return "session_" + opened.partition("_")[2]
+        return "session_" + opened.partition("_")[2], effort
 
 
 # ---- the log of a session ----
 
 _ENTRY = re.compile(r"\[(\d{4}-\d\d-\d\dT[\d:]+)(\.\d+)?Z?\] (tool_use \S+|[\w\[\]]+): ?(.*)")
+_EFFORT = re.compile(r"(?:<command-\w+>[^<]*</command-\w+>\s*)*(?:<command-name>)?/effort\b")
+# What Claude Code replies to it.
+_LEVEL = re.compile(r"(<local-command-\w+>\s*)?(?:Set effort level to|Effort level set to) \w")
 _CUT = re.compile(r"\s*\u2026 \[\+\d+ chars\]\s*$")
 
 
@@ -488,6 +508,14 @@ def ending(text, said):
     return "failed", code, detail, ""
 
 
+def _aside(text, due=False):
+    """Is this `result:` line the reply to `/effort`? The command runs without the model, so it takes no turns. `due`:
+    this turn sent one, so its reply may read otherwise. One from an earlier turn can still come as well."""
+    head, _, answer = text.partition(" \u2014 ")
+    answer, idle = _plain(answer), head.startswith("success") and " turns=0 " in head
+    return bool((idle or due) and _LEVEL.match(answer) or idle and due and not _BLOCKED.match(answer))
+
+
 class Watch:
     """One message whose answer Javis waits for. Not every turn of a session comes from Javis: the owner can type on
     claude.ai, and work left in the background starts a turn by itself. So the answer is the first result after the
@@ -496,8 +524,9 @@ class Watch:
     What the owner sends meanwhile (`extras`) stands in the log when it arrives. Claude reads it at its next step, and
     the result covers it too, or gives it a turn of its own right after the result (`goes`). STOP is such a message."""
     def __init__(self, api, remote, prompt, emit, *, since="", shown="", begun=False, confirm=None, sent=0, place=None,
-                 joined=False, extras=None):
+                 joined=False, extras=None, aside=False):
         self.api, self.remote, self.emit, self.confirm = api, remote, emit, confirm
+        self.aside = aside  # The reply to `/effort` is still to come, maybe after the line of the message.
         self.asked, self.since, self.shown, self.begun = _plain(prompt)[:200], since, shown, begun
         self.mine = joined or not since  # A new session starts with it.
         # STOP, and the latest of `extras`: 1 it is in the log, 2 a tool ended since, 3 Claude went on, so it has read it.
@@ -519,9 +548,16 @@ class Watch:
         for entry in await log(self.api, self.remote, self.last):
             if entry[0] <= self.since or entry in self.seen:
                 continue
-            fresh = True
             self.seen.add(entry)
             self.last = max(self.last, entry[0])
+            if entry[1] == "user" and not self.asked.startswith("/effort"):  # Javis said this one, see `set_effort`.
+                level = _LEVEL.match(entry[2])
+                if _EFFORT.match(entry[2]):
+                    self.aside = True
+                    continue
+                if level and level[1]:
+                    continue
+            fresh = True
             if self.over is None:
                 self.over, self.ended = await self.take(*entry), entry[0]
                 self.in_time = bool(self.halted)
@@ -583,6 +619,10 @@ class Watch:
                     await self.confirm()
             else:
                 self.arrived(text)
+        elif not self.asked.startswith("/effort") and (
+                kind == "result" and _aside(text, self.aside) or kind == "assistant" and _LEVEL.match(text)):
+            self.aside = self.aside and kind != "result"
+            return None
         elif kind == "result":
             if self.mine or self.repeated(text):
                 return ending(text, self.said)
@@ -734,20 +774,22 @@ def _stamp(seconds):
 
 
 def _left(store, run):
-    """(since, shown, known, joined) of a turn that Javis was watching when it went down. `known`: is `since` in the
-    notes? The ones of a linked project do not have it, see `_since`. `joined`: see `turn`."""
+    """(since, shown, known, joined, aside) of a turn that Javis was watching when it went down. `known`: is `since` in
+    the notes? The ones of a linked project do not have it, see `_since`. `joined`: see `turn`. `aside`: see `Watch`."""
     since = shown = ""
-    known = seen = joined = False
+    known = seen = joined = aside = False
     for row in store._read("SELECT type,payload FROM cloud_events WHERE run_id=? AND type IN "
-                           "('turn','tool_call','tool_result') ORDER BY seq", (run["run_id"],)):
+                           "('turn','effort','tool_call','tool_result') ORDER BY seq", (run["run_id"],)):
         data = json.loads(row["payload"])
         if row["type"] == "turn":
             since, known, joined = data.get("since", ""), data.get("via") == VIA, data.get("joined", False)
+        elif row["type"] == "effort":
+            aside = data.get("said", False)
         else:
             shown, seen = max(shown, data.get("at", "")), True
     if seen and not known:  # The steps the chat shows already.
         shown = _stamp(run["updated_at"])
-    return since, shown, known, joined
+    return since, shown, known, joined, aside
 
 
 def _known(store, sid, lines):
@@ -788,7 +830,7 @@ async def _missed(db, api, remote, push):
     known = await asyncio.to_thread(_known, db.store, db.sid, lines)
     for at, kind, text in lines:
         status, _, _, answer = ending(text, "") if known and kind == "result" and at > known else ("", "", "", "")
-        if status == "completed":
+        if status == "completed" and not _aside(text):
             answer = tidy(_CUT.sub("\u2026", answer) + ("\n\nhttps://claude.ai/code/" + remote if _CUT.search(answer) else ""))
             await push(answer)
 
@@ -801,13 +843,22 @@ def _untold(store, remote):
     return any("via" not in t for t in turns) and not any(t.get("told") for t in turns)
 
 
-async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, env, cwd, *, resumed=False, extras=None):
+def _effort_of(store, remote):
+    """The effort Javis last gave this session, "" when it never did, None when nobody knows whether it arrived."""
+    rows = store._read("SELECT e.payload FROM cloud_events e JOIN cloud_runs r USING(run_id) WHERE r.remote_id=? "
+                       "AND e.type='effort' ORDER BY r.created_at DESC, e.seq DESC LIMIT 1", (remote,))
+    return json.loads(rows[0]["payload"])["level"] if rows else ""
+
+
+async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, env, cwd, *, resumed=False, extras=None,
+               effort=""):
     """Send the message, wait for the answer and bring it back. `push`: takes an answer that belongs to no message.
     `extras`: what the owner sends meanwhile (cloud_extras). When Claude gives it a turn of its own, that is the next
-    run of the chat, and `joined` there is where it began in the log. Returns (status, error, detail, answer)."""
+    run of the chat, and `joined` there is where it began in the log. `effort`: how hard Claude is to think, "" for the
+    default of the model, None when that is not known. Returns (status, error, detail, answer)."""
     remote, repo, sure, since, shown = run["remote_id"], pick["full_name"], True, "", ""
     joined = run.get("joined", "")
-    images, unplaced, told = run.get("upload_images") or (), False, {}
+    images, unplaced, aside, told = run.get("upload_images") or (), False, False, {}
 
     async def place(lines):
         nonlocal since
@@ -835,6 +886,23 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
             given.append(await extras.left(item))
         return given
 
+    async def set_effort():
+        """A message carries no effort of its own, so a new one goes ahead as a command. That runs without the model.
+        Returns whether Claude replies to one."""
+        if effort is None or prompt.lstrip().startswith("/effort") or effort == (
+                await asyncio.to_thread(_effort_of, db.store, remote)):
+            return False
+        level = effort
+        try:
+            await queue(process, binary, env, cwd, remote, "/effort " + (effort or "auto"))
+        except SendError as exc:  # The message matters more. The next one tries again.
+            logging.getLogger(__name__).info("Claude did not take the effort (%s)", exc)
+            if str(exc) != "claudeUnsure":
+                return False
+            level = None
+        await emit("effort", {"level": level, "said": True})  # Now: the message can still fail, or be stopped.
+        return True
+
     async def find():
         return await environment(api, process, binary, env, cwd, repo)
 
@@ -855,7 +923,7 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
 
     async with bridge(binary, env) as api:
         if resumed:
-            since, shown, known, joined = await asyncio.to_thread(_left, db.store, run)
+            since, shown, known, joined, aside = await asyncio.to_thread(_left, db.store, run)
             unplaced = not known
         elif joined:
             since = joined
@@ -869,6 +937,8 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
             except Lost:
                 raise SendError("claudeOffline") from None
             stop.check()
+            aside = await set_effort()
+            stop.check()
             try:
                 if images:
                     await start(db.store, api, pick, text, stop, find, images, remote)
@@ -881,14 +951,16 @@ async def turn(db, pick, run, prompt, stop, emit, sent, push, process, binary, e
             else:
                 await confirm()
         else:
-            remote = await start(db.store, api, pick, prompt, stop, find, images)
+            remote, taken = await start(db.store, api, pick, prompt, stop, find, images, effort=effort or "")
             url = "https://claude.ai/code/" + remote
             await emit("thread", {"url": url, "status": "submitted"}, remote_id=remote, url=url)
+            if taken:
+                await emit("effort", {"level": taken})
             await confirm()
         sent(remote)
         watch = Watch(api, remote, prompt, emit, since=since, shown=shown, begun=resumed or bool(joined),
                       confirm=None if sure else confirm, sent=run["created_at"] if resumed else 0,
-                      place=place if unplaced else None, joined=bool(joined), extras=extras)
+                      place=place if unplaced else None, joined=bool(joined), extras=extras, aside=aside)
         if extras:
             extras.begun()
         status, error, detail, answer = await watch.follow(stop, halt, working, hand)

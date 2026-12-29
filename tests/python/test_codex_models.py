@@ -92,6 +92,8 @@ check("spawn đúng app-server", spawned["argv"] == ["codex-test", "app-server"]
 check("default live được đưa lên đầu", result["models"] == ["gpt-new", "gpt-old"])
 check("không lộ model hidden hoặc trùng", "gpt-hidden" not in result["models"])
 check("giữ metadata effort từ Codex", result["items"][0]["supported_reasoning_efforts"] == ["low", "max"])
+check("the usual effort of a model is kept for a Cloud thread that is set back to it",
+      [cm.default_effort(m) for m in ("gpt-new", "gpt-unknown", "")] == ["low", "", ""])
 check("trả nguồn và default rõ ràng",
       result["source"] == "codex-app-server" and result["default_model"] == "gpt-new")
 

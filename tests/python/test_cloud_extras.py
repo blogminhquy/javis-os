@@ -414,6 +414,22 @@ class Claude(More, tasks.Chat):
         await self.over()
         self.assertEqual((self.runs(), self.told("steer_dropped")), ([("one", "canceled")], [("steer_dropped", "two")]))
 
+    async def test_a_new_effort_counts_from_the_next_turn(self):
+        level = "high"
+        with patch("cloud_runner.turn_effort", lambda *_: level):
+            await self.begun()
+            level = "low"
+            await self.more("two")
+            await self.until(lambda: self.told("steer_sent"))
+            await self.more("look", files=["a.png"])
+            self.assertEqual(self.messages(), ["two"], "nothing changes under a turn that runs")
+            self.log(DONE, "assistant: Yes.", self.done("Both."))
+            await self.turn_of("one", "look")
+            self.assertEqual(self.messages(), ["two", "/effort low"])
+            self.log("user: look", self.done("I see."))
+            await self.over()
+        self.assertEqual(self.words(), ["one", "two", "Both.", "look", "I see."])
+
     async def test_not_before_the_message_of_the_turn(self):
         await self.begun()
         await self.more("look", files=["a.png"])

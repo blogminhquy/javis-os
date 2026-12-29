@@ -37,11 +37,12 @@ _EFFORTS: dict = {}
 # PR #1847): until then a bot set to "xhigh" ran at Codex's default. Parsed again only when the file changes.
 _CACHE_FILE = "models_cache.json"
 _CACHE_LOCK = threading.Lock()
-_cache: dict = {"key": None, "efforts": {}}
+_cache: dict = {"key": None, "efforts": {}, "defaults": {}}
 
 
-def _cached_efforts() -> dict:
-    """{model slug: [effort, ...]} from Codex's own models cache, {} when it is missing or unreadable. Never raises."""
+def _cached_efforts(part: str = "efforts") -> dict:
+    """{model slug: [effort, ...]} from Codex's own models cache, {} when it is missing or unreadable. Never raises.
+    `part` "defaults": {model slug: the effort it runs at when nobody asks for one}."""
     try:
         path = claude_cli._codex_home() / _CACHE_FILE
         st = path.stat()
@@ -50,8 +51,9 @@ def _cached_efforts() -> dict:
         return {}
     with _CACHE_LOCK:
         if _cache["key"] == key:
-            return _cache["efforts"]
+            return _cache[part]
     efforts: dict = {}
+    defaults: dict = {}
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -66,11 +68,14 @@ def _cached_efforts() -> dict:
                     levels.append(level)
             if slug and levels:
                 efforts[slug] = levels
+                usual = str(item.get("default_reasoning_level") or "")
+                if usual in levels:
+                    defaults[slug] = usual
     except Exception:  # noqa: BLE001 - a half-written or reshaped file: no ladder from it, as before the cache
-        efforts = {}
+        efforts, defaults = {}, {}
     with _CACHE_LOCK:
-        _cache.update(key=key, efforts=efforts)
-    return efforts
+        _cache.update(key=key, efforts=efforts, defaults=defaults)
+    return {"efforts": efforts, "defaults": defaults}[part]
 
 
 def efforts_for(model: str) -> list:
@@ -113,8 +118,19 @@ def _nho_tiers(items) -> None:
             _TIERS[x["id"]] = list(x.get("service_tiers") or [])
 
 
+_DEFAULT_EFFORTS: dict = {}
+
+
+def default_effort(model: str) -> str:
+    """The effort Codex gives this model when nobody asks for one. "" = not known yet."""
+    model = str(model or "").strip()
+    return str(_DEFAULT_EFFORTS.get(model) or _cached_efforts("defaults").get(model) or "")
+
+
 def _nho_efforts(items) -> None:
     for x in items or []:
+        if x.get("id"):
+            _DEFAULT_EFFORTS[x["id"]] = x.get("default_reasoning_effort")
         muc = [m for m in (x.get("supported_reasoning_efforts") or []) if m]
         if x.get("id") and muc:
             _EFFORTS[x["id"]] = muc

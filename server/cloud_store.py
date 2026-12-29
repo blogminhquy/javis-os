@@ -78,6 +78,12 @@ def locked(store, sid):
     return bool(binding(store, sid).get("locked_at"))
 
 
+def fixes_effort(store, sid):
+    """A Local chat keeps the effort it began with. On Cloud each turn asks for the one the chat has then."""
+    row = binding(store, sid)
+    return bool(row.get("locked_at")) and row["effective_target"] != "cloud"
+
+
 def blocks_local(store, sid):
     row = binding(store, sid)
     return bool(row.get("full_name") and (not row["locked_at"] or row["effective_target"] == "cloud"))
@@ -282,7 +288,8 @@ class Execution:
             if (not current or current["brain"] != self.brain or current["channel"] != "web"
                     or (current["pinned_provider"] and current["pinned_provider"] != row["provider"])
                     or (current["pinned_model"] and current["pinned_model"] != row["model_id"])
-                    or (current["pinned_reasoning"] or "") != (row["reasoning"] or "")):
+                    or row["effective_target"] != "cloud"
+                    and (current["pinned_reasoning"] or "") != (row["reasoning"] or "")):
                 raise Conflict("stale")
             now = time.time()
             if not row["locked_at"]:
@@ -360,7 +367,7 @@ class Execution:
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",
                       (*values.values(), rid))
             c.execute("INSERT INTO cloud_events VALUES(?,?,?,?,?)", (rid, seq, source, kind, data))
-            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN ('turn','steer')", (rid, seq-256))
+            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN ('turn','steer','effort')", (rid, seq-256))
             return dict(sid=self.sid, run_id=rid, seq=seq, source=source, type=kind, payload=payload)
         return self.store._write(save)
 

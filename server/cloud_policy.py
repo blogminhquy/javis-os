@@ -171,17 +171,20 @@ def principal(provider, subject):
     return hashlib.sha256((provider + "/" + subject).encode()).hexdigest()
 
 
+def _cli(name):
+    """The program, and what tells this version of it from another."""
+    from claude_cli import tim_binary
+    binary = os.getenv("JAVIS_CODEX_BIN" if name == "codex" else "JAVIS_CLAUDE_CLI") or tim_binary(name)
+    stamp = os.stat(binary) if binary and os.path.isfile(binary) else None
+    return binary, (binary, stamp.st_mtime_ns, stamp.st_size) if stamp else None
+
+
 def probe(provider, account, *, dashboard=False):
     name = PROVIDERS[provider]
-    from claude_cli import tim_binary
-    override = "JAVIS_CODEX_BIN" if name == "codex" else "JAVIS_CLAUDE_CLI"
-    binary = os.getenv(override) or tim_binary(name)
+    binary, known = _cli(name)
     if not binary:
         raise Conflict("cli")
     env = profile(provider, account, dashboard=dashboard)
-
-    stamp = os.stat(binary) if os.path.isfile(binary) else None
-    known = (binary, stamp.st_mtime_ns, stamp.st_size) if stamp else None
 
     def read(*args):
         cached = known and args[0] != "login" and args[0] != "auth"
@@ -233,6 +236,13 @@ def probe(provider, account, *, dashboard=False):
 
 
 _help = {}  # (binary, mtime, size) -> the CLI's Cloud support. A send asks three times.
+
+
+def codex_takes_effort():
+    """Whether `codex exec --cloud` has an option for the effort (0.180.0 and later). None before the first `probe`."""
+    _, known = _cli("codex")
+    texts = [_help.get((known, args)) for args in (("exec", "--help"), ("exec", "resume", "--help"))]
+    return all("--effort" in text.split() for text in texts) if all(texts) else None
 
 
 def dashboard_check(provider, model, account):

@@ -21802,6 +21802,20 @@ async def _cloud_turn_over(sid: str, brain, run_id: str, question: str, status: 
 cloud_runner.turn_over = _cloud_turn_over
 
 
+def _cloud_turn_effort(sid, provider, model) -> str:
+    """The effort of a Cloud chat right now, as the provider calls it. "" leaves it to the provider."""
+    mcfg = cfgmod.read_settings().get("model", {})
+    level = _session_reasoning(mcfg, get_store().get_session(sid), provider)
+    if provider != "openai-oauth":
+        return _CLI_EFFORT.get(level, "")
+    model = _codex_safe_model(model)
+    # A Codex thread keeps the last effort it was given, so "off" names the usual one of the model.
+    return _codex_effort(model, level) or codex_models.default_effort(model)
+
+
+cloud_runner.turn_effort = _cloud_turn_effort
+
+
 async def _bao_luot_dai_xong(conv_sid: str, brain, turn_tag: str, user_message: str, final_text,
                              elapsed: float, label: str = "") -> bool:
     """A dashboard chat turn that ran long (or a background job's follow-up) just ended: leave its answer in the bell,
@@ -32302,7 +32316,7 @@ async def sessions_set_reasoning(session_id: str, level: str = Form(""), brain: 
     """Ghim mức suy nghĩ cho MỘT cửa sổ chat (rỗng = gỡ, theo lại cài đặt). Owner, 25/11/2026: "khi chat riêng với agent
     thì phải sử dụng model và mức suy nghĩ theo cửa sổ chat của chat đó", và các cửa sổ không nhảy chéo sang nhau. Không
     đụng cài đặt chung, thẻ model hay file của trợ lý."""
-    if await asyncio.to_thread(lambda: cloud_store.locked(get_store(), session_id)):
+    if await asyncio.to_thread(lambda: cloud_store.fixes_effort(get_store(), session_id)):
         return JSONResponse({"ok": False, "code": "locked"}, status_code=409)
     lv = (level or "").strip()
     if lv and lv not in engine.REASONING_LEVELS:
