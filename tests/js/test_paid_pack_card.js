@@ -118,7 +118,7 @@ const here = (how, o) => P.markPaid({ license: { code_saved: how !== "no_code" }
 const LATEST = VI["store.installed_latest"].replace("{ver}", "0.14.1");
 const said = (k) => VI["store.unchecked." + k].replace("{ver}", "0.14.1");
 const mainOf = (html) => (/<div class="kho-nut"><button class="([^"]*)" data-kho-act="([a-z]+)"[^>]*>([^<]*)</.exec(html) || []).slice(1);
-[["signin", "signin", "store.signin.again"], ["no_code", "signin", "auth.submit"], ["ended", "shop", "store.paid.open_shop"],
+[["signin", "signin", "store.signin.again"], ["no_code", "signin", "store.signin.have_bought"], ["ended", "shop", "store.paid.open_shop"],
  ["offline", "go", "store.btn.uninstall"]].forEach(([why, act, label]) => {
   const g = here(why), html = P.theKho(g), body = P.detailsBody(g, { runs_code: true }), foot = P.detailsFoot(g);
   check(why + ": the card says it, and never that this is the latest", html.indexOf(said(why)) >= 0 && html.indexOf(LATEST) < 0
@@ -143,8 +143,9 @@ check("a pack that is off keeps Turn on as its main button", mainOf(P.theKho(her
 check("not installed: the same card as before", P.theKho(here("signin", { installed: false, installed_version: "" })).indexOf("kho-daicai") < 0
   && P.uncheckedWhy(here("signin", { installed: false, installed_version: "" })) === "");
 const bare = { id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "", installed: true, installed_version: "1.0.0" };
-check("any pack the catalog gives no version for: not called the latest either", P.uncheckedWhy(bare) === "offline"
-  && P.uncheckedWhy(Object.assign({}, bare, { version: "1.0.0" })) === "" && P.uncheckedWhy(Object.assign({}, bare, { nguon: "app" })) === "");
+check("a free pack the catalog gives no version for: only \"installed\", nothing to press", P.uncheckedWhy(bare) === ""
+  && P.theKho(bare).indexOf(VI["store.installed_here"]) >= 0 && P.theKho(bare).indexOf("kho-daicai can") < 0
+  && P.theKho(bare).indexOf(VI["store.installed_latest"].split("{ver}")[1]) < 0 && mainOf(P.theKho(bare))[1] === "go");
 
 const free = P.theKho({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" });
 check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf('data-kho-act="cai"') >= 0);

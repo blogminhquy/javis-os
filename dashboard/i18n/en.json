@@ -4266,7 +4266,7 @@
   "store.running_store_has": "Running v{cai}, store has v{kho}",
   "store.installed_latest": "Installed v{ver}, this is the latest",
   "store.unchecked.signin": "Installed v{ver}. Sign in again to get new versions.",
-  "store.unchecked.no_code": "Installed v{ver}. Sign in to get new versions.",
+  "store.unchecked.no_code": "Installed v{ver}. Press I already bought it to get new versions.",
   "store.unchecked.ended": "Installed v{ver}. No new versions for now, see your plan at my.javisos.com.",
   "store.unchecked.offline": "Installed v{ver}. Could not check for a new version. Press Refresh to try again.",
   "store.unchecked.banner": "{name} needs you to sign in again to get new versions.",

@@ -424,7 +424,7 @@ served[paid_packs.latest_url(PID)] = 401
 start = clock()
 got, how, n = ask_at(start + paid_packs.TTL + 1)
 check("E. 401: signin, and no version", got is None and how == "signin" and n == 1, (got, how, n))
-check("E. ...told from the cache too", told() == "signin")
+check("E. ...told from the cache too", ask_at(start + paid_packs.TTL + 2)[1:] == ("signin", 0))
 got, how, n = ask_at(start + paid_packs.TTL + 1 + MINUTE, refresh=True)
 check("E. ...Refresh does not press the cloud about a code that never works again", how == "signin" and n == 0, (how, n))
 packs_fetch.save_cloud_code("JM-" + "a" * 43)
@@ -439,12 +439,14 @@ got, how, n = ask_at(now)
 check("E. 403: ended", got is None and how == "ended" and n == 1, (got, how, n))
 served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
 check("E. ...a page opened a minute later asks nothing", ask_at(now + MINUTE)[1:] == ("ended", 0))
-got, how, n = ask_at(now + MINUTE, refresh=True)
-check("E. ...Refresh a minute later sees the renewed plan", how == "ok" and got and got["version"] == "1.1.0", (got, how, n))
+check("E. ...nor does Refresh half a minute later (the cloud answers one code 60 times an hour)",
+      ask_at(now + 30, refresh=True)[1:] == ("ended", 0))
+got, how, n = ask_at(now + 2 * MINUTE, refresh=True)
+check("E. ...Refresh two minutes later sees the renewed plan", how == "ok" and got and got["version"] == "1.1.0", (got, how, n))
 
 # No answer: offline, also while an older good answer is kept, and Refresh really tries again.
 served.pop(paid_packs.latest_url(PID))
-late = now + MINUTE + paid_packs.TTL + 1
+late = now + 2 * MINUTE + paid_packs.TTL + 1
 got, how, n = ask_at(late)
 check("E. network error over a good answer: the version is kept, the check says offline",
       got and got["version"] == "1.1.0" and how == "offline" and n == 1, (got, how, n))
@@ -458,6 +460,18 @@ check("E. network error with nothing cached: offline", ask_at(late)[:2] == (None
 served[paid_packs.latest_url(PID)] = 503
 reset_cache()
 check("E. an answer that is neither yes nor no (503): offline, not signin", told() == "offline")
+
+# Rows stamped by a clock that was a month ahead must not hold the next question back once it is right again.
+MONTH = 30 * 24 * 3600
+reset_cache()
+served.pop(paid_packs.latest_url(PID))
+ask_at(now + MONTH)
+check("E. offline stamped a month ahead: asked again as soon as the clock is right", ask_at(now)[1:] == ("offline", 1))
+served[paid_packs.latest_url(PID)] = 403
+reset_cache()
+ask_at(now + MONTH)
+served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
+check("E. a 403 stamped a month ahead: the same", ask_at(now)[1:] == ("ok", 1))
 
 # A refusal remembered by a Javis before this one has no reason in it: asked once more, not guessed.
 served[paid_packs.latest_url(PID)] = 403

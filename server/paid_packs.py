@@ -17,7 +17,7 @@ owner signs in ("I have bought it" on the Staff page, or the shop's `#license-co
   answer). A good answer and a refusal (401, 403: wrong code, expired past its grace days, revoked) last `TTL`, the
   index's own cadence; the Store's Refresh asks again at most once per `MIN_REFRESH`. A refusal means no update and no
   notice. A network error keeps the last good answer and is retried after `RETRY`, quietly. Refresh asks again sooner
-  (`PRESS_RETRY`) where a new answer is likely: after a network error, and after a 403 (a plan just renewed).
+  where a new answer is likely: `PRESS_RETRY` after a network error, `RENEW_RETRY` after a 403 (a plan just renewed).
 - The card must never call the installed version the newest when nobody could say so (2026-12-31: a code that stopped
   working read "this is the latest" for days). `newest()` answers how the question went, `latest_check` on the entry:
   "ok"; "no_code" (none saved, nobody asked); "signin" (401: the cloud no longer knows the saved code, because the plan
@@ -61,7 +61,8 @@ CACHE = STATE_DIR / "paid-packs-latest.json"
 TTL = 6 * 3600          # packs_store.TTL: no more often than the index itself
 MIN_REFRESH = 5 * 60    # the Store's Refresh button asks again at most this often
 RETRY = 5 * 60          # after a network error
-PRESS_RETRY = 20        # Refresh pressed after a network error or a 403
+PRESS_RETRY = 20        # Refresh pressed after a network error
+RENEW_RETRY = 90        # Refresh pressed after a 403 (the cloud answers one code 60 times an hour)
 TIMEOUT = 15.0          # the whole latest.json call; the Store page waits for it
 MAX_JSON = 64 * 1024
 
@@ -167,11 +168,13 @@ def _due(row: dict, tag: str, now: float, refresh: bool) -> bool:
         return True
     age = now - float(row.get("fetched_at") or 0)
     retry_at = float(row.get("retry_at") or 0)
+    if age < -RETRY or retry_at > now + 2 * RETRY:
+        return True                                # stamped by a clock that was ahead: it would hold Refresh back for days
     if row.get("state") == "error" or retry_at:    # no answer the last time, with or without an older good one kept
         return now >= retry_at or (refresh and now >= retry_at - RETRY + PRESS_RETRY)
     if row.get("state") == "refused" and row.get("status") not in (401, 403):
         return True                                # saved before 2026-12-31, without the reason: ask once more
-    return age >= TTL or (refresh and age >= (PRESS_RETRY if row.get("status") == 403 else MIN_REFRESH))
+    return age >= TTL or (refresh and age >= (RENEW_RETRY if row.get("status") == 403 else MIN_REFRESH))
 
 
 def _check_of(row) -> str:

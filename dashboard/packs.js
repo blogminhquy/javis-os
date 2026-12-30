@@ -782,13 +782,13 @@
   }
 
   // Why nobody could say which version is the newest, "" when the catalog knows (2026-12-31). The server says it for a
-  // paid pack (`latest_check`, server/paid_packs.py); an entry with no version at all was not checked either. Such a
-  // card never calls the installed version the newest: it says what to do, and the update list keeps it in sight.
+  // paid pack (`latest_check`, server/paid_packs.py). Such a card never calls the installed version the newest: it says
+  // what to do, and the update list keeps it in sight.
   const UNCHECKED = { signin: "store.unchecked.signin", no_code: "store.unchecked.no_code",
                       ended: "store.unchecked.ended", offline: "store.unchecked.offline" };
   function uncheckedWhy(g) {
     if (!g || g.nguon === "app" || !g.installed || !g.installed_version || coBanMoi(g)) return "";
-    return UNCHECKED[g.latest_check] ? g.latest_check : (g.version ? "" : "offline");
+    return UNCHECKED[g.latest_check] ? g.latest_check : "";
   }
 
   function nutThe(g) {
@@ -810,7 +810,7 @@
     // The one way to a new version comes first; Uninstall waits in the details window. A pack that is off keeps Turn on.
     const why = g.enabled === false ? "" : uncheckedWhy(g);
     if (why === "signin" || why === "no_code") {
-      return { nhan: tw(why === "signin" ? "store.signin.again" : "auth.submit"), lop: "kho-btn kho-btn-chinh", act: "signin" };
+      return { nhan: tw(why === "signin" ? "store.signin.again" : "store.signin.have_bought"), lop: "kho-btn kho-btn-chinh", act: "signin" };
     }
     if (why === "ended") return { nhan: tw("store.paid.open_shop"), lop: "kho-btn kho-btn-chinh", act: "shop" };
     if (g.installed) {
@@ -842,8 +842,9 @@
       return '<div class="kho-daicai can">' + ic(why === "offline" ? "info" : "triangle-alert") + '<span>'
         + tw(UNCHECKED[why], { ver: esc(g.installed_version) }) + '</span></div>' + dongBrainKhac(g);
     }
+    // An entry with no version in the catalog says only that it is installed.
     return '<div class="kho-daicai">' + ic("check") + ' '
-      + tw("store.installed_latest", { ver: esc(g.installed_version) }) + '</div>' + dongBrainKhac(g);
+      + tw(g.version ? "store.installed_latest" : "store.installed_here", { ver: esc(g.installed_version) }) + '</div>' + dongBrainKhac(g);
   }
 
   // #1308: installed for the machine, but the pack's assistants and skills are only in another brain.

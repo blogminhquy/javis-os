@@ -4266,7 +4266,7 @@
   "store.running_store_has": "Đang chạy v{cai}, kho có v{kho}",
   "store.installed_latest": "Đã cài v{ver}, đang là bản mới nhất",
   "store.unchecked.signin": "Đã cài v{ver}. Đăng nhập lại để lấy bản mới.",
-  "store.unchecked.no_code": "Đã cài v{ver}. Đăng nhập để lấy bản mới.",
+  "store.unchecked.no_code": "Đã cài v{ver}. Bấm Tôi đã mua để lấy bản mới.",
   "store.unchecked.ended": "Đã cài v{ver}. Chưa lấy được bản mới, xem gói ở my.javisos.com.",
   "store.unchecked.offline": "Đã cài v{ver}. Chưa kiểm tra được bản mới, bấm Làm mới để thử lại.",
   "store.unchecked.banner": "{name} cần đăng nhập lại để lấy bản mới.",
