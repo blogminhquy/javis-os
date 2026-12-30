@@ -844,6 +844,20 @@ class PluginContext:
         page_slots.register(self.slug, slot, script)
         self.on_unload(lambda: page_slots.unregister(self.slug))
 
+    def register_brand(self, folder: str, active: Callable, star: Optional[dict] = None) -> None:
+        """Show this pack's own logo and icons in place of Javis's default star while `active()` is true (brand_look.py).
+        `folder` is a folder of this plugin with pictures named like the default files they stand in for: "logo.svg",
+        "tab-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", any subset, up
+        to 512 KB each. `star` gives the default mascot its colours: {"sun": ["#body", "#ring"], "moon": [...]} (light
+        and dark theme). A logo the owner uploaded, the mascot's own picture and a mascot the owner changed always win.
+        `active` is asked on every page load: quick, never blocking; an error counts as no. Removed when the plugin is
+        turned off. Raises ValueError for a wrong folder, file or colour. Only for a bundled plugin or a plugin of an
+        installed pack."""
+        self._account_manager("bring its own logo")
+        import brand_look
+        brand_look.register(self.slug, self.dir, folder, active, star)
+        self.on_unload(lambda: brand_look.unregister(self.slug))
+
     def channel_accounts(self) -> list:
         """Every channel account the core has, with its name: [{"id": "<channel>:<external account id>", "name",
         "channel"}] (bot accounts, personal Zalo accounts, then any account the customer inbox has chats of). Only for

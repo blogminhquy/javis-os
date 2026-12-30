@@ -542,7 +542,7 @@
     }
     if (gEyes) gEyes.style.display = cfg.image ? "none" : "";
     el.dataset.photo = cfg.image ? "1" : "0";
-    var tone = toneCua(cfg.palette, cfg.color);
+    var tone = brandStar() || toneCua(cfg.palette, cfg.color);
     el.style.setProperty("--pet-face", tone[0]);
     el.style.setProperty("--pet-ring", tone[1]);
     el.style.setProperty("--pet-eye", mauMatCfg());
@@ -1432,16 +1432,18 @@
   }
 
   // ---- DẤU ẤN trên thanh bên ----
-  // Bật linh vật thì chỗ logo hiện chính khuôn mặt ấy, để cả app nói cùng một nhân dạng.
-  // TẮT linh vật, HOẶC người dùng đã tải logo riêng lên, thì trả lại thẻ <img src="/brand-logo">
-  // nguyên bản: logo của người ta thì người ta quyết, một con vật không được đè lên.
-  // Chỉ thay RUỘT của ô dấu ấn, không thay cả khối thương hiệu: chữ "JAVIS OS" nằm cạnh đó
-  // trong cùng khối, thay cả khối là mỗi lần đổi hình dáng hay bảng màu lại xoá mất chữ.
+  // The logo spot in the menu shows the mascot's own face. Mascot off, or a logo the owner uploaded: the original
+  // <img src="/brand-logo"> comes back. Only the inside of the spot is replaced: "JAVIS OS" stands next to it.
   var LO_DAU_AN = ".rail-brand .brand-mark, .brand .brand-icon";
   var _logoRieng = false;      // người dùng đã tải logo riêng lên chưa
   // Tuỳ chọn chân dung khớp đúng con pet đang sống: màu thân tự chọn, màu mắt, cỡ mắt.
   function optsCfg() { return { mau: cfg.color, mat: cfg.eye, mauMat: cfg.eyeColor, coMat: cfg.eyeSize, anh: cfg.image }; }
-  function dungDauAn() { return !!cfg.enabled && !_logoRieng; }
+  // A pack's star (server/brand_look.py) colours the untouched default mascot, and its logo stays in the menu.
+  function brandStar() {
+    var s = window.JAVIS_BRAND_STAR;
+    return s && !cfg.image && cfg.shape === MAC_DINH.shape && cfg.palette === MAC_DINH.palette ? s[sang() ? "sun" : "moon"] : null;
+  }
+  function dungDauAn() { return !!cfg.enabled && !_logoRieng && !brandStar(); }
   function veDauAn() {
     var dung = dungDauAn();
     document.querySelectorAll(LO_DAU_AN).forEach(function (o) {

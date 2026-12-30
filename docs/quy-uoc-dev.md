@@ -1001,6 +1001,12 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   chủ (khách cần người, ngoài giờ, chuyển người) cũng vào chuông người giữ kênh, bằng lời riêng không nhắc trang người
   đó không mở được, tối đa một lần mỗi phút mỗi cặp (kênh, cuộc chat); bấm vào thì mở đúng cuộc chat trong hộp thư của
   người đó (kênh chuông `me-inbox:<id>`).
+- Logo và icon của gói (2026-12-31, `server/brand_look.py`): `ctx.register_brand(folder, active, star)`. `folder` là thư mục
+  của chính plugin, trong đó ảnh mang đúng tên file mặc định nó thay (`logo.svg`, `tab-icon.png`, `icon-192.png`,
+  `icon-512.png`, `icon-maskable-192.png`, `icon-maskable-512.png`), thiếu ảnh nào giữ ảnh gốc đó. `active()` được hỏi mỗi
+  lần mở trang nên phải nhanh, lỗi thì coi là không. Chỉ thay hình MẶC ĐỊNH: logo chủ máy tải lên, ảnh riêng hay linh vật
+  đã đổi luôn thắng. Không có gói thì mọi địa chỉ trả đúng như cũ. Test: `test_brand_look.py`,
+  `test_brand_look_routes.py`, `tests/js/test_brand_star.js`.
 - Chưa làm: chủ của cộng sự theo team ("Của team", "Chia sẻ cho team") và chỗ dùng `share` (chưa có route nào cho tài
   khoản đưa cộng sự vào team); câu hỏi đã sẵn. Test: `tests/python/test_account_agents.py`,
   `tests/python/test_account_agents_review.py`, `tests/python/test_business_pack_agents.py` (chạy với gói thật khi
