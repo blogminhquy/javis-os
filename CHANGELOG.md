@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.815.2] - 2026-12-31
+### Cải thiện
+- **Ngôi sao Javis có mắt mới.** Logo, icon app và linh vật dùng đôi mắt to hơn, liếc lên bên phải, thay cho mắt cười.
+- **Icon trên tab trình duyệt bỏ nền đen.** Chỉ còn ngôi sao trên nền trong suốt. Logo riêng bạn đã tải lên không đổi.
+
 ## [0.815.1] - 2026-12-31
 ### Cải thiện
 - **Gói mở rộng mang được logo và icon riêng.** Khi Javis Business đang mở, icon trên tab, logo ở menu, màn đăng nhập,
