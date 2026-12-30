@@ -634,9 +634,16 @@ def _make_router() -> APIRouter:
     def _signin_bad(kind: str):
         return JSONResponse({"ok": False, "kind": kind}, status_code=400)
 
+    def _signin_fields(d: dict, fields: dict):
+        """`fields` with the gift code when one was typed, or None when it does not look like one."""
+        if d.get("gift") in (None, ""):
+            return fields
+        gift = license_signin.normalize_gift(d.get("gift"))
+        return dict(fields, gift=gift) if gift else None
+
     @router.post("/packs/license-signin/start")
     async def packs_license_signin_start(request: Request):
-        """Ask the Javis cloud to mail a 6-digit code to the purchase email."""
+        """Ask the Javis cloud to mail a 6-digit code to the purchase email (with `gift`: to the email the gift is for)."""
         if not _DEPS.co_phien(request):
             return _tu_choi()
         d = await _signin_body(request)
@@ -645,7 +652,10 @@ def _make_router() -> APIRouter:
         email = license_signin.normalize_email(d.get("email"))
         if not email:
             return _signin_bad("bad_email")
-        return _signin_reply(await license_signin.call("start", {"email": email}))
+        fields = _signin_fields(d, {"email": email})
+        if fields is None:
+            return _signin_bad("bad_gift")
+        return _signin_reply(await license_signin.call("start", fields))
 
     @router.post("/packs/license-signin/verify")
     async def packs_license_signin_verify(request: Request):
@@ -661,7 +671,10 @@ def _make_router() -> APIRouter:
         code = license_signin.normalize_code(d.get("code"))
         if not code:
             return _signin_bad("bad_code")
-        return _signin_reply(await license_signin.call("verify", {"email": email, "code": code}))
+        fields = _signin_fields(d, {"email": email, "code": code})
+        if fields is None:
+            return _signin_bad("bad_gift")
+        return _signin_reply(await license_signin.call("verify", fields))
 
     @router.post("/packs/license-signin/move")
     async def packs_license_signin_move(request: Request):

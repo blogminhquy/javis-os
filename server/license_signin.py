@@ -1,4 +1,4 @@
-"""Sign in to a paid Store pack with the purchase email and a 6-digit code (2026-12-22).
+"""Sign in to a paid Store pack with the purchase email and a 6-digit code (2026-12-22), or a gift code (2026-12-31).
 
 The owner types the email they bought with; the Javis cloud mails a 6-digit code; the owner types it; the cloud answers
 with a machine token for this install. The core only forwards and stores: it checks the shape of what the owner typed,
@@ -10,13 +10,17 @@ licences or permissions; the paid pack does that with `ctx.cloud_code()`.
   browser never talks to that host. No redirects are followed, 10 seconds at most.
 - Every call carries this install's id (install_ping.install_id()); start carries the screen language, verify the app
   version.
+- `gift` (optional in start and verify): the gift code the owner typed, in its one written form. The cloud checks it
+  before it mails anything and redeems it once the email is proved. A success may then carry `gift`: "used", "had" (this
+  email used that code before) or "kept" (the email already has a plan, the code was not used).
 - The token never goes back to the browser, into a log or into an error. A success answers only
-  `{ok, product, paid_until, seats}`.
+  `{ok, product, paid_until, seats}` (and `gift`).
 - The cloud's answers become one `kind` each, which the dashboard turns into one plain sentence (i18n
   `store.signin.err.<kind>`): other_machine (with last_seen, moves_left, move_token), move_limit (next_move_at),
   wrong_code, code_expired, too_many_tries, no_plan, ended, locked, link_expired (a handoff the cloud refused),
+  gift_wrong, gift_off, gift_expired, gift_full, gift_used, gift_rate (the gift code itself),
   network (no answer or an answer that is not the contract), throttled (the local limit below or the cloud's 429),
-  failed (any other error), plus bad_email, bad_code and bad_token for input refused before any call.
+  failed (any other error), plus bad_email, bad_code, bad_gift and bad_token for input refused before any call.
 - A local limit per install: START_LIMIT code mails per WINDOW, OTHER_LIMIT tries of verify, move and handoff together.
 """
 from __future__ import annotations
@@ -42,13 +46,16 @@ _EMAIL_RE = re.compile(
     r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
     r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
 _CODE_RE = re.compile(r"^[0-9]{6}$")
+# A gift code, JAVIS-XXXX-XXXX-XXXX: 12 symbols that cannot be mixed up (no 0, O, 1, I, L, U), as the cloud makes them.
+_GIFT_RE = re.compile(r"^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$")
+GIFT_RESULTS = {"used", "had", "kept"}
 _NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 TOKEN_RE = re.compile(r"^JM-[A-Za-z0-9_-]{43}$")
 _PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 # The cloud's error words the page knows a sentence for. Anything else reads "failed" ("link_expired" for a handoff).
 CLOUD_KINDS = {"other_machine", "move_limit", "wrong_code", "code_expired", "too_many_tries", "no_plan", "ended",
-               "locked"}
+               "locked", "gift_wrong", "gift_off", "gift_expired", "gift_full", "gift_used", "gift_rate"}
 
 # Tests put an httpx.MockTransport here. None: the normal transport (proxy settings from the environment).
 _TRANSPORT = None
@@ -66,6 +73,14 @@ def normalize_code(raw) -> str:
     """Six ASCII digits (spaces dropped), or "". Only a string: the page always sends one."""
     s = re.sub(r"\s+", "", raw) if isinstance(raw, str) else ""
     return s if _CODE_RE.fullmatch(s) else ""
+
+
+def normalize_gift(raw) -> str:
+    """A gift code in its one written form (case, spaces and dashes do not matter, nor a missing JAVIS), or ""."""
+    s = re.sub(r"[\s\-_.]+", "", raw).upper() if isinstance(raw, str) and len(raw) <= 60 else ""
+    if len(s) == 17 and s.startswith("JAVIS"):
+        s = s[5:]
+    return f"JAVIS-{s[:4]}-{s[4:8]}-{s[8:]}" if _GIFT_RE.fullmatch(s) else ""
 
 
 def normalize_nonce(raw) -> str:
@@ -154,8 +169,11 @@ def _read_answer(action: str, status: int, data) -> dict:
             return _fail("network")
         import packs_fetch
         packs_fetch.save_cloud_code(token)
-        return {"ok": True, "product": product, "paid_until": _int(data.get("paid_until")) or 0,
-                "seats": _int(data.get("seats"), 0, 100000) or 0}
+        out = {"ok": True, "product": product, "paid_until": _int(data.get("paid_until")) or 0,
+               "seats": _int(data.get("seats"), 0, 100000) or 0}
+        if data.get("gift") in GIFT_RESULTS:
+            out["gift"] = data["gift"]
+        return out
     err = data.get("error") if isinstance(data.get("error"), str) else ""
     if err == "other_machine" and action in ("verify", "handoff"):
         move_token = normalize_nonce(data.get("move_token"))

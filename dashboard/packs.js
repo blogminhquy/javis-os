@@ -1014,6 +1014,15 @@
     return CODE_RE.test(s) ? s : "";
   }
 
+  // A gift code (JAVIS-XXXX-XXXX-XXXX) in its one written form, however it was typed (case, spaces, dashes, without the
+  // JAVIS part), or "". Same rule as the server (license_signin.normalize_gift).
+  function giftCode(raw) {
+    let s = String(raw == null ? "" : raw).toUpperCase().replace(/[\s\-_.]+/g, "");
+    if (s.length === 17 && s.indexOf("JAVIS") === 0) s = s.slice(5);
+    if (!/^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$/.test(s)) return "";
+    return "JAVIS-" + s.slice(0, 4) + "-" + s.slice(4, 8) + "-" + s.slice(8);
+  }
+
   // The code in a page address fragment: `#license-code=JB-...`, alone or after another part (`#p=packs#license-code=`).
   function licenseFromHash(hash) {
     const m = /(?:^#|[#&])license-code=([^&#]*)/.exec(String(hash == null ? "" : hash));
@@ -1046,8 +1055,8 @@
 
   // What a paid pack adds. On the card while no code is saved: `main` (Buy, in place of Install) and `link` ("I have
   // bought it", a line of text where other cards show their status). In the details window: `buy` (the footer's Buy) and
-  // `code` (Change and Remove once a code is saved, with `saved` saying so; "I have bought it" before). "I have bought
-  // it" opens the email sign-in (signIn), which also leads to the key form.
+  // `code` (Change and Remove once a code is saved, with `saved` saying so; "I bought it or have a code" before). That
+  // button opens the sign-in (signIn), whose one field takes the purchase email, a key or a gift code.
   function paidRows(g) {
     if (!isPaid(g)) return { locked: false, main: "", link: "", buy: "", code: "", saved: "" };
     const id = esc(g.id);
@@ -1200,10 +1209,12 @@
     return "saved";
   }
 
-  // ---- Sign in with the purchase email (2026-12-22) ----
+  // ---- Sign in with the purchase email, a key or a gift code (2026-12-22, one field since 2026-12-31) ----
   //
-  // "I have bought it" on a paid pack's card, or on the locked page of the feature the pack opens: the owner types the
-  // email they bought with, the Javis cloud mails a 6-digit code, the owner types it. This Javis server makes those
+  // "I bought it or have a code" on a paid pack's card, or on the locked page of the feature the pack opens. One field
+  // takes any of the three: the email they bought with (the Javis cloud mails a 6-digit code, the owner types it), a key
+  // (JB-..., saved at once, see installByKey) or a gift code (JAVIS-..., then the email the plan is tied to and the same
+  // 6-digit code; the cloud redeems it, so its holder never visits the shop). This Javis server makes those
   // calls (POST /packs/license-signin/start|verify|move|handoff, server/license_signin.py) and keeps the token it gets
   // back where a key goes; the page only ever sees a `kind` and, on success, the plan (product, seats, paid_until).
   // Then the pack is installed the usual way, with a short checklist: the catalog read again, download and inspect
@@ -1219,11 +1230,16 @@
     move_limit: "store.signin.err.move_limit", link_expired: "store.signin.err.link_expired",
     throttled: "store.signin.err.throttled", network: "store.signin.err.network", failed: "store.signin.err.failed",
     not_listed: "store.signin.err.not_listed",
+    gift_wrong: "store.signin.err.gift_wrong", bad_gift: "store.signin.err.gift_wrong", gift_off: "store.signin.err.gift_off",
+    gift_expired: "store.signin.err.gift_expired", gift_full: "store.signin.err.gift_full",
+    gift_used: "store.signin.err.gift_used", gift_rate: "store.signin.err.gift_rate",
   };
   const SIGNIN_KINDS = Object.keys(SIGNIN_ERR);
   // Errors the owner fixes on the same screen: the code boxes stay, with the sentence under them.
   const CODE_KINDS = ["bad_code", "wrong_code", "code_expired", "too_many_tries", "throttled", "network"];
   const SHOP_KINDS = ["no_plan", "ended", "locked"];
+  // What is wrong with the gift code itself: back to the first field, with the code still in it.
+  const GIFT_KINDS = ["gift_wrong", "bad_gift", "gift_off", "gift_expired", "gift_full", "gift_used", "gift_rate"];
   const RESEND_WAIT = 60;
   const STEPS = ["account", "download", "open"];
   const STEP_WORDS = { account: "store.signin.step.account", download: "store.signin.step.download", open: "store.signin.step.open" };
@@ -1276,7 +1292,7 @@
   function newSignin(g, deps) {
     if (S) stopResendTimer(S);
     deps = deps || {};
-    S = { g: g || null, email: "", sentAt: 0, timer: null, closed: false, busy: false, plan: null, slot: "", menuId: "",
+    S = { g: g || null, typed: "", email: "", gift: "", sentAt: 0, timer: null, closed: false, busy: false, plan: null, slot: "", menuId: "",
           deps: { post: deps.post || postJson, get: deps.get || getJson, now: deps.now || (() => Date.now()),
                   consent: deps.consent || manHinhDongY, wait: deps.wait || (ms => new Promise(r => setTimeout(r, ms))),
                   tries: deps.tries === undefined ? 20 : deps.tries } };
@@ -1313,45 +1329,104 @@
   }
   function sgnHideErr() { const e = byId("sgnError"); if (e) e.hidden = true; }
 
-  // Step 1: the purchase email.
+  // Step 1: one field for the purchase email, a key or a gift code. What was typed says which way it goes.
   function sgnEmail(err) {
     stopResendTimer(S);
     S.step = "email";
+    S.gift = "";
     sgnFrame(tw("store.signin.title", { name: signinName() }),
-      '<label class="sgn-label" for="sgnEmail">' + esc(tw("store.signin.email_label")) + '</label>'
-      + '<input class="js-input sgn-input" id="sgnEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off"'
-      + ' spellcheck="false" maxlength="254" enterkeyhint="send" placeholder="' + esc(tw("store.signin.email_ph"))
-      + '" value="' + esc(S.email) + '">'
-      + sgnErrBox(err)
-      + '<button type="button" class="sgn-link" id="sgnKey">' + ic("key-round") + '<span>' + esc(tw("store.signin.use_key"))
-      + '</span></button>',
-      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnSend", tw("store.signin.send"), true),
-      infoBody(esc(tw("store.signin.email_info"))));
+      '<label class="sgn-label" for="sgnEmail">' + esc(tw("store.signin.any_label")) + '</label>'
+      + '<input class="js-input sgn-input" id="sgnEmail" type="text" inputmode="email" autocomplete="email" autocapitalize="off"'
+      + ' spellcheck="false" maxlength="254" enterkeyhint="next" placeholder="' + esc(tw("store.signin.any_ph"))
+      + '" value="' + esc(S.typed) + '">'
+      + sgnErrBox(err),
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnSend", tw("store.signin.next"), true),
+      infoBody(esc(tw("store.signin.any_info"))));
     const mine = S;
     const inp = byId("sgnEmail");
     const send = byId("sgnSend");
     byId("sgnCancel").onclick = signinClose;
-    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); return enterCode(g, mine.deps); };
+    const go = async () => {
+      if (mine.busy) return;
+      mine.typed = String(inp.value || "").trim();
+      const gift = giftCode(mine.typed);
+      if (gift) { mine.typed = mine.gift = gift; sgnGift(); return; }
+      const key = licenseCode(mine.typed);
+      const email = key ? "" : emailShape(mine.typed);
+      if (!key && !email) { sgnShowErr(tw("store.signin.err.bad_any")); focusEl(inp); return; }
+      mine.busy = true;
+      send.disabled = true;
+      if (key) {
+        const saved = await saveLicenseCode(key, mine.deps.post);
+        mine.busy = false;
+        if (gone(mine)) return;
+        send.disabled = false;
+        if (!saved.ok) { sgnShowErr(saved.error); return; }
+        await installByKey(mine.g, mine.deps);
+        return;
+      }
+      await sgnStart(email, send);
+    };
+    send.onclick = go;
+    inp.onkeydown = (e) => { if (e.key === "Enter") return go(); };
+    inp.oninput = sgnHideErr;
+    focusEl(inp);
+    return mine;
+  }
+
+  // Step 1b, a gift code only: the email the plan is tied to.
+  function sgnGift(err) {
+    stopResendTimer(S);
+    S.step = "gift";
+    sgnFrame(tw("store.signin.gift_title"),
+      '<div class="sgn-sent"><span>' + esc(S.gift) + '</span></div>'
+      + '<label class="sgn-label" for="sgnGiftEmail">' + esc(tw("store.signin.gift_label")) + '</label>'
+      + '<input class="js-input sgn-input" id="sgnGiftEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off"'
+      + ' spellcheck="false" maxlength="254" enterkeyhint="send" placeholder="' + esc(tw("store.signin.email_ph"))
+      + '" value="' + esc(S.email) + '">'
+      + '<p class="sgn-text sgn-muted">' + esc(tw("store.signin.gift_note")) + '</p>'
+      + sgnErrBox(err)
+      + '<button type="button" class="sgn-link" id="sgnChangeGift">' + ic("refresh-cw") + '<span>' + esc(tw("store.signin.change_gift"))
+      + '</span></button>',
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnSend", tw("store.signin.send"), true));
+    const mine = S;
+    const inp = byId("sgnGiftEmail");
+    const send = byId("sgnSend");
+    byId("sgnCancel").onclick = signinClose;
+    byId("sgnChangeGift").onclick = () => { if (!mine.busy) sgnEmail(); };
     const go = async () => {
       if (mine.busy) return;
       const email = emailShape(inp.value);
       if (!email) { sgnShowErr(tw("store.signin.err.bad_email")); focusEl(inp); return; }
       mine.busy = true;
       send.disabled = true;
-      const r = await mine.deps.post(SIGNIN + "start", { email: email });
-      mine.busy = false;
-      if (gone(mine)) return;
-      send.disabled = false;
-      if (!r || !r.ok) { sgnShowErr(signinError(r)); return; }
-      mine.email = email;
-      mine.sentAt = mine.deps.now();
-      sgnCode();
+      await sgnStart(email, send);
     };
     send.onclick = go;
-    inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    inp.onkeydown = (e) => { if (e.key === "Enter") return go(); };
     inp.oninput = sgnHideErr;
     focusEl(inp);
     return mine;
+  }
+
+  // The fields of start and verify: the gift code goes along with both when there is one.
+  const withGift = (mine, body) => (mine.gift ? Object.assign(body, { gift: mine.gift }) : body);
+
+  // Ask for the 6-digit code, then draw its boxes. `mine.busy` is set by the caller, `send` is the button it pressed.
+  async function sgnStart(email, send) {
+    const mine = S;
+    const r = await mine.deps.post(SIGNIN + "start", withGift(mine, { email: email }));
+    mine.busy = false;
+    if (gone(mine)) return;
+    send.disabled = false;
+    if (!r || !r.ok) {
+      if (r && GIFT_KINDS.indexOf(r.kind) >= 0) { mine.email = email; sgnEmail(signinError(r)); return; }
+      sgnShowErr(signinError(r));
+      return;
+    }
+    mine.email = email;
+    mine.sentAt = mine.deps.now();
+    sgnCode();
   }
 
   // Step 2: six boxes. Typing, pasting or the phone's one-time-code fill all land here; six digits send by themselves.
@@ -1371,7 +1446,10 @@
       + '</span></button>',
       sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnRetry", tw("store.signin.resend")));
     byId("sgnCancel").onclick = signinClose;
-    byId("sgnChangeEmail").onclick = () => { if (!mine.busy) sgnEmail(); };
+    byId("sgnChangeEmail").onclick = () => {
+      if (mine.busy) return;
+      if (mine.gift) sgnGift(); else sgnEmail();
+    };
     const box = (i) => byId("sgnC" + i);
     const read = () => { let s = ""; for (let i = 0; i < 6; i++) s += String(box(i).value || ""); return s; };
     const put = (from, digits) => {
@@ -1383,7 +1461,7 @@
       if (mine.busy || !/^[0-9]{6}$/.test(code)) return;
       mine.busy = true;
       for (let i = 0; i < 6; i++) box(i).disabled = true;
-      const r = await mine.deps.post(SIGNIN + "verify", { email: mine.email, code: code });
+      const r = await mine.deps.post(SIGNIN + "verify", withGift(mine, { email: mine.email, code: code }));
       mine.busy = false;
       if (gone(mine)) return;
       if (r && !r.ok && CODE_KINDS.indexOf(r.kind) >= 0) { sgnCode(signinError(r)); return; }
@@ -1422,7 +1500,7 @@
       if (again.disabled || mine.busy) return;
       mine.busy = true;
       again.disabled = true;
-      const r = await mine.deps.post(SIGNIN + "start", { email: mine.email });
+      const r = await mine.deps.post(SIGNIN + "start", withGift(mine, { email: mine.email }));
       mine.busy = false;
       if (gone(mine)) return;
       if (!r || !r.ok) { again.disabled = false; sgnShowErr(signinError(r)); return; }
@@ -1439,10 +1517,12 @@
   // Where an answer of verify, move or handoff leads.
   async function sgnResult(r) {
     if (r && r.ok) {
-      S.plan = { product: String(r.product || ""), seats: Number(r.seats) || 0, paid_until: Number(r.paid_until) || 0 };
+      S.plan = { product: String(r.product || ""), seats: Number(r.seats) || 0, paid_until: Number(r.paid_until) || 0,
+                 gift: String(r.gift || "") };
       return sgnInstall();
     }
     if (r && r.kind === "other_machine") return sgnMove(r);
+    if (r && GIFT_KINDS.indexOf(r.kind) >= 0) return sgnEmail(signinError(r));
     return sgnFail(r);
   }
 
@@ -1612,7 +1692,8 @@
       : (date ? tw("store.signin.plan_until", { date: date }) : "");
     const page = mine.slot ? tw(`lock.${mine.slot}.label`) : "";
     sgnFrame(tw("store.signin.done_title", { name: signinName() }),
-      '<div class="sgn-done-line">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>',
+      '<div class="sgn-done-line">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>'
+      + (p.gift === "kept" ? '<p class="sgn-text sgn-muted">' + esc(tw("store.signin.gift_kept")) + '</p>' : ""),
       page ? sgnBtn("sgnOpenPage", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnCloseBtn", tw("common.close"), true));
     const go = byId("sgnOpenPage");
     if (go) {
@@ -2566,7 +2647,7 @@
                         openDetails: openDetails, detailsBody: detailsBody, detailsFoot: detailsFoot,
                         paidRows: paidRows, markPaid: markPaid, saveLicenseCode: saveLicenseCode,
                         acceptLicenseLink: acceptLicenseLink, codeForm: codeForm, licenseError: licenseError,
-                        emailShape: emailShape, handoffFromHash: handoffFromHash, signinError: signinError,
+                        emailShape: emailShape, giftCode: giftCode, handoffFromHash: handoffFromHash, signinError: signinError,
                         signIn: signIn, signInPack: signInPack, acceptHandoffLink: acceptHandoffLink,
                         signinState: () => S };
 })();

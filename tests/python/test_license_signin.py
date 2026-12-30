@@ -241,6 +241,43 @@ r = post("verify", {"email": EMAIL, "code": "482913"})
 check("5. no answer reads network", r.status_code == 502 and r.json() == {"ok": False, "kind": "network"}, r.text)
 check("5. the timeout is short", license_signin.TIMEOUT <= 10)
 
+# ---- 5b. a gift code goes along with both calls (2026-12-31) ----
+GIFT = "JAVIS-ABCD-EFGH-2345"
+for raw in (GIFT, "javis abcd efgh 2345", " abcdefgh2345 ", "JAVISABCDEFGH2345"):
+    check(f"5b. one written form: {raw!r}", license_signin.normalize_gift(raw) == GIFT, license_signin.normalize_gift(raw))
+for bad in ("JB-AB12-CD34", "JAVIS-ABCD-EFGH", "JAVIS-ABCD-EFGH-1234", "x" * 61, 12, None, ["a"]):
+    check(f"5b. not a gift code: {bad!r}", license_signin.normalize_gift(bad) == "")
+reset()
+r = post("start", {"email": EMAIL, "gift": "javis abcd efgh 2345"})
+check("5b. start sends the gift code in its one form", r.json() == {"ok": True} and SEEN[0][1].get("gift") == GIFT
+      and SEEN[0][1].get("email") == EMAIL, (r.text, SEEN))
+for result in ("used", "had", "kept", "something else", None):
+    reset()
+    packs_fetch.save_cloud_code("")
+    REPLY["verify"] = (200, {"ok": True, "token": TOKEN, "product": "javis.business", "paid_until": 1797900000, "seats": 10,
+                             "gift": result})
+    r = post("verify", {"email": EMAIL, "code": "482913", "gift": GIFT})
+    want = {"ok": True, "product": "javis.business", "paid_until": 1797900000, "seats": 10}
+    if result in ("used", "had", "kept"):
+        want["gift"] = result
+    check(f"5b. verify with a gift code, answer {result!r}", r.json() == want and SEEN[0][1].get("gift") == GIFT
+          and packs_fetch.cloud_code() == TOKEN, (r.text, SEEN))
+for step, body in (("start", {"email": EMAIL}), ("verify", {"email": EMAIL, "code": "482913"})):
+    reset()
+    r = post(step, dict(body, gift="JAVIS-1234"))
+    check(f"5b. {step}: a gift code of another shape is refused here", r.status_code == 400
+          and r.json() == {"ok": False, "kind": "bad_gift"} and SEEN == [], (r.text, SEEN))
+    reset()
+    post(step, dict(body, gift=""))
+    check(f"5b. {step}: an empty gift field is no gift code", SEEN and "gift" not in SEEN[0][1], SEEN)
+    for kind in ("gift_wrong", "gift_off", "gift_expired", "gift_full", "gift_used", "gift_rate"):
+        reset()
+        packs_fetch.save_cloud_code("")
+        REPLY[step] = (200, {"ok": False, "error": kind})
+        r = post(step, dict(body, gift=GIFT))
+        check(f"5b. {step} {kind}", r.status_code == 200 and r.json() == {"ok": False, "kind": kind}
+              and packs_fetch.cloud_code() == "", r.text)
+
 # ---- 6. local limit ----
 reset()
 codes = [post("start", {"email": EMAIL}).status_code for _ in range(6)]

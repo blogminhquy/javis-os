@@ -1,10 +1,12 @@
-// Paid Store packs: "I have bought it", the purchase email sign-in (2026-12-22).
+// Paid Store packs: "I bought it or have a code": the purchase email sign-in (2026-12-22), and the one field that also
+// takes a key or a gift code (2026-12-31).
 //
 //     node tests/js/test_license_signin.js
 //
 // Calls the real functions of packs.js on a small fake page (no jsdom in the repo: the fake keeps the HTML given to the
 // dialog and hands out one stub per id found in it). What must hold:
-//   - the email step checks the shape before anything is sent and leads to the existing key form;
+//   - the first field checks the shape before anything is sent; a key is saved and installed from there, a gift code asks
+//     for the email next and goes along with both calls;
 //   - the code step: six boxes, six digits send by themselves (typed, pasted or filled in one box), "Send again" only
 //     after 60 seconds, a wrong code keeps the boxes with one sentence under them;
 //   - "Move to this machine?" with the last time and the moves left, then the move call;
@@ -115,7 +117,8 @@ function server(answers, extra) {
 
   // ---- every kind is one plain sentence ----
   const kinds = ["bad_email", "bad_code", "bad_token", "bad_request", "wrong_code", "code_expired", "too_many_tries", "no_plan",
-    "ended", "locked", "link_expired", "throttled", "network", "failed", "not_listed"];
+    "ended", "locked", "link_expired", "throttled", "network", "failed", "not_listed", "gift_wrong", "gift_off", "gift_expired",
+    "gift_full", "gift_used", "gift_rate"];
   kinds.forEach(k => check("kind " + k + " has its sentence", P.signinError({ ok: false, kind: k }) === VI["store.signin.err." + k]));
   const lim = P.signinError({ ok: false, kind: "move_limit", next_move_at: 1797900000 });
   check("move_limit names the date", /\d{2}\/\d{2}\/\d{4}/.test(lim) && lim.indexOf("{date}") < 0, lim);
@@ -129,16 +132,17 @@ function server(answers, extra) {
   srv.deps.now = () => now;
   P.signIn(pack({}), srv.deps);
   check("email step: the title names the pack", html().indexOf(say("store.signin.title", { name: "Javis Business" })) >= 0, html());
-  check("email step: one email field and Send code", !!els.sgnEmail && !!els.sgnSend && html().indexOf('type="email"') >= 0
-    && html().indexOf(VI["store.signin.send"]) >= 0 && html().indexOf(VI["store.signin.email_label"]) >= 0);
+  check("first step: one field for an email, a key or a gift code, and Continue", !!els.sgnEmail && !!els.sgnSend
+    && (html().match(/<input /g) || []).length === 1 && html().indexOf('inputmode="email"') >= 0
+    && html().indexOf(VI["store.signin.next"]) >= 0 && html().indexOf(VI["store.signin.any_label"]) >= 0);
   check("email step: the longer explanation sits behind the (i)", html().indexOf('class="info-body"') >= 0
-    && html().indexOf(VI["store.signin.email_info"]) > html().indexOf('class="info-body"'));
-  check("email step: Use a key instead", !!els.sgnKey && html().indexOf(VI["store.signin.use_key"]) >= 0);
+    && html().indexOf(VI["store.signin.any_info"]) > html().indexOf('class="info-body"'));
+  check("first step: no second way to look for", !els.sgnKey && (html().match(/<button /g) || []).length === 3, html());
   check("email step: the field has focus", focused === "sgnEmail");
   els.sgnEmail.value = "lan@";
   await els.sgnSend.onclick();
   check("a bad email is refused on the page, nothing sent", srv.posts.length === 0 && els.sgnError.hidden === false
-    && els.sgnError.textContent === VI["store.signin.err.bad_email"]);
+    && els.sgnError.textContent === VI["store.signin.err.bad_any"]);
   els.sgnEmail.value = " Lan@CongTyMau.vn ";
   await els.sgnSend.onclick();
   await tick();
@@ -317,19 +321,92 @@ function server(answers, extra) {
   await pending;
   check("closed while waiting: a late answer draws nothing", html() === closedHtml && P.signinState().closed === true);
 
-  // the key form is one step away
-  P.signIn(pack({}), server({}).deps);
-  els.sgnKey.onclick();
-  check("Use a key instead opens the existing key form", html().indexOf('id="pkMa"') >= 0 && html().indexOf("JB-XXXX-XXXX") >= 0);
+  // ---- a gift code: the email next, then the same 6-digit code (2026-12-31) ----
+  check("gift code: any way of typing it", ["JAVIS-ABCD-EFGH-2345", "javis abcd efgh 2345", "abcdefgh2345", " JAVISABCDEFGH2345 "]
+    .every(x => P.giftCode(x) === "JAVIS-ABCD-EFGH-2345"));
+  check("not a gift code", ["JB-AB12-CD34", "JAVIS-ABCD-EFGH", "JAVIS-ABCD-EFGH-1234", "lan@congtymau.vn", "", null].every(x => P.giftCode(x) === ""));
+  const GIFT = "JAVIS-ABCD-EFGH-2345";
+  let startAnswer = { ok: true };
+  let giftVerify = { ok: true, product: "javis.business", seats: 10, paid_until: 1797900000, gift: "used" };
+  const giftServer = () => {
+    const v = server({ "/packs/license-signin/start": () => startAnswer, "/packs/license-signin/verify": () => giftVerify });
+    v.deps.get = (url) => url.indexOf("/packs/store") === 0
+      ? Promise.resolve({ ok: true, license: { code_saved: true }, packs: [pack({ installed: true })] })
+      : Promise.resolve({ items: [{ id: "ext:javis-business", unlocks: "staff" }], locked: [] });
+    return v;
+  };
+  srv = giftServer();
+  P.signIn(pack({}), srv.deps);
+  els.sgnEmail.value = "javis abcd efgh 2345";
+  await els.sgnSend.onclick();
+  check("gift: nothing sent yet, the email is asked with the code in view", srv.posts.length === 0 && !!els.sgnGiftEmail
+    && html().indexOf(GIFT) >= 0 && html().indexOf(VI["store.signin.gift_title"]) >= 0
+    && html().indexOf(VI["store.signin.gift_note"]) >= 0 && focused === "sgnGiftEmail", html());
+  els.sgnGiftEmail.value = "lan";
+  await els.sgnSend.onclick();
+  check("gift: a bad email is refused on the page", srv.posts.length === 0 && els.sgnError.textContent === VI["store.signin.err.bad_email"]);
+  els.sgnGiftEmail.value = " Lan@CongTyMau.vn";
+  await els.sgnSend.onclick();
+  check("gift: the email and the code go together", srv.posts.length === 1 && srv.posts[0][0] === "/packs/license-signin/start"
+    && srv.posts[0][1].email === "lan@congtymau.vn" && srv.posts[0][1].gift === GIFT && !!els.sgnC0, srv.posts);
+  els.sgnChangeEmail.onclick();
+  check("gift: Change email keeps the gift code", !!els.sgnGiftEmail && html().indexOf(GIFT) >= 0
+    && /id="sgnGiftEmail"[^>]*value="lan@congtymau.vn"/.test(html()));
+  els.sgnGiftEmail.value = "lan@congtymau.vn";    // the fake page does not read `value` out of the HTML
+  await els.sgnSend.onclick();
+  els.sgnC0.value = "482913";
+  els.sgnC0.oninput();
+  for (let i = 0; i < 6; i++) await tick();
+  const gv = srv.posts.find(p => p[0] === "/packs/license-signin/verify");
+  check("gift: verify carries the gift code too", gv && gv[1].gift === GIFT && gv[1].code === "482913" && gv[1].email === "lan@congtymau.vn", srv.posts);
+  check("gift: done, with the plan and nothing about a kept code", html().indexOf(say("store.signin.done_title", { name: "Javis Business" })) >= 0
+    && html().indexOf(VI["store.signin.gift_kept"]) < 0, html());
+
+  giftVerify = Object.assign({}, giftVerify, { gift: "kept" });
+  const throughGift = async () => {
+    srv = giftServer();
+    P.signIn(pack({}), srv.deps);
+    els.sgnEmail.value = GIFT;
+    await els.sgnSend.onclick();
+    els.sgnGiftEmail.value = "lan@congtymau.vn";
+    await els.sgnSend.onclick();
+    if (!els.sgnC0) return;
+    els.sgnC0.value = "482913";
+    els.sgnC0.oninput();
+    for (let i = 0; i < 6; i++) await tick();
+  };
+  await throughGift();
+  check("gift: an email that already has a plan is told the code was not used", html().indexOf(VI["store.signin.gift_kept"]) >= 0, html());
+  for (const k of ["gift_wrong", "gift_off", "gift_expired", "gift_full", "gift_rate"]) {
+    startAnswer = { ok: false, kind: k };
+    await throughGift();
+    check(k + ": back at the first field, the code still in it, one sentence", !!els.sgnEmail && !els.sgnC0
+      && /id="sgnEmail"[^>]*value="JAVIS-ABCD-EFGH-2345"/.test(html()) && html().indexOf(VI["store.signin.err." + k]) >= 0, html());
+  }
+  startAnswer = { ok: true };
+  giftVerify = { ok: false, kind: "gift_full" };
+  await throughGift();
+  check("a gift code that filled up meanwhile: the same way back", !!els.sgnEmail && html().indexOf(VI["store.signin.err.gift_full"]) >= 0);
+  startAnswer = { ok: false, kind: "network" };
+  await throughGift();
+  check("gift: no answer stays on the email step", !!els.sgnGiftEmail && els.sgnError.textContent === VI["store.signin.err.network"]);
+  srv = giftServer();
+  P.signIn(pack({}), srv.deps);
+  els.sgnEmail.value = GIFT;
+  await els.sgnSend.onclick();
+  els.sgnChangeGift.onclick();
+  check("gift: Change gift code goes back to the first field", !!els.sgnEmail && /value="JAVIS-ABCD-EFGH-2345"/.test(html()));
+  startAnswer = { ok: true };
+  els.sgnEmail.value = "lan@congtymau.vn";
+  await els.sgnSend.onclick();
+  check("...and an email typed instead carries no gift code", srv.posts.length === 1 && !("gift" in srv.posts[0][1]), srv.posts);
 
   // a saved key goes on to the install, the same checklist as the email sign-in (0.795.0 closed the form and stopped)
   const byKey = async (answers, extra) => {
     const v = server(Object.assign({ "/packs/license-code": { ok: true, code_saved: true } }, answers), extra);
     P.signIn(pack({}), v.deps);
-    const flow = els.sgnKey.onclick();
-    els.pkMa.value = "jb-ab12-cd34";
-    await els.pkMaLuu.onclick();
-    await flow;
+    els.sgnEmail.value = "jb-ab12-cd34";
+    await els.sgnSend.onclick();
     return v;
   };
   const READY = { ok: true, id: "javis.business", sha256: "a".repeat(64), tier: "code" };
@@ -396,9 +473,8 @@ function server(answers, extra) {
   {
     const v = server({ "/packs/license-code": { ok: true, code_saved: true }, "/packs/install-url": READY });
     P.signIn(pack({}), v.deps);
-    els.sgnKey.onclick();
-    els.pkMa.value = "JB-AB12-CD34";
-    const box = els.pkMa;
+    els.sgnEmail.value = "JB-AB12-CD34";
+    const box = els.sgnEmail;
     box.onkeydown({ key: "Enter" });
     box.onkeydown({ key: "Enter" });
     await tick();
@@ -409,13 +485,12 @@ function server(answers, extra) {
   srv = await (async () => {
     const v = server({ "/packs/license-code": { ok: false, error: "Cần đăng nhập" } });
     P.signIn(pack({}), v.deps);
-    els.sgnKey.onclick();
-    els.pkMa.value = "JB-AB12-CD34";
-    await els.pkMaLuu.onclick();
+    els.sgnEmail.value = "JB-AB12-CD34";
+    await els.sgnSend.onclick();
     return v;
   })();
-  check("key not saved: the form stays with the reason, the button works again, nothing is fetched",
-    els.pkMaLoi.textContent === "Cần đăng nhập" && els.pkMaLoi.hidden === false && els.pkMaLuu.disabled === false
+  check("key not saved: the field stays with the reason, the button works again, nothing is fetched",
+    els.sgnError.textContent === "Cần đăng nhập" && els.sgnError.hidden === false && els.sgnSend.disabled === false
     && srv.posts.length === 1, srv.posts);
 
   // ---- the shop's way back ----
@@ -484,7 +559,7 @@ function server(answers, extra) {
   const keys = Object.keys(VI).filter(k => k.indexOf("store.signin.") === 0).concat(["lock.buy"]);
   check("every new string is in vi and en", keys.length >= 45 && keys.every(k => VI[k] && EN[k]), keys.filter(k => !EN[k]));
   check("no long dash in the new strings", keys.every(k => !/[\u2013\u2014]/.test(VI[k] + EN[k])));
-  check("only the (i) text runs over 100 characters", keys.filter(k => VI[k].length > 100 || EN[k].length > 100).join() === "store.signin.email_info");
+  check("only the (i) text runs over 100 characters", keys.filter(k => VI[k].length > 100 || EN[k].length > 100).join() === "store.signin.any_info");
   check("placeholders match between vi and en", keys.every(k => (VI[k].match(/\{\w+\}/g) || []).sort().join() === (EN[k].match(/\{\w+\}/g) || []).sort().join()));
   const CSS = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
   check("dialog buttons are 48px, 16px words, one line", /\.pkm-chan \.mp-btn\.sgn-btn \{[^}]*min-height: 48px[^}]*font-size: 16px[^}]*white-space: nowrap/.test(CSS));
