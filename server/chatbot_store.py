@@ -35,7 +35,7 @@ import localefmt
 
 STORE_PATH = STATE_DIR / "chatbots.json"
 
-_lock = threading.Lock()
+_lock = threading.RLock()       # held around a check and its write by brain_admin.change_bot, so it must re-enter
 
 # Bot trả lời KHÁCH LẠ nên mọi thứ nhận từ giao diện đều phải kẹp. Trần rộng rãi nhưng hữu hạn.
 NAME_MAX = 60

@@ -13528,6 +13528,9 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
     # this name must not be taken for it.
     await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
     await asyncio.to_thread(brain_wall.forget, safe)
+    # A connection made for that brain alone (mcp_store.brains_of, 2026-12-30) must not wake up in a later brain.
+    if await asyncio.to_thread(mcp_store.switch_off_for_gone_brain, safe):
+        mcp_hub.invalidate_cache()
 
     _eager_brain_sync()   # đẩy lệnh xoá + tombstone lên remote NGAY thay vì chờ chu kỳ 6h
     return {"ok": True, "name": safe, "trashed": bool(dest)}
@@ -45322,6 +45325,18 @@ key_box.register(app, key_box.KeyBoxDeps(
     publish=_CHAT_RUNTIME.publish,
     workspace=lambda sid, root, chat: _coding_ctx_luot(get_store().get_session(sid), root, sid, chat),
 ))
+
+
+# 2026-12-30: what an account that runs a brain sets up in it (brain_admin.ROUTES, the one list). Every handler asks the
+# permission provider about the brain of the thing it touches; without one they refuse every account. Near the end, so
+# the order of every route registered before stays as it was.
+import routes.brain_admin as brain_admin_routes   # noqa: E402
+
+brain_admin_routes.register(app, brain_admin_routes.BrainAdminDeps(
+    member_only=_member_only, read_body=_small_json, find_brain=_member_brain, name_of=_member_brain_name,
+    brains=_member_brains_sync, brains_dir=lambda: BRAINS_DIR, memory_dir=_brain_memory_dir,
+    refresh_connections=lambda: (mcp_hub.invalidate_cache(), _write_codex_profile()),
+    bot_saved=_rp_sau_khi_luu))
 
 
 @app.get("/callback")
