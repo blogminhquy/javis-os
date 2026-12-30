@@ -14,8 +14,8 @@ Three parts:
    that raises or answers anything but True, the answer is no. Javis knows only "owner or not"; roles and grants are
    the provider's own data.
 4. Declared kinds (2026-12-20, Javis Business v4). The question kinds added from then on (DECLARED_KINDS: "inbox",
-   "background", "share", "spend", and since 2026-12-22 "agent", "channel_account" and "ai_account") are put to a
-   provider only when it declared that kind
+   "background", "share", "spend", since 2026-12-22 "agent", "channel_account" and "ai_account", and since 2026-12-30
+   "brain_admin") are put to a provider only when it declared that kind
    (`set_provider(fn, name, kinds=...)`). For a kind it did not declare the core answers a fixed fallback without
    asking (FALLBACKS): a provider written before the kind existed, which answers no to anything it does not know,
    must not suddenly block what worked before it. Every older kind ("route", "connection", "brain", "channel",
@@ -69,9 +69,10 @@ SHARE_WHATS = ("link", "export")
 #   ai_account       False  no account of anyone else (2026-12-22, ai_accounts.py): an account may still use the
 #                           OWNER's AI accounts, as it always could; only an account someone else signed in is refused,
 #                           and nobody but the owner signs one in
-DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account")
+#   brain_admin      False  nobody sets up a brain but the owner (2026-12-30, brain_admin.py)
+DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account", "brain_admin")
 FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False,
-             "ai_account": False}
+             "ai_account": False, "brain_admin": False}
 # The agent question (2026-12-22): what an account does with an agent or a workflow of a brain. "use" is chatting with
 # an agent or handing it a task, and running a workflow or reading its runs; "edit" creates or changes one; "delete"
 # removes one; "share" puts one of the account's own into a team.
@@ -342,9 +343,9 @@ def _claim(brain) -> str:
 
 
 def _ask_brain(principal, brain, kind, about) -> bool:
-    """Ask the provider one brain question (`kind` "brain" or "brain_write") about a brain nobody claims. The question
-    carries `brain_kind` ("main" or "sub") and `sub_brain_of`, reserved and always "" here: a claimed brain is refused
-    before any question is built."""
+    """Ask the provider one brain question (`kind` "brain", "brain_write" or "brain_admin") about a brain nobody claims.
+    The question carries `brain_kind` ("main" or "sub") and `sub_brain_of`, reserved and always "" here: a claimed brain
+    is refused before any question is built."""
     ask = _current_provider()
     if ask is None:
         return False
@@ -920,6 +921,37 @@ def channel_account_allowed(who, channel_account_id, action="manage", /, **about
         return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
     except Exception as e:  # noqa: BLE001
         print(f"[access] cannot tell whether a channel account is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def brain_admin(user_id, brain, /, **about) -> bool:
+    """May an account set up this brain: its chatbots, the bot accounts and the connections made for it, its own
+    settings (2026-12-30). What that opens is one closed list, brain_admin.ROUTES; everything else of the owner's
+    stays the owner's, whatever the provider answers here.
+
+    The owner: always. Another account: only an open account, for a brain that is nobody's private Sub Brain (its own
+    included: a private Sub Brain has no shared setup), that it may open and write (`brain_writable`), and only when
+    the provider declared "brain_admin" and says yes to {"need": "member", "kind": "brain_admin", "brain": <the brain's
+    name in the list>, "brain_kind": "main" | "sub", "sub_brain_of": ""}. A provider that did not declare it: no
+    (FALLBACKS), without being asked. No provider, an account that is not open, a provider that raises: no. Never
+    raises. Asked on every request and about the brain a stored thing belongs to, never about the name a page sent."""
+    try:
+        principal = _principal(user_id)
+        if principal.is_owner:
+            return True
+        brain = str(brain or "")
+        if not principal.known or not brain:
+            return False
+        ask, declared = _declared_provider(principal, "brain_admin")
+        if ask is None or not declared:
+            return False
+        if not account_open(principal.user_id) or _claim(brain):
+            return False
+        return (_ask_brain(principal, brain, "brain", about) and _ask_brain(principal, brain, "brain_write", about)
+                and _ask_brain(principal, brain, "brain_admin", about))
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a brain is run by an account, answering no: {type(e).__name__}: {e}",
               file=sys.stderr)
         return False
 

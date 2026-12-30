@@ -145,6 +145,8 @@ def contract() -> dict:
             "agent_actions": list(access.AGENT_ACTIONS),
             "channel_account_question_keys": ["action", "channel_account", "kind"],
             "channel_account_actions": list(access.CHANNEL_ACCOUNT_ACTIONS),
+            # 2026-12-30: whether an account sets up a brain (access.brain_admin), a declared kind.
+            "brain_admin_question_keys": ["brain", "brain_kind", "kind", "sub_brain_of"],
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
@@ -211,6 +213,7 @@ def broken_promises(stored: dict, now: dict) -> list:
     gone("access channel account question key", a.get("channel_account_question_keys"),
          b.get("channel_account_question_keys"))
     gone("access channel account action", a.get("channel_account_actions"), b.get("channel_account_actions"))
+    gone("access brain admin question key", a.get("brain_admin_question_keys"), b.get("brain_admin_question_keys"))
     if a.get("question_version") != b.get("question_version"):
         out.append(f"the access question version changed from {a.get('question_version')} to {b.get('question_version')}")
     before, after = a.get("allowed") or [], b.get("allowed") or []
