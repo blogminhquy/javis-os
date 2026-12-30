@@ -169,6 +169,11 @@ check("the count line says how many need a fix and how many are paused",
 
 // ── one row ──
 const row = (c, rec) => ctx.accRow({ c: c, rec: rec, st: ctx.accState(c, rec, true) }, false, false, true);
+// 2026-12-30: a connection an account made for the brain it runs says so; every other row is what it was.
+check("a connection made for one brain names it, a shared one has no such mark",
+  row({ id: "b", label: "CF", enabled: true, perm: "safe", brains: ["Shop"] }).includes('<span class="acc-only"><i brain>cs.cn_only_brain:Shop</span>')
+  && !row({ id: "a", label: "CF", enabled: true, perm: "safe" }).includes("acc-only"));
+check("and it cannot become the install's default account", APPS.includes('(c.is_default || c.brains ? " disabled" : "")'));
 check("each permission level carries its own class, an unknown one reads as full access",
   row(acc("r", "R", { perm: "readonly" })).includes('class="acc-perm readonly"')
   && row(acc("r", "R", { perm: "safe" })).includes('class="acc-perm safe"')

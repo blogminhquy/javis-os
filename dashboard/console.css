@@ -1462,6 +1462,9 @@ label.acc-ck { cursor: pointer; }
 .acc-star { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--warn-ink); font-size: 13px;
   font-weight: 600; white-space: nowrap; vertical-align: middle; }
 .acc-star .ic { width: 13px; height: 13px; }
+/* A connection made for one brain (2026-12-30): its own line under the name. */
+.acc-only { display: flex; align-items: center; gap: 6px; color: var(--accent-ink); font-size: 16px; font-weight: 500; }
+.acc-only .ic { width: 16px; height: 16px; flex: none; }
 .acc-sub { font-size: 15px; line-height: 1.45; color: var(--text3); margin-top: 1px; }
 .acc-sub.lone, .acc-sub .acc-perm { display: none; }
 .acc-st.err { color: var(--danger-ink); }

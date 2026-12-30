@@ -576,7 +576,7 @@ def toggle_connection(cid):
 def set_default(cid):
     d = _load()
     c = _find(d, cid)
-    if not c:
+    if not c or brains_of(c) is not None:       # the default account of a service is one every brain may use
         return False
     for x in d["connections"]:
         if x.get("connector_id") == c.get("connector_id"):

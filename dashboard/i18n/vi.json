@@ -3593,6 +3593,7 @@
   "cs.cn_pd_safe": "được ghi nháp, CHẶN hành động tiền/đơn/gửi tin",
   "cs.cn_pd_full": "thao tác THẬT: tạo đơn, gửi tin, publish…",
   "cs.cn_perm_head": "QUYỀN:",
+  "cs.cn_only_brain": "Chỉ dùng trong {ten}",
   "cs.cn_full_risk": "Mức này cho phép Javis thao tác THẬT ra ngoài qua kết nối này: tạo đơn, gửi tin, chạy quảng cáo, publish… Hành động có thể KHÔNG hoàn tác được.",
   "cs.cn_full_head": "BẬT TOÀN QUYỀN",
   "cs.cn_full_ack": "Tôi hiểu rủi ro và tự chịu trách nhiệm",

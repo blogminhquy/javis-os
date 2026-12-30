@@ -400,6 +400,9 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
   (các route chia sẻ, xuất file đang chỉ của chủ).
 - `spend`: `access.spend_limit(who)` không hỏi thêm khoá nào, trả USD mỗi ngày hoặc `None` là không giới hạn. Không
   khai: `None` (gói cũ không bao giờ chặn chat).
+- `brain_admin` (2026-12-30): `access.brain_admin(who, brain)` hỏi thêm `brain`, `brain_kind`, `sub_brain_of`, trả có/không.
+  Không khai: không. Chỉ hỏi khi tài khoản đang mở được brain đó và ghi được vào đó; Sub Brain riêng của một người thì luôn
+  không. Xem mục "Người quản trị một brain".
 - Mọi câu hỏi mang đủ khoá chung (`version`, `user_id`, `via`, `need: "member"`, `kind`); thêm loại, thêm khoá nên
   `QUESTION_VERSION` giữ nguyên. Cấp bậc hỏi từ trên xuống như `connection_level`; chỉ `True` mới là được.
 - `who` là mã tài khoản hoặc `identity.Principal`. Chủ luôn được tối đa (`"reply"`, `"loop"`, có, `None`). `NOBODY`,
@@ -428,6 +431,36 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - Chỗ áp quyền đến cùng tính năng ở các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại,
   khoá và cấp bậc mới. `inbox` đã áp ở C6 (mục "Hộp thư khách của tài khoản"), `background` ở C7 (mục "Việc nền của
   tài khoản"); hai loại còn lại chưa chỗ nào gọi ngoài test (`tests/python/test_access_kinds.py`).
+
+## Người quản trị một brain (từ 2026-12-30)
+
+Nhà cấp quyền có thể nói một tài khoản quản trị một brain (loại `brain_admin`). Tài khoản đó cài đặt những gì thuộc
+ĐÚNG brain ấy; mọi route của chủ vẫn chỉ của chủ. Không có nhà cấp quyền, nhà cấp quyền không khai loại này, hay nó ném
+lỗi: mọi route dưới đây từ chối mọi tài khoản, và phía chủ không đổi gì.
+
+- **Một danh sách, đóng sẵn**: `brain_admin.ROUTES` (`server/brain_admin.py`) là toàn bộ những gì mở ra, đều dưới
+  `/me/brain`. `server/routes/brain_admin.py` đăng ký một route không có trong danh sách là server không khởi động;
+  `tests/python/test_brain_admin.py` so danh sách với `route_access.json` và bảng route.
+- **Hỏi theo thứ được chạm vào, không theo tên trang gửi lên**: lấy bản ghi (bot, tài khoản bot, kết nối) trước, rồi hỏi brain
+  của CHÍNH bản ghi đó (`Places.of_bot`, `of_account`, `of_connection`), ở mỗi request. Brain tra bằng `main._member_brain`
+  (brain lạ là từ chối), không bao giờ bằng `_brain_root` (brain lạ thành brain mặc định). Không có và không được phép là
+  cùng một câu trả lời 404.
+- **Chatbot**: chỉ hai mức chỉ đọc (`brain_admin.LEVELS`), chỉ các trường trong `BOT_FIELDS`; trường lạ là từ chối cả yêu cầu.
+  Bot, cộng sự và mọi tài khoản bot của nó phải cùng thuộc brain đó. Bot chủ đã nâng lên mức làm được việc, có ngoại lệ
+  nâng mức, hay trực một tài khoản ngoài brain thì là của chủ (`bot_kept`): người quản trị thấy tên, không sửa được, vì
+  mở rộng ai được nói chuyện với một bot Toàn quyền là trao cả máy.
+- **Tài khoản bot**: chỉ kênh dán token là xong (`CHANNELS`: Telegram, Zalo Bot, Slack). Token không bao giờ trả lại. Brain của
+  tài khoản không đổi được. Token đã dùng ở chỗ khác thì từ chối mà không nói ở đâu.
+- **Kết nối**: chỉ thẻ trong kho có địa chỉ https cố định và nhận khoá dán vào (`connector_open`). Không lệnh chạy trên máy,
+  không địa chỉ tự gõ, không đăng nhập OAuth của chủ. Bản ghi mang `brains: ["<tên brain>"]`, ghi một lần lúc tạo.
+  `mcp_store.for_brain` lọc ở hub (danh sách tool đã cache theo từng brain). Không có khoá `brains`: dùng chung như trước nay,
+  và `for_brain` trả lại đúng danh sách cũ mà không hỏi gì. Có khoá mà rỗng hay hỏng: không brain nào, không phải mọi brain.
+  Chỗ mới nào đọc `mcp_store.resolved()` hay `list_connections()` để DÙNG kết nối thì phải lọc qua `for_brain`.
+- **Lỗi kỹ thuật không ra trang này**: chữ lỗi của engine có thể nêu khoá và gói của chủ. Trang chỉ biết "lượt này lỗi". Chữ
+  lỗi của dịch vụ về khoá vừa dán thì cắt ngắn và bỏ khoá ra.
+- Trang: `dashboard/member-brain.js` (nhóm nạp chậm `memberbrain`), là trang Cài đặt của tài khoản đó; menu hiện khi
+  `GET /me/brain/managed` có brain. Test: `tests/python/test_brain_admin.py`, `tests/js/test_member_brain.js`,
+  `tests/python/test_ket_noi_dung_chung_moi_brain.py`.
 
 ## Hộp thư khách của tài khoản (C6, từ 2026-12-20)
 
@@ -576,7 +609,8 @@ brain cần mở, và chỉ được đọc. Luật và cách chặn nằm ở `
   File nào script của cộng sự cần đọc thì khai vào `brain_wall._STEADY` và lưu qua `steady_file.publish` (`config` và
   `json_store.save` đã gọi sẵn), trả False thì mới tự thay file. Tiến trình sau tường chỉ được đọc các file này. Đừng khai file
   gom nội dung của nhiều brain: file đó phải đóng.
-- Kết nối (MCP, tài khoản) vẫn dùng chung cho mọi brain, không thuộc luật này.
+- Kết nối (MCP, tài khoản) vẫn dùng chung cho mọi brain, không thuộc luật này. Ngoại lệ duy nhất (2026-12-30): kết nối do
+  người quản trị một brain tạo mang khoá `brains` và chỉ dùng trong brain đó, xem mục "Người quản trị một brain".
 
 ## Chat của tài khoản không phải chủ (từ 2026-12-15)
 

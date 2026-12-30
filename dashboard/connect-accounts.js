@@ -110,6 +110,8 @@
       + '<div class="acc-main"><div class="acc-name"><span>' + esc(name) + '</span>'
       + (c.is_default && !solo ? '<span class="acc-star" title="' + esc(window.t("common.default")) + '">'
           + ic("star", { cls: "ic-fill" }) + '<span class="acc-wide">' + esc(window.t("common.default")) + '</span></span>' : "")
+      // One an account made for the brain it runs (brain_admin.py): not there in the other brains.
+      + (c.brains ? '<span class="acc-only">' + ic("brain") + esc(window.t("cs.cn_only_brain", { ten: c.brains.join(", ") })) + '</span>' : "")
       + '</div><div class="acc-sub' + (state ? "" : " lone") + '">' + perm + state + '</div></div>'
       + '<div class="acc-perm-col">' + perm + '</div>'
       + '<button type="button" class="acc-more" data-conn="' + esc(c.id) + '" aria-haspopup="dialog" aria-label="'

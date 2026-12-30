@@ -3593,6 +3593,7 @@
   "cs.cn_pd_safe": "may write drafts, BLOCKS money, order and messaging actions",
   "cs.cn_pd_full": "REAL actions: create orders, send messages, publish…",
   "cs.cn_perm_head": "PERMISSION:",
+  "cs.cn_only_brain": "Used in {ten} only",
   "cs.cn_full_risk": "This level lets Javis take REAL outside actions through this connection: create orders, send messages, run ads, publish… Those actions may NOT be undoable.",
   "cs.cn_full_head": "ENABLE FULL ACCESS",
   "cs.cn_full_ack": "I understand the risk and take responsibility",

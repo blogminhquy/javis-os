@@ -454,6 +454,8 @@ r = lan.post(f"/me/brain/connections/{con}/update", json={"fields": {"api_token"
 check("5. a new key is saved and tried", r.json().get("test", {}).get("ok") is False and "new-secret" not in r.text
       and mcp_store.connection_secrets(con)["api_token"] == "new-secret-55", r.text)
 CHECKS.update(ok=True, error="")
+check("5. it never becomes the install's default account of the service", not mcp_store.set_default(con)
+      and next(x for x in mcp_store.list_connections() if x["id"] == shared)["is_default"] is True)
 two, _ = mcp_store.add_connection("cloudflare", {"label": "Hai brain", "fields": {"api_token": "a"}, "brains": ["Shop", "Kho"]})
 check("5. one made for two brains is the owner's", lan.post(f"/me/brain/connections/{two}/delete").status_code == 404)
 RUNS.discard(("lan", "Shop"))
