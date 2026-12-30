@@ -245,7 +245,7 @@ Không đổi so với trước: hỏi trực tiếp trong chat ("hôm nay bán 
 - POS cứ để Chỉ đọc nếu bạn chỉ cần xem báo cáo - không lo Javis vô tình tạo đơn.
 - Tin nhắn đầu sau khi bật máy có thể hơi chậm với kết nối dạng chạy local (Zalo, Webcake) do phải khởi động công cụ - các lượt sau nhanh vì Javis giữ kết nối sống.
 - Nhật ký gọi tool là chỗ đầu tiên nên xem khi nghi Javis "làm gì đó lạ".
-- Kết nối nào có dòng "Chỉ dùng trong ..." là do người bạn giao quản trị một brain tự nối cho brain đó. Các brain khác không thấy và không dùng được nó. Bạn vẫn đổi, tắt hay xoá được như mọi kết nối khác. Xoá brain thì kết nối riêng của nó tự tắt.
+- Kết nối nào có dòng "Chỉ dùng trong ..." là do người bạn giao quản trị một brain tự nối cho brain đó. Các brain khác không thấy và không dùng được nó. Dòng "Do ... tạo" cho biết đó là ai. Việc của chính bạn chưa dùng tới nó cho tới khi bạn bấm **Nhận dùng**, từ lúc đó nó là của bạn. Người tạo không còn quản trị brain, hoặc brain bị xoá, thì kết nối tự nghỉ và có dòng nói rõ lý do; bật lại là của bạn. Bạn vẫn đổi, tắt hay xoá được như mọi kết nối khác.
 
 ## Sự cố thường gặp
 

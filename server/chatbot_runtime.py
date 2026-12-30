@@ -66,6 +66,7 @@ import customer_avatar
 import delivery_ledger
 import limit_learner
 import localefmt
+import made_by
 import send_receipt
 import signin_loss
 import thread_rules
@@ -2179,7 +2180,11 @@ def _ghi_nhom_cho(bot_id: str, meta: dict, cau: str = "", dem: bool = True) -> N
                   else (m.get("chat_title") or ""))[:80]
     ds = _NHOM_CHO.setdefault(bot_id, {})
     cu = ds.get(cid)
+    # The channel account it was seen on, "" when the event does not say: then only the owner sees the row.
+    on = channel_accounts.get_account(str(m.get("account_id") or "")) or {}
+    acc = f"{on.get('channel')}:{on.get('id')}" if on else ""
     if cu:
+        cu["acc"] = acc or cu.get("acc") or ""
         if dem:
             cu["lan"] = cu.get("lan", 0) + 1
             cu["ts"] = time.time()
@@ -2193,7 +2198,7 @@ def _ghi_nhom_cho(bot_id: str, meta: dict, cau: str = "", dem: bool = True) -> N
         cu_nhat = min(ds, key=lambda k: ds[k].get("ts", 0))
         ds.pop(cu_nhat, None)
     ds[cid] = {"chat_id": cid, "loai": loai, "ten": ten_moi,
-               "ts": time.time(), "lan": 1 if dem else 0, "cau": str(cau or "")[:200]}
+               "ts": time.time(), "lan": 1 if dem else 0, "cau": str(cau or "")[:200], "acc": acc}
 
 
 def nhom_cho(bot_id: str) -> list:
@@ -2716,6 +2721,72 @@ def _wait_for_staff(cfg: dict, meta: dict, text: str, receipt: dict) -> None:
     _OFFHOURS[key] = pending
 
 
+# ============================================================
+# Bots an account made, or that run on an account one made (made_by.py, 2026-12-30)
+# ============================================================
+_SLEEPING: Dict[str, set] = {}      # bots with something asleep -> the accounts of them that were awake at the last look
+
+
+def _asleep(cfg: dict, meta: Optional[dict]) -> bool:
+    """Asked at the start of every turn, before anything is read or written: no answer, no inbox row, and never another
+    brain in place of its own. False at once for a bot no account stands behind. A bot found asleep stops polling."""
+    if not made_by.concerns(cfg):
+        return False
+    if not made_by.bot_asleep(cfg, str((meta or {}).get("account_id") or "")):
+        return False
+    try:
+        asyncio.get_running_loop().call_soon(check_makers, str(cfg.get("id") or ""))
+    except RuntimeError:        # no loop (a test, a script): the next round of `check_makers` stops it
+        pass
+    return True
+
+
+def asleep_reason(cfg: dict) -> str:
+    """One sentence for whoever presses a button of a bot that sleeps, "" for one that does not."""
+    why = made_by.bot_asleep(cfg) if made_by.concerns(cfg) else ""
+    if why == made_by.GONE:
+        return localefmt.chu("Bộ não của chatbot này đã bị xoá.", "The brain of this chatbot was deleted.")
+    return localefmt.chu("Chatbot đang nghỉ vì người tạo không còn quản trị bộ não này. Bật lại để dùng tiếp.",
+                         "The chatbot is asleep: whoever made it no longer runs this brain. Switch it on again to use "
+                         "it.") if why else ""
+
+
+def _awake_tokens(bot_id: str, cfg: dict) -> list:
+    """`chatbot_store.tokens`, without the accounts that sleep."""
+    ds = out = chatbot_store.tokens(bot_id)
+    if made_by.concerns(cfg):
+        out = [] if made_by.bot_asleep(cfg) else [(tk, tok) for tk, tok in ds if not made_by.account_asleep(tk)]
+    _SLEEPING.pop(bot_id, None)
+    if len(out) < len(ds):
+        _SLEEPING[bot_id] = {tk["id"] for tk, _tok in out}
+    return out
+
+
+def check_makers(only: str = "") -> None:
+    """Stop the bots and accounts whose maker lost the brain, start those whose maker has it back. main.py calls it
+    twice a minute, when an account closes and when a brain is deleted; bots of the owner are never touched. Runs on the
+    server's loop."""
+    for b in chatbot_store.list_bots():
+        bid = b["id"]
+        if (only and bid != only) or not (made_by.concerns(b) or bid in _SLEEPING):
+            continue
+        runs = set((_RUNNING.get(bid) or {}).get("pollers") or {}) | set(_FILING.get(bid) or {})
+        was = _SLEEPING.get(bid)
+        may = {tk["id"] for tk, _tok in _awake_tokens(bid, b)}
+        if runs - may:
+            stop_bot(bid)
+        elif was is None or not may - was:
+            continue
+        if may:
+            (start_bot if b.get("enabled") else start_filing)(bid)
+
+
+def _log_turn(bot_id: str, cfg: dict, meta: dict, row: dict) -> None:
+    """A row of the bot's log, with the channel account the turn came in on."""
+    aid, channel = _tai_khoan_cua(cfg or {}, meta or {})
+    chatbot_log.ghi(bot_id, {**row, "acc": f"{channel}:{aid}" if aid and aid != (cfg or {}).get("id") else ""})
+
+
 def _make_precheck_fn(bot_id: str):
     """Chốt chặn chạy TRƯỚC khi tốn một lượt engine.
 
@@ -2725,7 +2796,7 @@ def _make_precheck_fn(bot_id: str):
     """
     def _chan(text, meta=None):
         cfg = apply_chat_reply_when(chatbot_store.get_bot(bot_id), meta)     # this group's own "speak when"
-        if not cfg:
+        if not cfg or _asleep(cfg, meta):
             return {}
         meta = _rp_named_meta(cfg, text, meta)      # gọi tên trơn ("nhi mai ơi") cũng là gọi bot
         _nho_neu_khong_goi(bot_id, cfg, meta, text)
@@ -2776,10 +2847,12 @@ def _make_precheck_fn(bot_id: str):
     return _chan
 
 
-def _make_event_fn(bot_id: str):
+def _make_event_fn(bot_id: str, account_id: str = ""):
     """Tin dịch vụ của nhóm. Xem `TelegramBot._bao_su_kien` để biết vì sao cần nghe."""
     async def _su_kien(loai, tt):
         cid = str((tt or {}).get("chat_id") or "")
+        if _asleep(chatbot_store.get_bot(bot_id), {"account_id": account_id}):
+            return
         if loai in ("staff_sent", "automatic_sent"):
             # Automation contributes to the conversation history without taking the chat over.
             await record_staff_message(bot_id, tt or {}, automatic=loai == "automatic_sent")
@@ -2793,7 +2866,7 @@ def _make_event_fn(bot_id: str):
             # A service event may come without the account, so a group the owner raised with its own exception on
             # any account is not queued for approval: it is already let in where that exception lives.
             if cfg and not _nhom_duoc_phep(cfg, cid, tt) and not chatbot_store.raised_somewhere(cfg, "group", cid):
-                _ghi_nhom_cho(bot_id, {"chat_id": cid, "chat_type": "group",
+                _ghi_nhom_cho(bot_id, {"chat_id": cid, "chat_type": "group", "account_id": account_id,
                                        "chat_title": (tt or {}).get("chat_title")}, dem=False)
         elif loai == "roi_nhom":
             bo_nhom_cho(bot_id, cid)
@@ -2889,6 +2962,8 @@ def _make_command_fn(bot_cfg: dict):
         m = dict(meta or {})
         m.setdefault("chat_id", chat)
         current = chatbot_store.get_bot(bot_cfg.get("id") or "") or bot_cfg
+        if _asleep(current, m):
+            return {"reply": ""}
         if chatbot_store._in_list(current.get("blocked"), chat) or _missing_pancake_label(current, m):
             # The AI is switched off in this chat (read live: the owner flips it from the inbox): a command gets no
             # answer either, not even /start or /id (issue #2237). It is filed like any other message. An empty
@@ -3148,7 +3223,7 @@ def _ghi_loi_tu_dong(bot_id: str, cfg: dict, meta: dict, text: str, loi: str) ->
     Before, the failure went out as "Em đang gặp trục trặc kỹ thuật..." tagged to whoever had written in the group,
     though that person never asked the bot anything."""
     try:
-        chatbot_log.ghi(bot_id, {
+        _log_turn(bot_id, cfg, meta, {
             "chat_id": str((meta or {}).get("chat_id") or ""), "chat_type": (meta or {}).get("chat_type"),
             "user_name": (meta or {}).get("user_name"), "hoi": text,
             "dap": "(lượt Tự đánh giá hỏng, bot không gửi gì)", "loi": str(loi or "")[:1000],
@@ -3441,7 +3516,7 @@ def _ghi_bo_qua(bot_id: str, cfg: dict, meta: dict, text: str, ma: str, tl: dict
     một câu hỏi thật của người trong nhóm mà brain của bot chưa có.
     """
     tl = tl or {}
-    chatbot_log.ghi(bot_id, {
+    _log_turn(bot_id, cfg, meta, {
         "chat_id": str((meta or {}).get("chat_id") or ""),
         "chat_type": (meta or {}).get("chat_type"),
         "user_name": (meta or {}).get("user_name"), "hoi": text,
@@ -3682,7 +3757,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         defer_if_waiting = meta.pop("_defer_if_waiting", None)
         previous = meta.pop("_queued_questions", [])
         cfg = chatbot_store.get_bot(bot_id)
-        if not cfg:
+        if not cfg or _asleep(cfg, meta):
             return {"text": "", "files": [], "im_lang": True}
         # Per-chat exception (0.172.0): this private chat may run at its own level. Applied FIRST, so every later
         # read of `muc_quyen` in this turn (the tool route in `main`, the log, the prompt) sees the same level.
@@ -3854,6 +3929,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             nem_loi = True
         else:
             nem_loi = False
+        if _asleep(chatbot_store.get_bot(bot_id) or {}, meta):
+            return {"text": "", "files": [], "im_lang": True}      # its brain or its maker went while it composed
         run = _RUNNING.get(bot_id)
         if run and not nem_loi:
             run["answered"] = run.get("answered", 0) + 1
@@ -3945,7 +4022,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             _rp_retract(rp_dec, "agent_silent")
             _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
             rang = _bao_chu_bell(cfg, meta or {}, text, note)
-            chatbot_log.ghi(bot_id, {
+            _log_turn(bot_id, cfg, meta, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": "(bot im và báo chủ" + (f": {note}" if note else "") + ")", "loi": "", "bo_qua": "bot_bao_chu",
@@ -3958,7 +4035,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         if not loi_ky_thuat and IM_LANG.lower() in dap.lower():
             _rp_retract(rp_dec, "agent_silent")
             _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
-            chatbot_log.ghi(bot_id, {
+            _log_turn(bot_id, cfg, meta, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": "(bot chọn không trả lời)", "loi": "", "bo_qua": "bot_tu_im",
@@ -3972,7 +4049,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             # Only the private message, nothing public: the commenter gets it in their inbox, the comment no answer.
             _rp_retract(rp_dec, "agent_silent")
             _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
-            chatbot_log.ghi(bot_id, {
+            _log_turn(bot_id, cfg, meta, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": "(private reply only) " + private_text[:300], "loi": "", "bo_qua": "bot_private_reply_only",
@@ -3986,7 +4063,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             # Only a reaction, no words (0.334.0): the customer gets the reaction, nothing else is sent.
             _rp_retract(rp_dec, "agent_silent")
             _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
-            chatbot_log.ghi(bot_id, {
+            _log_turn(bot_id, cfg, meta, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": f"(bot chỉ thả cảm xúc {bot_reaction.emoji_of(reaction)})", "loi": "", "bo_qua": "bot_reacted_only",
@@ -4009,7 +4086,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             taken = _person_took_over(cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started)
         if taken or (after_wait is not None and not after_wait()):
             _rp_retract(rp_dec, "taken_over")
-            chatbot_log.ghi(bot_id, {
+            _log_turn(bot_id, cfg, meta, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": localefmt.chu("(bỏ câu trả lời: người trực nhận cuộc chat trong lúc bot soạn hoặc chờ gửi)",
@@ -4032,7 +4109,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
             # A privileged turn may only be repeated with evidence no tools ran.
             stale = defer_if_waiting()
         if stale:
-            chatbot_log.ghi(bot_id, {
+            _log_turn(bot_id, cfg, meta, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": "(bỏ câu trả lời vì khách nhắn thêm trong lúc soạn)", "loi": "", "bo_qua": "khach_nhan_them",
@@ -4093,7 +4170,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
                 if not left:
                     _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
                     bell_rang = need_human is not None and _ring_need_human(cfg, meta or {}, text, need_human)
-                    chatbot_log.ghi(bot_id, {
+                    _log_turn(bot_id, cfg, meta, {
                         "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                         "user_name": (meta or {}).get("user_name"), "hoi": text, "dap": delivered_text, "loi": "",
                         "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
@@ -4136,7 +4213,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         # The model said a person must step in: the owner hears it at once, in the model's words.
         goi_nguoi = goi_nguoi or need_human is not None
 
-        chatbot_log.ghi(bot_id, {
+        _log_turn(bot_id, cfg, meta, {
             "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
             "user_name": (meta or {}).get("user_name"),
             "hoi": text, "dap": dap_ghi or delivered_text or ("(lượt hỏng, bot không gửi gì cho khách)" if loi_ky_thuat else ""),
@@ -4352,6 +4429,8 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
     if not cfg:
         return {"ok": False, "code": "no_bot", "error": localefmt.chu("Bot của cuộc chat này không còn nữa",
                                                                       "The bot of this chat no longer exists")}
+    if asleep_reason(cfg):
+        return {"ok": False, "code": "asleep", "error": asleep_reason(cfg)}
     last = next((m for m in reversed(msgs or []) if m.get("sender_type") == "customer"), None)
     # Tin ảnh thì chỉ phần chú thích là lời của khách; ảnh trơn (đường dẫn hoặc chữ giữ chỗ) không có gì để trả lời.
     chu_khach = (conversations.chu_thich_anh(last.get("text")) if (last or {}).get("message_type") == "image"
@@ -4513,7 +4592,7 @@ def learn_from_owner(conv: dict, msgs: list, sent: str, instruction: str = "", d
     if cfg:
         cfg = apply_chat_partner(cfg, conv=conv)     # the lesson goes to the partner caring for this chat
     a = (cfg or {}).get("agent") or {}
-    if not cfg or not a.get("slug") or not _deps.get("brain_root"):
+    if not cfg or not a.get("slug") or not _deps.get("brain_root") or asleep_reason(cfg):
         return dict(out, reason="no_agent")
     brain = a.get("brain") or cfg.get("brain") or "brain"
     try:
@@ -4658,6 +4737,8 @@ async def try_message(bot_id: str, text: str, chat_type: str = "private", mentio
     cfg0 = chatbot_store.get_bot(bot_id)
     if not cfg0:
         return {"ok": False, "code": "no_bot", "error": chatbot_store.LOI_KHONG_CO_BOT}
+    if asleep_reason(cfg0):
+        return {"ok": False, "code": "asleep", "error": asleep_reason(cfg0)}
     text = str(text or "").strip()[:TRY_MAX_CHARS]
     if not text:
         return {"ok": False, "code": "no_message", "error": localefmt.chu("Gõ một tin để thử", "Type a message to try")}
@@ -4840,7 +4921,10 @@ def start_bot(bot_id: str) -> tuple[bool, str]:
         return False, localefmt.chu("Không có bot nào id đó", "No bot with that id")
     if not _deps.get("answer"):
         return False, localefmt.chu("Bộ giám sát chưa được nối vào server", "The supervisor is not wired into the server yet")
-    ds = chatbot_store.tokens(bot_id)
+    ds = _awake_tokens(bot_id, cfg)
+    if not ds and asleep_reason(cfg):
+        stop_bot(bot_id)
+        return False, asleep_reason(cfg)
     nhan_kenh = channels.nhan(str(cfg.get("channel") or ""))
     if not any(tok for _, tok in ds):
         return False, localefmt.chu(f"Chưa có token {nhan_kenh} cho bot này", f"This bot has no {nhan_kenh} token yet")
@@ -4868,7 +4952,7 @@ def start_bot(bot_id: str) -> tuple[bool, str]:
             download_dir=_inbox_dir(cfg),
             commands=LENH_KHACH,      # menu của khách, KHÔNG phải menu quản trị của chủ
             precheck_fn=_gan_tai_khoan(_make_precheck_fn(bot_id), aid, 1),
-            event_fn=_make_event_fn(bot_id),         # vào nhóm / bị đá / nhóm đổi id khi nâng cấp
+            event_fn=_make_event_fn(bot_id, aid),    # vào nhóm / bị đá / nhóm đổi id khi nâng cấp
             # Bot này nói chuyện với KHÁCH, nên không được để lộ một dòng trạng thái nào của Javis.
             giau_trang_thai=True,
         )
@@ -4941,7 +5025,7 @@ def _make_filing_fn(bot_id: str):
     """answer_fn and precheck_fn of a filing transport (`start_filing`): the message goes to the inbox, nothing else."""
     def _file(text, meta=None, progress=None):
         cfg = chatbot_store.get_bot(bot_id)
-        if cfg:
+        if cfg and not _asleep(cfg, meta):
             record_customer_message(cfg, meta or {}, text)
         return {}
 
@@ -4970,7 +5054,7 @@ def start_filing(bot_id: str) -> int:
         return 0
     file_fn, answer_fn = _make_filing_fn(bot_id)
     pollers = {}
-    for tk, token in chatbot_store.tokens(bot_id):
+    for tk, token in _awake_tokens(bot_id, cfg):
         kenh = str(tk.get("channel") or "")
         if not token or not files_while_off(kenh) or token == _admin_token(kenh):
             continue
@@ -4979,7 +5063,7 @@ def start_filing(bot_id: str) -> int:
             tb = _lop_kenh(kenh)(token, "", _gan_tai_khoan(answer_fn, aid, 1), None,
                                  download_dir=_inbox_dir(cfg), commands=[],
                                  precheck_fn=_gan_tai_khoan(file_fn, aid, 1),
-                                 event_fn=_make_event_fn(bot_id), giau_trang_thai=True)
+                                 event_fn=_make_event_fn(bot_id, aid), giau_trang_thai=True)
             tb.account_id = aid
             tb.javis_bot_id = bot_id
             tb.filing_only = True
@@ -5118,6 +5202,7 @@ def quen_bot(bot_id: str) -> None:
     """
     stop_bot(bot_id)
     _NHOM_CHO.pop(bot_id, None)
+    _SLEEPING.pop(bot_id, None)
     _DA_BAO_HOP_THU.discard(bot_id)
     for k in [x for x in _BELL_TASKS if x and x[0] == bot_id]:
         task = _BELL_TASKS.pop(k, None)

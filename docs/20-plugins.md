@@ -233,6 +233,10 @@ Vài điều cần nhớ khi viết:
   (`PermissionError`). Đừng ghi mã vào log, đừng đặt nó vào URL, chỉ gửi nó tới `api.javisos.com`. Chủ máy đăng nhập bằng
   email đã mua (nút "Tôi đã mua", từ 2026-12-22) thì giá trị là mã máy dạng `JM-...` thay cho key `JB-XXXX-XXXX`; gói gửi
   nó đi y như key.
+- Plugin giữ dữ liệu theo từng brain (ví dụ ai được mở brain nào) nghe việc xoá brain bằng `ctx.on_brain_deleted(fn)` (từ
+  2026-12-30): `fn(ten)` nhận tên thư mục của brain, sau khi brain đã xoá, dù xoá ở máy này hay ở máy khác của chủ. Brain
+  tạo sau trùng tên là brain mới, nên hãy bỏ hết những gì đã giữ cho tên cũ. Hàm có thể chạy ở luồng phụ, lỗi trong hàm chỉ
+  được in ra. Mỗi plugin một hàm, gỡ hay nạp lại plugin là hàm cũ mất. Chỉ plugin đi kèm app hoặc của gói đã cài gọi được.
 - Một plugin lỗi **không làm sập** Javis: mọi bước nạp, mọi lần gọi tool và hook đều được bọc lại, lỗi chỉ hiện trên thẻ plugin đó.
 
 ### Bước 4: Bật plugin

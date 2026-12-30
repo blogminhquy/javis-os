@@ -18,6 +18,13 @@ Contract:
    key never comes back, nor in an error; a shared connection or one of another brain is not there.
 6. The settings of the brain: its name and keeping new memories, nothing else.
 7. With no permission provider the owner's lists are what they were: no new key in a connection, no bot changed.
+8. What an account made says who made it and works while that account runs the brain; then it sleeps until the owner (or
+   the brain's next admin) switches it on or saves it. The owner's own turns use such a connection only once the owner
+   took it over. C1 and C4: a deleted brain takes them off, they never answer from another brain, and a brain made
+   again under that name finds nothing of them; the plugins hear of it once. C2: a log, a list of chats or of who waits
+   goes by the inbox of the channel account it came in on. C5: no name that reads like another brain's. C6, C9: its
+   name and its being there stay in its brain. C7: a known event, one line per change, a ceiling. C8: limits hold
+   under parallel requests.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -35,9 +42,12 @@ os.environ["JAVIS_STATE_DIR"] = str(_STATE)
 os.environ["BRAINS_DIR"] = str(_BRAINS)
 os.environ["JAVIS_REQUIRE_LOGIN"] = "1"
 
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+
 import access               # noqa: E402
 import accounts             # noqa: E402
 import brain_admin          # noqa: E402
+import brain_ident          # noqa: E402
 import brain_label          # noqa: E402
 import channel_accounts     # noqa: E402
 import channels             # noqa: E402
@@ -150,6 +160,7 @@ class FakeModule:
 _module = channels.module
 channels.module = lambda cid: FakeModule() if cid in ("telegram", "zalo", "slack") else _module(cid)
 STARTED = []
+REAL_START, REAL_TRY = chatbot_runtime.start_bot, chatbot_runtime.try_message
 chatbot_runtime.start_bot = lambda bid: (STARTED.append(("on", bid)) or (bool(chatbot_store.tokens(bid)), "no token"))
 chatbot_runtime.start_filing = lambda bid: STARTED.append(("file", bid)) or 0
 CHECKS = {"ok": True, "tools": 3, "label": "Shop account"}
@@ -348,7 +359,7 @@ r = lan.post(f"/me/brain/bots/{bot}/enable", json={"on": False})
 check("3. switched off, still filing", r.status_code == 200 and ("file", bot) in STARTED
       and not chatbot_store.get_bot(bot)["enabled"], r.text)
 check("3. a bot account in use is not removed", lan.post(f"/me/brain/channels/{acc}/delete").status_code == 409)
-chatbot_log.ghi(bot, {"hoi": "gia bao nhieu", "dap": "100k", "user_name": "Khach", "chat_type": "private",
+chatbot_log.ghi(bot, {"hoi": "gia bao nhieu", "dap": "100k", "user_name": "Khach", "chat_type": "private", "acc": f"telegram:{acc}",
                       "loi": "key sk-owner-secret is out of quota"})
 r = lan.get(f"/me/brain/bots/{bot}/log")
 check("3. the log: what was asked and answered, never the technical error", r.status_code == 200
@@ -505,6 +516,375 @@ check("7. the owner's bots are untouched", chatbot_store.get_bot(bot_kho)["name"
 off = mcp_store.switch_off_for_gone_brain("Kho")
 check("7. a deleted brain's own connections are switched off, no others", off == [con_kho]
       and mcp_store.get_connection(shared)["enabled"] and mcp_store.get_connection(two)["enabled"])
+
+# ---- 8. what an account made: whose it is, how long it works, what a deleted brain leaves ----
+import asyncio               # noqa: E402
+import shutil                # noqa: E402
+import time                  # noqa: E402
+import git_brain             # noqa: E402
+import made_by               # noqa: E402
+import mcp_client            # noqa: E402
+import security_log          # noqa: E402
+import turn_context          # noqa: E402
+import voice_ear             # noqa: E402
+
+access.set_provider(provider, "biz", kinds=KINDS)
+for old in chatbot_store.list_bots():
+    chatbot_store.delete_bot(old["id"])
+for old in channel_accounts.list_accounts():
+    channel_accounts.delete_account(old["id"])
+for old in mcp_store.list_connections():
+    mcp_store.delete_connection(old["id"])
+REPLIES = []
+
+
+async def fake_answer(engine, meta, progress=None, channel="", bot=None):
+    REPLIES.append(bot["id"])
+    if "leave" in ODD:
+        RUNS.discard(("lan", "Shop"))      # the right goes while the engine composes
+    return {"text": "Xin chao"}
+
+
+class FakeBot:
+    """A transport that only says it runs."""
+    def __init__(self, token, *a, **k):
+        self.token, self.state, self.last_error = token, "running", ""
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+chatbot_runtime.try_message = REAL_TRY
+chatbot_runtime._lop_kenh = lambda ch: FakeBot
+_was_deps = dict(chatbot_runtime._deps)
+chatbot_runtime._deps.update(answer=fake_answer, brain_root=main._brain_root,
+                             read_agent=lambda b, slug: main._read_md(main._agent_read_path(b, slug)))
+
+
+def make(cl, brain, slug, token, name="Bot", on=True):
+    """(account, bot) an admin makes in its brain, the bot switched on, open to private chats."""
+    a = cl.post("/me/brain/channels/new", json={"brain": str(brain), "channel": "telegram", "token": token}).json()["id"]
+    b = cl.post("/me/brain/bots/new", json={"brain": str(brain), "name": name, "agent_slug": slug, "account_ids": [a],
+                                            "muc_quyen": "read_docs", "audience": "all", "confirm_all": True}).json()["id"]
+    if on:
+        cl.post(f"/me/brain/bots/{b}/enable", json={"on": True})
+    return a, b
+
+
+def says(bot_id, account_id, text="con hang khong", chat="77"):
+    """What a customer who writes gets back."""
+    meta = {"chat_id": chat, "chat_type": "private", "user_id": chat, "user_name": "Khach", "account_id": account_id,
+            "message_id": str(len(REPLIES) + 1)}
+    return asyncio.run(chatbot_runtime._make_answer_fn(bot_id)(text, meta)).get("text") or ""
+
+
+def maker(rec):
+    return (rec or {}).get("made_by")
+
+
+def bots_of_owner(brain=""):
+    return {b["id"]: b for b in owner.get("/chatbots", params={"brain": str(brain)}).json()["bots"]}
+
+
+acc, bot = make(lan, SHOP, "ban-hang", "tok-lanbot", "Bot cua Lan")
+con = lan.post("/me/brain/connections/new", json={"brain": str(SHOP), "connector_id": "cloudflare", "label": "Rieng",
+                                                  "fields": {"api_token": "lan-secret-1"}}).json()["id"]
+born = {"id": "lan", "created": accounts.since("lan")}
+check("8. what an account makes says who made it", born["created"] and maker(chatbot_store.get_bot(bot)) == born
+      and maker(channel_accounts.get_account(acc)) == born and maker(mcp_store.get_connection(con)) == born)
+own, _ = chatbot_store.create_bot({"name": "Bot cua chu", "agent_slug": "ban-hang", "brain": str(SHOP),
+                                   "agent_brain": str(SHOP), "audience": "all", "xac_nhan_rui_ro": True,
+                                   "token": "tok-chubot", "channel": "telegram"})
+own_acc = chatbot_store.account_ids_of(chatbot_store.get_bot(own))[0]
+check("8. what the owner makes carries nothing", all("made_by" not in x for x in (
+    chatbot_store.get_bot(own), channel_accounts.get_account(own_acc))))
+rows = bots_of_owner(SHOP)
+check("8. the owner's list says who made it, and nothing on the owner's own", rows[bot]["maker"] == {"name": "Lan", "asleep": ""}
+      and rows[bot]["enabled"] is True and "maker" not in rows[own], rows[bot].get("maker"))
+rows = {a["id"]: a for a in owner.get("/channels/accounts", params={"brain": str(SHOP)}).json()["accounts"]}
+check("8. so does the list of bot accounts", rows[acc]["maker"]["name"] == "Lan" and "maker" not in rows[own_acc])
+check("8. it answers while its maker runs the brain", says(bot, acc) == "Xin chao" and says(own, own_acc) == "Xin chao",
+      chatbot_log.doc(bot, 3))
+
+# C3: the right goes
+RUNS.discard(("lan", "Shop"))
+n = len(REPLIES)
+check("C3. the right is gone: it does not answer, nothing is composed or logged", says(bot, acc) == "" and len(REPLIES) == n
+      and len(chatbot_log.doc(bot, 50)) == 1)
+check("C3. it does not start, and says why", REAL_START(bot) == (False, chatbot_runtime.asleep_reason(chatbot_store.get_bot(bot)))
+      and chatbot_store.get_bot(bot)["enabled"] is True)
+row = bots_of_owner(SHOP)[bot]
+check("C3. the owner sees it asleep, and why", row["maker"] == {"name": "Lan", "asleep": "left"} and row["enabled"] is False)
+check("C3. a trial says so", owner.post(f"/chatbots/{bot}/try", data={"text": "alo"}).json().get("code") == "asleep")
+check("C3. the owner's bot goes on", says(own, own_acc) == "Xin chao")
+check("C3. its connection sleeps", made_by.connection_asleep(mcp_store.get_connection(con)) == "left")
+row = next(x for x in owner.get("/connect/catalog").json()["connections"] if x["id"] == con)
+check("C3. and reads as switched off", row["enabled"] is False and row["maker"] == {"name": "Lan", "asleep": "left"})
+RUNS.add(("lan", "Shop"))
+check("C3. the right is back: it answers again", says(bot, acc) == "Xin chao")
+ODD["leave"] = 1
+n = len(chatbot_log.doc(bot, 50))
+check("C3. the right goes while the answer is composed: it is not sent", says(bot, acc) == ""
+      and len(chatbot_log.doc(bot, 50)) == n)
+ODD.clear()
+RUNS.add(("lan", "Shop"))
+
+
+async def rounds():
+    """The running bots before the right goes, after the next round, and after it is back."""
+    out, was = [], chatbot_runtime.start_bot
+    chatbot_runtime.start_bot = REAL_START
+    REAL_START(bot), REAL_START(own)
+    for has in (True, False, True):
+        (RUNS.add if has else RUNS.discard)(("lan", "Shop"))
+        chatbot_runtime.check_makers()
+        out.append((bot in chatbot_runtime._RUNNING or bot in chatbot_runtime._FILING, own in chatbot_runtime._RUNNING))
+    chatbot_runtime.check_makers()
+    chatbot_runtime.stop_bot(bot), chatbot_runtime.stop_bot(own)
+    chatbot_runtime.start_bot = was
+    return out
+
+
+check("C3. polling stops with the right and starts again with it, the owner's never stops",
+      asyncio.run(rounds()) == [(True, True), (False, True), (True, True)])
+accounts.set_status("lan", accounts.LOCKED)
+check("C3. a locked account's bot is asleep", says(bot, acc) == "")
+accounts.set_status("lan", accounts.ACTIVE)
+lan = client("lan", "matkhau-lan-1")
+
+lent = lan.post("/me/brain/channels/new", json={"brain": str(SHOP), "channel": "telegram", "token": "tok-muon"}).json()["id"]
+r = lan.post(f"/me/brain/bots/{own}/update", json={"account_ids": [own_acc, lent]})
+check("C3. an admin adds its account to the owner's bot", r.status_code == 200 and says(own, lent) == "Xin chao", r.text)
+RUNS.discard(("lan", "Shop"))
+check("C3. the right is gone: silent on that account, answering on the owner's", says(own, lent) == ""
+      and says(own, own_acc) == "Xin chao")
+r = owner.post(f"/chatbots/{own}/update", data={"name": "Bot cua chu"})
+check("8. the owner saves it: the account is the owner's from then on", r.status_code == 200
+      and "made_by" not in channel_accounts.get_account(lent) and says(own, lent) == "Xin chao")
+r = owner.post(f"/chatbots/{bot}/enable", data={"on": "1"})
+check("8. the owner switches a sleeping one on: the owner's, with its account", r.status_code == 200
+      and "made_by" not in chatbot_store.get_bot(bot) and "made_by" not in channel_accounts.get_account(acc)
+      and says(bot, acc) == "Xin chao", r.text)
+RUNS.add(("lan", "Shop"))
+acc_l, bot_l = make(lan, SHOP, "ban-hang", "tok-lan2", "Bot hai")
+RUNS.discard(("lan", "Shop"))
+RUNS.add(("minh", "Shop")), OPENS.add(("minh", "Shop"))
+row = next(b for b in minh.get("/me/brain/bots", params={"brain": str(SHOP)}).json()["bots"] if b["id"] == bot_l)
+r = minh.post(f"/me/brain/bots/{bot_l}/enable", json={"on": True})
+check("8. the next admin of the brain sees it asleep; switching it on makes it that one's", row["state"] == "asleep"
+      and r.status_code == 200 and maker(chatbot_store.get_bot(bot_l))["id"] == "minh"
+      and maker(channel_accounts.get_account(acc_l))["id"] == "minh" and says(bot_l, acc_l) == "Xin chao", r.text)
+RUNS.discard(("minh", "Shop"))
+RUNS.add(("lan", "Shop"))
+accounts.create("tam", "Tam", "matkhau-tam-1")
+RUNS.add(("tam", "Shop")), OPENS.add(("tam", "Shop"))
+tam = client("tam", "matkhau-tam-1")
+acc_t, bot_t = make(tam, SHOP, "ban-hang", "tok-tam", "Bot tam")
+accounts.remove("tam")
+accounts.create("tam", "Tam moi", "matkhau-tam-2")
+if accounts.since("tam") == maker(chatbot_store.get_bot(bot_t))["created"]:
+    made_by._change("bot", lambda b: b["id"] == bot_t and (b["made_by"].update(created="2001-01-01T00:00:00Z"), True)[1])
+check("8. the same id given to someone else later does not wake it", says(bot_t, acc_t) == ""
+      and bots_of_owner(SHOP)[bot_t]["maker"]["name"] != "Tam moi", bots_of_owner(SHOP)[bot_t]["maker"])
+
+# C2: the inbox of its accounts, not of its bot
+chatbot_runtime._ghi_nhom_cho(bot_l, {"chat_id": "-9", "chat_type": "group", "chat_title": "Nhom kin", "account_id": acc_l})
+HIDDEN = set()
+_plain, key_l = provider, f"telegram:{acc_l}"
+
+
+def picky(q):
+    return q.get("channel_account") not in HIDDEN if q.get("kind") == "inbox" else _plain(q)
+
+
+access.set_provider(picky, "biz", kinds=KINDS)
+seen_log = lan.get(f"/me/brain/bots/{bot_l}/log")
+check("C2. with the inbox of the account: its log and who waits", seen_log.status_code == 200 and seen_log.json()["turns"]
+      and any(b["waiting"] for b in lan.get("/me/brain/bots", params={"brain": str(SHOP)}).json()["bots"]), seen_log.text)
+HIDDEN.add(key_l)
+
+
+def of_lan():
+    """What an admin without that inbox still gets of it."""
+    page = lan.get("/me/brain/bots", params={"brain": str(SHOP)}).json()["bots"]
+    got = [lan.get(f"/me/brain/bots/{bot_l}/{p}") for p in ("log", "chats")]
+    return json.dumps([next(b for b in page if b["id"] == bot_l)["waiting"]]
+                      + [x.json() if x.status_code == 200 else {} for x in got], ensure_ascii=False)
+
+
+check("C2. without it: no log, no chats, nobody who waits", not any(w in of_lan() for w in ("con hang", "Nhom kin", "-9")), of_lan())
+fresh = lan.post("/me/brain/channels/new", json={"brain": str(SHOP), "channel": "telegram", "token": "tok-thay"}).json()["id"]
+for ids in ([], [fresh]):
+    lan.post(f"/me/brain/bots/{bot_l}/update", json={"account_ids": ids})
+    check(f"C2. taking the account off the bot opens nothing ({len(ids)} other)",
+          not any(w in of_lan() for w in ("con hang", "Nhom kin", "-9")), of_lan())
+chatbot_log.ghi(bot_l, {"hoi": "dong cu", "dap": "x", "chat_type": "private"})
+check("C2. a row that does not say its account is the owner's alone", "dong cu" not in of_lan()
+      and "dong cu" in owner.get(f"/chatbots/{bot_l}/log").text)
+access.set_provider(provider, "biz", kinds=KINDS)
+
+# Connections: the owner's own turns, C6, C9
+DIALLED = []
+
+
+async def fake_discover(conns, bo_qua=None):
+    tools, route = [], {}
+    for x in conns:
+        fn = f"mcp__{x['namespace']}__docs"
+        DIALLED.append(x["label"])
+        tools.append({"fn": fn, "server": x["namespace"], "name": "docs", "description": "d",
+                      "schema": {"type": "object", "properties": {}}})
+        route[fn] = {"conn": x, "tool": "docs", "spec": {"key": x["id"], "url": x["url"], "headers": x["headers"]}}
+    return tools, route
+_was_discover, mcp_client.discover_resolved = mcp_client.discover_resolved, fake_discover
+both, _ = mcp_store.add_connection("cloudflare", {"label": "Chung", "fields": {"api_token": "shared-secret-2"}})
+
+
+def dialled(vault, who=""):
+    DIALLED.clear()
+    mcp_hub.invalidate_cache()
+    was, mcp_hub._hub_account = mcp_hub._hub_account, lambda: who
+    try:
+        asyncio.run(mcp_hub._discover_all_cached("full", vault_root=str(vault), include_plugins=False))
+    finally:
+        mcp_hub._hub_account = was
+    return sorted(DIALLED)
+
+
+check("8. the owner's turns leave the connection alone, in its brain too", dialled(SHOP) == ["Chung"] == dialled(KHO), DIALLED)
+check("C6. its name is not among the words of speech recognition", voice_ear._mcp_labels() == ["Chung"], voice_ear._mcp_labels())
+conn = mcp_store.get_connection(con)
+was = mcp_hub._hub_account
+mcp_hub._hub_account = lambda: "lan"
+check("8. people of its brain use it", mcp_hub._not_ours(conn) == "" and [c["id"] for c in mcp_hub._used_in([conn], str(SHOP))] == [con]
+      and mcp_hub._used_in([conn], str(KHO)) == [])
+RUNS.discard(("lan", "Shop"))
+check("C3. not once its maker no longer runs the brain", mcp_hub._not_ours(conn) and mcp_hub._used_in([conn], str(SHOP)) == [])
+RUNS.add(("lan", "Shop"))
+mcp_hub._hub_account = was
+mcp_store.delete_connection(both)
+check("C9. one brain's connection switches nothing on elsewhere, nor for the owner", mcp_hub._has_connections() is False
+      and all(mcp_hub.claude_config_path("full", vault_root=str(d)) is None for d in (KHO, SHOP)))
+r = owner.post("/connect/update", json={"id": con, "label": "Rieng moi"})
+check("8. a new name alone does not take it over", r.json()["ok"] and maker(mcp_store.get_connection(con))["id"] == "lan")
+r = owner.post("/connect/update", json={"id": con, "take_over": True, "enabled": True})
+check("8. the owner's button does: used by the owner's turns in that brain", r.json()["ok"]
+      and "made_by" not in mcp_store.get_connection(con) and dialled(SHOP) == ["Rieng moi"] and dialled(KHO) == []
+      and mcp_hub.claude_config_path("full", vault_root=str(SHOP)) and mcp_hub.claude_config_path("full", vault_root=str(KHO)) is None)
+r = lan.post(f"/me/brain/connections/{con}/update", json={"fields": {"api_token": "lan-secret-2"}})
+check("8. and a new key of the admin's takes it out of them again", r.status_code == 200
+      and maker(mcp_store.get_connection(con))["id"] == "lan" and dialled(SHOP) == [], r.text)
+
+# C5: names
+for name in ("Kho", "kho", "KHO ", "Khó", "\u212aho", "Kh\u043e", "brain default", "Bráin  Default"):
+    r = lan.post("/me/brain/settings", json={"brain": str(SHOP), "name": name})
+    check(f"C5. not a name for this brain: {ascii(name)}", r.status_code == 409 and "Kho" not in r.text, r.text)
+check("C5. a free name is fine, its own too", all(
+    lan.post("/me/brain/settings", json={"brain": str(SHOP), "name": x}).status_code == 200 for x in ("Tiem banh", "Shop")))
+
+# C7: the security log
+LOG = _STATE / "security_log.jsonl"
+
+
+def noted():
+    return sum('"brain_changed_by_account"' in line for line in LOG.read_text(encoding="utf-8").splitlines()) if LOG.exists() else 0
+
+
+check("C7. the event is a known one, with words in both languages", "brain_changed_by_account" in security_log.EVENTS and all(
+    "sec.ev.brain_changed_by_account" in json.loads((ROOT / f"dashboard/i18n/{x}.json").read_text(encoding="utf-8")) for x in ("vi", "en")))
+n = noted()
+for _ in range(5):
+    lan.post(f"/me/brain/channels/{fresh}/update", json={"label": "Mot ten"})
+check("C7. a change is one line, the same save again none", noted() - n <= 1, noted() - n)
+for i in range(routes_file.MAX_NOTES + 15):
+    lan.post(f"/me/brain/channels/{fresh}/update", json={"label": f"Ten {i}"})
+n = noted()
+lan.post(f"/me/brain/channels/{fresh}/update", json={"label": "Ten nua"})
+check("C7. an account cannot fill it", noted() == n and channel_accounts.get_account(fresh)["label"] == "Ten nua", (n, noted()))
+
+# C8: a limit counted where it is written
+_max = brain_admin.MAX_ACCOUNTS
+brain_admin.MAX_ACCOUNTS = len([a for a in channel_accounts.list_accounts()
+                                if brain_ident.same_brain(a.get("brain"), str(SHOP))]) + 2
+
+
+def one_more(i):
+    return lan.post("/me/brain/channels/new", json={"brain": str(SHOP), "channel": "telegram", "token": f"tok-nhieu{i}"}).status_code
+
+
+with ThreadPoolExecutor(12) as pool:
+    got = list(pool.map(one_more, range(12)))
+check("C8. twelve at once, two places: two are made", got.count(200) == 2, got)
+brain_admin.MAX_ACCOUNTS = _max
+
+# C1, C4: the brain is deleted
+HEARD = []
+owner.post("/brains/delete", data={"name": HOAB.name, "confirm": HOAB.name})      # its Sub Brain goes first
+made_by.on_brain_deleted("test", HEARD.append)
+made_by.on_brain_deleted("broken", lambda name: 1 / 0)
+(_BRAINS / "Brain Default" / "agents").mkdir(exist_ok=True)
+(_BRAINS / "Brain Default" / "agents" / "ban-hang.md").write_text("---\nname: Cua chu\n---\nNoi bo.\n", encoding="utf-8")
+lan.post(f"/me/brain/bots/{bot_l}/update", json={"account_ids": [acc_l]})
+lan.post(f"/me/brain/bots/{bot_l}/enable", json={"on": True})
+before_log = chatbot_log.doc(bot_l, 50)
+r = owner.post("/brains/delete", data={"name": "Shop", "confirm": "Shop"})
+check("C1. the owner deletes the brain", r.status_code == 200 and not SHOP.exists(), r.text)
+check("8. the plugins hear of it once, one that fails stops nothing", HEARD == ["Shop"], HEARD)
+recs = (chatbot_store.get_bot(bot_l), channel_accounts.get_account(acc_l), mcp_store.get_connection(con))
+check("C1. what an account made there is off and marked, nothing is deleted", all(maker(x).get("gone") is True for x in recs)
+      and not recs[0]["enabled"] and not recs[2]["enabled"] and chatbot_log.doc(bot_l, 50) == before_log)
+chatbot_store.set_enabled(bot_l, True)      # as if a turn were already on its way
+n = len(REPLIES)
+check("C1. it never answers from the default brain", says(bot_l, acc_l) == "" and len(REPLIES) == n)
+chatbot_store.set_enabled(bot_l, False)
+rows = bots_of_owner("brain")
+check("C1. the owner finds it with the default brain, and why it sleeps", rows[bot_l]["maker"]["asleep"] == "gone", list(rows))
+rows = {a["id"]: a for a in owner.get("/channels/accounts", params={"brain": "brain"}).json()["accounts"]}
+check("C1. its account too", rows.get(acc_l, {}).get("maker", {}).get("asleep") == "gone", list(rows))
+r = owner.post(f"/chatbots/{bot_l}/enable", data={"on": "1"})
+check("C1. switching it on does not start it on the default brain", r.status_code == 400
+      and not chatbot_store.get_bot(bot_l)["enabled"], r.text)
+
+(SHOP / "agents").mkdir(parents=True)
+(SHOP / "agents" / "ban-hang.md").write_text("---\nname: Ban hang moi\n---\nMoi.\n", encoding="utf-8")
+main._brain_paths_changed()
+mcp_hub.invalidate_cache()
+pages = {p: lan.get(f"/me/brain/{p}", params={"brain": str(SHOP)}).json() for p in ("bots", "channels", "connections")}
+check("C4. a brain made again under that name: its admin finds nothing of the old one", bot_l not in json.dumps(pages)
+      and acc_l not in json.dumps(pages) and con not in json.dumps(pages), pages)
+check("C4. nor by asking for it", all(lan.request(m, p, **({"json": b} if m == "POST" else {})).status_code == 404 for m, p, b in (
+    ("GET", f"/me/brain/bots/{bot_l}/log", None), ("GET", f"/me/brain/bots/{bot_l}/chats", None),
+    ("POST", f"/me/brain/bots/{bot_l}/enable", {"on": True}), ("POST", f"/me/brain/channels/{acc_l}/update", {"label": "x"}),
+    ("POST", f"/me/brain/connections/{con}/update", {"enabled": True}), ("POST", f"/me/brain/connections/{con}/test", {}))))
+check("C4. nor is the old connection used there", con not in mcp_store.ids_of_brain("Shop") and dialled(SHOP, "lan") == [], DIALLED)
+r = lan.post("/me/brain/bots/new", json={"brain": str(SHOP), "name": "Muon", "agent_slug": "ban-hang", "account_ids": [acc_l]})
+check("C4. nor can a new bot there take the old account", r.status_code in (403, 404), r.text)
+r = owner.post(f"/chatbots/{bot_l}/update", data={"name": "Bot hai", "agent_slug": "ban-hang", "brain": str(SHOP), "agent_brain": str(SHOP)})
+check("8. the owner saves it: the owner's again", r.status_code == 200 and "made_by" not in chatbot_store.get_bot(bot_l)
+      and "made_by" not in channel_accounts.get_account(acc_l), r.text)
+owner.post("/connect/toggle", json={"id": con})
+rec = mcp_store.get_connection(con)
+check("8. switching a connection of a deleted brain on makes it an ordinary one of the owner's", rec["enabled"]
+      and "made_by" not in rec and "brains" not in rec, sorted(rec))
+
+# the other way a brain is deleted: another machine deleted it
+acc_g, bot_g = make(lan, SHOP, "ban-hang", "tok-maykhac", "Bot may khac")
+con_g = lan.post("/me/brain/connections/new", json={"brain": str(SHOP), "connector_id": "cloudflare",
+                                                    "fields": {"api_token": "lan-secret-3"}}).json()["id"]
+HEARD.clear()
+time.sleep(1.1)
+mirror = _TMP / "mirror"
+mirror.mkdir()
+git_brain.write_tombstone(str(mirror), "Shop")
+for _ in range(2):
+    git_brain._apply_tombstones(str(_BRAINS), str(mirror), str(_STATE / "brain-trash"), ["Brain Default"])
+check("C4. deleted from another machine: the same, and told once", not SHOP.exists() and HEARD == ["Shop"]
+      and all(maker(x).get("gone") is True and not x.get("enabled") for x in (
+          chatbot_store.get_bot(bot_g), mcp_store.get_connection(con_g))) and says(bot_g, acc_g) == "", HEARD)
+made_by.forget_listener("test"), made_by.forget_listener("broken")
+mcp_client.discover_resolved = _was_discover
+chatbot_runtime._deps.clear()
+chatbot_runtime._deps.update(_was_deps)
 
 print()
 if _fails:

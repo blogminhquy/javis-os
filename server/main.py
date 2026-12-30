@@ -139,6 +139,7 @@ import adv_keys   # gateway lists: Advanced API key (OpenAI route) and Claude Co
 import muse       # Muse (Meta, muse.ai) through Muse Gateway, tools through text (owner 26/11/2026)
 import provider_presets   # one-tap sellers (Kimi Code, GLM, MiniMax...) for the two gateway cards (29/11/2026)
 import mcp_store
+import made_by           # what an account made in a brain it runs, and how long that works (2026-12-30)
 import mcp_client
 import mcp_catalog
 import mcp_hub
@@ -10062,8 +10063,28 @@ async def mcp_update(request: Request):
     ok = mcp_store.update_server(data.get("id"), data)
     if ok:
         await asyncio.to_thread(key_box.edited_by_hand, str(data.get("id") or ""), data)
+        await asyncio.to_thread(_owner_saved_connection, str(data.get("id") or ""), data)
     mcp_hub.invalidate_cache()
     return {"ok": ok}
+
+
+def _owner_saved_connection(cid: str, data: dict) -> None:
+    """A connection an account made for its brain (made_by.py) is the owner's once the owner presses the button for it
+    (`take_over`), or saves one that sleeps. Saving one that works leaves it its maker's: a new name or level alone never
+    brings it into the owner's own turns."""
+    conn = mcp_store.get_connection(cid)
+    if made_by.of(conn) is not None and (data.get("take_over") is True or made_by.connection_asleep(conn)):
+        made_by.take_over("connection", cid)
+
+
+def _owner_toggled_connection(cid):
+    """Switch a connection, as `mcp_store.toggle_connection` answers it. One that sleeps shows as switched off, so the
+    press switches it on and makes it the owner's."""
+    if made_by.connection_asleep(mcp_store.get_connection(cid)):
+        mcp_store.update_connection(cid, {"enabled": True})
+        made_by.take_over("connection", cid)
+        return True
+    return mcp_store.toggle_connection(cid)
 
 
 @app.post("/mcp/delete")
@@ -10083,7 +10104,7 @@ async def mcp_delete(request: Request):
 @app.post("/mcp/toggle")
 async def mcp_toggle(request: Request):
     data = await request.json()
-    en = mcp_store.toggle_server(data.get("id"))
+    en = await asyncio.to_thread(_owner_toggled_connection, data.get("id"))
     mcp_hub.invalidate_cache()
     _write_codex_profile()
     return {"ok": en is not None, "enabled": en}
@@ -10174,7 +10195,7 @@ def connect_catalog():
     ledger, which as `async def` all ran on the event loop each time the Apps page opened."""
     tat_ca = mcp_catalog.tat_ca()
     da_go = core_off.da_go("connectors")
-    return {"catalog": mcp_catalog.public_catalog(), "connections": mcp_store.list_connections(),
+    return {"catalog": mcp_catalog.public_catalog(), "connections": _connections_shown(),
             "removed": sorted(
                 ({"id": i, "name": (tat_ca.get(i) or {}).get("name") or i,
                   "icon": (tat_ca.get(i) or {}).get("icon") or "plug",
@@ -10182,6 +10203,18 @@ def connect_catalog():
                  for i in da_go), key=lambda x: x["name"]),
             "orphans": mcp_store.orphans(), "companions": _companion_packs(),
             "strict": bool(cfgmod.read_settings().get("mcp", {}).get("strict")), "hub": _hub_enabled()}
+
+
+def _connections_shown() -> list:
+    """The connections of the Apps page. One an account made says who and why it sleeps, and one that sleeps reads as
+    switched off: it is not used."""
+    out = []
+    for c in mcp_store.list_connections():
+        if made_by.of(c) is not None:
+            asleep = made_by.connection_asleep(c)
+            c = {**c, **made_by.shown(c, asleep), "enabled": bool(c.get("enabled")) and not asleep}
+        out.append(c)
+    return out
 
 
 def _companion_packs() -> list:
@@ -10570,6 +10603,7 @@ async def connect_update(request: Request):
     ok = mcp_store.update_connection(data.get("id"), data)
     if ok:
         await asyncio.to_thread(key_box.edited_by_hand, cid, data)
+        await asyncio.to_thread(_owner_saved_connection, cid, data)
     mcp_hub.invalidate_cache()
     if ok and gateway:
         _api_map_after_update(cid, before)
@@ -10579,7 +10613,7 @@ async def connect_update(request: Request):
 @app.post("/connect/toggle")
 async def connect_toggle(request: Request):
     data = await request.json()
-    en = mcp_store.toggle_connection(data.get("id"))
+    en = await asyncio.to_thread(_owner_toggled_connection, data.get("id"))
     mcp_hub.invalidate_cache()
     _write_codex_profile()
     return {"ok": en is not None, "enabled": en}
@@ -13497,6 +13531,7 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
         return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại", "Brain does not exist")}, status_code=404)
     # F1: a main brain that still has sub brains stays. Deleting it would leave them as main brains that no longer read
     # what they were made to read, without a word.
+    folder = str(root.resolve())
     subs = await asyncio.to_thread(sub_brain.children, BRAINS_DIR, safe)
     if subs:
         return JSONResponse({"ok": False, "code": "has_sub_brains", "sub_brains": subs,
@@ -13528,8 +13563,8 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
     # this name must not be taken for it.
     await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
     await asyncio.to_thread(brain_wall.forget, safe)
-    # A connection made for that brain alone (mcp_store.brains_of, 2026-12-30) must not wake up in a later brain.
-    if await asyncio.to_thread(mcp_store.switch_off_for_gone_brain, safe):
+    # What accounts made for that brain (made_by.py, 2026-12-30) must not go on, nor wake up in a later brain.
+    if await asyncio.to_thread(made_by.brain_deleted, safe, folder):
         mcp_hub.invalidate_cache()
 
     _eager_brain_sync()   # đẩy lệnh xoá + tombstone lên remote NGAY thay vì chờ chu kỳ 6h
@@ -20724,13 +20759,14 @@ def _loop_mcp_allow():
     """Pattern MCP cho allowlist của loop. Hub bật: mọi tool nằm dưới server 'javis' → 1 pattern;
     quyền đọc/ghi thật sự do hub chặn theo X-Javis-Mode. Hub tắt: 'mcp__<namespace>' như cũ."""
     try:
-        conns = [c for c in mcp_store.list_connections() if c.get("enabled")]
+        # One an account made for its brain is not used by the owner's work (mcp_hub._not_ours), so it opens nothing.
+        conns = [c for c in mcp_store.list_connections() if c.get("enabled") and made_by.of(c) is None]
         if not conns:
             return []
         if _hub_enabled():
             return mcp_hub.allow_patterns()
         return [f"mcp__{r['namespace']}" for r in mcp_store.resolved()
-                if r.get("auth") != "oauth" and r.get("namespace")]
+                if r.get("auth") != "oauth" and r.get("namespace") and "brains" not in r]
     except Exception:
         return []
 
@@ -22833,6 +22869,12 @@ async def _start_scheduler():
                     asyncio.create_task(_auto_background_tick())
                     # 27/11/2026: the same picks for new assistants when the background model was picked by hand.
                     asyncio.create_task(_agent_picks_tick())
+                # 3b7) Chatbots an account made sleep once it no longer runs their brain, and wake when it does again
+                #      (made_by.py). Looks at nothing else.
+                try:
+                    chatbot_runtime.check_makers()
+                except Exception as mke:
+                    print(f"[chatbot makers] {type(mke).__name__}: {mke}", file=__import__('sys').stderr)
                 # 3c) Ngân sách token + báo cáo tuần. Nhịp RIÊNG 10 phút chứ không theo 30s:
                 #     mỗi lượt kiểm là một truy vấn sqlite cả tháng, chạy 30 giây một lần thì
                 #     chính cái đồng hồ đo tiền lại thành thứ tốn tài nguyên nhất.
@@ -26572,18 +26614,25 @@ def _member_account_closed(user_id) -> None:
                 print(f"[member chat] stop {uid}: {type(e).__name__}: {e}", file=sys.stderr)
             if ent.get("own") and ent.get("task") is not None:
                 ent["task"].cancel()
+        chatbot_runtime.check_makers()      # the bots it made stop polling now, not at the next message (made_by.py)
+    _on_main_loop(stop_turns)
+
+
+def _on_main_loop(fn) -> None:
+    """Run `fn` on the server's loop, from whatever thread; at once when this is it, or when none runs."""
     loop = _MAIN_LOOP[0]
     try:
         running = asyncio.get_running_loop()
     except RuntimeError:
         running = None
     if loop is not None and running is not loop and not loop.is_closed():
-        loop.call_soon_threadsafe(stop_turns)
+        loop.call_soon_threadsafe(fn)
     else:
-        stop_turns()
+        fn()
 
 
 accounts.on_closed(_member_account_closed)
+made_by.ON_CHANGE.append(lambda: _on_main_loop(chatbot_runtime.check_makers))      # a brain was deleted
 
 
 async def _member_send(user_id, obj) -> None:
@@ -39479,8 +39528,10 @@ def chatbots_list(brain: str = ""):
     for b in chatbot_store.list_bots():
         # Same brain in any spelling: "brain", "path:<dir>" or the absolute path a bot was saved with (#716).
         if loc and not brain_ident.same_brain(b.get("brain"), loc):
-            continue
-        b = dict(b)
+            # One an account made for a brain that is gone shows with the default brain (made_by.py).
+            if not (made_by.homeless(b) and brain_ident.same_brain("brain", loc)):
+                continue
+        b = {**b, **made_by.bot_shown(b)}
         b["status"] = chatbot_runtime.status(b["id"])
         a = b.get("agent") or {}
         meta, _ = _read_md(_agent_read_path(a.get("brain") or "brain", a.get('slug')))
@@ -39771,6 +39822,17 @@ def _rp_sau_khi_luu(bot_id: str) -> None:
         print(f"[reply_policy] lên lịch soạn hồ sơ sau khi lưu lỗi: {type(e).__name__}", file=__import__('sys').stderr)
 
 
+def _owner_saved_bot(bot_id: str) -> bool:
+    """The owner saved or switched on a bot: one an account stands behind (made_by.py) is the owner's from now on. True
+    when it was asleep."""
+    bot = chatbot_store.get_bot(bot_id)
+    if not made_by.concerns(bot):
+        return False
+    slept = bool(made_by.bot_asleep(bot))
+    made_by.take_over("bot", bot_id)
+    return slept
+
+
 @app.post("/chatbots/{bot_id}/update")
 async def chatbots_update(bot_id: str, request: Request):
     form = dict(await request.form())
@@ -39801,9 +39863,10 @@ async def chatbots_update(bot_id: str, request: Request):
         # ngoài dưới dạng "không tìm thấy bot", đọc xong không lần được ra lỗi thật.
         return JSONResponse({"ok": False, "error": err},
                             status_code=404 if err == chatbot_store.LOI_KHONG_CO_BOT else 400)
+    slept = await asyncio.to_thread(_owner_saved_bot, bot_id)
     # Đang chạy mà đổi token/agent/brain thì phải khởi động lại mới ăn. Khởi động lại luôn cho
     # chắc thay vì đoán trường nào cần: sai ở đây là bot chạy bằng cấu hình cũ mà không ai biết.
-    if bot_id in chatbot_runtime._RUNNING:
+    if bot_id in chatbot_runtime._RUNNING or slept and (chatbot_store.get_bot(bot_id) or {}).get("enabled"):
         chatbot_runtime.start_bot(bot_id)
     elif bot_id in chatbot_runtime._FILING:
         chatbot_runtime.start_filing(bot_id)      # switched off but still filing its inbox: new accounts, new tokens
@@ -39815,10 +39878,16 @@ async def chatbots_update(bot_id: str, request: Request):
 @app.post("/chatbots/{bot_id}/enable")
 async def chatbots_enable(bot_id: str, on: str = Form("1")):
     bat = str(on).strip() not in ("0", "false", "")
+    if bat and await asyncio.to_thread(made_by.homeless, chatbot_store.get_bot(bot_id)):
+        # Its brain is gone, and it must not start on the default one unasked: the form gives it a partner first.
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Bộ não của chatbot này đã bị xoá. Bấm Sửa, chọn cộng sự rồi lưu.",
+            "The brain of this chatbot was deleted. Press Edit, pick a partner and save.")}, status_code=400)
     ok, err = chatbot_store.set_enabled(bot_id, bat)
     if not ok:
         return JSONResponse({"ok": False, "error": err}, status_code=400)
     if bat:
+        await asyncio.to_thread(_owner_saved_bot, bot_id)
         thanh, loi = chatbot_runtime.start_bot(bot_id)
         if not thanh:
             chatbot_store.set_enabled(bot_id, False)   # bật hụt thì đừng để cấu hình nói dối

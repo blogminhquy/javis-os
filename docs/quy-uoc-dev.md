@@ -456,7 +456,30 @@ lỗi: mọi route dưới đây từ chối mọi tài khoản, và phía chủ
   không địa chỉ tự gõ, không đăng nhập OAuth của chủ. Bản ghi mang `brains: ["<tên brain>"]`, ghi một lần lúc tạo.
   `mcp_store.for_brain` lọc ở hub (danh sách tool đã cache theo từng brain). Không có khoá `brains`: dùng chung như trước nay,
   và `for_brain` trả lại đúng danh sách cũ mà không hỏi gì. Có khoá mà rỗng hay hỏng: không brain nào, không phải mọi brain.
-  Chỗ mới nào đọc `mcp_store.resolved()` hay `list_connections()` để DÙNG kết nối thì phải lọc qua `for_brain`.
+  Chỗ mới nào đọc `mcp_store.resolved()` hay `list_connections()` để DÙNG kết nối thì phải lọc qua `for_brain`, và trong
+  hub thì qua `mcp_hub._used_in` (thêm luật `made_by` ngay dưới).
+- **Ai tạo** (`server/made_by.py`): bot, tài khoản bot và kết nối do tài khoản đó tạo mang `made_by: {"id", "created"}`.
+  Không có khoá này là của chủ, và không luật nào dưới đây chạm tới. Người quản trị dán khoá của mình vào, đổi mức hay đổi
+  tên một kết nối chủ đã nhận thì nó lại là của người đó.
+- **Thức hay nghỉ**: bản ghi đó chỉ chạy khi người tạo còn quản trị brain (`access.brain_admin`, đúng tài khoản, đúng
+  `created`), hỏi lúc bật bot, đầu mỗi lượt (`chatbot_runtime._asleep`), một lần nữa sau khi soạn xong, mỗi 30 giây
+  (`check_makers`), và ở hub lúc liệt kê lẫn lúc gọi. Hết quyền thì nghỉ: bot không đọc không trả lời, kết nối không
+  dùng, không xoá gì. Có lại quyền là chạy tiếp. Bot của chủ đang trực một tài khoản bot như vậy thì chỉ nghỉ trên tài khoản đó.
+- **Chủ nhận**: chủ bật hoặc lưu một bot, tài khoản bot là khoá `made_by` mất và nó là của chủ (`take_over`). Kết nối thì
+  cần nút **Nhận dùng** ở trang Ứng dụng (`POST /connect/update` với `take_over: true`), hoặc bật, lưu lúc nó đang nghỉ.
+  Trước đó lượt, việc nền và bot của chủ không dùng kết nối này (`mcp_hub._not_ours`): nội dung nó trả về là của người
+  khác. Quản trị viên kế tiếp của brain bật hay lưu một thứ đang nghỉ thì nó thành của người ấy (`made_by.wake`).
+- **Xoá brain**: cả hai đường (`main.delete_brain`, `git_brain._apply_tombstones`) gọi MỘT hàm `made_by.brain_deleted`:
+  tắt và đánh dấu `gone` những gì tài khoản tạo cho brain đó, dừng bot, báo plugin (`ctx.on_brain_deleted`). Brain làm lại
+  trùng tên không thấy gì của brain cũ, kể cả nhật ký và hộp thư. Bot như vậy không bao giờ trả lời bằng brain mặc định;
+  chủ thấy nó ở brain mặc định, bấm Sửa rồi lưu là dùng lại được.
+- **Nhật ký và hộp thư đi theo tài khoản kênh**: dòng nhật ký bot và dòng chờ duyệt mang `acc` (`<kênh>:<id>`). Người quản
+  trị chỉ thấy dòng của tài khoản kênh mà nó được xem hộp thư (`brain_admin.Inboxes`), không theo bot. Dòng không có `acc`
+  (cũ, hoặc không rõ) chỉ chủ thấy. Chỗ mới ghi nhật ký bot thì ghi qua `chatbot_runtime._log_turn`.
+- **Tên brain**: `brain_label.free_for_account` so tên mới với nhãn và tên thư mục của mọi brain khác, bỏ hoa thường, dấu,
+  chữ rộng, và không nhận tên trộn hai hệ chữ trông giống nhau. Từ chối bằng một câu chung, không lộ tên brain khác.
+- **Trần và nhật ký bảo mật**: trần số bot, tài khoản, kết nối đếm trong khoá của kho. Mỗi thay đổi thật là một dòng
+  `brain_changed_by_account`, tối đa `MAX_NOTES` dòng mỗi giờ mỗi tài khoản.
 - **Lỗi kỹ thuật không ra trang này**: chữ lỗi của engine có thể nêu khoá và gói của chủ. Trang chỉ biết "lượt này lỗi". Chữ
   lỗi của dịch vụ về khoá vừa dán thì cắt ngắn và bỏ khoá ra.
 - Trang: `dashboard/member-brain.js` (nhóm nạp chậm `memberbrain`), là trang Cài đặt của tài khoản đó; menu hiện khi

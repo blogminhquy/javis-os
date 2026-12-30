@@ -56,6 +56,7 @@ check("the state of a bot", () => {
   assert.equal(B.stateOf({ enabled: false, state: "off" })[0], "off");
   assert.equal(B.stateOf({ enabled: true, state: "error" })[0], "error");
   assert.equal(B.stateOf({ enabled: true, state: "running", last_failed: true })[0], "failed");
+  assert.equal(B.stateOf({ enabled: false, state: "asleep" })[0], "asleep");
 });
 check("an account another bot serves is shown, not offered", () => {
   const rows = B.accountChoices([{ id: "a", label: "A", taken: true }, { id: "b", external_id: "bot_b" }, { id: "c", taken: true }],
@@ -91,7 +92,7 @@ check("every word in both languages", () => {
   const keys = new Set((src.match(/"([a-z0-9]+\.[a-z_]+)"/g) || []).map((m) => m.slice(1, -1)).filter((k) => !/_$/.test(k)));
   assert.ok(keys.size > 60, String(keys.size));
   B.TABS.forEach((x) => keys.add("mbr.tab_" + x[0]));
-  ["on", "off", "starting", "error", "failed"].forEach((s) => keys.add("mbr.st_" + s));
+  ["on", "off", "starting", "error", "failed", "asleep"].forEach((s) => keys.add("mbr.st_" + s));
   ["suggest", "read_docs"].forEach((s) => keys.add("mbr.level_" + s));
   keys.forEach((k) => { assert.ok(vi[k], "vi " + k); assert.ok(en[k], "en " + k); });
   Object.keys(vi).filter((k) => /^mbr\./.test(k)).forEach((k) => {
@@ -116,9 +117,10 @@ const ANSWERS = {
   "/me/brain/bots/b1/chats": { ok: true, names: { "-1": "Nhóm cũ" }, chats: [{ id: "-2", group: true, name: "Nhóm mới", waiting: true }] },
   "/me/brain/bots/b1/log": { ok: true, gaps: [{ q: "ship?", times: 3 }], turns: [{ ts: 1, user_name: "Khách", hoi: "giá?", dap: "100k" }, { ts: 2, hoi: "x", failed: true }], sums: {} },
   "/me/brain/channels": { ok: true, channels: [{ id: "telegram", label: "Telegram", how: "Nhắn @BotFather" }, { id: "slack", label: "Slack", how: "" }],
-    accounts: [{ id: "acc", label: "Bot shop", channel: "telegram", channel_label: "Telegram", external_id: "shopbot", editable: true }] },
+    accounts: [{ id: "acc", label: "Bot shop", channel: "telegram", channel_label: "Telegram", external_id: "shopbot", editable: true, asleep: true }] },
   "/me/brain/connections": { ok: true, catalog: [{ id: "cloudflare", name: "Cloudflare", description: "DNS", default_perm: "safe", guide: "Bước 1", fields: [{ key: "api_token", label: "API token" }] }],
-    connections: [{ id: "c1", connector_id: "cloudflare", connector: "Cloudflare", label: "CF", enabled: true, ok: true, perm: "readonly", saved: ["api_token"] }] },
+    connections: [{ id: "c1", connector_id: "cloudflare", connector: "Cloudflare", label: "CF", enabled: true, ok: true, perm: "readonly", saved: ["api_token"] },
+      { id: "c2", connector_id: "cloudflare", connector: "Cloudflare", label: "CF cũ", enabled: false, asleep: true, ok: null, perm: "safe", saved: [] }] },
   "/me/brain/settings": { ok: true, name: "Shop", keeps_memories: true, memories: 12 },
 };
 (async () => {
@@ -159,11 +161,11 @@ const ANSWERS = {
   check("a new bot with no name is not sent", () => assert.equal(sent.length, 0));
   await press("save");
   check("and says why", () => { assert.equal(sent.length, 0); assert.ok(host.innerHTML.includes("Đặt tên cho chatbot.")); });
-  whole("the bot accounts", await press("tab", "channels"), ["Bot shop", "Thêm tài khoản bot"]);
+  whole("the bot accounts", await press("tab", "channels"), ["Bot shop", "Đang nghỉ", "Thêm tài khoản bot"]);
   whole("an account", await press("account", "acc"), ["Đổi token", 'type="text" data-secret', "Xoá tài khoản"]);
   await press("close");
   whole("a new account", await press("account"), ["Telegram", "Slack", "Token của bot"]);
-  whole("the apps", await press("tab", "apps"), ["Ứng dụng của bộ não", "Đang chạy", "Chỉ dùng trong bộ não này"]);
+  whole("the apps", await press("tab", "apps"), ["Ứng dụng của bộ não", "Đang chạy", "Đang nghỉ", "Chỉ dùng trong bộ não này"]);
   whole("the services", await press("addapp"), ["Cloudflare", "DNS"]);
   whole("a new app", await press("service", "cloudflare"), ["API token", "data-secret", "Cách lấy khoá", "Xem và ghi nháp"]);
   await press("close"); await press("close");

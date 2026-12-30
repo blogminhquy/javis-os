@@ -13,13 +13,13 @@ from __future__ import annotations
 import asyncio
 import functools
 import sys
+import time
 from dataclasses import dataclass
 from typing import Callable
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
-import access
 import account_agents
 import brain_admin
 import brain_label
@@ -30,6 +30,7 @@ import chatbot_log
 import chatbot_runtime
 import chatbot_store
 import localefmt
+import made_by
 import mcp_catalog
 import mcp_store
 import memory_control
@@ -37,6 +38,10 @@ from brain_admin import Refused
 
 MAX_BODY = 64 * 1024
 _TRYING: set = set()         # accounts with a trial message running: one at a time each
+# Lines one account may add to the owner's security log in an hour. The log turns over by size, so a page left in a loop
+# would push the owner's own sign-ins out of it.
+MAX_NOTES = 40
+_NOTES: dict = {}            # account id -> (hour, lines written in it)
 
 
 @dataclass
@@ -89,6 +94,15 @@ def register(app, deps: BrainAdminDeps) -> None:
         return body
 
     def note(uid, event_detail):
+        """A line in the owner's security log. Only for a change that was made, never for a save of what was there."""
+        hour, n = _NOTES.get(uid, (0, 0))
+        now = int(time.time() // 3600)
+        n = n + 1 if hour == now else 1
+        _NOTES[uid] = (now, n)
+        if n > MAX_NOTES:
+            return
+        if n == MAX_NOTES:
+            event_detail = f"{event_detail} (more changes this hour are not listed)"
         try:
             import security_log
             security_log.record("brain_changed_by_account", user=uid, detail=str(event_detail)[:300],
@@ -122,13 +136,14 @@ def register(app, deps: BrainAdminDeps) -> None:
         return {"missing": path is None,
                 "name": account_agents.display_name(place.root, slug) if path is not None else ""}
 
-    def view(bot, place, uid) -> dict:
+    def view(bot, place, inboxes) -> dict:
         waiting = []
         if not brain_admin.bot_kept(bot, place):
-            for w in chatbot_runtime.nhom_cho(bot["id"])[:50]:
+            for w in inboxes.waiting(chatbot_runtime.nhom_cho(bot["id"])[:50]):
                 waiting.append({"id": str(w.get("chat_id") or w.get("id") or ""),
                                 "name": str(w.get("ten") or w.get("title") or "")[:120],
                                 "group": w.get("loai") != "private"})
+            bot = brain_admin.without(bot, inboxes.hidden(bot))
         out = brain_admin.bot_view(bot, place, chatbot_runtime.status(bot["id"]), partner_of(bot, place), waiting)
         if not out["kept"]:
             # Whether the last turn failed, never the engine's text: it can name the owner's keys and plans.
@@ -147,8 +162,9 @@ def register(app, deps: BrainAdminDeps) -> None:
         def read():
             place = at.need(brain)
             partners = account_agents.items(at.uid, place.root, drafts=False)["agents"]
+            inboxes = brain_admin.Inboxes(at.uid)
             return {"ok": True, "brain": place.root,
-                    "bots": [view(b, place, at.uid) for b in brain_admin.bots_of(place)],
+                    "bots": [view(b, place, inboxes) for b in brain_admin.bots_of(place)],
                     "partners": [{"slug": a["slug"], "name": a["name"]} for a in partners],
                     "accounts": [brain_admin.account_view(a, place) for a in brain_admin.accounts_of(place)],
                     "levels": [{"id": m, "label": chatbot_store.nhan_muc(m)} for m in brain_admin.LEVELS],
@@ -169,6 +185,8 @@ def register(app, deps: BrainAdminDeps) -> None:
             chatbot_runtime.start_bot(bot_id)
         elif bot_id in chatbot_runtime._FILING:
             chatbot_runtime.start_filing(bot_id)
+        else:
+            chatbot_runtime.check_makers(bot_id)      # one that slept starts now
 
     @opens("POST /me/brain/bots/new")
     async def bot_new(request: Request):
@@ -184,7 +202,8 @@ def register(app, deps: BrainAdminDeps) -> None:
                     raise Refused(409, localefmt.chu("Bộ não này đã đủ số chatbot.", "This brain has all the chatbots "
                                                      "it may hold."), "full")
                 bid, err = chatbot_store.create_bot({**data, "brain": place.root, "agent_brain": place.root,
-                                                     "agent_slug": data["agent_slug"]})
+                                                     "agent_slug": data["agent_slug"],
+                                                     made_by.KEY: made_by.stamp(at.uid)})
             if err:
                 raise Refused(400, err, "not_saved")
             note(at.uid, f"bot {bid} made in {place.name}")
@@ -208,16 +227,22 @@ def register(app, deps: BrainAdminDeps) -> None:
                     check_partner(at.uid, place, body["agent_slug"])
 
             def save(bot, place):
-                ok, err = chatbot_store.update_bot(bot["id"], brain_admin.clean_bot(body, place, bot))
+                data = brain_admin.clean_bot(body, place, bot)
+                if any(k in data for k in brain_admin.CHAT_LISTS):
+                    data = brain_admin.with_hidden(data, bot, brain_admin.Inboxes(at.uid).hidden(bot))
+                ok, err = chatbot_store.update_bot(bot["id"], data)
                 if not ok:
                     raise Refused(400, err, "not_saved")
-                return place
-            place = brain_admin.change_bot(bot_id, at, save)
+                now = chatbot_store.get_bot(bot["id"]) or {}
+                made_by.wake("bot", now, at.uid)
+                return place, any(now.get(k) != v for k, v in bot.items() if k != "updated_at")
+            place, changed = brain_admin.change_bot(bot_id, at, save)
             for cid in set(map(str, (body.get("groups") or []) if isinstance(body.get("groups"), list) else [])) | \
                     set(map(str, (body.get("people") or []) if isinstance(body.get("people"), list) else [])) | \
                     set(map(str, (body.get("blocked") or []) if isinstance(body.get("blocked"), list) else [])):
                 chatbot_runtime.bo_nhom_cho(bot_id, cid)      # decided: no longer waiting
-            note(at.uid, f"bot {bot_id} of {place.name}: {', '.join(sorted(body))}")
+            if changed:
+                note(at.uid, f"bot {bot_id} of {place.name}: {', '.join(sorted(body))}")
         await asyncio.to_thread(change)
         reload_bot(bot_id)
         if "reply_when" in body or "agent_slug" in body:
@@ -235,9 +260,12 @@ def register(app, deps: BrainAdminDeps) -> None:
                 ok, err = chatbot_store.set_enabled(bot["id"], on)
                 if not ok:
                     raise Refused(400, err, "not_saved")
-                return place
-            place = brain_admin.change_bot(bot_id, at, save)
-            note(at.uid, f"bot {bot_id} of {place.name}: {'on' if on else 'off'}")
+                if on:
+                    made_by.wake("bot", bot, at.uid)
+                return place, bool(bot.get("enabled")) != on
+            place, changed = brain_admin.change_bot(bot_id, at, save)
+            if changed:
+                note(at.uid, f"bot {bot_id} of {place.name}: {'on' if on else 'off'}")
         await asyncio.to_thread(switch)
         if on:
             started, why = chatbot_runtime.start_bot(bot_id)
@@ -268,19 +296,23 @@ def register(app, deps: BrainAdminDeps) -> None:
         return {"ok": True}
 
     def readable(at, bot_id):
-        """(bot, its brain) when the account may read what customers wrote to it: a bot of its brain that is not the
-        owner's to keep, on accounts whose inbox the account may see (access.inbox_level)."""
+        """(bot, the inboxes the account may see) for reading what customers wrote to a bot of its brain that is not the
+        owner's to keep. What is read is then filtered by the channel account of each row (`brain_admin.Inboxes`): the
+        bot's accounts of today say nothing about the rows of yesterday."""
         bot = chatbot_store.get_bot(bot_id)
         place = at.of_bot(bot)
         if place is None:
             raise brain_admin.not_here()
         if brain_admin.bot_kept(bot, place):
             raise brain_admin.kept()
-        keys = [f"{a.get('channel')}:{a.get('id')}" for a in bot.get("accounts") or []]
-        if len(access.inbox_levels(at.uid, keys)) != len(set(keys)):
+        inboxes, keys = brain_admin.Inboxes(at.uid), {key_of(a) for a in bot.get("accounts") or []}
+        if keys and not inboxes.may(keys):
             raise Refused(403, localefmt.chu("Bạn chưa được xem hội thoại của tài khoản bot này.",
                                              "You may not see the chats of this bot account."), "inbox")
-        return bot, place
+        return bot, inboxes
+
+    def key_of(acc) -> str:
+        return f"{acc.get('channel')}:{acc.get('id')}"
 
     @opens("POST /me/brain/bots/{bot_id}/try")
     async def bot_try(bot_id: str, request: Request):
@@ -307,7 +339,7 @@ def register(app, deps: BrainAdminDeps) -> None:
         finally:
             _TRYING.discard(at.uid)
         if not res.get("ok"):
-            own = res.get("code") in ("no_message", "busy")
+            own = res.get("code") in ("no_message", "busy", "asleep")
             raise Refused(400, str(res.get("error") or "") if own else localefmt.chu(
                 "Bot chưa trả lời được lúc này. Nhờ chủ máy xem trang Models.",
                 "The bot cannot answer right now. Ask the owner to check the Models page."), res.get("code") or "failed")
@@ -320,12 +352,14 @@ def register(app, deps: BrainAdminDeps) -> None:
         at = await places(request)
 
         def read():
-            readable(at, bot_id)
+            _bot, inboxes = readable(at, bot_id)
+            only = inboxes.may(chatbot_log.accounts_in(bot_id))
             keep = ("ts", "chat_type", "user_name", "hoi", "dap", "co_tai_lieu", "nguon", "chuyen_nguoi", "bi", "bo_qua")
-            rows = chatbot_log.doc(bot_id, max(1, min(int(limit or 50), 200)))
+            rows = chatbot_log.doc(bot_id, max(1, min(int(limit or 50), 200)), only)
             return {"ok": True, "turns": [{**{k: r.get(k) for k in keep}, "failed": bool(r.get("loi"))} for r in rows],
-                    "gaps": [{"q": g.get("hoi") or "", "times": g.get("lan") or 0} for g in chatbot_log.lo_hong(bot_id)],
-                    "sums": chatbot_log.tom_tat(bot_id)}
+                    "gaps": [{"q": g.get("hoi") or "", "times": g.get("lan") or 0}
+                             for g in chatbot_log.lo_hong(bot_id, only=only)],
+                    "sums": chatbot_log.tom_tat(bot_id, only)}
         return await asyncio.to_thread(read)
 
     @opens("GET /me/brain/bots/{bot_id}/chats")
@@ -334,10 +368,11 @@ def register(app, deps: BrainAdminDeps) -> None:
         at = await places(request)
 
         def read():
-            bot, _place = readable(at, bot_id)
-            accs = list(bot.get("accounts") or [])
-            rows = chatbot_cuoc_chat.danh_sach(accs, str(q or "")[:80], 60, chatbot_runtime.nhom_cho(bot_id), bot,
-                                               chat_type=kind)
+            bot, inboxes = readable(at, bot_id)
+            accs = [a for a in bot.get("accounts") or [] if inboxes.may([key_of(a)])]
+            bot = brain_admin.without(bot, inboxes.hidden(bot))
+            rows = chatbot_cuoc_chat.danh_sach(accs, str(q or "")[:80], 60,
+                                               inboxes.waiting(chatbot_runtime.nhom_cho(bot_id)), bot, chat_type=kind)
             chosen = [str(x) for x in list(bot.get("groups") or []) + list(bot.get("people") or [])]
             return {"ok": True, "names": chatbot_cuoc_chat.ten_da_chon(accs, chosen),
                     "chats": [{"id": r["id"], "group": r["loai"] == "group", "name": r.get("ten") or "",
@@ -399,19 +434,27 @@ def register(app, deps: BrainAdminDeps) -> None:
         channel = str(body.get("channel") or "").strip().lower()
         if channel not in brain_admin.CHANNELS:
             raise brain_admin.kept(localefmt.chu("Kênh này chỉ chủ máy nối được.", "Only the owner connects this channel."))
-        if len(await asyncio.to_thread(brain_admin.accounts_of, place)) >= brain_admin.MAX_ACCOUNTS:
-            raise Refused(409, localefmt.chu("Bộ não này đã đủ số tài khoản bot.", "This brain has all the bot accounts "
-                                             "it may hold."), "full")
+        def room(at_place):
+            if len(brain_admin.accounts_of(at_place)) >= brain_admin.MAX_ACCOUNTS:
+                raise Refused(409, localefmt.chu("Bộ não này đã đủ số tài khoản bot.",
+                                                 "This brain has all the bot accounts it may hold."), "full")
+        await asyncio.to_thread(room, place)
         token = str(body.get("token") or "").strip()
         got = await ask_platform(channel, token)
-        place = await asyncio.to_thread(
-            brain_admin.Places(at.uid, deps.find_brain, deps.name_of, deps.brains_dir).need, place.root)
-        aid, err = await asyncio.to_thread(channel_accounts.create_account, {
-            "channel": channel, "token": token, "external_id": got["external_id"], "meta": got["meta"],
-            "label": brain_admin.clean_label(body.get("label")) or got["name"], "brain": place.root})
-        if err:
-            raise Refused(409, localefmt.chu("Bot này đã nối vào Javis ở chỗ khác.",
-                                             "This bot is already connected to Javis elsewhere."), "taken")
+
+        def save():
+            fresh = brain_admin.Places(at.uid, deps.find_brain, deps.name_of, deps.brains_dir).need(place.root)
+            with channel_accounts._lock:      # counted and added as one step: requests sent together stay under the limit
+                room(fresh)
+                aid, err = channel_accounts.create_account({
+                    "channel": channel, "token": token, "external_id": got["external_id"], "meta": got["meta"],
+                    "label": brain_admin.clean_label(body.get("label")) or got["name"], "brain": fresh.root,
+                    made_by.KEY: made_by.stamp(at.uid)})
+            if err:
+                raise Refused(409, localefmt.chu("Bot này đã nối vào Javis ở chỗ khác.",
+                                                 "This bot is already connected to Javis elsewhere."), "taken")
+            return aid
+        aid = await asyncio.to_thread(save)
         note(at.uid, f"bot account {aid} ({channel}) added to {place.name}")
         return {"ok": True, "id": aid}
 
@@ -447,11 +490,17 @@ def register(app, deps: BrainAdminDeps) -> None:
             now, here = account_of(fresh, account_id)
             if token and brain_admin.account_held(now, here):
                 raise brain_admin.kept()
+            slept = bool(made_by.account_asleep(now))
             ok, err = channel_accounts.update_account(account_id, patch)
             if not ok:
                 raise Refused(400, err, "not_saved")
-            note(at.uid, f"bot account {account_id} of {place.name}: {', '.join(sorted(patch))}")
-            return [b["id"] for b in chatbot_store.bots_using_account(account_id)] if token else []
+            if token:
+                made_by.give("account", account_id, at.uid)      # its own key is in it now, whoever added the account
+            else:
+                made_by.wake("account", now, at.uid)
+            if token or patch["label"] != now.get("label"):
+                note(at.uid, f"bot account {account_id} of {place.name}: {', '.join(sorted(patch))}")
+            return [b["id"] for b in chatbot_store.bots_using_account(account_id)] if token or slept else []
         for bid in await asyncio.to_thread(save):
             reload_bot(bid)
         return {"ok": True}
@@ -516,12 +565,13 @@ def register(app, deps: BrainAdminDeps) -> None:
             perm = str(body.get("perm") or con.get("default_perm") or "readonly")
             if perm not in mcp_catalog.PERM_RANK:
                 raise Refused(400, localefmt.chu("Mức quyền không đúng.", "The level is wrong."), "bad_request")
-            if len(mcp_store.ids_of_brain(place.name)) >= brain_admin.MAX_CONNECTIONS:
-                raise Refused(409, localefmt.chu("Bộ não này đã đủ số kết nối.", "This brain has all the connections it "
-                                                 "may hold."), "full")
-            cid, err = mcp_store.add_connection(con["id"], {
-                "label": brain_admin.clean_label(body.get("label")) or con.get("name"), "fields": fields, "perm": perm,
-                "brains": [place.name]}, enabled=False)
+            with mcp_store._LOCK:      # counted and added as one step, as for a bot account
+                if len(brain_admin.connections_of(place)) >= brain_admin.MAX_CONNECTIONS:
+                    raise Refused(409, localefmt.chu("Bộ não này đã đủ số kết nối.", "This brain has all the "
+                                                     "connections it may hold."), "full")
+                cid, err = mcp_store.add_connection(con["id"], {
+                    "label": brain_admin.clean_label(body.get("label")) or con.get("name"), "fields": fields,
+                    "perm": perm, "brains": [place.name], made_by.KEY: made_by.stamp(at.uid)}, enabled=False)
             if err:
                 raise Refused(400, err, "not_saved")
             return cid, fields
@@ -592,7 +642,12 @@ def register(app, deps: BrainAdminDeps) -> None:
                 raise Refused(400, localefmt.chu("Chưa có gì để lưu.", "Nothing to save."), "nothing")
             if not mcp_store.update_connection(conn_id, patch):
                 raise brain_admin.not_here()
-            note(at.uid, f"connection {conn_id} of {place.name}: {', '.join(sorted(patch))}")
+            if patch.get("fields") or any(k in patch and patch[k] != conn.get(k) for k in ("perm", "label")):
+                made_by.give("connection", conn_id, at.uid)      # no longer what the owner took over
+            elif patch.get("enabled") or "label" in patch:
+                made_by.wake("connection", conn, at.uid)
+            if patch.get("fields") or any(conn.get(k) != v for k, v in patch.items() if k != "fields"):
+                note(at.uid, f"connection {conn_id} of {place.name}: {', '.join(sorted(patch))}")
             return bool(patch.get("fields"))
         new_key = await asyncio.to_thread(save)
         deps.refresh_connections()
@@ -645,15 +700,20 @@ def register(app, deps: BrainAdminDeps) -> None:
 
         def save():
             place = at.need(body.get("brain"))
+            before = settings_of(place)
             if "name" in body:
                 name = brain_label.clean(body.get("name"))
-                if name and brain_label.taken_by(deps.brains_dir(), name, except_root=place.root):
-                    raise Refused(409, localefmt.chu("Đã có bộ não khác tên này.", "Another brain has this name."), "taken")
+                if name and name != before["name"] and not brain_label.free_for_account(deps.brains_dir(), name, place.root):
+                    raise Refused(409, localefmt.chu("Không dùng được tên này. Chọn tên khác.",
+                                                     "This name cannot be used. Pick another one."), "name")
                 brain_label.write(place.root, name)
             if "keeps_memories" in body:
                 memory_control.set_learning(deps.memory_dir(place.root), brain_admin._flag(body["keeps_memories"]))
-            note(at.uid, f"settings of {place.name}: {', '.join(sorted(k for k in body if k != 'brain'))}")
-            return settings_of(place)
+            after = settings_of(place)
+            changed = [k for k in ("name", "keeps_memories") if after[k] != before[k]]
+            if changed:
+                note(at.uid, f"settings of {place.name}: {', '.join(changed)}")
+            return after
         return await asyncio.to_thread(save)
 
     app.include_router(router)

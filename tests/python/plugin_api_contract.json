@@ -50,6 +50,9 @@
    "added",
    "removed"
   ],
+  "on_brain_deleted": [
+   "fn"
+  ],
   "on_unload": [
    "fn"
   ],

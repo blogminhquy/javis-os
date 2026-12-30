@@ -276,6 +276,32 @@ for _start, _how in ((lambda: plugins_host.plugin_tools("full", str(_brain)), "a
     check(f"a question asked under the plugin lock, from {_how}, does not wait forever", not _t.is_alive())
 access.clear_provider()
 
+# ctx.on_brain_deleted (2026-12-30): one function per plugin, gone with it
+import made_by  # noqa: E402
+GONE = _STATE / "gone.txt"
+_hears = "def register(ctx):\n    ctx.on_brain_deleted(lambda name: open(%r, 'a').write(%r + name + ';'))\n"
+
+
+def heard():
+    made_by.brain_deleted("Shop", "")
+    out = GONE.read_text(encoding="utf-8") if GONE.exists() else ""
+    GONE.write_text("", encoding="utf-8")
+    return out
+
+
+make_plugin("team-real", _hears % (str(GONE), "a:"))
+plugins_host.invalidate()
+plugins_host._load_all(None, scope_vault=False)
+check("a plugin of an installed pack hears of a deleted brain", heard() == "a:Shop;")
+make_plugin("team-real", _hears % (str(GONE), "again:"))
+plugins_host.invalidate()
+plugins_host._load_all(None, scope_vault=False)
+plugins_host._load_all(str(_brain))
+said = heard()
+check("loaded again, once per brain too, it is called once and by its new code", said == "again:Shop;", said)
+plugins_host.unload("team-real")
+check("unloaded, it hears nothing", heard() == "")
+
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")
 print("ALL OK")

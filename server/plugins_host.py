@@ -726,6 +726,20 @@ class PluginContext:
         _AI_HOOK_PLUGINS.add(self.slug)
         self.on_unload(lambda: ai_accounts.clear_hooks(self.slug))
 
+    def on_brain_deleted(self, fn: Callable) -> None:
+        """Hear of a brain that was deleted (2026-12-30), for a plugin that keeps something per brain, such as who may
+        open it: `fn(name)` gets the brain's folder name, the name the permission questions use, once the brain is gone,
+        whether it was deleted here or on another machine of the owner. A brain made later under the same name is a new
+        one, so nothing kept for the old name may carry over to it. It may run in a worker thread; an error in it is
+        printed and changes nothing.
+
+        One function per plugin, a later one replaces it. Removed when the plugin is turned off, uninstalled or loaded
+        again. Only for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("hear of deleted brains")
+        import made_by
+        made_by.on_brain_deleted(self.slug, fn)
+        self.on_unload(lambda: made_by.forget_listener(self.slug))
+
     def notify_owner(self, title: str, text: str, path: str = "") -> dict:
         """A notice in the owner's bell (level "important"). `path` (optional) is a page of a plugin, "/ext/<slug>/"
         with an optional "#fragment" ("/ext/javis.business/#ai=openai-oauth|acc_1"): tapping the notice opens it.
@@ -1212,6 +1226,7 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
             _settle_provider(plugins, shadowed)
             _settle_share_sources(plugins, shadowed)
             _settle_ai_hooks(plugins, shadowed)
+            _settle_brain_listeners(plugins, shadowed)
         return ent
 
 
@@ -1245,6 +1260,16 @@ def _settle_ai_hooks(plugins: List["LoadedPlugin"], shadowed: set) -> None:
             print(f"[plugins] '{holder}' is no longer loaded; its AI account hooks were removed", file=sys.stderr)
     except Exception as e:  # noqa: BLE001
         print(f"[plugins] cannot settle AI account hooks: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _settle_brain_listeners(plugins: List["LoadedPlugin"], shadowed: set) -> None:
+    """Drop `ctx.on_brain_deleted` of a plugin that was not loaded this time, for the reasons `_settle_provider` gives."""
+    try:
+        import made_by
+        for slug in made_by.keep_listeners({lp.slug for lp in plugins} | set(shadowed)):
+            print(f"[plugins] '{slug}' is no longer loaded; it no longer hears of deleted brains", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001
+        print(f"[plugins] cannot settle who hears of deleted brains: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _settle_share_sources(plugins: List["LoadedPlugin"], shadowed: set) -> None:

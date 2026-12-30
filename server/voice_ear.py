@@ -176,11 +176,12 @@ async def chatgpt_creds() -> dict:
 
 
 def _mcp_labels() -> list:
-    """Tên các kết nối MCP đang có ("Pancake POS", "Gmail"...): người dùng hay gọi tên chúng."""
+    """Tên các kết nối MCP đang có ("Pancake POS", "Gmail"...): người dùng hay gọi tên chúng. Not those made for one
+    brain (mcp_store.brains_of): nothing here says which brain is being spoken to, and the other brains do not know them."""
     try:
         import mcp_store
         return [str(c.get("label") or "").strip() for c in mcp_store.list_connections()
-                if str(c.get("label") or "").strip()]
+                if str(c.get("label") or "").strip() and "brains" not in c]
     except Exception:
         return []
 

@@ -19,6 +19,9 @@ What stays the owner's inside a brain it handed over (`bot_kept`): a bot at a le
 one with a chat raised to such a level, and one on an account this list does not cover (a personal Zalo nick, an account
 of another brain). The brain's admin sees them and cannot change them: widening who may talk to a Full power bot would
 hand out the owner's machine.
+
+What such an account makes here carries its name (`made_by`, made_by.py): it works while the account runs the brain, and
+what is left from a deleted brain is not there for whoever runs a later one of the same name.
 """
 from __future__ import annotations
 
@@ -33,8 +36,10 @@ import brain_ident
 import channel_accounts
 import channels
 import chatbot_store
+import conversations
 import identity
 import localefmt
+import made_by
 import mcp_catalog
 import mcp_store
 
@@ -85,6 +90,9 @@ BOT_FIELDS = ("name", "icon", "agent_slug", "muc_quyen", "nguon_tra_loi", "accou
               "blocked", "reply_when", "gio_truc", "nhuong_tay_phut", "bell_gap_min", "escalate_private",
               "quiet_wait_s", "reply_delay_s", "group_typing", "skip_labels", "pancake_only_labels", "call_names",
               "confirm_all")
+
+# The settings that name chats by id: `inbox_view` says which of them an account may see.
+CHAT_LISTS = ("groups", "people", "blocked")
 
 # How much one brain may hold when accounts make it, so a page left in a loop cannot fill the install.
 MAX_BOTS, MAX_ACCOUNTS, MAX_CONNECTIONS = 50, 50, 30
@@ -169,7 +177,7 @@ class Places:
         """The brain a stored bot belongs to, None unless the account runs it. Its partner must come from that brain
         too: a record pointing into another brain is not of this one."""
         b = bot if isinstance(bot, dict) else {}
-        p = self.brain(b.get("brain"))
+        p = None if made_by.gone(b) else self.brain(b.get("brain"))
         if p is None or brain_ident.canonical((b.get("agent") or {}).get("brain")) != p.root:
             return None
         return p
@@ -178,7 +186,7 @@ class Places:
         """The brain a stored bot account was made for. One with no brain of its own (an old record, a personal Zalo
         nick) is nobody's here, although the default brain shows it to the owner."""
         a = acc if isinstance(acc, dict) else {}
-        if a.get("ao") or a.get("kind") != "bot":
+        if a.get("ao") or a.get("kind") != "bot" or made_by.gone(a):
             return None
         return self.brain(a.get("brain"))
 
@@ -186,7 +194,7 @@ class Places:
         """The brain a stored connection was made for: that one brain only. A shared connection, or one made for
         several brains, is the owner's."""
         names = mcp_store.brains_of(conn)
-        if not names or len(names) != 1:
+        if not names or len(names) != 1 or made_by.gone(conn):
             return None
         folder = Path(self._brains_dir()) / names[0]
         p = self.brain(str(folder)) if folder.is_dir() else self.brain("brain")
@@ -202,7 +210,7 @@ def same_brain(raw, place: Place) -> bool:
 def account_of_brain(acc, place: Place) -> bool:
     """Is this stored bot account made for this brain: a token account that names it."""
     a = acc if isinstance(acc, dict) else {}
-    return not a.get("ao") and a.get("kind") == "bot" and same_brain(a.get("brain"), place)
+    return not a.get("ao") and a.get("kind") == "bot" and not made_by.gone(a) and same_brain(a.get("brain"), place)
 
 
 def bot_kept(bot: dict, place: Place) -> str:
@@ -218,8 +226,8 @@ def bot_kept(bot: dict, place: Place) -> str:
 
 
 def bots_of(place: Place) -> List[dict]:
-    return [b for b in chatbot_store.list_bots()
-            if same_brain(b.get("brain"), place) and same_brain((b.get("agent") or {}).get("brain"), place)]
+    return [b for b in chatbot_store.list_bots() if not made_by.gone(b)
+            and same_brain(b.get("brain"), place) and same_brain((b.get("agent") or {}).get("brain"), place)]
 
 
 def _flag(v) -> bool:
@@ -252,6 +260,10 @@ def clean_bot(body: dict, place: Place, current: Optional[dict] = None) -> dict:
             raise Refused(400, localefmt.chu("Tên gọi phải là một danh sách.", "Call names must be a list."),
                           "bad_request")
         out["reply_policy"] = {"aliases": [str(x) for x in names if isinstance(x, (str, int))]}
+    for k in CHAT_LISTS:
+        if k in out and not isinstance(out[k], list):
+            raise Refused(400, localefmt.chu("Danh sách người và nhóm không đọc được.",
+                                             "The list of people and groups could not be read."), "bad_request")
     if "account_ids" in out:
         out["account_ids"] = clean_accounts(out["account_ids"], place, current)
     return out
@@ -279,6 +291,51 @@ def clean_accounts(raw, place: Place, current: Optional[dict] = None) -> List[st
         out.append(aid)
     return out
 
+
+class Inboxes:
+    """Which customer chats an account may see, by the channel account they came in on (access.inbox_level): asked for
+    the account of each row, never for the accounts a bot runs on now, since those are the account's to change."""
+
+    def __init__(self, user_id):
+        self.uid = user_id
+        self._asked: dict = {}
+        self._known = None
+
+    def may(self, keys) -> set:
+        new = [k for k in keys if k and k not in self._asked]
+        if new:
+            have = access.inbox_levels(self.uid, new)
+            self._asked.update({k: k in have for k in new})
+        return {k for k in keys if self._asked.get(k)}
+
+    def waiting(self, rows) -> list:
+        """The rows of `chatbot_runtime.nhom_cho` it may see; one that does not say its account is the owner's."""
+        ok = self.may([r.get("acc") for r in rows])
+        return [r for r in rows if r.get("acc") in ok]
+
+    def hidden(self, bot) -> set:
+        """The chat ids of the bot's lists that are known only from inboxes the account may not see."""
+        ids = [str(x) for k in CHAT_LISTS for x in (bot or {}).get(k) or []]
+        if not ids:
+            return set()
+        if self._known is None:
+            self._known = [str(a.get("id") or "") for a in conversations.tai_khoan()]
+        keys, ok = self._known, self.may(self._known)
+        elsewhere = conversations.ten_theo_chat_id([k for k in keys if k not in ok], ids)
+        return set(elsewhere) - set(conversations.ten_theo_chat_id(sorted(ok), ids))
+
+
+def without(bot: dict, ids: set) -> dict:
+    """The bot as a page may show it, its chat lists without `ids`."""
+    return {**bot, **{k: [x for x in bot.get(k) or [] if str(x) not in ids] for k in CHAT_LISTS}} if ids else bot
+
+
+def with_hidden(patch: dict, bot: dict, ids: set) -> dict:
+    """A save of a page that was not shown `ids` keeps them on the lists they are on."""
+    for k in CHAT_LISTS:
+        if ids and k in patch:
+            patch[k] = patch[k] + [x for x in bot.get(k) or [] if str(x) in ids and x not in patch[k]]
+    return patch
 
 
 def change_bot(bot_id: str, places: Places, fn: Callable[[dict, Place], object]):
@@ -316,6 +373,8 @@ def bot_view(bot: dict, place: Place, state: dict, partner: dict, waiting: list)
     out["kept"] = bot_kept(bot, place)
     st = state or {}
     out["state"] = st.get("state") or "off"
+    if made_by.bot_asleep(bot):       # whoever made it left: shown off, and the next one who switches it on answers for it
+        out.update(enabled=False, state="asleep")
     out["failed"] = bool(st.get("last_error"))
     out["waiting"] = waiting
     return out
@@ -342,6 +401,7 @@ def account_view(acc: dict, place: Place) -> dict:
     serving = [b for b in chatbot_store.bots_using_account(acc.get("id") or "")]
     here = [b for b in serving if same_brain(b.get("brain"), place)]
     return {"id": acc.get("id"), "channel": acc.get("channel") or "", "channel_label": s.nhan if s else "",
+            "asleep": bool(made_by.account_asleep(acc)),
             "logo": s.logo if s else "", "color": s.mau if s else "", "label": acc.get("label") or "",
             "external_id": acc.get("external_id") or "", "key_set": bool(acc.get("token_set")),
             "bot_id": here[0]["id"] if here else "", "bot_name": here[0].get("name") or "" if here else "",
@@ -408,15 +468,17 @@ def connectors_open() -> List[dict]:
 
 
 def connections_of(place: Place) -> List[dict]:
-    return [c for c in mcp_store.list_connections() if mcp_store.brains_of(c) == (place.name,)]
+    return [c for c in mcp_store.list_connections()
+            if mcp_store.brains_of(c) == (place.name,) and not made_by.gone(c)]
 
 
 def connection_view(conn: dict, health: Optional[dict] = None) -> dict:
     """A connection as its brain's admin sees it: which of its keys are saved, never a value, and no address."""
     con = mcp_catalog.get(conn.get("connector_id")) or {}
-    h = health or {}
+    h, asleep = health or {}, bool(made_by.connection_asleep(conn))
     return {"id": conn.get("id"), "connector_id": conn.get("connector_id"), "connector": con.get("name") or "",
-            "icon": con.get("icon") or "", "label": conn.get("label") or "", "enabled": bool(conn.get("enabled")),
+            "icon": con.get("icon") or "", "label": conn.get("label") or "",
+            "enabled": bool(conn.get("enabled")) and not asleep, "asleep": asleep,
             "perm": conn.get("perm") or "full", "saved": list(conn.get("secret_keys") or []),
             "ok": bool(h["ok"]) if "ok" in h else None, "editable": connector_open(con)}
 

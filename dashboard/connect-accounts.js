@@ -83,6 +83,15 @@
     const toggle = fold && (open || rows.length < pool.length);
     return { all: all, pool: pool, rows: rows, fold: toggle, open: toggle && open };
   }
+  // Who made it and why it sleeps (server/made_by.py). The owner's own work leaves it alone until the button is pressed.
+  function makerLine(c) {
+    const m = c.maker;
+    if (!m) return "";
+    return '<span class="mk-line' + (m.asleep ? " mk-asleep" : "") + '">' + ic(m.asleep ? "moon" : "user-round") + '<span>'
+      + esc(window.t(!m.asleep ? "mk.by" : m.asleep === "gone" ? "mk.gone" : "mk.left", { ten: m.name }))
+      + '</span></span><button type="button" class="mp-btn mk-use" data-use="' + esc(c.id) + '">' + ic("check") + '<span>'
+      + esc(window.t("mk.use")) + '</span></button>';
+  }
   function accRow(x, solo, picked, loaded) {
     const c = x.c, st = x.st, name = c.label || c.name || "?";
     // The permission is written on every row in its warning colour, as text with a shield and no box. It is drawn
@@ -112,6 +121,7 @@
           + ic("star", { cls: "ic-fill" }) + '<span class="acc-wide">' + esc(window.t("common.default")) + '</span></span>' : "")
       // One an account made for the brain it runs (brain_admin.py): not there in the other brains.
       + (c.brains ? '<span class="acc-only">' + ic("brain") + esc(window.t("cs.cn_only_brain", { ten: c.brains.join(", ") })) + '</span>' : "")
+      + makerLine(c)
       + '</div><div class="acc-sub' + (state ? "" : " lone") + '">' + perm + state + '</div></div>'
       + '<div class="acc-perm-col">' + perm + '</div>'
       + '<button type="button" class="acc-more" data-conn="' + esc(c.id) + '" aria-haspopup="dialog" aria-label="'
@@ -287,7 +297,7 @@
       drawAccounts();
     };
     connList.onclick = async (e) => {
-      const b = e.target.closest ? e.target.closest("[data-addacc],[data-conn],[data-fix],[data-acc-toggle],[data-bulk]") : null;
+      const b = e.target.closest ? e.target.closest("[data-addacc],[data-conn],[data-fix],[data-use],[data-acc-toggle],[data-bulk]") : null;
       if (!b || !connList.contains(b)) return;
       const card = b.closest("[data-con]");
       const cid = card ? card.dataset.con : "";
@@ -302,6 +312,12 @@
         const c = acc(b.dataset.fix);
         if (!c) return;
         return accState(c, view.health[c.id], view.loaded).own ? d.signIn(el, c) : d.reconnect(el, c, byId[c.connector_id]);
+      }
+      if (b.dataset.use !== undefined) {
+        const c = acc(b.dataset.use);
+        if (!c || !confirm(window.t("mk.use_ask", { ten: c.maker.name }))) return;
+        await postJson("/connect/update", { id: c.id, take_over: true, enabled: true });
+        return d.reload();
       }
       if (b.dataset.accToggle !== undefined) {
         view.open[cid] = !view.open[cid];

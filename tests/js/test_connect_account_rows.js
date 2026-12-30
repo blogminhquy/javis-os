@@ -60,7 +60,8 @@ const win = {
     postJson: async (url, body) => { posted.push([url, body]); return { ok: !/busy/.test(body.id) }; },
   },
 };
-vm.runInNewContext(ACC, { window: win, document: { activeElement: null }, fetch: fakeFetch });
+const sandbox = { window: win, document: { activeElement: null }, fetch: fakeFetch };
+vm.runInNewContext(ACC, sandbox);
 const A = win.JavisConnAccounts;
 check("connect-accounts.js loads alone and exports the rows", !!(A && A.card && A.wire && A.cards && A.title && A.fold));
 const ctx = { accFold: A.fold, accState: A.state, accSort: A.sort, accPlan: A.plan, accRow: A.row, connectorCard: A.card };
@@ -173,6 +174,11 @@ const row = (c, rec) => ctx.accRow({ c: c, rec: rec, st: ctx.accState(c, rec, tr
 check("a connection made for one brain names it, a shared one has no such mark",
   row({ id: "b", label: "CF", enabled: true, perm: "safe", brains: ["Shop"] }).includes('<span class="acc-only"><i brain>cs.cn_only_brain:Shop</span>')
   && !row({ id: "a", label: "CF", enabled: true, perm: "safe" }).includes("acc-only"));
+const made = (asleep) => row({ id: "b", label: "CF", enabled: !asleep, perm: "safe", brains: ["Shop"], maker: { name: "<b>Lan", asleep: asleep } });
+check("one an account made says who, why it sleeps, and offers the owner to use it",
+  made("").includes("mk.by:&lt;b&gt;Lan") && made("").includes('data-use="b"') && !made("").includes("mk-asleep")
+  && made("left").includes("mk.left:") && made("gone").includes("mk.gone:") && made("gone").includes("mk-asleep")
+  && !row({ id: "a", label: "CF", enabled: true, perm: "safe" }).includes("mk-"));
 check("and it cannot become the install's default account", APPS.includes('(c.is_default || c.brains ? " disabled" : "")'));
 check("each permission level carries its own class, an unknown one reads as full access",
   row(acc("r", "R", { perm: "readonly" })).includes('class="acc-perm readonly"')
@@ -194,6 +200,7 @@ function fakeList() {
 const hit = (data) => ({ target: { closest: () => ({ dataset: data, closest: () => ({ dataset: { con: "shop" } }) }) } });
 const calls = [];
 const accs = [acc("g1", "G1"), acc("g2", "G2", { enabled: false }), acc("g3", "G3")];
+accs[2].maker = { name: "Lan", asleep: "" };
 const ownAcc = acc("o1", "Own", { connector_id: "custom", url: "https://x.example/mcp" });
 const pageView = { open: {}, picked: {}, health: { g1: { ok: false, kind: "auth" }, o1: { ok: false, kind: "auth" } }, loaded: true, q: "" };
 const list = fakeList();
@@ -217,6 +224,16 @@ check("draw paints the cards and counts them", (wired.draw(), list.innerHTML.inc
   check("a link the owner added goes to its own sign-in", JSON.stringify(calls.pop()) === JSON.stringify(["signIn", "o1"]));
   await list.onclick(hit({ conn: "g3" }));
   check("the row menu gets the page context", JSON.stringify(calls.pop()) === JSON.stringify(["menu", "g3", "CTX"]));
+  let say = false;
+  sandbox.confirm = (q) => { calls.push(["ask", q]); return say; };
+  await list.onclick(hit({ use: "g3" }));
+  check("Use it too asks first, and a no changes nothing", !posted.length && JSON.stringify(calls.pop()) === JSON.stringify(["ask", "mk.use_ask:Lan"]), posted);
+  say = true;
+  await list.onclick(hit({ use: "g3" }));
+  check("a yes makes it the owner's, on, and reloads the page",
+    JSON.stringify(posted.pop()) === JSON.stringify(["/connect/update", { id: "g3", take_over: true, enabled: true }])
+    && JSON.stringify(calls.pop()) === JSON.stringify(["reload"]));
+  calls.length = 0;
   await list.onclick(hit({ addacc: "shop" }));
   check("Add account opens the add flow of that service", JSON.stringify(calls.pop()) === JSON.stringify(["add", 4, con, "CTX"]));
   list.onchange({ target: { closest: () => ({ checked: true, dataset: { ck: "g1" } }) } });
@@ -316,7 +333,7 @@ check("console-apps.js lends its actions to the rows and keeps none of their cod
   && !SRC.includes("function accRow(") && !SRC.includes("function connectorCard("));
 check("the rows are wired once on the list, so a redraw keeps them working",
   ACC.includes("connList.onclick = ") && ACC.includes("connList.onchange = ")
-  && ACC.includes('closest("[data-addacc],[data-conn],[data-fix],[data-acc-toggle],[data-bulk]")'));
+  && ACC.includes('closest("[data-addacc],[data-conn],[data-fix],[data-use],[data-acc-toggle],[data-bulk]")'));
 check("a search counts the cards left after the redraw", ACC.includes('connList.querySelectorAll(".conn-card").length'));
 check("ticks do not outlive the query they were made under", /A\.fold\(q\) !== A\.fold\(view\.q\)\) view\.picked = \{\}/.test(APPS));
 check("full access for several accounts still goes through the risk box",
@@ -330,7 +347,7 @@ check("phone: 44px touch targets and the permission under the name",
   /\.acc-more \{ width: 44px; height: 44px; \}/.test(phone) && /\.acc-perm-col, \.acc-wide \{ display: none; \}/.test(phone)
   && /\.acc-bulk \.mp-btn \{[^}]*min-height: 44px/.test(phone));
 const keys = Array.from(new Set(used.filter(k => k.startsWith("cs.cn_") || k.startsWith("common.") || k.startsWith("app."))))
-  .concat(["cs.cn_st_expired", "cs.cn_st_expiring", "cs.cn_st_failed", "cs.cn_bulk_del_head", "cs.cn_bulk_del_note",
+  .concat(["mk.by", "mk.left", "mk.gone", "mk.take", "mk.use", "mk.use_ask", "cs.cn_st_expired", "cs.cn_st_expiring", "cs.cn_st_failed", "cs.cn_bulk_del_head", "cs.cn_bulk_del_note",
     "cs.cn_bulk_keep", "cs.cn_bulk_del_go", "cs.cn_bulk_del_failed", "cs.cn_bulk_more", "cs.cn_bulk_perm",
     "cs.cn_pg_checking", "cs.cn_pg_read_err", "cs.mod_not_ready"]);
 check("the delete box does not promise a 30-day way back for saved keys",

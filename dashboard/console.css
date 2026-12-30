@@ -1465,6 +1465,11 @@ label.acc-ck { cursor: pointer; }
 /* A connection made for one brain (2026-12-30): its own line under the name. */
 .acc-only { display: flex; align-items: center; gap: 6px; color: var(--accent-ink); font-size: 16px; font-weight: 500; }
 .acc-only .ic { width: 16px; height: 16px; flex: none; }
+/* Made by an account that runs a brain: who, and why it sleeps (chatbot card, bot account card, Apps row). */
+.mk-line { display: flex; align-items: flex-start; gap: 6px; font-size: 16px; font-weight: 400; line-height: 1.45; color: var(--text2); overflow-wrap: anywhere; }
+.mk-line > .ic, .mk-line > svg { width: 16px; height: 16px; flex: none; margin-top: 4px; }
+.mk-line.mk-asleep { color: var(--warn-ink); }
+.mk-use { display: inline-flex; align-items: center; gap: 7px; margin: 6px 0 4px; min-height: 40px; font-size: 16px; }
 .acc-sub { font-size: 15px; line-height: 1.45; color: var(--text3); margin-top: 1px; }
 .acc-sub.lone, .acc-sub .acc-perm { display: none; }
 .acc-st.err { color: var(--danger-ink); }

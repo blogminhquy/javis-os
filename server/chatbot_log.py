@@ -58,6 +58,9 @@ def ghi(bot_id: str, rec: dict) -> None:
     try:
         d = {
             "ts": time.time(),
+            # The channel account the turn came in on ("<channel>:<id>"), what an inbox right is asked about. A row
+            # without it (from before 2026-12-30) is for the owner alone (`only`).
+            "acc": str(rec.get("acc") or "")[:200],
             "chat_id": str(rec.get("chat_id") or ""),
             "chat_type": str(rec.get("chat_type") or ""),
             "user_name": str(rec.get("user_name") or "")[:80],
@@ -110,7 +113,8 @@ def _cat_bot(p: Path) -> None:
         print(f"[chatbot log cắt] {e}", file=sys.stderr)
 
 
-def _nap(bot_id: str) -> List[dict]:
+def _nap(bot_id: str, only=None) -> List[dict]:
+    """The rows of a bot, oldest first. `only`: just those of these channel accounts; None for all of them."""
     p = _path(bot_id)
     try:
         raw = p.read_text(encoding="utf-8", errors="replace")
@@ -128,13 +132,18 @@ def _nap(bot_id: str) -> List[dict]:
             ra.append(json.loads(dong))
         except Exception:
             continue        # một dòng hỏng không được làm mất cả nhật ký
-    return ra
+    return ra if only is None else [r for r in ra if isinstance(r, dict) and r.get("acc") and r["acc"] in only]
 
 
-def doc(bot_id: str, limit: int = 50) -> List[dict]:
+def accounts_in(bot_id: str) -> set:
+    """The channel accounts the rows of a bot came in on."""
+    return {r["acc"] for r in _nap(bot_id) if isinstance(r, dict) and r.get("acc")}
+
+
+def doc(bot_id: str, limit: int = 50, only=None) -> List[dict]:
     """Các lượt gần nhất, MỚI TRƯỚC."""
     n = max(1, min(int(limit or 50), 500))
-    return list(reversed(_nap(bot_id)))[:n]
+    return list(reversed(_nap(bot_id, only)))[:n]
 
 
 def _chuan(s: str) -> str:
@@ -145,14 +154,14 @@ def _chuan(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
-def lo_hong(bot_id: str, limit: int = 30) -> List[dict]:
+def lo_hong(bot_id: str, limit: int = 30, only=None) -> List[dict]:
     """Câu bot trả lời không nổi, gom trùng và xếp theo SỐ LẦN HỎI giảm dần.
 
     Xếp theo số lần chứ không theo thời gian: thứ đáng viết tài liệu bổ sung trước là thứ
     nhiều khách hỏi nhất, không phải thứ vừa mới hỏi.
     """
     gom: Dict[str, dict] = {}
-    for r in _nap(bot_id):
+    for r in _nap(bot_id, only):
         # Lượt GÃY cũng có bi=True (bot đúng là không trả lời được), nhưng nó không phải chỗ
         # tài liệu thiếu - nó là bot hỏng. Để lẫn vào đây thì danh sách "viết thêm tài liệu"
         # đầy dòng lỗi kỹ thuật, và chủ đi sửa nhầm chỗ. Lượt gãy xem ở tab Hội thoại.
@@ -177,9 +186,9 @@ def lo_hong(bot_id: str, limit: int = 30) -> List[dict]:
     return ra[:max(1, min(int(limit or 30), 200))]
 
 
-def tom_tat(bot_id: str) -> dict:
+def tom_tat(bot_id: str, only=None) -> dict:
     """Vài con số cho thẻ bot. Đọc cả file nên đừng gọi trong vòng lặp danh sách."""
-    tat_ca = _nap(bot_id)
+    tat_ca = _nap(bot_id, only)
     if not tat_ca:
         return {"luot": 0, "bi": 0, "chuyen_nguoi": 0, "ty_le_bi": 0.0, "lan_cuoi": 0.0,
                 "bo_qua": 0}

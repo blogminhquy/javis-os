@@ -32,6 +32,7 @@ import lang_registry   # sổ đăng ký ngôn ngữ: hợp lệ hoá trường 
 
 from config import STATE_DIR
 import localefmt
+import made_by
 
 STORE_PATH = STATE_DIR / "chatbots.json"
 
@@ -1298,6 +1299,8 @@ def create_bot(data: dict) -> tuple[Optional[str], str]:
             "created_at": _now(),
             "updated_at": _now(),
         }
+        if isinstance(data.get(made_by.KEY), dict):
+            bot[made_by.KEY] = dict(data[made_by.KEY])
         d["bots"].append(bot)
         _save(d)
     _nhan_brain_cho_tk(bot, account_ids_of(bot))

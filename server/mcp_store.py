@@ -17,6 +17,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 
+import made_by
 import mcp_catalog
 import localefmt
 import secrets_store
@@ -196,9 +197,10 @@ def for_brain(conns, name_of):
 
 def ids_of_brain(brain) -> list:
     """The ids of the connections made for the brain named `brain` (its entry in the brain list), [] for none. A shared
-    connection belongs to no brain and is never in it."""
+    connection belongs to no brain and is never in it, nor is one left from a deleted brain of that name (made_by.py)."""
     brain = str(brain or "")
-    return [c.get("id") for c in _load()["connections"] if brain and brain in (brains_of(c) or ())]
+    return [c.get("id") for c in _load()["connections"]
+            if brain and brain in (brains_of(c) or ()) and not made_by.gone(c)]
 
 
 def _public(c):
@@ -217,6 +219,7 @@ def _public(c):
         "owner_only": bool(c.get("owner_only")),
         # Only on one made for some brains: a shared connection reads as it always did.
         **({} if brains_of(c) is None else {"brains": list(brains_of(c))}),
+        **({made_by.KEY: c[made_by.KEY]} if made_by.KEY in c else {}),
     }
 
 
@@ -393,6 +396,8 @@ def add_connection(connector_id, data, *, enabled=True):
     if data.get("brains") is not None:
         conn["brains"] = [str(b) for b in data["brains"] if str(b or "").strip()]
         conn["is_default"] = False      # the install's default account of a service is a shared one
+    if isinstance(data.get(made_by.KEY), dict):
+        conn[made_by.KEY] = dict(data[made_by.KEY])
     d["connections"].append(conn)
     _save(d)
     return conn["id"], None
@@ -847,6 +852,7 @@ def resolved(enabled_only=True):
             "is_default": bool(c.get("is_default")), "auth": c.get("auth"), "connector": con,
             "owner_only": bool(c.get("owner_only")),
             **({} if brains_of(c) is None else {"brains": brains_of(c)}),
+            **({made_by.KEY: c[made_by.KEY]} if made_by.KEY in c else {}),
         })
     return out
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Optional
 
@@ -110,3 +111,35 @@ def taken_by(brains_dir, label, except_root=None) -> Optional[str]:
     except OSError:
         pass
     return None
+
+
+# Letters of these scripts look alike ("\u0412rain" with a Cyrillic first letter), so one name never mixes them.
+_ALIKE = ("LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC")
+# Characters that are drawn as nothing and still count as printable.
+_BLANK = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+
+
+def _folded(name) -> str:
+    """A name as gate_brain.resolve compares it, wide and other compatible forms of a letter taken as the letter."""
+    import gate_brain
+    return gate_brain.fold(unicodedata.normalize("NFKC", str(name or "")))
+
+
+def free_for_account(brains_dir, label, root) -> bool:
+    """May an account that runs the brain at `root` name it `label`. Stricter than the owner's own rename (`taken_by`):
+    the name must not be another brain's shown name or folder under any case, accent or width, because work that names a
+    brain by its name would then go to this one, and it never mixes scripts whose letters look alike. The page gets one
+    answer for every no, so it does not learn what other brains are called."""
+    name = unicodedata.normalize("NFKC", clean(label))
+    scripts = {unicodedata.name(ch, "").split(" ")[0] for ch in name if ch.isalpha()}
+    if len(scripts & set(_ALIKE)) > 1 or any(ch in _BLANK for ch in str(label or "") + name):
+        return False
+    want, own = _folded(name), Path(str(root)).resolve()
+    if not want:
+        return False
+    try:
+        others = [p for p in Path(brains_dir).iterdir()
+                  if p.is_dir() and not p.name.startswith(".") and p.resolve() != own]
+    except OSError:
+        return False
+    return all(want not in (_folded(p.name), _folded(display(p))) for p in others)

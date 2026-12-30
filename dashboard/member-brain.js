@@ -27,6 +27,7 @@
   function stateOf(bot) {
     var s = (bot && bot.state) || "off";
     if (s === "error" || (bot && bot.failed)) return ["error", "bad"];
+    if (s === "asleep") return ["asleep", ""];
     if (!bot || !bot.enabled) return ["off", ""];
     if (bot.last_failed) return ["failed", "bad"];
     return s === "running" ? ["on", "ok"] : ["starting", ""];
@@ -318,7 +319,7 @@
     return list("send", "mbr.accounts", d.accounts.map(function (a) {
       return '<div class="ma-row mb-row"><button type="button" class="mbr-open" data-act="account" data-id="' + esc(a.id) + '"><span class="mb-ic">' +
         ic("send") + '</span><div class="ma-tx"><b>' + esc(a.label || a.external_id) + "</b><small>" + esc(a.channel_label) +
-        (a.bot_name ? " · " + esc(a.bot_name) : "") + "</small></div>" + ic("chevron-right") + "</button></div>";
+        (a.bot_name ? " · " + esc(a.bot_name) : "") + "</small>" + (a.asleep ? chip(t("mbr.st_asleep"), "") : "") + "</div>" + ic("chevron-right") + "</button></div>";
     }), "mbr.no_accounts_yet", btn("account", "plus", "mbr.add_account", "pri"));
   }
   function accountBox(box, d) {
@@ -337,7 +338,7 @@
   // ---- connections ----
   function appsTab(d) {
     return list("layout-grid", "mbr.apps", d.connections.map(function (c) {
-      var st = !c.enabled ? ["off", ""] : c.ok === false ? ["error", "bad"] : ["on", "ok"];
+      var st = !c.enabled ? [c.asleep ? "asleep" : "off", ""] : c.ok === false ? ["error", "bad"] : ["on", "ok"];
       return '<div class="ma-row mb-row"><button type="button" class="mbr-open" data-act="app" data-id="' + esc(c.id) + '"><span class="mb-ic">' +
         ic("plug") + '</span><div class="ma-tx"><b>' + esc(c.label) + "</b><small>" + esc(c.connector) + "</small>" + chip(word("mbr.st_", st[0]), st[1]) +
         "</div>" + ic("chevron-right") + "</button>" + sw("appswitch", c.id, c.enabled, c.label) + "</div>";
