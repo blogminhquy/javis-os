@@ -388,6 +388,11 @@
     }
    ]
   }
- }
+ },
+  "healthvietnam": {
+    "description": "Search evidence-based medical guides, 12 read-only MCP tools, clinical calculators (WHO Asia-Pacific BMI, eGFR, HbA1c, TDEE), healthcare directory, and jobs across 15 languages.",
+    "guide": "No API key or account is required.\nClick Connect to link directly to the public MCP endpoint at healthvietnam.com/mcp.\nAll tools are read-only and free to use.\nPrivacy note: avoid sending names, medical records, or personally identifiable health data (PHI/PII) in queries.",
+    "risk": "Read only: all 12 Health Vietnam tools read public knowledge bases or run stateless calculations and cannot modify local files or accounts.\n\nDo not include identifiable patient health information (PHI/PII) in remote MCP queries."
+   }
  }
 }
