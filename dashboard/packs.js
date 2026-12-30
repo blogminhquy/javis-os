@@ -781,6 +781,16 @@
               && g.installed_version !== g.version);
   }
 
+  // Why nobody could say which version is the newest, "" when the catalog knows (2026-12-31). The server says it for a
+  // paid pack (`latest_check`, server/paid_packs.py). Such a card never calls the installed version the newest: it says
+  // what to do, and the update list keeps it in sight.
+  const UNCHECKED = { signin: "store.unchecked.signin", no_code: "store.unchecked.no_code",
+                      ended: "store.unchecked.ended", offline: "store.unchecked.offline" };
+  function uncheckedWhy(g) {
+    if (!g || g.nguon === "app" || !g.installed || !g.installed_version || coBanMoi(g)) return "";
+    return UNCHECKED[g.latest_check] ? g.latest_check : "";
+  }
+
   function nutThe(g) {
     const moi = coBanMoi(g);
     if (g.nguon === "app") {
@@ -797,6 +807,12 @@
     if (g.installed && g.add_to_brain) {
       return { nhan: tw("store.btn.add_to_brain"), lop: "kho-btn kho-btn-chinh", act: "addbrain", bat: true };
     }
+    // The one way to a new version comes first; Uninstall waits in the details window. A pack that is off keeps Turn on.
+    const why = g.enabled === false ? "" : uncheckedWhy(g);
+    if (why === "signin" || why === "no_code") {
+      return { nhan: tw(why === "signin" ? "store.signin.again" : "store.signin.have_bought"), lop: "kho-btn kho-btn-chinh", act: "signin" };
+    }
+    if (why === "ended") return { nhan: tw("store.paid.open_shop"), lop: "kho-btn kho-btn-chinh", act: "shop" };
     if (g.installed) {
       return { nhan: tw("store.btn.uninstall"), lop: "kho-btn kho-btn-go", act: "go", bat: true };
     }
@@ -821,8 +837,14 @@
         + tw("store.running_store_has",
              { cai: esc(g.installed_version), kho: esc(g.version) }) + '</div>' + dongBrainKhac(g);
     }
+    const why = uncheckedWhy(g);
+    if (why) {
+      return '<div class="kho-daicai can">' + ic(why === "offline" ? "info" : "triangle-alert") + '<span>'
+        + tw(UNCHECKED[why], { ver: esc(g.installed_version) }) + '</span></div>' + dongBrainKhac(g);
+    }
+    // An entry with no version in the catalog says only that it is installed.
     return '<div class="kho-daicai">' + ic("check") + ' '
-      + tw("store.installed_latest", { ver: esc(g.installed_version) }) + '</div>' + dongBrainKhac(g);
+      + tw(g.version ? "store.installed_latest" : "store.installed_here", { ver: esc(g.installed_version) }) + '</div>' + dongBrainKhac(g);
   }
 
   // #1308: installed for the machine, but the pack's assistants and skills are only in another brain.
@@ -1054,15 +1076,19 @@
     const signin = (cls) => '<button class="' + cls + '" data-kho-act="signin" data-kho-id="' + id + '">'
       + ic("mail") + '<span>' + esc(tw("store.signin.have_bought")) + '</span></button>';
     if (g.code_saved) {
+      // The saved code stopped working: the window must not keep a green tick beside it.
+      const stale = g.latest_check === "signin";
       return { locked: false, main: "", link: "", buy: "",
-        saved: '<span class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></span>',
+        saved: '<span class="kho-ma-dong' + (stale ? " can" : "") + '">' + ic(stale ? "triangle-alert" : "check") + '<span>'
+          + esc(tw(stale ? "store.paid.stale" : "store.paid.saved")) + '</span></span>',
         code: '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-ma" data-kho-act="doima" data-kho-id="' + id + '">'
           + ic("refresh-cw") + '<span>' + esc(tw("store.paid.change")) + '</span></button>'
           + '<button class="kho-btn kho-btn-phu kho-btn-ma kho-btn-ma-xoa" data-kho-act="xoama" data-kho-id="' + id + '">'
           + ic("trash-2") + '<span>' + esc(tw("store.paid.remove")) + '</span></button></div>' };
     }
     const code = '<div class="kho-nut">' + signin("kho-btn kho-btn-phu kho-btn-ma") + '</div>';
-    if (g.installed) return { locked: false, main: "", link: "", buy: "", code: code, saved: "" };
+    // Installed: the same sign-in is the window's main button when nobody knows the newest version (nutThe).
+    if (g.installed) return { locked: false, main: "", link: "", buy: "", code: nutThe(g).act === "signin" ? "" : code, saved: "" };
     const href = buyHref(g.paid.buy_url, g.install_id, storeReturnUrl());
     if (!href) return { locked: true, main: signin("kho-btn kho-btn-chinh kho-btn-ma"), link: "", buy: "", code: code, saved: "" };
     const named = esc(tw("store.signin.buy_named", { name: nn(g.name, g.id) }));
@@ -1278,7 +1304,10 @@
     deps = deps || {};
     S = { g: g || null, email: "", sentAt: 0, timer: null, closed: false, busy: false, plan: null, slot: "", menuId: "",
           deps: { post: deps.post || postJson, get: deps.get || getJson, now: deps.now || (() => Date.now()),
-                  consent: deps.consent || manHinhDongY, wait: deps.wait || (ms => new Promise(r => setTimeout(r, ms))),
+                  consent: deps.consent || manHinhDongY,
+                  update: deps.update || (x => tuUrl((_storeView && _storeView.el) || document.createElement("div"),
+                                                     x.download.url, x.download.sha256, x)),
+                  wait: deps.wait || (ms => new Promise(r => setTimeout(r, ms))),
                   tries: deps.tries === undefined ? 20 : deps.tries } };
     return S;
   }
@@ -1606,14 +1635,19 @@
 
   function sgnDone(mine) {
     mine.step = "done";
+    // Signed in again for a pack that is already here (its saved code had stopped working): the new version is what the
+    // owner came for, so it is the next button.
+    const due = coBanMoi(mine.g) ? mine.g : null;
     const p = mine.plan || {};
     const date = fmtDate(p.paid_until);
     const line = p.seats && date ? tw("store.signin.plan", { seats: p.seats, date: date })
       : (date ? tw("store.signin.plan_until", { date: date }) : "");
     const page = mine.slot ? tw(`lock.${mine.slot}.label`) : "";
     sgnFrame(tw("store.signin.done_title", { name: signinName() }),
-      '<div class="sgn-done-line">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>',
-      page ? sgnBtn("sgnOpenPage", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnCloseBtn", tw("common.close"), true));
+      '<div class="sgn-done-line">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>'
+      + (due ? '<div class="sgn-done-line sgn-done-new">' + ic("arrow-up") + '<span>' + esc(tw("store.btn.update_to", { ver: due.version })) + '</span></div>' : ""),
+      due ? sgnBtn("sgnCloseBtn", tw("common.close")) + sgnBtn("sgnUpdate", tw("store.btn.update"), true)
+        : page ? sgnBtn("sgnOpenPage", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnCloseBtn", tw("common.close"), true));
     const go = byId("sgnOpenPage");
     if (go) {
       go.onclick = () => {
@@ -1624,6 +1658,13 @@
     }
     const c = byId("sgnCloseBtn");
     if (c) c.onclick = signinClose;
+    const up = byId("sgnUpdate");
+    if (up) {
+      up.onclick = () => {
+        signinClose();
+        return mine.deps.update(due);
+      };
+    }
     return mine;
   }
 
@@ -1838,7 +1879,8 @@
     const hop = sapXep(cungLoai, _kho.sap).filter(g =>
       (_kho.nhom === "Tất cả"
         || (laDaCai ? g.installed
-            : showingUpdates ? coBanMoi(g)
+            // A pack nobody could check stays in this list, or an empty one would read as "everything is up to date".
+            : showingUpdates ? coBanMoi(g) || uncheckedWhy(g)
             : laCongDong ? !g.verified
             : (g.nhom || "Khác") === _kho.nhom))
       && matches(g));
@@ -1909,6 +1951,13 @@
             : "")
         + '</div>'
       : "";
+    // A saved code that stopped working gets the same place, whatever tab is open: Refresh alone never shows a new
+    // version for that pack, and nothing else on the page would say why.
+    const bannerSignin = ds.filter(g => uncheckedWhy(g) === "signin").map(g =>
+      '<div class="kho-bao-moi can">' + ic("triangle-alert")
+      + '<span>' + tw("store.unchecked.banner", { name: '<b>' + esc(nn(g.name, g.id)) + '</b>' }) + '</span>'
+      + '<button class="kho-btn kho-btn-chinh kho-update-all" data-kho-act="signin" data-kho-id="' + esc(g.id) + '">'
+      + esc(tw("store.signin.again")) + '</button></div>').join("");
 
     // Group filter as a native <select> in the pinned bar, shown on phones in place of the column:
     // a wrapped row of ten pills pushed the cards a full screen down, and a sideways strip hides
@@ -1939,6 +1988,7 @@
     const nhoConTro = ghiConTro(host);
     host.innerHTML =
       (d.stale ? '<div class="conn-guide" style="border-left:3px solid var(--warn,#e0a33e);padding-left:10px;margin-bottom:12px">' + tw("store.stale") + '</div>' : "")
+      + bannerSignin
       + bangMoi
       // The Store's own navbar: kind tabs on the left, Refresh and Install from .zip on the right,
       // one row that stays pinned while the cards scroll (owner, 2026-10-28). On phones the six
@@ -1968,7 +2018,7 @@
       + '</select></label>'
       + '<span class="prov-meta kho-so-muc">'
       + (laDaCai ? tw("store.count_installed", { count: hop.length })
-         : showingUpdates ? tw("store.count_updates", { count: hop.length })
+         : showingUpdates ? tw("store.count_updates", { count: hop.filter(coBanMoi).length })
          : laCongDong ? tw("store.count_community", { count: hop.length })
          : tw("store.count_items", { count: hop.length })) + '</span>'
       + '</div>'
@@ -2092,6 +2142,7 @@
       if (root !== host) dong();
       if (act === "nhapma" || act === "doima") return enterCode(g);
       if (act === "signin") return signIn(g);
+      if (act === "shop") return window.open(RENEW_URL, "_blank", "noopener");
       if (act === "xoama") {
         return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),
                      canhTieu: tw("store.paid.remove"), than: esc(tw("store.paid.remove_body")), mau: "do",
@@ -2555,7 +2606,7 @@
   // chỉ gõ được đúng một chữ rồi văng con trỏ, và chỉ có gõ THẬT qua đường vẽ lại mới bắt
   // được lỗi đó.
   window.JavisPacks = { render: render, moKho: moKho, LOAI: LOAI, goApp: goApp, hoi: hoi,
-                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho, rollbackPack: rollbackPack,
+                        coBanMoi: coBanMoi, uncheckedWhy: uncheckedWhy, nutThe: nutThe, theKho: theKho, rollbackPack: rollbackPack,
                         ghiConTro: ghiConTro, traConTro: traConTro, veKho: veKho,
                         caiGoiKho: caiGoiKho, caiPluginZip: caiPluginZip,
                         showNeedPassword: showNeedPassword,
