@@ -666,6 +666,7 @@ for _mt, _ext in (("application/vnd.openxmlformats-officedocument.spreadsheetml.
     mimetypes.add_type(_mt, _ext)
 import tinh_gon  # noqa: E402
 import static_bundle  # noqa: E402
+import brand_look  # noqa: E402
 import session_assets_scan  # noqa: E402
 
 # Minified scripts and styles survive a restart (tinh_gon.set_cache_dir, 2026-11-09): outside the code tree, so an update
@@ -685,6 +686,9 @@ class _TinhGonStatic(StaticFiles):
         if bundle is not None:
             # The startup scripts as one file (static_bundle.py): built by root(), served from memory.
             return self._send(scope, bundle[0], bundle[1], bundle[2], "application/javascript")
+        pack = brand_look.static_answer(rel, self.directory, scope.get("query_string") or b"")
+        if pack is not None:
+            return Response(pack[0], media_type=pack[1])
         resp = await super().get_response(path, scope)
         if resp.status_code != 200 or not tinh_gon.nen_duoc(path):
             return resp
@@ -786,6 +790,9 @@ async def _static_cache_headers(request: Request, call_next):
         # Không đóng dấu gì là trình duyệt cache theo heuristic và giữ từ điển CŨ qua cả bản
         # cập nhật - code mới gọi khoá mới, màn hình in nguyên mã khoá (khách báo 2026-08-30).
         # no-cache = được cache nhưng PHẢI hỏi lại mỗi lần (ETag/304 của StaticFiles lo phần rẻ).
+        resp.headers["Cache-Control"] = "no-cache"
+    elif duong in ("/static/logo.svg", "/static/icon-192.png") and not request.query_params.get("v"):
+        # A pack can stand its own picture in for these (brand_look.py): ask again, so it comes and goes at once.
         resp.headers["Cache-Control"] = "no-cache"
     elif duong.startswith("/static/") and request.query_params.get("v"):
         resp.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
@@ -2068,14 +2075,18 @@ async def root(request: Request = None):
     # một bản cập nhật xong người dùng vẫn thấy logo cũ cho tới khi tự bấm Ctrl+Shift+R.
     # Con số `?v=` trong index.html trước đây gõ tay, và đúng như mọi con số gõ tay khác,
     # nó đứng yên ở 5 qua hàng chục bản.
-    html = html.replace("/brand-logo?v=5", "/brand-logo?v=" + ver).replace("/brand-icon?v=5", "/brand-icon?v=" + ver).replace(
-        'src="/brand-logo"', 'src="/brand-logo?v=' + ver + '"')
+    look = await asyncio.to_thread(brand_look.current)      # a pack's own logo and icons (Javis Business), None as a rule
+    brand_v = ver + "." + look.key if look else ver
+    html = html.replace("/brand-logo?v=5", "/brand-logo?v=" + brand_v).replace(
+        "/brand-icon?v=5", "/brand-icon?v=" + brand_v).replace('src="/brand-logo"', 'src="/brand-logo?v=' + brand_v + '"')
     # The mascot's own picture as the tab icon (dashboard.pet.image + favicon): set it in the page itself, so the
     # tab shows it from the first paint and on the login screen too, not only after pet.js has run.
     pet_icon = _pet_icon_file()
     if pet_icon is not None:
         html = re.sub(r'(<link rel="(?:icon|apple-touch-icon)" href=")/brand-(?:logo|icon)\?v=[\w.]+',
                       lambda m: m.group(1) + "/pet-icon?v=" + pet_icon.stem, html)
+    if look is not None:
+        html = brand_look.page(html, look, brand_v, _current_logo_file() is not None)
     # Nhúng phiên bản + vân tay vào chính trang. index.html luôn tải mới (no-store) nên khối
     # này LUÔN đúng, kể cả khi mọi file JS quanh nó đã cũ - đó chính là điểm tựa để
     # freshness.js phát hiện ra chuyện đó.
@@ -24781,11 +24792,21 @@ async def brand_theme_css():
 
 @app.get("/brand-logo")
 async def brand_logo():
-    p = _current_logo_file() or _DEFAULT_LOGO
+    own = _current_logo_file()
+    p = own or _DEFAULT_LOGO
+    if own is None and (pack := _pack_picture("logo.svg")) is not None:
+        return pack
     if not p.exists():
         return JSONResponse({"error": "no logo"}, status_code=404)
     # cache ngắn: đổi ảnh xong thấy ngay trong ~1 phút; JS còn bust bằng ?v= khi vừa upload.
     return FileResponse(str(p), headers={"Cache-Control": "public, max-age=60"})
+
+
+def _pack_picture(name: str, max_age: int = 60):
+    """The answer with a pack's picture in place of the default file `name` (brand_look.py), or None."""
+    pic = brand_look.picture(name)
+    return pic and Response(pic[0], media_type=pic[1], headers={"Cache-Control": f"public, max-age={max_age}",
+                                                                "X-Content-Type-Options": "nosniff"})
 
 
 def _tab_icon_file():
@@ -24801,6 +24822,8 @@ def _tab_icon_file():
 async def brand_icon():
     """Tab icon (<link rel="icon">). Public like /brand-logo: the login screen shows it before any session."""
     p = _tab_icon_file()
+    if p in (_DEFAULT_TAB_ICON, _DEFAULT_LOGO) and (pack := _pack_picture("tab-icon.png")) is not None:
+        return pack
     if not p.exists():
         return JSONResponse({"error": "no icon"}, status_code=404)
     return FileResponse(str(p), media_type=_ICON_MEDIA.get(p.suffix.lower(), "image/png"),
@@ -24828,6 +24851,8 @@ async def pet_icon():
     """Tab icon from the mascot picture. Public like /brand-logo: the login screen shows it before any session.
     No picture (or the option is off) falls back to the logo, so a stale link never shows a broken icon."""
     p = _pet_icon_file() or _current_logo_file() or _DEFAULT_LOGO
+    if p is _DEFAULT_LOGO and (pack := _pack_picture("tab-icon.png")) is not None:
+        return pack
     if not p.exists():
         return JSONResponse({"error": "no icon"}, status_code=404)
     return FileResponse(str(p), media_type=_ICON_MEDIA.get(p.suffix.lower(), "image/png"),
@@ -24846,6 +24871,8 @@ async def favicon_ico():
     """Favicon = the same icon as the tab (/brand-icon). Browsers ALWAYS request /favicon.ico and cache it hard;
     it used to 404, so tabs kept a stale icon. The mascot picture or an uploaded logo wins (see _tab_icon_file)."""
     p = _tab_icon_file()
+    if p in (_DEFAULT_TAB_ICON, _DEFAULT_LOGO) and (pack := _pack_picture("tab-icon.png", 300)) is not None:
+        return pack
     if not p.exists():
         return JSONResponse({"error": "no favicon"}, status_code=404)
     media = _ICON_MEDIA.get(p.suffix.lower(), "image/png")

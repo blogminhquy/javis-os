@@ -107,7 +107,7 @@ check("css: menu neo tuyệt đối, không nằm trong flex 56px", /\.pet-menu 
 
 // ---- 5. Dấu ấn thay logo ----
 check("bật linh vật + chưa có logo riêng thì mới thay logo",
-  /function dungDauAn\(\) \{ return !!cfg\.enabled && !_logoRieng; \}/.test(pet));
+  /function dungDauAn\(\) \{ return !!cfg\.enabled && !_logoRieng && !brandStar\(\); \}/.test(pet));
 check("tắt dấu ấn thì trả lại thẻ <img> nguyên bản", /o\.innerHTML = o\.dataset\.brandGoc;/.test(pet));
 // Chữ "JAVIS OS" nằm CẠNH dấu ấn trong cùng khối .rail-brand. Nếu pet.js thay ruột của cả
 // khối thì mỗi lần đổi hình dáng hay bảng màu là chữ bị xoá theo - nên nó phải nhắm vào ô

@@ -57,6 +57,11 @@
   "owned_items": [
    "account_id"
   ],
+  "register_brand": [
+   "folder",
+   "active",
+   "star="
+  ],
   "register_channel_holder": [
    "holder"
   ],
