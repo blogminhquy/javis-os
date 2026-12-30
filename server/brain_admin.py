@@ -327,6 +327,15 @@ def accounts_of(place: Place) -> List[dict]:
     return [a for a in channel_accounts.list_accounts() if account_of_brain(a, place)]
 
 
+def account_held(acc: dict, place: Place) -> bool:
+    """Does the owner keep this account's key: a channel this list does not cover, or an account that a bot the owner
+    keeps (or a bot of another brain) serves. A new token there would hand that bot, at its level, to whoever owns the
+    new one. Its name can still be changed."""
+    return acc.get("channel") not in CHANNELS or any(
+        bot_kept(b, place) or not same_brain(b.get("brain"), place) or not same_brain((b.get("agent") or {}).get("brain"), place)
+        for b in chatbot_store.bots_using_account(acc.get("id") or ""))
+
+
 def account_view(acc: dict, place: Place) -> dict:
     """A bot account without its key: only that one is saved."""
     s = channels.spec(acc.get("channel") or "")
@@ -336,7 +345,7 @@ def account_view(acc: dict, place: Place) -> dict:
             "logo": s.logo if s else "", "color": s.mau if s else "", "label": acc.get("label") or "",
             "external_id": acc.get("external_id") or "", "key_set": bool(acc.get("token_set")),
             "bot_id": here[0]["id"] if here else "", "bot_name": here[0].get("name") or "" if here else "",
-            "taken": bool(serving), "editable": acc.get("channel") in CHANNELS}
+            "taken": bool(serving), "editable": not account_held(acc, place)}
 
 
 def channel_choices() -> List[dict]:

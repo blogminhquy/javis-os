@@ -328,7 +328,7 @@
       (a ? '<p class="ma-muted">' + esc(a.channel_label) + (a.external_id ? " · " + esc(a.external_id) : "") + "</p>"
         : '<div class="mbr-f"><div class="mbr-lb">' + esc(t("mbr.channel")) + "</div>" + radios("mbrCh", ch, d.channels.map(function (c) { return [c.id, c.label]; })) + "</div>") +
       field("mbrLabel", t("mbr.name"), text("mbrLabel", box.label != null ? box.label : (a && a.label) || "", 'maxlength="60" autocomplete="off"')) +
-      (!a || a.editable ? field("mbrToken", t(a ? "mbr.token_new" : "mbr.token"), text("mbrToken", box.token || "", 'type="password" autocomplete="new-password" placeholder="' +
+      (!a || a.editable ? field("mbrToken", t(a ? "mbr.token_new" : "mbr.token"), text("mbrToken", box.token || "", 'type="text" data-secret autocomplete="off" spellcheck="false" placeholder="' +
         esc(a ? t("mbr.key_keep") : "") + '"'), how) : '<p class="ma-why">' + ic("lock") + " " + esc(t("mbr.acc_owner")) + "</p>") +
       '<p class="mi-err mbr-err" role="alert"' + (box.err ? "" : " hidden") + ">" + esc(box.err || "") + "</p>" +
       btn("save", "check", P.busy ? "mbr.checking" : "mbr.save", "pri") + (a && a.editable ? ask(a.id, "mbr.del_account") : "") + "</section>";
@@ -358,8 +358,8 @@
         ["readonly", t("mbr.perm_readonly")], ["safe", t("mbr.perm_safe")], ["full", t("mbr.perm_full")]]) + "</div>" +
       (card ? (card.guide ? '<details class="mbr-how"><summary>' + esc(t("mbr.how")) + "</summary><p>" + esc(card.guide) + "</p></details>" : "") +
         (card.fields || []).map(function (f, i) {
-          return field("mbrK" + i, f.label || f.key, text("mbrK" + i, typed[f.key] || "", 'type="password" data-key="' + esc(f.key) +
-            '" autocomplete="new-password" placeholder="' + esc(c && c.saved.indexOf(f.key) >= 0 ? t("mbr.key_keep") : f.placeholder || "") + '"'));
+          return field("mbrK" + i, f.label || f.key, text("mbrK" + i, typed[f.key] || "", 'type="text" data-secret data-key="' + esc(f.key) +
+            '" autocomplete="off" spellcheck="false" placeholder="' + esc(c && c.saved.indexOf(f.key) >= 0 ? t("mbr.key_keep") : f.placeholder || "") + '"'));
         }).join("") : '<p class="ma-why">' + ic("lock") + " " + esc(t("mbr.acc_owner")) + "</p>") +
       '<p class="mi-err mbr-err" role="alert"' + (box.err ? "" : " hidden") + ">" + esc(box.err || "") + "</p>" +
       btn("save", "check", P.busy ? "mbr.checking" : "mbr.save", "pri") + (c ? btn("test", "refresh-cw", "mbr.test") + ask(c.id, "mbr.del_app") : "") + "</section>";

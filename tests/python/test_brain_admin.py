@@ -372,6 +372,15 @@ check("3. a bot the owner raised is shown without its settings", row["kept"] == 
 check("3. and stays the owner's", all(lan.post(f"/me/brain/bots/{big}/{p}", json=b).status_code == 403 for p, b in (
     ("update", {"name": "x"}), ("update", {"muc_quyen": "suggest"}), ("enable", {"on": True}), ("delete", {}),
     ("try", {"text": "a"}))) and lan.get(f"/me/brain/bots/{big}/log").status_code == 403)
+acc2 = lan.post("/me/brain/channels/new", json={"brain": str(SHOP), "channel": "telegram", "token": "tok-botlon"}).json()["id"]
+chatbot_store.update_bot(big, {"account_ids": [acc2]})
+r = lan.get("/me/brain/channels", params={"brain": str(SHOP)}).json()
+check("4. the account the owner's bot serves: no new token, so that bot never moves to another's",
+      next(a for a in r["accounts"] if a["id"] == acc2)["editable"] is False
+      and lan.post(f"/me/brain/channels/{acc2}/update", json={"token": "tok-cualan"}).status_code == 403
+      and channel_accounts.get_account(acc2)["external_id"] == "botlon"
+      and lan.post(f"/me/brain/channels/{acc2}/delete").status_code == 409
+      and lan.post(f"/me/brain/channels/{acc2}/update", json={"label": "Bot lon"}).status_code == 200)
 mixed, _ = chatbot_store.create_bot({"name": "Lech", "agent_slug": "thu-kho", "brain": str(SHOP), "agent_brain": str(KHO)})
 check("3. a bot whose partner is in another brain is not of this one", lan.post(f"/me/brain/bots/{mixed}/update",
                                                                                 json={"name": "x"}).status_code == 404)

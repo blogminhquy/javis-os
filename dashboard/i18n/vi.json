@@ -9469,7 +9469,7 @@
   "mbr.waiting": "{n} chờ cho phép",
   "mbr.bots": "Chatbot của bộ não",
   "mbr.no_bots": "Chưa có chatbot nào.",
-  "mbr.no_partners": "Tạo một cộng sự trong bộ não này trước, rồi quay lại thêm chatbot.",
+  "mbr.no_partners": "Chưa có cộng sự nào dùng được. Nhờ Javis tạo một cộng sự trong chat, chủ máy duyệt xong thì quay lại thêm chatbot.",
   "mbr.partner_gone": "Cộng sự không còn, chọn lại",
   "mbr.add_bot": "Thêm chatbot",
   "mbr.del_bot": "Xoá chatbot",

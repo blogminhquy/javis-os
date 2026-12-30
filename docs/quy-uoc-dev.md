@@ -450,7 +450,8 @@ lỗi: mọi route dưới đây từ chối mọi tài khoản, và phía chủ
   nâng mức, hay trực một tài khoản ngoài brain thì là của chủ (`bot_kept`): người quản trị thấy tên, không sửa được, vì
   mở rộng ai được nói chuyện với một bot Toàn quyền là trao cả máy.
 - **Tài khoản bot**: chỉ kênh dán token là xong (`CHANNELS`: Telegram, Zalo Bot, Slack). Token không bao giờ trả lại. Brain của
-  tài khoản không đổi được. Token đã dùng ở chỗ khác thì từ chối mà không nói ở đâu.
+  tài khoản không đổi được. Token đã dùng ở chỗ khác thì từ chối mà không nói ở đâu. Tài khoản mà một bot của chủ đang trực
+  thì chỉ chủ đổi được khoá (`account_held`), không thì bot Toàn quyền đó sang tay người giữ token mới.
 - **Kết nối**: chỉ thẻ trong kho có địa chỉ https cố định và nhận khoá dán vào (`connector_open`). Không lệnh chạy trên máy,
   không địa chỉ tự gõ, không đăng nhập OAuth của chủ. Bản ghi mang `brains: ["<tên brain>"]`, ghi một lần lúc tạo.
   `mcp_store.for_brain` lọc ở hub (danh sách tool đã cache theo từng brain). Không có khoá `brains`: dùng chung như trước nay,

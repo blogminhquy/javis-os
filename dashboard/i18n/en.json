@@ -9469,7 +9469,7 @@
   "mbr.waiting": "{n} waiting for your OK",
   "mbr.bots": "Chatbots of this brain",
   "mbr.no_bots": "No chatbots yet.",
-  "mbr.no_partners": "Make a partner in this brain first, then come back to add a chatbot.",
+  "mbr.no_partners": "No partner is ready yet. Ask Javis to make one in a chat, and come back once the owner has approved it.",
   "mbr.partner_gone": "Partner is gone, choose another",
   "mbr.add_bot": "Add a chatbot",
   "mbr.del_bot": "Delete chatbot",

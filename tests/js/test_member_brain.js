@@ -160,12 +160,12 @@ const ANSWERS = {
   await press("save");
   check("and says why", () => { assert.equal(sent.length, 0); assert.ok(host.innerHTML.includes("Đặt tên cho chatbot.")); });
   whole("the bot accounts", await press("tab", "channels"), ["Bot shop", "Thêm tài khoản bot"]);
-  whole("an account", await press("account", "acc"), ["Đổi token", 'type="password"', "Xoá tài khoản"]);
+  whole("an account", await press("account", "acc"), ["Đổi token", 'type="text" data-secret', "Xoá tài khoản"]);
   await press("close");
   whole("a new account", await press("account"), ["Telegram", "Slack", "Token của bot"]);
   whole("the apps", await press("tab", "apps"), ["Ứng dụng của bộ não", "Đang chạy", "Chỉ dùng trong bộ não này"]);
   whole("the services", await press("addapp"), ["Cloudflare", "DNS"]);
-  whole("a new app", await press("service", "cloudflare"), ["API token", "Cách lấy khoá", "Xem và ghi nháp"]);
+  whole("a new app", await press("service", "cloudflare"), ["API token", "data-secret", "Cách lấy khoá", "Xem và ghi nháp"]);
   await press("close"); await press("close");
   whole("an app", await press("app", "c1"), ["Đã lưu, để trống là giữ nguyên", "Gỡ ứng dụng", "Kiểm tra kết nối"]);
   whole("the brain", await press("tab", "brain"), ["Cài đặt bộ não", "Đang có 12 ghi nhớ"]);

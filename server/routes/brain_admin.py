@@ -433,9 +433,9 @@ def register(app, deps: BrainAdminDeps) -> None:
         if brain_admin.clean_label(body.get("label")):
             patch["label"] = brain_admin.clean_label(body.get("label"))
         if token:
-            if acc.get("channel") not in brain_admin.CHANNELS:
-                raise brain_admin.kept(localefmt.chu("Khoá của kênh này chỉ chủ máy đổi được.",
-                                                     "Only the owner changes the key of this channel."))
+            if await asyncio.to_thread(brain_admin.account_held, acc, place):
+                raise brain_admin.kept(localefmt.chu("Khoá của tài khoản này chỉ chủ máy đổi được.",
+                                                     "Only the owner changes the key of this account."))
             got = await ask_platform(acc["channel"], token, account_id)
             patch.update(token=token, external_id=got["external_id"], meta=got["meta"])
         if not patch:
@@ -444,7 +444,9 @@ def register(app, deps: BrainAdminDeps) -> None:
         def save():
             # Asked again: checking the token took a while, and the account may have moved or been taken back.
             fresh = brain_admin.Places(at.uid, deps.find_brain, deps.name_of, deps.brains_dir)
-            account_of(fresh, account_id)
+            now, here = account_of(fresh, account_id)
+            if token and brain_admin.account_held(now, here):
+                raise brain_admin.kept()
             ok, err = channel_accounts.update_account(account_id, patch)
             if not ok:
                 raise Refused(400, err, "not_saved")
