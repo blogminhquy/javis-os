@@ -470,6 +470,10 @@ r = lan.post("/me/brain/settings", json={"brain": str(SHOP), "name": "Cua hang",
 check("6. renamed (the folder stays), new memories off", r.status_code == 200 and r.json()["name"] == "Cua hang"
       and SHOP.is_dir() and brain_label.display(SHOP) == "Cua hang" and r.json()["keeps_memories"] is False, r.text)
 check("6. and it still runs it under the folder's name", lan.get("/me/brain/managed").json()["brains"][0]["name"] == "Cua hang")
+check("6. and its connections are still told by that name, in the hub as in the pages",
+      all(mcp_hub._vault_brain(str(d)) == main._member_brain_name(str(d)) != "" for d in (SHOP, KHO))
+      and mcp_hub._vault_brain(str(SHOP)) == "Shop"
+      and mcp_hub._vault_brain(str(main._default_brain_dir())) == main._member_brain_name(str(main._default_brain_dir())))
 r = lan.post("/me/brain/settings", json={"brain": str(SHOP), "name": "Kho"})
 check("6. another brain's name is refused", r.status_code == 409, r.text)
 check("6. nothing else, and no other brain", lan.post("/me/brain/settings", json={"brain": str(SHOP), "default": True})

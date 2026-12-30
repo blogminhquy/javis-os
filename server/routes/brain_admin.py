@@ -357,6 +357,14 @@ def register(app, deps: BrainAdminDeps) -> None:
                     "accounts": [brain_admin.account_view(a, place) for a in brain_admin.accounts_of(place)]}
         return await asyncio.to_thread(read)
 
+    def redact(text, fields) -> str:
+        """A service's own words about a key, short and without the key."""
+        out = str(text or "")
+        for v in (fields or {}).values():
+            if len(str(v)) >= 6:
+                out = out.replace(str(v), "***")
+        return out[:300]
+
     async def ask_platform(channel: str, token: str, keep_id: str = "") -> dict:
         """Which bot a pasted token is, asked of the platform: {"external_id", "name", "meta"}. Refused when it is the
         owner's own admin bot or is already in Javis: said without naming where."""
@@ -373,8 +381,8 @@ def register(app, deps: BrainAdminDeps) -> None:
             raise used
         got = await channels.module(channel).verify_token(token)
         if not got.get("ok"):
-            raise Refused(400, str(got.get("error") or localefmt.chu("Token không đúng.", "The token is wrong."))
-                          .replace(token, "***")[:300], "bad_token")
+            raise Refused(400, redact(got.get("error"), dict(enumerate(token.split())))
+                          or localefmt.chu("Token không đúng.", "The token is wrong."), "bad_token")
         name = str(got.get("username") or "")
         if not name:
             raise Refused(400, localefmt.chu("Token không đúng.", "The token is wrong."), "bad_token")
@@ -475,13 +483,6 @@ def register(app, deps: BrainAdminDeps) -> None:
         if place is None:
             raise brain_admin.not_here()
         return conn, place
-
-    def redact(text, fields) -> str:
-        out = str(text or "")
-        for v in (fields or {}).values():
-            if len(str(v)) >= 6:
-                out = out.replace(str(v), "***")
-        return out[:300]
 
     @opens("GET /me/brain/connections")
     async def connection_list(request: Request, brain: str = Query("")):

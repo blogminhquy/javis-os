@@ -1,0 +1,73 @@
+/* member-brain.css - the Settings page of an account that runs a brain (member-brain.js, 2026-12-30). One column at every
+   width, nothing under 16px, touch targets 48px. The cards, rows and buttons are member-account.css; colours only from
+   the variables of style.css. */
+.mbr-top { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 18px; }
+.mbr-top > svg { width: 24px; height: 24px; flex: none; color: var(--accent-ink); }
+.mbr-top b { min-width: 0; overflow-wrap: anywhere; }
+.mbr-top .mbr-in { flex: 1; min-width: 0; font-weight: 600; }
+.mbr-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px; border: 1px solid var(--border);
+  border-radius: 18px; background: var(--bg2); }
+.mbr-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 60px; min-width: 0;
+  padding: 6px 2px; border: 0; border-radius: 13px; background: none; color: var(--text2); font: inherit; font-size: 16px;
+  line-height: 1.2; white-space: nowrap; cursor: pointer; }
+.mbr-tab svg { width: 22px; height: 22px; flex: none; }
+.mbr-tab[aria-selected="true"] { background: var(--accent-wash-2); color: var(--accent-ink); font-weight: 600; }
+.mbr-card > .ma-card-h > svg { width: 22px; height: 22px; flex: none; color: var(--text2); }
+.mbr-back { margin: -8px 0 -8px -12px; }
+.mbr-back svg { width: 22px; height: 22px; }
+/* A row that opens: the whole of it is the button, the switch beside it is not. */
+.mbr-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; background: none;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mbr-open > svg { width: 20px; height: 20px; flex: none; color: var(--text3); }
+.mbr-chip { display: inline-flex; align-items: center; min-height: 28px; margin: 4px 8px 0 0; padding: 0 10px; border-radius: 999px;
+  background: var(--surface-3); color: var(--text2); font-size: 16px; white-space: nowrap; }
+.mbr-chip.ok { background: var(--ok-wash); color: var(--green); }
+.mbr-chip.bad { background: var(--danger-wash); color: var(--danger-ink); }
+.mbr-chip.warn { background: var(--accent-wash); color: var(--accent-ink); }
+.ma-tx small.mbr-lock { display: flex; align-items: center; gap: 6px; color: var(--text3); }
+.mbr-lock svg { width: 16px; height: 16px; flex: none; }
+.mbr-acts { margin-top: 16px; }
+.mbr-f { margin-top: 18px; min-width: 0; }
+.mbr-lb { display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; font-size: 16px; font-weight: 600; color: var(--text); }
+.mbr-f > .mbr-lb { margin-top: 0; }
+.mbr-lb svg { width: 20px; height: 20px; flex: none; }
+.mbr-lb .info-i { flex: none; }
+.mbr-in { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--btn-line); border-radius: 12px; background: var(--btn-fill);
+  color: var(--text); font: inherit; font-size: 17px; box-sizing: border-box; }
+textarea.mbr-in { padding: 12px 14px; line-height: 1.5; resize: vertical; }
+.mbr-in::placeholder { color: var(--text3); }
+.mbr-rs { display: flex; flex-direction: column; gap: 8px; }
+.mbr-r { display: flex; align-items: flex-start; gap: 12px; min-height: 48px; padding: 12px 14px; border: 1px solid var(--border);
+  border-radius: 14px; box-sizing: border-box; font-size: 17px; line-height: 1.4; cursor: pointer; }
+.mbr-r:has(input:checked) { border-color: var(--accent-line); background: var(--accent-wash); }
+.mbr-r input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
+.mbr-r > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mbr-r b { display: block; font-weight: 600; }
+.mbr-r small { display: block; margin-top: 2px; color: var(--text2); font-size: 16px; }
+.mbr-r.off { opacity: .55; cursor: not-allowed; }
+.mbr-f + .mbr-r { margin-top: 12px; }
+.mbr-hours { display: flex; align-items: center; gap: 12px; }
+.mbr-hours .mbr-in { flex: 1; min-width: 0; }
+.mbr-hours span { flex: none; color: var(--text2); font-size: 16px; }
+.mbr-err { margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--danger-line); border-radius: 12px; background: var(--danger-wash);
+  color: var(--danger-ink); font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.mbr-ask { margin-top: 14px; }
+.mbr-ans { margin-top: 16px; padding: 14px 16px; border-radius: 16px 16px 16px 4px; background: var(--surface-3); font-size: 17px;
+  line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mbr-ans.bad { background: var(--danger-wash); color: var(--danger-ink); }
+.mbr-turn { padding: 12px 0; border-top: 1px solid var(--hairline); overflow-wrap: anywhere; }
+.mbr-turn small { display: block; color: var(--text2); font-size: 16px; }
+.mbr-turn b { display: block; margin-top: 4px; font-weight: 600; }
+.mbr-turn p { margin: 6px 0 0; white-space: pre-wrap; }
+.mbr-how { margin-top: 18px; font-size: 16px; }
+.mbr-how summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--accent-ink); }
+.mbr-how p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.mbr .ma-why { margin: 14px 0 0; align-items: flex-start; line-height: 1.45; }
+.mbr .ma-why svg { margin-top: 2px; }
+.mbr-tab:focus-visible, .mbr-open:focus-visible, .mbr-in:focus-visible, .mbr-r:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* A narrow phone: the four tab names still fit on one line. */
+@media (max-width: 380px) {
+  .mbr-tabs { gap: 2px; padding: 4px; }
+  .mbr-ask, .mbr-acts { gap: 8px; }
+  .mbr-ask .ma-btn, .mbr-acts .ma-btn { padding: 0 8px; }
+}

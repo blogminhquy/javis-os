@@ -86,9 +86,10 @@ check("the Chatbot page opens for a member only after the server says so", () =>
   assert.equal(L.memberPage("conversations"), false);
 });
 check("no other page can be opened that way", () => {
-  L.setMemberExtra(["webhooks", "settings", "conversations", "mcp"]);
+  L.setMemberExtra(["webhooks", "channels", "conversations", "mcp"]);
   assert.equal(L.memberPage("webhooks"), false);
-  assert.equal(L.memberPage("settings"), false);
+  assert.equal(L.memberPage("channels"), false);
+  assert.equal(L.memberPage("settings"), false);      // opens only once the server says so (test_member_brain.js)
   assert.equal(L.memberPage("conversations"), true);
   L.setMemberExtra([]);
 });

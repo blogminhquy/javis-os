@@ -297,7 +297,8 @@
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
       ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
-      ask("tasks", "/me/background?menu=1", d => !!d.shown), ask("models", "/me/ai-accounts", d => !!d.on)]);
+      ask("tasks", "/me/background?menu=1", d => !!d.shown), ask("models", "/me/ai-accounts", d => !!d.on),
+      ask("settings", "/me/brain/managed", d => (d.brains || []).length > 0)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _memberRead = true;
     const nav = Alpine.store("nav"), want = railOpenSaved(), ids = g => railGroupIds().find(x => x.id === g)?.ids || [];
@@ -966,10 +967,10 @@
     resources: ["resources"],
     share: ["share"],
   };
-  // A member's own Chatbot (C6), Partners, Tasks and Models pages: [its lazy group, the owner's group, its module].
+  // A member's own Chatbot (C6), Partners, Tasks, Models and (it runs a brain) Settings pages: [its lazy group, the owner's group, its module].
   const MEMBER_VIEWS = { conversations: ["memberinbox", "hoithoai", "JavisMemberInbox"],
     workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"],
-    models: ["membermodels", "models", "JavisMemberModels"] };
+    models: ["membermodels", "models", "JavisMemberModels"], settings: ["memberbrain", "settings", "JavisMemberBrain"] };
   for (const id in MEMBER_VIEWS) Object.defineProperty(NHOM_TRANG, id, { enumerable: true, get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
