@@ -143,7 +143,12 @@
   // Mặc định là LINH VẬT CHÍNH THỨC: ngôi sao màu cam, trùng logo (chủ dự án chốt 24/09, 0.64.47).
   // `image`: the owner's own picture (a name from the /avatars store, "" = the drawn face). `favicon`: also use that
   // picture as the browser tab icon, so several Javis open side by side tell apart at a glance (owner, 2026-11-07).
-  var MAC_DINH = { enabled: true, shape: "star", palette: "cam", side: "right", pos: 0.62, size: 72, eye: "den", eyeSize: 1, color: "#fd6100", eyeColor: "#2a62b0", image: "", favicon: true };
+  var MAC_DINH = { enabled: true, shape: "star", palette: "cam", side: "right", pos: 0.62, size: 72, eye: "den", eyeSize: 1.5, color: "#fd6100", eyeColor: "#2a62b0", image: "", favicon: true, look: 2 };
+  // Saved before the bigger eyes (2026-12-31, no `look`): the default orange star at the old default size gets them too.
+  function newEyes(o) {
+    var old = o && o.look !== 2 && heSo(o.eyeSize) === 1 && (o.shape || "star") === "star" && (o.palette || "cam") === "cam";
+    return old ? Object.assign({}, o, { eyeSize: MAC_DINH.eyeSize }) : o;
+  }
   // Same name rule as server/avatar_upload.py: 20 hex characters of a content hash plus the real image type.
   var ANH_TEN = /^[0-9a-f]{20}\.(png|jpg|webp|gif)$/;
   function anhHopLe(v) { return typeof v === "string" && ANH_TEN.test(v); }
@@ -159,11 +164,8 @@
   var LIEC_X = 16, LIEC_Y = -12;      // dáng chân dung (ảnh tĩnh, không có con trỏ)
   var TAM_X = 24, TAM_Y = 18;
   var NGHI_Y = LIEC_Y / TAM_Y;
-  // Hướng liếc lúc nghỉ đi theo MÉP đang nép: nép mép phải thì liếc sang TRÁI, nép mép trái
-  // thì liếc sang PHẢI, tức luôn nhìn VÀO TRONG màn hình. Trước 0.59.11 chỗ này là một hằng số
-  // luôn dương, nên con pet nép ở mép phải lại nhìn trổ ra ngoài viền màn hình, trông như đang
-  // quay lưng lại với trang đang đọc.
-  function nghiX() { return (cfg.side === "left" ? LIEC_X : -LIEC_X) / TAM_X; }
+  // At rest it glances up to the right on either edge, like the logo (owner, 2026-12-31; before, always into the page).
+  var REST_X = LIEC_X / TAM_X;
 
   // ---- Biểu cảm: TOÀN BỘ cảm xúc nằm ở đôi mắt, không có miệng ----
   // Chủ dự án chốt: mắt to nhỏ đổi cỡ là đủ diễn, đừng thêm chi tiết.
@@ -438,6 +440,7 @@
     c.enabled = c.enabled !== false;
     c.image = anhHopLe(c.image) ? c.image : "";
     c.favicon = c.favicon !== false;
+    c.look = 2;
     return c;
   }
 
@@ -551,7 +554,7 @@
     // hẹp đều ăn theo cùng một con số, khai một chỗ thì không có chỗ nào lệch.
     el.style.setProperty("--pet-size", cfg.size + "px");
     veMat(dangChop ? "blink" : mood);   // đổi mép thì hai mắt dồn sang phía kia
-    liecLuc = 0;                        // và chọn lại hướng liếc ngay, xem nghiX()
+    liecLuc = 0;                        // và chọn lại hướng liếc ngay
     el.style.top = (cfg.pos * 100).toFixed(2) + "%";
     el.style.left = cfg.side === "left" ? "0px" : "";
     el.style.right = cfg.side === "right" ? "0px" : "";
@@ -668,7 +671,7 @@
       if (now > liecLuc) {
         // Biên đảo mắt phải NHỎ so với dáng liếc, không thì có lúc nó gần như nhìn thẳng và
         // dáng liếc thôi không còn là chữ ký nữa, chỉ còn là một trong các hướng ngẫu nhiên.
-        liecDichX = kep(nghiX() + (Math.random() * 2 - 1) * 0.17, -1, 1);
+        liecDichX = kep(REST_X + (Math.random() * 2 - 1) * 0.17, -1, 1);
         liecDichY = kep(NGHI_Y + (Math.random() * 2 - 1) * 0.13, -1, 1);
         liecLuc = now + 3600 + Math.random() * 3200;
       }
@@ -795,7 +798,7 @@
     (function liec() {
       hen(function () {
         if (!nghiYen) return;
-        liecX = kep(nghiX() + (Math.random() * 2 - 1) * 0.17, -1, 1);
+        liecX = kep(REST_X + (Math.random() * 2 - 1) * 0.17, -1, 1);
         liecY = kep(NGHI_Y + (Math.random() * 2 - 1) * 0.13, -1, 1);
         liecDichX = liecX; liecDichY = liecY;
         datDangNghi();
@@ -1111,7 +1114,7 @@
   function setEnabled(on) { setCfg({ enabled: !!on }); }
 
   function init() {
-    cfg = chuanHoa(docLocal());
+    cfg = chuanHoa(newEyes(docLocal()));
     dung();
     veMenu();
     apDung();
@@ -1135,7 +1138,7 @@
       _logoRieng = !!((j.branding || {}).logo_ext);
       var petMayChu = (j.dashboard || {}).pet;
       if (petMayChu) {
-        cfg = chuanHoa(Object.assign({}, cfg, petMayChu));
+        cfg = chuanHoa(Object.assign({}, cfg, newEyes(petMayChu)));
         ghiLocal(); apDung(); apDungTrangThai(); chay();
       }
       veDauAn();
@@ -1506,7 +1509,7 @@
     // lần mở đầu, máy chủ mới là nguồn theo NGƯỜI).
     hydrate: function (o) {
       if (!o || typeof o !== "object") return;
-      cfg = chuanHoa(Object.assign({}, cfg, o));
+      cfg = chuanHoa(Object.assign({}, cfg, newEyes(o)));
       ghiLocal();
       if (el) { apDung(); apDungTrangThai(); chay(); }
       veDauAn();

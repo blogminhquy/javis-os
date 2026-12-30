@@ -73,7 +73,7 @@
     // The mascot's own picture, when the owner made it the tab icon, outranks the logo there (pet.js faviconHref).
     var petIcon = "";
     try { if (window.JavisPet && window.JavisPet.faviconHref) petIcon = window.JavisPet.faviconHref(); } catch (e) {}
-    // Tab: /brand-icon (star on a black disc unless a logo was uploaded); home screen: /brand-logo.
+    // Tab: /brand-icon (the star unless a logo was uploaded); home screen: /brand-logo.
     doiFavicon(petIcon || "/brand-icon?v=" + stamp, petIcon || v);
     try { if (window.JavisPet) window.JavisPet.setLogoRieng(rieng); } catch (e) {}
   }

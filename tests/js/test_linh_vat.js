@@ -69,15 +69,13 @@ check("lúc nghỉ mắt liếc LÊN TRÊN (LIEC_Y < 0)", liecY < 0);
 // "nhìn theo con trỏ" thành lời nói suông.
 check("tầm đưa mắt rộng hơn dáng liếc", tamX > Math.abs(liecX) && tamY > Math.abs(liecY));
 // Mắt không được trôi ra ngoài thân: thân bán kính 78 quanh tâm 160, nửa khoảng cách hai mắt
-// 15, bán trục ngang của mắt lớn nhất 9.2.
-check("đưa mắt hết tầm vẫn nằm trong thân", tamX + 15 + 9.2 < 78 && tamY + 22.5 < 78);
-// Dáng nghỉ vẫn QUY TỪ dáng liếc chứ không gõ lại số, nhưng từ 0.59.11 trục ngang LẬT DẤU
-// theo mép đang nép: nép mép phải thì liếc sang trái, nép mép trái thì liếc sang phải, tức
-// luôn nhìn VÀO TRONG màn hình. Phép thử chạy thật ở tests/js/test_pet_huong_liec.js.
-check("hướng liếc lúc nghỉ lật dấu theo mép đang nép",
-  /function nghiX\(\) \{ return \(cfg\.side === "left" \? LIEC_X : -LIEC_X\) \/ TAM_X; \}/.test(pet));
+// 18.5, bán trục của mắt mặc định 10.8 x 26.25 (cỡ mắt 1.5).
+check("đưa mắt hết tầm vẫn nằm trong thân", tamX + 18.5 + 10.8 < 78 && tamY + 26.25 < 78);
+// At rest the living mascot takes the portrait's own pose, up to the right on either edge (owner, 2026-12-31; it used
+// to look into the page). The real run is in tests/js/test_pet_huong_liec.js.
+check("the resting glance follows the portrait's, no number typed twice", /var REST_X = LIEC_X \/ TAM_X;/.test(pet));
 check("dáng nghỉ quy từ dáng liếc, không gõ lại số", /NGHI_Y = LIEC_Y \/ TAM_Y;/.test(pet));
-const jitter = [...pet.matchAll(/liecDich[XY] = kep\((?:nghiX\(\)|NGHI_Y) \+ \(Math\.random\(\) \* 2 - 1\) \* ([\d.]+)/g)]
+const jitter = [...pet.matchAll(/liecDich[XY] = kep\((?:REST_X|NGHI_Y) \+ \(Math\.random\(\) \* 2 - 1\) \* ([\d.]+)/g)]
   .map(m => +m[1]);
 check("biên đảo mắt nhỏ hơn dáng nghỉ (giữ được chữ ký)",
   jitter.length === 2 && jitter[0] < Math.abs(liecX / tamX) && jitter[1] < Math.abs(liecY / tamY));
@@ -246,7 +244,7 @@ check("ws.onclose gọi baoDutMang", /ws\.onclose = \(e?\) => \{[\s\S]{0,320}bao
     /var MAU_MAT = \{\s*\n\s*den:\s*\{ key: "pet\.eye\.den",\s*mau: "#201e1e" \},/.test(pet));
   check("đen và trắng vẫn còn nguyên",
     /trang:\s*\{ key: "pet\.eye\.trang",\s*mau: "#ffffff" \}/.test(pet));
-  check("mặc định là ĐEN", /size: 72, eye: "den", eyeSize: 1,/.test(pet));
+  check("mặc định là ĐEN", /size: 72, eye: "den", eyeSize: 1\.5,/.test(pet));
   check("khoá lạ rơi về mặc định", /if \(!MAU_MAT\[c\.eye\] && c\.eye !== "custom"\) c\.eye = MAC_DINH\.eye;/.test(pet));
   check("con pet đeo màu mắt ĐÃ CHỌN, không suy từ thân nữa",
     /setProperty\("--pet-eye", mauMatCfg\(\)\)/.test(pet));
@@ -265,7 +263,7 @@ check("ws.onclose gọi baoDutMang", /ws\.onclose = \(e?\) => \{[\s\S]{0,320}bao
     && /P\.editorBind\(host\.querySelector\("\[data-pet-editor\]"\), cur, \(patch, tam\) => P\.setCfg\(patch, tam\), OPTS_ED\)/.test(console_js));
   check("ô xem thử hình dáng vẽ đúng màu mắt đang chọn",
     /chanDung\(k, v\.palette, Object\.assign\(\{ vanh: !!o\.vanh(, anh: o\.image \? v\.image : "")? \}, anhCua\(v\)\)\)/.test(pet));
-  check("Đặt lại trả màu mắt về đen", /eye: "den", eyeSize: 1, enabled: true/.test(console_js));
+  check("Đặt lại trả màu mắt về đen", /eye: "den", eyeSize: 1\.5, enabled: true/.test(console_js));
   ["settings.pet_eye", "pet.eye.den", "pet.eye.trang"].forEach(k => {
     check("i18n vi+en có " + k, typeof vi[k] === "string" && typeof en[k] === "string");
   });
@@ -427,7 +425,7 @@ check("ws.onclose gọi baoDutMang", /ws\.onclose = \(e?\) => \{[\s\S]{0,320}bao
 
   check("pet.js có bảng cỡ mắt", /var EYE_SIZES = \{/.test(pet));
   check("cỡ mắt vào cấu hình mặc định và được chuẩn hoá",
-    /eyeSize: 1,/.test(pet) && /c\.eyeSize = heSo\(c\.eyeSize\);/.test(pet));
+    /eyeSize: 1\.5,/.test(pet) && /c\.eyeSize = heSo\(c\.eyeSize\);/.test(pet));
   // Hệ số phải được dùng THẬT ở CẢ HAI đường vẽ. Vẽ mắt sống mà quên thì chọn cỡ xong con pet
   // ở mép màn hình không đổi gì; vẽ chân dung tĩnh mà quên thì ô xem thử và dấu ấn trên thanh
   // bên nói khác con pet thật.
@@ -438,7 +436,7 @@ check("ws.onclose gọi baoDutMang", /ws\.onclose = \(e?\) => \{[\s\S]{0,320}bao
 
   check("bộ chỉnh có thanh trượt cỡ mắt",
     /truot\("data-pet-eye-size"/.test(pet) && /settings\.pet_eye_size/.test(pet));
-  check("nút Đặt lại trả cỡ mắt về mặc định", /eyeSize: 1, enabled: true/.test(console_js));
+  check("nút Đặt lại trả cỡ mắt về mặc định", /eyeSize: 1\.5, enabled: true/.test(console_js));
   ["settings.pet_eye_size", "pet.eyesize.thuong", "pet.eyesize.to", "pet.eyesize.rat_to"].forEach(k => {
     check("khoá dịch " + k + " đủ hai thứ tiếng", !!vi[k] && !!en[k]);
   });

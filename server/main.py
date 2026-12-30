@@ -415,7 +415,7 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       "/brand-logo", "/brand-theme.css", "/tls-check",
                       # /pet-icon: the mascot picture as the tab icon, shown on the login screen too.
                       "/pet-icon",
-                      # /brand-icon: the default tab icon (star on a black disc), shown on the login screen too.
+                      # /brand-icon: the default tab icon (the star alone), shown on the login screen too.
                       "/brand-icon",
                       # /domain/auto, /domain/whoami (0.302.0): the login page opened by IP asks whether a
                       # verified https link exists; neither reveals anything beyond that link and a random id.
@@ -11396,6 +11396,9 @@ async def _settings_set(section, data, ai_box):
                     pet["image"] = ""
                 elif avatar_upload.hop_le(v):
                     pet["image"] = v
+            # Which default look this was saved under (pet.js newEyes): 2 since the bigger eyes of 2026-12-31.
+            if pet_moi.get("look") == 2:
+                pet["look"] = 2
             # Use that picture as the browser tab icon too, so several Javis tabs tell apart at a glance.
             if "favicon" in pet_moi:
                 pet["favicon"] = bool(pet_moi["favicon"])
@@ -24724,7 +24727,7 @@ async def service_worker():
 # ============================================
 _LOGO_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _DEFAULT_LOGO = DASHBOARD_PATH / "logo.png"
-# Default tab icon (tools/gen_tab_icon.py): the star on a black disc. Only the TAB uses it; the logo stays the star.
+# Default tab icon (tools/gen_tab_icon.py): the star alone, no outline. Only the TAB uses it; the logo stays the star.
 _DEFAULT_TAB_ICON = DASHBOARD_PATH / "tab-icon.png"
 _MAX_LOGO_BYTES = 5 * 1024 * 1024   # 5MB
 

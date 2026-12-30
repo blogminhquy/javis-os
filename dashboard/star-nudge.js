@@ -65,7 +65,7 @@
   // ── Linh vật: đúng ngôi sao cam của logo Javis (dashboard/logo.svg) ─────────────────────
   // Chủ repo 25/10: "lấy sao giống hình icon javis sẵn có". Cùng đường hình, cùng màu thân
   // #FD6100 và viền #FBBA9C với logo; chỉ đổi nét mặt theo từng màn:
-  //   vui   - mắt cười ^^ y như logo (màn mời);
+  //   vui   - mắt to liếc lên bên phải y như logo (màn mời);
   //   mong  - mắt tròn dài như linh vật đang sống, ngước lên chờ (màn "tặng xong chưa");
   //   thuong - mắt hình tim (màn cảm ơn).
   // Sửa hình sao ở logo.svg / pet.js thì sửa luôn ở đây.
@@ -82,7 +82,7 @@
       ? timTai(134.5, 163) + timTai(185.2, 163)
       : mat === "mong"
         ? '<g class="sn-mat"><ellipse cx="141" cy="152" rx="7.2" ry="15"/><ellipse cx="179" cy="152" rx="7.2" ry="15"/></g>'
-        : '<path class="sn-cuoi" d="M119.5 168.7 Q134.5 147.1 149.6 168.7 M170.2 168.7 Q185.2 147.1 200.1 168.7"/>';
+        : '<g class="sn-mat"><ellipse cx="152" cy="148" rx="13.5" ry="30"/><ellipse cx="194" cy="148" rx="13.5" ry="30"/></g>';
     return '<svg class="sn-sao" viewBox="36 30 248 248" aria-hidden="true">'
       + '<g class="sn-lap"><path d="M60 70l5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/>'
       + '<path d="M262 56l4 9 9 4-9 4-4 9-4-9-9-4 9-4z"/><path d="M268 214l3.5 8 8 3.5-8 3.5-3.5 8-3.5-8-8-3.5 8-3.5z"/></g>'

@@ -262,8 +262,8 @@ https://creativecommons.org/licenses/by-sa/3.0/ -->
 <g transform="translate(240 289) rotate(-9) translate(-160 -152)">
  <use href="#star" fill="url(#skin)" stroke="url(#rim)" stroke-width="4"/>
  <path d="M96 127Q127 116 148 86" stroke="#ffdf8d" stroke-width="7" stroke-linecap="round" fill="none" opacity=".84"/>
- <path d="M119.5 168.7 Q134.5 147.1 149.6 168.7 M170.2 168.7 Q185.2 147.1 200.1 168.7" stroke="#412116" fill="none" stroke-width="9" stroke-linecap="round"/>
- <g fill="#f14405" opacity=".65"><ellipse cx="117" cy="182" rx="10" ry="5"/><ellipse cx="204" cy="182" rx="10" ry="5"/></g>
+ <g fill="#412116"><ellipse cx="152" cy="148" rx="13.5" ry="30"/><ellipse cx="194" cy="148" rx="13.5" ry="30"/></g>
+ <g fill="#f14405" opacity=".65"><ellipse cx="122" cy="184" rx="10" ry="5"/><ellipse cx="206" cy="189" rx="10" ry="5"/></g>
 </g>
 </g>
 <g fill="#fff"><use href="#shine" transform="translate(133 243) scale(.85)"/><use href="#shine" transform="translate(338 204) scale(.58)"/><use href="#shine" transform="translate(348 284)"/><use href="#shine" transform="translate(104 353) scale(.62)"/><use href="#shine" transform="translate(291 393) scale(.56)"/><circle cx="146" cy="290" r="3"/><circle cx="312" cy="219" r="3"/><circle cx="352" cy="348" r="2"/></g>
