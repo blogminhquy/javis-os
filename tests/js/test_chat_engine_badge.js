@@ -27,5 +27,14 @@ check("no engine shows no badge", engineBadge("") === "" && engineBadge(null) ==
 const rl = SRC.slice(end, SRC.indexOf("async function doSearch(q)"));
 check("the row uses the friendly name", rl.includes("var eng = engineBadge(s.engine);"));
 
+const badge = new Function("window", "esc", "ic", SRC.slice(start, end) + "\nreturn cloudBadge;")(
+  {t: key => key}, text => text, name => "<svg>" + name + "</svg>");
+check("local and older rows have no cloud", !badge({on_cloud: 0}) && !badge({}));
+const cloud = badge({on_cloud: 1});
+check("the cloud has a tooltip and an accessible name", cloud.includes("<svg>cloud</svg>") &&
+  cloud.includes('title="execution.onCloud"') && cloud.includes('aria-label="execution.onCloud"'));
+check("history and search mark the title before long text is clipped",
+  rl.includes("cloudBadge(s)") && SRC.slice(SRC.indexOf("async function doSearch(q)")).includes("cloudBadge(h)"));
+
 if (fails) { console.log("\n" + fails + " FAIL"); process.exit(1); }
 console.log("\nOK - chat_engine_badge");

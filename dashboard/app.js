@@ -1992,6 +1992,9 @@ function _onChatAck(d) {
   const waiting = _unacked.find(u => u.id === d.client_msg_id);
   if (waiting && (waiting.payload?.execution || d.execution_error)) {
     window.JavisExecution?.release(d.session_id, d.execution_error);
+    // Show the new cloud chat in history while its first turn is still running.
+    const pick = waiting.payload?.execution;
+    if (!d.rejected && pick?.effective_target === "cloud" && !pick.locked_at) window.JavisChatSide?.refresh?.();
     if (d.rejected) {
       const rejected = turns[d.session_id];
       if (rejected?.restoreExecution) { rejected.executionRejected = true; rejected.restoreExecution(); }

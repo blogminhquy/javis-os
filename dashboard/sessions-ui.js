@@ -2792,6 +2792,12 @@
     return ENGINE_BADGE[id.toLowerCase()] || id.slice(0, 10);
   }
 
+  function cloudBadge(chat) {
+    if (!chat.on_cloud) return "";
+    var label = esc(window.t("execution.onCloud"));
+    return '<span class="ci-cloud" role="img" title="' + label + '" aria-label="' + label + '">' + ic("cloud") + '</span>';
+  }
+
   function renderList(items, hasMore) {
     veChanLuuTru();
     if (!items.length) {
@@ -2871,7 +2877,7 @@
         '<div class="ci-title">' + (chuaDoc ? '<span class="ci-unread" role="img" title="' + esc(window.t("sess.unread")) + '" aria-label="' + esc(window.t("sess.unread")) + '"></span>' : '') +
         (isRun ? '<span class="ci-run" title="' + esc(window.t("sess.running")) + '">' + ic("loader", { cls: "ic-spin" }) + '</span> ' : '') +
         (s.pinned ? '<span class="ci-pin" title="' + esc(window.t("sess.grp_pinned")) + '">' + ic("pin") + '</span>' : '') +
-        (tt.dau || "") +
+        cloudBadge(s) + (tt.dau || "") +
         esc(s.title || s.preview || window.t("sess.untitled")) + '</div>' +
         '<div class="ci-meta"><span>' + fmtT(s.updated_at) + '</span>' +
         (pid ? '<span class="ci-proj" data-pid="' + esc(pid) + '"' +
@@ -2934,7 +2940,7 @@
                   project_id: h.project_id || "", channel: h.channel || "", unread: false, timKiem: q };
         var item = el('<div class="cside-item' + (h.pinned ? " ghim" : "") + (h.archived ? " archived" : "") + '">' +
           '<div class="ci-title">' + (h.pinned ? '<span class="ci-pin" title="' + esc(window.t("sess.grp_pinned")) + '">' + ic("pin") + '</span>' : '') +
-            esc(h.title || window.t("sess.untitled")) + '</div>' +
+            cloudBadge(h) + esc(h.title || window.t("sess.untitled")) + '</div>' +
           '<div class="ci-snip">' + snip + '</div>' +
           '<div class="ci-meta"><span>' + fmtT(h.ts) + '</span>' +
           (h.archived ? '<span class="ci-arch-tag">' + ic("archive") + esc(window.t("sess.arch_title")) + '</span>' : '') +
