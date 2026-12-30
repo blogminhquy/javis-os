@@ -257,7 +257,7 @@ check("2. no provider: every route refuses", all(v == 403 for v in got.values())
 access.set_provider(provider, "biz", kinds=KINDS)
 check("2. nothing was written by any of that", state() == before)
 check("2. a folder outside the brain list, or one that is not there, is no brain",
-      all(lan.get("/me/brain/bots", params={"brain": b}).status_code == 403
+      all(lan.get("/me/brain/bots", params={"brain": b}).status_code == 404
           for b in ("", "brain", str(_TMP), str(_BRAINS / "Khong co"), "../Shop", str(SHOP / "agents"), "Shop")))
 r = lan.get("/me/brain/managed").json()
 check("2. an admin's list: the brain it runs", [(b["name"], b["path"]) for b in r["brains"]] == [("Shop", str(SHOP))], r)
@@ -447,7 +447,7 @@ for name, body in (("a custom server", {"connector_id": "custom", "url": "http:/
                    ("a level that is not one", {"connector_id": "cloudflare", "fields": {"api_token": "a"}, "perm": "root"}),
                    ("another brain", {"brain": str(KHO), "connector_id": "cloudflare", "fields": {"api_token": "a"}})):
     r = lan.post("/me/brain/connections/new", json={"brain": str(SHOP), **body})
-    check(f"5. refused: {name}", r.status_code in (400, 403) and len(mcp_store.list_connections()) == n, r.text)
+    check(f"5. refused: {name}", r.status_code in (400, 403, 404) and len(mcp_store.list_connections()) == n, r.text)
 check("5. the shared one and another brain's are not there", all(
     lan.post(f"/me/brain/connections/{x}/{p}", json=b).status_code == 404
     for x in (shared, con_kho, "nope") for p, b in (("update", {"label": "x"}), ("test", {}), ("delete", {}))))
@@ -469,7 +469,7 @@ two, _ = mcp_store.add_connection("cloudflare", {"label": "Hai brain", "fields":
 check("5. one made for two brains is the owner's", lan.post(f"/me/brain/connections/{two}/delete").status_code == 404)
 RUNS.discard(("lan", "Shop"))
 check("5. the right taken back: nothing any more, at once", lan.post(f"/me/brain/connections/{con}/delete").status_code
-      == 404 and lan.get("/me/brain/bots", params={"brain": str(SHOP)}).status_code == 403)
+      == 404 and lan.get("/me/brain/bots", params={"brain": str(SHOP)}).status_code == 404)
 RUNS.add(("lan", "Shop"))
 check("5. removed", lan.post(f"/me/brain/connections/{con}/delete").status_code == 200
       and mcp_store.get_connection(con) is None and mcp_store.get_connection(shared) is not None)
@@ -488,7 +488,7 @@ check("6. and its connections are still told by that name, in the hub as in the 
 r = lan.post("/me/brain/settings", json={"brain": str(SHOP), "name": "Kho"})
 check("6. another brain's name is refused", r.status_code == 409, r.text)
 check("6. nothing else, and no other brain", lan.post("/me/brain/settings", json={"brain": str(SHOP), "default": True})
-      .status_code == 403 and lan.post("/me/brain/settings", json={"brain": str(KHO), "name": "x"}).status_code == 403)
+      .status_code == 403 and lan.post("/me/brain/settings", json={"brain": str(KHO), "name": "x"}).status_code == 404)
 check("6. the owner's routes stay the owner's", all(lan.request(*k.split(" ")).status_code == 403 for k in (
     "GET /chatbots", "GET /channels/accounts", "GET /connect/catalog", "GET /settings", "GET /brains", "POST /chatbots/new")))
 

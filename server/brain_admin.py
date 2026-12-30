@@ -105,7 +105,7 @@ def not_here() -> Refused:
 
 
 def no_brain() -> Refused:
-    return Refused(403, localefmt.chu("Bạn chưa được giao quản trị bộ não này.", "You do not run this brain."),
+    return Refused(404, localefmt.chu("Bạn chưa được giao quản trị bộ não này.", "You do not run this brain."),
                    "not_admin")
 
 

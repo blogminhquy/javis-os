@@ -3923,10 +3923,9 @@ async def tra_loi_jsonrpc(request, mode, include_plugins=True, include_ambient=F
 # ============================================================
 # Config cho Claude Code / Codex - MỘT entry trỏ về hub
 # ============================================================
-def _has_connections(vault_root=None):
+def _has_connections():
     try:
-        on = [c for c in mcp_store.list_connections() if c.get("enabled")]
-        return bool(mcp_store.for_brain(on, lambda: _vault_brain(vault_root)))
+        return any(c.get("enabled") for c in mcp_store.list_connections())
     except Exception:
         return False
 
@@ -3958,7 +3957,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False, bearer=None):
     """
     mode = (mode or "full").strip().lower()
     # The "read_docs" bot level needs no connection at all: its tools come from the bot's own brain.
-    if not bearer and not _has_connections(vault_root) and mode != chatbot_doc_tools.MODE:
+    if not bearer and not _has_connections() and mode != chatbot_doc_tools.MODE:
         return None
     headers = {"Authorization": f"Bearer {bearer or hub_token()}", "X-Javis-Mode": mode,
                "X-Javis-Engine": "claude"}
