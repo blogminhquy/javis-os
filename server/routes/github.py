@@ -227,8 +227,13 @@ def _make_router() -> APIRouter:
         """Status icon per conversation for the chat list (spec 12.1). Only chats with GitHub work are returned."""
         def icons():
             import github_store
-            rows = github_store.store().sessions([s.strip() for s in str(sids or "").split(",") if s.strip()])
-            return {"icons": {sid: github_store.icon(rs) for sid, rs in rows.items()}}
+            import cloud_store
+            import sessions
+            ids = [s.strip() for s in sids.split(",") if s.strip()][:500]
+            rows = github_store.store().sessions(ids)
+            result = {sid: github_store.icon(rs) for sid, rs in rows.items()}
+            result.update(cloud_store.github_icons(sessions.get_store(), ids))
+            return {"icons": result}
         return await _call(icons)
 
     @r.post("/github/session/{sid}/merge")

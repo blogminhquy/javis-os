@@ -3,6 +3,7 @@ import hashlib
 import json
 import time
 import uuid
+from urllib.parse import quote
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cloud_setup (
@@ -171,6 +172,29 @@ def recover(store):
     kept = []
     store._write(save)
     return kept
+
+
+def github_icons(store, sids):
+    """Use the same latest turn as the Cloud dialog. Only a verified push has a GitHub destination."""
+    if not sids:
+        return {}
+    rows = store._read(
+        "SELECT b.sid,b.full_name,b.base_ref,s.channel,r.branch,r.pr,r.ci FROM cloud_bindings b "
+        "JOIN sessions s ON s.id=b.sid AND s.brain=b.brain LEFT JOIN session_users u ON u.session_id=s.id "
+        "JOIN cloud_runs r ON r.rowid=(SELECT rowid FROM cloud_runs WHERE binding_id=b.binding_id "
+        "ORDER BY created_at DESC,rowid DESC LIMIT 1) "
+        f"WHERE b.sid IN ({','.join('?' * len(sids))}) AND b.locked_at IS NOT NULL AND b.effective_target='cloud' "
+        "AND b.owner='owner' AND COALESCE(u.user_id,'owner')=b.owner AND r.owner=b.owner AND r.sid=b.sid "
+        "AND r.head_sha IS NOT NULL AND r.branch IS NOT NULL", tuple(sids))
+    icons = {}
+    for row in rows:
+        if not supported_channel(row["channel"]):
+            continue
+        pr, branch = row["pr"], row["branch"]
+        path = (f"pull/{pr}" if pr else
+                "compare/" + quote(row["base_ref"], safe="") + "..." + quote(branch, safe=""))
+        icons[row["sid"]] = dict(github_path=row["full_name"] + "/" + path, branch=branch, pr=pr, ci=row["ci"] or "none")
+    return icons
 
 
 def latest(store):

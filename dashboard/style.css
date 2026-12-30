@@ -6106,11 +6106,10 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .gh-git-ok { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--green, #2c7a4b); }
 .gh-git-ok .cp-ic { width: 18px; height: 18px; flex: none; }
 .gh-git .lv-form-act a.s-btn-ghost { text-decoration: none; display: inline-flex; align-items: center; }
-/* GitHub status icon per conversation (0.365.0, spec 12.1): right of the title in the chat list, and in the repo chip. */
-.cside-item.has-gh { position: relative; }
-.cside-item.has-gh .ci-title { padding-right: 36px; }
+/* GitHub status before the chat title and in the repo chip. */
 .gh-st { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; border-radius: 6px; padding: 2px; line-height: 1; }
-.cside-item .gh-st { position: absolute; right: 8px; top: 7px; }
+.ci-title .gh-st { vertical-align: -3px; padding: 0; margin-right: 5px; }
+.ci-title .gh-open { color: var(--text2); }
 .gh-st svg { width: 17px; height: 17px; }
 .gh-st b { font-size: 16px; font-weight: 700; line-height: 1; }
 .gh-st:hover, .gh-st:focus-visible { background: var(--info-wash); outline: none; }
