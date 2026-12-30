@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.815.0] - 2026-12-31
+### Thêm mới
+- **Code trên cloud cùng cộng sự.** Trong chat riêng, bấm **+ → Chọn dự án**, chọn repo GitHub và nhánh rồi chọn **Trên cloud** với Codex hoặc Claude Code. Chat mới cùng dự án vẫn mở với cộng sự đó. Javis gửi tên, vai trò và hướng dẫn khi bắt đầu phiên, còn bộ nhớ và tài liệu ghim ở lại trên máy.
+- **Nhận biết chat trên cloud.** Biểu tượng đám mây xuất hiện trước tên hội thoại trong lịch sử và kết quả tìm kiếm ở cả Trò chuyện và Cộng sự.
+### Sửa lỗi
+- **Mở đúng phiên Codex.** Nút bên phải thanh dự án dùng đường dẫn web của phiên khi có. Nếu Codex chỉ gửi mã phiên, nút mở ứng dụng Codex trên máy. Bạn cũng có thể chép mã phiên từ **Trên cloud**.
+
 ## [0.814.0] - 2026-12-29
 ### Thêm mới
 - **Chat trên cloud chạy đúng mức suy nghĩ bạn chọn.** Nút **Effort** trong khung chat giờ có tác dụng với cả Claude và Codex trên cloud. Trước đây cloud bỏ qua nút này và dùng mức mặc định của model, thường là Medium. Bạn đổi được mức bất cứ lúc nào, tin gửi kế tiếp chạy theo mức mới.
