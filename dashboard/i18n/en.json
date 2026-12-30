@@ -4201,7 +4201,7 @@
   "store.signin.buy_named": "Buy {name}",
   "store.signin.title": "Open {name}",
   "store.signin.any_label": "Purchase email, key or gift code",
-  "store.signin.any_ph": "name@company.com or a code",
+  "store.signin.any_ph": "Purchase email, or paste a code",
   "store.signin.email_ph": "Example: name@company.com",
   "store.signin.any_info": "Email: the server mails a 6-digit code to it. A key (JB): opens at once. A gift code (JAVIS): Javis also asks for the email the plan is tied to. Javis sends what you type only to api.javisos.com, then this machine downloads and installs the pack by itself.",
   "store.signin.next": "Continue",

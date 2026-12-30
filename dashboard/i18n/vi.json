@@ -4201,7 +4201,7 @@
   "store.signin.buy_named": "Mua {name}",
   "store.signin.title": "Mở {name}",
   "store.signin.any_label": "Email đã mua, key hoặc mã tặng",
-  "store.signin.any_ph": "ten@congty.vn hoặc mã",
+  "store.signin.any_ph": "Email đã mua, hoặc dán mã",
   "store.signin.email_ph": "Ví dụ: ten@congty.vn",
   "store.signin.any_info": "Email: máy chủ gửi mã 6 số vào hộp thư đó. Key dạng JB: mở luôn. Mã tặng dạng JAVIS: Javis hỏi thêm email để gắn gói. Javis chỉ gửi những gì bạn nhập tới api.javisos.com, xong là máy này tự tải và cài gói.",
   "store.signin.next": "Tiếp tục",
