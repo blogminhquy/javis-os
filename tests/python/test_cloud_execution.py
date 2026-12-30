@@ -21,6 +21,20 @@ class ExecutionTests(unittest.TestCase):
                          model_id="test", target_preference="auto", account_ref="a",
                          env_ref="env", repo_id=42, base_sha="1"*40, effective_target="cloud")
 
+    def test_cloud_progress_limits(self):
+        self.db.select(self.pick, 0)
+        rid = self.db.accept(self.pick, 1, "work", prompt="start")["run_id"]
+        for i in range(53):
+            self.db.record(rid, "progress", {"content": str(i)})
+        self.db.record(rid, "progress", {"content": "x"*4500})
+        self.db.record(rid, "status", {}, status="completed")
+        rows = self.store.get_messages_page(self.sid, with_tools=False)["messages"]
+        cs.attach_progress(self.store, self.sid, rows)
+        paragraphs = rows[0]["cloud_progress"]
+        self.assertEqual(paragraphs[:-1], [str(n) for n in range(4, 53)])
+        self.assertEqual(paragraphs[-1], "x"*3999 + "…")
+        self.assertEqual(sum(ev["type"] == "progress" for ev in self.db.events(rid)), 50)
+
     def test_cloud_history_and_search(self):
         for channel in ("web", "agent:dev"):
             sid = self.store.create_session(channel=channel)

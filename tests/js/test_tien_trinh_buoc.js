@@ -46,6 +46,23 @@ function check(name, cond, them) {
 
 const goi = (ten, noiDung) => ({ type: "tool_call", tool: ten, content: noiDung });
 
+// Public Cloud commentary stays readable when the tool list is folded, including after restore.
+const update = content => ({ type: "thinking", cloud_run: "run", content });
+let progress = S.nhan(null, update("Reviewing <img src=x>"));
+const first = S.ve(null, progress, true);
+check("cloud: no duplicate paragraph in the activity chip", S.nhanDong(update("Reviewing")) === "Đang suy nghĩ");
+check("cloud: a paragraph alone needs no empty tool summary",
+  S.tomTat(progress).hien && first.querySelector(".steps-sum").hidden);
+for (let i = 0; i < 55; i++) progress = S.nhan(progress, goi("Read", "read"));
+progress = S.nhan(progress, update("Tests passed."));
+S.ve(first, progress, false);
+const html = first.querySelector(".cloud-progress").innerHTML;
+check("cloud: the folded block shows both updates in order and escapes markup",
+  html === "<p>Reviewing &lt;img src=x&gt;</p><p>Tests passed.</p>" && first.classList.contains("steps-fold"));
+check("cloud: only the commands count as steps", progress.so === 55 && !first.querySelector(".steps-sum").hidden);
+check("cloud: history can draw the paragraphs without a live turn",
+  S.ve(null, {progress: progress.progress}, false).querySelector(".cloud-progress").innerHTML === html);
+
 // ---- 1. Một sự kiện tool_call thành một bước --------------------------------------------
 let st = S.nhan(null, goi("pos_order", "⚙ Đang gọi: pos_order"));
 check("một tool_call: sinh đúng 1 bước", st.ds.length === 1);
