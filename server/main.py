@@ -2033,6 +2033,10 @@ def set_password_page():
     html = (DASHBOARD_PATH / "set-password.html").read_text(encoding="utf-8")
     ver = _app_version() or "0"
     html = html.replace("?v=0", "?v=" + ver)
+    look = brand_look.current()
+    if look is not None:        # a pack's own logo (brand_look.py): its tab icon at once, and room for a wide logo
+        html = html.replace(f"/brand-icon?v={ver}", f"/brand-icon?v={ver}.{look.key}")
+        html = html.replace("</head>", brand_look.style(look) + "</head>", 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate",
                                        "Referrer-Policy": "no-referrer", "X-Javis-Member": "1",
                                        "X-Frame-Options": "DENY",
@@ -10893,6 +10897,8 @@ def settings_get():
     cfg = cfgmod.read_settings()
     safe = json.loads(json.dumps(cfg))
     safe["auth"] = {"username": cfg["auth"].get("username", ""), "has_password": bool(cfg["auth"].get("password_hash"))}
+    if brand_look.own_place() is not None:      # the company's logo of a pack: "a custom image", as the pages read it
+        safe.setdefault("branding", {})["logo_ext"] = ".png"
     # Danh sách ngôn ngữ đi kèm cài đặt luôn, thay vì bắt dashboard gọi thêm một endpoint.
     # Nguồn duy nhất là sổ đăng ký phía server: dashboard KHÔNG khai lại danh sách, nếu không
     # thì thêm ngôn ngữ mới phải nhớ sửa hai chỗ và chỗ bị quên hỏng trong im lặng.
@@ -24733,7 +24739,10 @@ _MAX_LOGO_BYTES = 5 * 1024 * 1024   # 5MB
 
 
 def _current_logo_file():
-    """File logo tùy chỉnh nếu có (theo branding.logo_ext), else None → dùng ảnh mặc định."""
+    """The logo uploaded on the Settings page (branding.logo_ext), or None for the default pictures: also while an
+    installed pack shows the company's own logo (brand_look.py), which outranks it."""
+    if brand_look.own_place() is not None:
+        return None
     ext = (cfgmod.read_settings().get("branding", {}) or {}).get("logo_ext", "")
     if ext:
         p = cfgmod.BRANDING_DIR / f"logo{ext}"
@@ -24941,8 +24950,18 @@ def _people_share_team(a: str, b: str) -> bool:
 profile_picture.register(app, _people_share_team)
 
 
+def _own_logo_refusal():
+    """While a pack shows the company's logo, the Settings page changes nothing anyone would see: say where to go."""
+    place = brand_look.own_place()
+    return place and JSONResponse({"ok": False, "error": localefmt.chu(
+        f"Javis đang dùng logo công ty. Đổi ở {place['vi']}.",
+        f"Javis is showing the company logo. Change it on {place['en']}.")}, status_code=409)
+
+
 @app.post("/branding/logo")
 async def branding_logo_set(file: UploadFile = File(...)):
+    if (refusal := _own_logo_refusal()) is not None:
+        return refusal
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext == ".jpe":
         ext = ".jpg"
@@ -24977,6 +24996,8 @@ async def branding_logo_set(file: UploadFile = File(...)):
 
 @app.post("/branding/logo/reset")
 async def branding_logo_reset():
+    if (refusal := _own_logo_refusal()) is not None:
+        return refusal
     try:
         if cfgmod.BRANDING_DIR.exists():
             for old in cfgmod.BRANDING_DIR.glob("logo.*"):

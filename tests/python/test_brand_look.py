@@ -6,6 +6,8 @@
 2. Nothing registered, `active()` saying no, or failing: every question answers "the default".
 3. While it is on: the pictures, the manifest's icon addresses, the page's links; a default address stamped `?v=` stays
    the default picture's own.
+4. A company's own logo (`own`): all six pictures from the plugin's data folder, the logo a PNG of any shape. It takes the
+   place of the pack's default look, the page gives a wide one room, and going back brings the default look again.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -111,6 +113,71 @@ key = look.key
 check("3. the pictures are the ones read at registration", brand_look.picture("logo.svg")[0] == b'<svg xmlns="x"/>')
 brand_look.register("biz", plugin, "brand", active, STAR)
 check("3. a new version of the pack changes the address", brand_look.current().key != key)
+
+# ---- 4. a company's own logo ----
+def png(w, h, tail=b""):
+    return PNG + b"\x00\x00\x00\rIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + tail
+
+
+data = Path(tempfile.mkdtemp(prefix="javis-brand-look-data-")) / "biz"
+own_dir = data / "logo"
+own_dir.mkdir(parents=True)
+for name in brand_look.PICTURES[1:]:
+    (own_dir / name).write_bytes(png(8, 8, name.encode()))
+PLACE = {"vi": "trang Nhân viên", "en": "the Staff page"}
+default_key = brand_look.current().key
+
+
+def own_refused(why, own=PLACE):
+    try:
+        brand_look.register("biz", data, "logo", active, STAR, own)
+        check(f"4. refused: {why}", False)
+    except ValueError:
+        check(f"4. refused: {why}", brand_look.current().key == default_key and brand_look.own_place() is None)
+
+
+own_refused("no logo among the pictures")
+(own_dir / "logo.png").write_bytes(b'<svg onload="x()"/>')
+own_refused("a logo that is not a PNG")
+(own_dir / "logo.png").write_bytes(png(0, 20))
+own_refused("a logo with no size")
+(own_dir / "logo.png").write_bytes(png(200, 100, b"wide"))
+own_refused("no word for where it is changed", {"vi": "trang Nhân viên"})
+brand_look.register("biz", data, "logo", active, STAR, PLACE)
+look = brand_look.current()
+check("4. it takes the place of the pack's look, under a new address", look.own == PLACE and look.key != default_key
+      and brand_look.own_place() == PLACE)
+check("4. the logo is a PNG at every address of the logo", brand_look.picture("logo.svg") == (png(200, 100, b"wide"), "image/png")
+      and brand_look.static_answer("logo.svg", S)[1] == "image/png")
+KEY = "1.2.3." + look.key
+served = HTML.replace("/brand-logo?v=5", "/brand-logo?v=" + KEY)
+page = brand_look.page(served, look, KEY, False)
+check("4. page: the mascot stays out of the logo's place and keeps the pack's colours",
+      "window.JAVIS_OWN_LOGO=1" in page and "JAVIS_BRAND_STAR" in page)
+check("4. page: the logo is shown whole, a wide one without the words", brand_look.LOGO_CSS + brand_look.WIDE_CSS in page)
+check("4. page: the folded menu shows the square icon in place of a wide logo",
+      f"content:url(/static/icon-192.png?v={brand_look.current().key})" in page)
+(own_dir / "logo.png").write_bytes(png(120, 100, b"near square"))
+brand_look.register("biz", data, "logo", active, STAR, PLACE)
+square = brand_look.style(brand_look.current())
+check("4. a square one stands next to the words", brand_look.LOGO_CSS in square and brand_look.WIDE_CSS not in square
+      and "content:url" not in square)
+on["now"] = False
+check("4. the pack says no: no logo of its, and Settings takes uploads again", brand_look.current() is None
+      and brand_look.own_place() is None and brand_look.picture("logo.svg") is None)
+on["now"] = True
+brand_look.register("abc", plugin, "brand", active, STAR)
+check("4. it stands before the default look of another pack", brand_look.current().own == PLACE)
+brand_look.unregister("abc")
+brand_look.register("biz", plugin, "brand", active, STAR)
+check("4. back to the pack's look", brand_look.current().key == default_key and brand_look.style(brand_look.current()) == "")
+SPOTS = {".rail-brand .brand-mark img": 'class="brand-mark"><img src="/brand-logo"', "#authOverlay .fm-head img": 'class="fm-head"><img src="/brand-logo"',
+         ".boot-logo": 'class="boot-logo" src="/brand-logo', ".chat-hello img": 'id="chatHello"><img src="/static/logo.svg"',
+         ".ts-logo": 'class="ts-logo" src="/static/logo.svg"', ".sp-brand img": '{ class: "sp-brand" }, [el("img", { src: "/brand-logo"',
+         "#brandLogoPreview": 'id="brandLogoPreview" src="/brand-logo"', ".rail-brand-text": 'class="rail-brand-text"'}
+drawn = "".join(f.read_text(encoding="utf-8") for f in sorted((ROOT / "dashboard").iterdir()) if f.suffix in (".js", ".html"))
+for spot, tag in SPOTS.items():
+    check(f"4. the dashboard still draws {spot}, and the style names it", tag in drawn and spot in brand_look.LOGO_CSS + brand_look.WIDE_CSS)
 brand_look.unregister("biz")
 check("3. the pack turned off: the defaults again", brand_look.current() is None and not brand_look._looks)
 

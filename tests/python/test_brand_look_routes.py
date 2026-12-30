@@ -5,6 +5,8 @@
 - With no pack, or while it says no, every icon address and the page answer byte for byte as before.
 - While it is on, the sign-in page, the tab, the menu and the home-screen icons show the pack's pictures with no sign-in.
 - A logo the owner uploaded and the mascot's own picture win. Only a bundled plugin or an installed pack may do this.
+- A company's own logo from the pack's data folder outranks the logo of the Settings page, which waits untouched; the
+  Settings page then says where to change it. It is on the page where staff set their password too.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -113,6 +115,41 @@ page = client.get("/").text
 check("a logo of the owner's wins everywhere it did", all(client.get(a).content == PNG + b"own"
       for a in ("/brand-logo", "/brand-icon", "/favicon.ico", "/pet-icon"))
       and f'<link rel="apple-touch-icon" href="/brand-logo?v={ver}.{key}">' in page)
+
+# A company's own logo, over that uploaded one.
+def png(w, h, tail):
+    return PNG + b"\x00\x00\x00\rIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + tail
+
+
+folder = ctx.data_dir / "logo"
+folder.mkdir(parents=True)
+for name in ("logo.png", *brand_look.PICTURES[1:]):
+    (folder / name).write_bytes(png(300 if name == "logo.png" else 8, 100 if name == "logo.png" else 8, name.encode()))
+ctx.register_brand("logo", lambda: on["now"], STAR, own={"vi": "trang Nhân viên", "en": "the Staff page"})
+own_key = brand_look.current().key
+for address, name in (("/brand-logo", "logo.png"), ("/static/logo.svg", "logo.png"), ("/brand-icon", "tab-icon.png"),
+                      ("/favicon.ico", "tab-icon.png"), ("/pet-icon", "tab-icon.png"), ("/static/icon-192.png", "icon-192.png")):
+    r = client.get(address)
+    check(f"own: {address} is the company's {name}", r.content == (folder / name).read_bytes()
+          and r.headers["content-type"] == "image/png", r.headers["content-type"])
+page = client.get("/").text
+check("own: the page asks for it anew and gives it room", f'src="/brand-logo?v={ver}.{own_key}"' in page
+      and "window.JAVIS_OWN_LOGO=1" in page and brand_look.WIDE_CSS in page
+      and f'<link rel="apple-touch-icon" href="/static/icon-maskable-192.png?v={ver}.{own_key}">' in page)
+check("own: Settings reads it as a custom image", client.get("/settings").json()["branding"]["logo_ext"] == ".png")
+invite = client.get("/invite").text
+check("own: the set-password page too", f"/brand-icon?v={ver}.{own_key}" in invite and brand_look.WIDE_CSS in invite)
+for r in (client.post("/branding/logo", files={"file": ("a.png", PNG + b"new", "image/png")}), client.post("/branding/logo/reset")):
+    check("own: Settings refuses to change what nobody would see, and says where to go", r.status_code == 409
+          and ("trang Nhân viên" in r.json()["error"] or "the Staff page" in r.json()["error"]), r.text)
+check("own: the uploaded logo is untouched", (cfgmod.BRANDING_DIR / "logo.png").read_bytes() == PNG + b"own")
+on["now"] = False
+check("own: the pack says no: the uploaded logo is back, and Settings takes changes", client.get("/brand-logo").content == PNG + b"own"
+      and client.post("/branding/logo/reset").json() == {"ok": True})
+on["now"] = True
+ctx.register_brand("brand", lambda: on["now"], STAR)
+check("own: back to the pack's look", client.get("/brand-logo").content == (plugin / "brand" / "logo.svg").read_bytes()
+      and "JAVIS_OWN_LOGO" not in client.get("/").text and len(ctx._on_unload) == 1)
 settings["branding"] = {}
 cfgmod.write_settings(settings)
 
