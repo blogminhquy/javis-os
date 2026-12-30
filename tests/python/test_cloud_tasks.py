@@ -482,6 +482,23 @@ class Effort(Chat):
 
 
 class Turns(Chat):
+    async def test_partner_instructions_only_travel_to_claude(self):
+        sid = self.store.create_session(brain="brain", channel="agent:dev")
+        self.db = cs.Execution(self.store, sid, "brain")
+        pick = self.db.select(self.PICK, 0)
+        run = self.db.accept(pick, pick["revision"], "review", prompt="review")
+        run["partner_instructions"] = "\n\nYou are a reviewer."
+        task = cloud_runner.start_remote(self.db, pick, run, "review", self.publish)
+        await self.sent()
+        made, = self.calls("create")
+        ccr = made["given"]["body"]["job_config"]["ccr"]
+        text = ccr["events"][0]["data"]["message"]["content"]
+        self.assertEqual(text, "review\n\nYou are a reviewer.")
+        self.copy(("user", text), ("assistant", "Checked."))
+        self.log(self.done("Checked."))
+        await task
+        self.assertEqual(self.said(), ["review", "Checked."])
+
     async def test_the_first_message_opens_a_session(self):
         task = self.send("fix the login")
         await self.sent()

@@ -1,4 +1,7 @@
 {
+  "execution.partnerSharing": "Khi bắt đầu trên cloud, Javis gửi tên, vai trò và hướng dẫn của cộng sự. Bộ nhớ và tài liệu ghim vẫn ở trên máy.",
+  "execution.partnerMissing": "Không đọc được cộng sự này. Hãy kiểm tra lại ở trang Cộng sự.",
+  "execution.partnerSensitive": "Hướng dẫn của cộng sự có thể chứa mật khẩu hoặc khoá. Xoá thông tin đó trước khi chạy trên cloud.",
   "execution.where": "Chạy ở đâu?",
   "execution.onCloud": "Chat này chạy trên cloud",
   "execution.onLocal": "Chat này chạy trên máy",

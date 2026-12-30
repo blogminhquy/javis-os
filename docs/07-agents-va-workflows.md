@@ -36,6 +36,14 @@ Hội thoại cộng sự tách khỏi lịch sử chat chính của Javis. Quay
 
 **Model của Javis Core** (từ 0.402.0): Javis Core mặc định chạy theo model chính, đổi model chính là Core đổi theo. Chọn một model khác trên thanh model của bất kỳ chat Javis Core nào là ghim model đó cho **cả Javis Core**: mọi chat Core, kể cả báo cáo mới về, dùng model đó cho tới khi bạn đổi. Chọn **Theo model của khung chat chính** trong danh sách để gỡ ghim.
 
+### Code trên cloud với một cộng sự
+
+1. Trong chat riêng của chủ máy, mở hội thoại mới với cộng sự và chọn model Codex hoặc Claude Code.
+2. Bấm **+ → Chọn dự án**, chọn repo GitHub và nhánh gốc. Nếu cộng sự và dự án chỉ gắn một repo, Javis hiện sẵn repo đó.
+3. Bấm nút nơi chạy cạnh tên repo, chọn **Trên cloud** rồi gửi yêu cầu. Bấm lại nút này để xem nhánh kết quả, thay đổi và trạng thái kiểm thử trên GitHub.
+
+Khi mở phiên cloud, Javis gửi tên, vai trò và hướng dẫn của cộng sự. Bộ nhớ, tài liệu ghim và lịch sử chat trên máy không tự đi theo. Bạn có thể đính kèm tệp vào tin nhắn. Phiên giữ nguyên model và nơi chạy sau khi bắt đầu, kể cả với Javis Core. Bạn vẫn chỉnh được **Effort**. Để dùng hướng dẫn vừa sửa hoặc chuyển về máy, mở chat mới cùng dự án từ nút nơi chạy. Chat mới vẫn nằm trong lịch sử của cộng sự đó.
+
 ### Javis Core chỉ huy thông báo
 
 Từ 0.403.0 Javis Core quyết định thông báo nào được báo (chấm đỏ trên chuông, đẩy lên điện thoại, Telegram của bạn).

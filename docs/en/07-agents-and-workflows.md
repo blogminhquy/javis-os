@@ -36,6 +36,14 @@ Partner conversations are separate from Javis's main chat history. Returning to 
 
 **Javis Core's model** (from 0.402.0): Javis Core follows the main model by default, so changing the main model changes Core too. Picking another model in the model bar of any Javis Core chat pins it for **all of Javis Core**: every Core chat, new reports included, uses it until you change it. Pick **Follow the main chat's model** in the list to remove the pin.
 
+### Coding in the cloud with one assistant
+
+1. As the owner, open a new private chat with the assistant and select a Codex or Claude Code model.
+2. Select **+ → Choose project**, then choose the GitHub repository and base branch. If the assistant and project have only one repository between them, Javis shows it automatically.
+3. Use the button beside the repository name to select **Cloud**, then send your request. Open the same button to see the resulting branch, changes and GitHub checks.
+
+Javis sends the assistant’s name, role and instructions when the cloud session starts. Memory, pinned documents and previous local messages stay on the machine. You can attach files to a message. Once started, the session keeps its model and where it runs, including for Javis Core. You can still change **Effort**. To use updated instructions or switch back to local work, open a new chat with the project from the same button. It stays in the assistant’s history.
+
 ### Javis Core runs the notifications
 
 From 0.403.0 Javis Core decides which notices ring (red dot on the bell, phone push, your Telegram).

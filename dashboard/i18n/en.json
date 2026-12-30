@@ -1,4 +1,7 @@
 {
+  "execution.partnerSharing": "When a cloud chat starts, Javis shares the assistant’s name, role and instructions. Memory and pinned documents stay on this machine.",
+  "execution.partnerMissing": "Could not read this assistant. Check the Partners page.",
+  "execution.partnerSensitive": "The assistant’s instructions may contain a password or key. Remove it before running on cloud.",
   "execution.where": "Where should it run?",
   "execution.onCloud": "This chat runs in the cloud",
   "execution.onLocal": "This chat runs locally",

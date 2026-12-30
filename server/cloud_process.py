@@ -245,7 +245,8 @@ async def execute(db, pick, run, prompt, publish, *, resumed=False, halted=False
     provider = pick["provider"]
     stage = run["status"]
 
-    prompt += run.get("upload_text", "")
+    # Claude matches the beginning of the owner's message when resuming after a restart.
+    prompt += run.get("partner_instructions", "") + run.get("upload_text", "")
 
     async def emit(kind, payload, **fields):
         nonlocal stage

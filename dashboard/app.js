@@ -2307,7 +2307,8 @@ function sendMessage(text, opts) {
   syncActiveUI();
   try { if (window.JavisModelBar) window.JavisModelBar.noteStamped(sid); } catch (e) {}
   // Both microphone and hands-free typed input use voice routing. Only the first partner turn carries origin_chat.
-  const _goc = _gocCongSu[sid] || "";
+  // A cloud thread has no access to the local chat that opened this assistant.
+  const _goc = execution?.effective_target === "cloud" ? "" : _gocCongSu[sid] || "";
   delete _gocCongSu[sid];
   const adaptiveMeta = adaptiveCapable && opts && opts.adaptive;
   const payload = { message: outMsg, voice_text: adaptiveMeta ? msg : undefined, brain: currentBrainPath(), session_id: sid,

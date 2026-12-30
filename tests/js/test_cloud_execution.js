@@ -375,6 +375,20 @@ async function places() {
   assert.deepEqual(writes, [["cloud", 1], ["local", 2]]);
   assert.equal(page.ui.beforeSend("", false, "hello").effective_target, "local");
 
+  // A fresh partner chat inherits the repo, shares the picker and explains what travels with the first turn.
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  page.sid("partner");
+  Object.assign(page.server, {partner: true, binding: {...fresh, revision: 0}});
+  await page.ui.reconnect();
+  assert.equal(page.note.textContent, text("partnerSharing"));
+  page.ui.dialog();
+  assert.equal(page.all(page.dialog()).filter(n => n?.className === "ex-place").length, 2);
+  assert.equal(page.ui.beforeSend("", false, "review").effective_target, "cloud");
+  page.sid("ordinary");
+  page.server.partner = false;
+  await page.ui.reconnect();
+  assert.equal(page.note.hidden, true);
+
   // Cloud picked once stays picked for that kind of model, and Codex sends at once.
   page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
   await page.ui.choose("org/app", "main");

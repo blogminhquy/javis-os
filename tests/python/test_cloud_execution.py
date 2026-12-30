@@ -97,6 +97,22 @@ class ExecutionTests(unittest.TestCase):
             cs.Execution(self.store, self.sid, "other").get()
 
 
+    def test_partner_scope_and_model_lock(self):
+        for channel in ("workflow:dev", "agent:", "agent:../outside", "member-agent:dev", "coding:dev"):
+            with self.subTest(channel=channel), self.assertRaisesRegex(cs.Conflict, "scope"):
+                cs.Execution(self.store, self.store.create_session(channel=channel), "brain").select(self.pick, 0)
+        member = self.store.create_session(channel="agent:dev", user_id="other")
+        with self.assertRaisesRegex(cs.Conflict, "scope"):
+            cs.Execution(self.store, member, "brain").get()
+        sid = self.store.create_session(channel="agent:dev")
+        self.store.set_pinned_model(sid, "initial", "old")
+        db = cs.Execution(self.store, sid, "brain")
+        db.select(self.pick, 0)
+        db.accept(self.pick, 1, "first")
+        self.assertTrue(self.store.get_session(sid)["execution_locked_at"])
+        self.assertEqual(self.store.get_session(sid)["pinned_model"], "test")
+        self.assertFalse(self.store.set_pinned_model(sid, "another", "new"))
+
     def test_legacy_migration_scopes_and_recovery(self):
         other = self.store.create_session(user_id="other")
         nonweb = self.store.create_session(channel="telegram")

@@ -1430,7 +1430,9 @@ class SessionStore:
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         rows = self._read("SELECT s.*, COALESCE(c.input_tokens,0) AS last_context_input_tokens, "
                           "COALESCE(c.provider,'') AS last_context_provider, "
-                          "p.pinned_reasoning AS pinned_reasoning, p.pinned_by_owner AS pinned_by_owner FROM sessions s "
+                          "p.pinned_reasoning AS pinned_reasoning, p.pinned_by_owner AS pinned_by_owner, "
+                          "b.locked_at AS execution_locked_at FROM sessions s "
+                          "LEFT JOIN cloud_bindings b ON b.sid=s.id "
                           "LEFT JOIN subscription_request_context c ON c.session_id=s.id "
                           "LEFT JOIN session_prefs p ON p.session_id=s.id WHERE s.id = ?",
                           (session_id,))
