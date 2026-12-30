@@ -31541,6 +31541,8 @@ def sessions_get(session_id: str, limit: int = Query(0), tools: int = Query(1)):
     if limit and limit > 0:
         khuc = store.get_messages_page(session_id, limit=limit, with_tools=bool(tools))
         sess["messages"] = khuc["messages"]
+        if not tools:
+            cloud_store.attach_progress(store, session_id, sess["messages"])
         sess["has_more"] = khuc["has_more"]
         sess["total"] = store.count_messages(session_id)
     else:
@@ -31573,6 +31575,8 @@ def sessions_messages(session_id: str, limit: int = Query(30),
         truoc = (float(before_ts), int(before_id))
     page = store.get_messages_page(session_id, limit=max(1, min(int(limit), 200)), before=truoc,
                                    with_tools=bool(tools))   # tools=0: see sessions_get
+    if not tools:
+        cloud_store.attach_progress(store, session_id, page["messages"])
     _gan_reaction(store, session_id, page.get("messages") or [])
     return page
 

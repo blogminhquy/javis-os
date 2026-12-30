@@ -1,22 +1,5 @@
-/* chat-steps.js - khoi "tien trinh tung buoc" trong khung chat Javis.
-
-   Van de: server DA ban ra su kien tool_call cho moi engine (main.py), nhung dashboard chi co
-   MOT dong trang thai (showActivity): buoc moi ghi de buoc cu, het luot thi xoa sach. Luot
-   chay lau thi nguoi dung ngoi nhin mot dong nhay loan, khong biet da lam nhung gi.
-
-   File nay gom cac buoc do lai thanh mot khoi nam ngay tren bong bong tra loi:
-     - MAC DINH GAP ca luc dang chay lan luc xong (chu repo yeu cau 2026-09-24: hai chuc dong
-       "Dang goi: Bash" bung san day kin khung chat). Dong tom tat van noi dang chay, bao nhieu
-       buoc va buoc moi nhat; bam vao moi bung ra. Nguoi dung da bam bung thi giu bung.
-     - moi buoc ghi RO viec: "Chay lenh: git status", "Doc file: wiki/a.md" (server gui kem
-       truong `detail` rut tu tham so lenh goi, xem server/tool_label.py)
-
-   Chia lam hai tang de test duoc bang node: `nhan`/`tomTat` la ham THUAN (khong dung DOM),
-   con `taoKhoi`/`ve` chi ve. Khong goi MCP, khong phu thuoc engine.
-
-   An toan: nhan buoc la chu do SERVER gui xuong (ten cong cu, nhan do model dat) nen phai
-   escape het truoc khi nhet vao innerHTML.
-   Ghi chu: KHONG dung ky tu em dash o bat ky dau. */
+/* Public Cloud updates stay visible above the folded tool list. Keep the count of tools
+   even when older entries roll off. Escape every label and progress paragraph. */
 (function () {
   "use strict";
 
@@ -79,7 +62,7 @@
   // day: test_icons.py cam emoji trong file dashboard. Luat rong nay cung ben hon khi server
   // doi sang dau khac.
   function nhanBuoc(ev) {
-    if (ev && ev.type === "thinking") return tw("app.step_v_think") + ": " + gist(ev.content);
+    if (ev && ev.type === "thinking") return ev.cloud_run ? tw("app.steps_thinking") : tw("app.step_v_think") + ": " + gist(ev.content);
     var ten = String((ev && ev.tool) || "").trim();
     var ct = String((ev && ev.detail) || "").replace(/\s+/g, " ").trim();
     var loai = loaiCongCu(tenGon(ten));
@@ -204,6 +187,19 @@
      Chi tool_call moi sinh buoc - `status` ("dang suy nghi") va `stream` la trang thai cua ca
      luot, khong phai viec da lam. */
   function nhan(st, ev) {
+    var next, progress = st && st.progress;
+    if (ev && ev.cloud_run && ev.type === "thinking") {
+      var text = String(ev.content || "");
+      next = chuanHoa(st);
+      if (text.trim()) progress = (progress || []).concat(text.length > 4000 ? text.slice(0, 3999) + "…" : text).slice(-TRAN);
+    } else {
+      next = step(st, ev);
+    }
+    if (progress) next.progress = progress;
+    return next;
+  }
+
+  function step(st, ev) {
     var cu = chuanHoa(st);
     var loai = ev && ev.type;
     var plan = cu.plan;
@@ -248,7 +244,7 @@
   function tomTat(st) {
     var cu = chuanHoa(st);
     var onlyThought = cu.so === 0 && hasThought(cu.ds);     // the model only thought, no tool ran
-    return { hien: cu.ds.length > 0, so: cu.so,
+    return { hien: cu.ds.length > 0 || !!(st && st.progress && st.progress.length), so: cu.so,
              nhan: onlyThought ? tw("app.steps_thought") : tw("app.steps_done", { n: cu.so }) };
   }
 
@@ -277,6 +273,7 @@
     var el = document.createElement("div");
     el.className = "msg msg-steps steps-fold";
     el.innerHTML =
+      '<div class="cloud-progress"></div>' +
       '<button class="steps-sum" type="button">' + chevron() +
       '<span class="steps-sum-text"></span><span class="steps-sum-now"></span></button>' +
       '<div class="steps-plan" hidden></div>' +
@@ -302,6 +299,14 @@
     // Nhớ mạch để vẽ lại khi từ điển về (xem bộ nghe "javis:i18n" cuối file).
     el._st = st; el._dangChay = !!dangChay;
     var cu = chuanHoa(st);
+    var progress = st && Array.isArray(st.progress) ? st.progress : undefined;
+    if (progress !== el._progress) {
+      el.querySelector(".cloud-progress").innerHTML = (progress || []).map(function (line) {
+        return "<p>" + esc(line) + "</p>";
+      }).join("");
+      el._progress = progress;
+    }
+    el.querySelector(".steps-sum").hidden = !cu.ds.length;
     var txt = el.querySelector(".steps-sum-text");
     var cuoi = cu.ds.length ? cu.ds[cu.ds.length - 1] : null;
     if (txt) {

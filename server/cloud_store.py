@@ -49,6 +49,33 @@ RESUMABLE = (
     "AND EXISTS (SELECT 1 FROM cloud_events e WHERE e.run_id=r.run_id AND e.type='turn')")
 
 
+# Keep public status messages independently of the rolling tool log. Matches chat-steps.js.
+PROGRESS_COUNT = 50
+PROGRESS_CHARS = 4000
+
+
+def attach_progress(store, sid, messages):
+    """Decorate only the dashboard history page. Live turns already supply their steps over the socket."""
+    prompts = {m["id"]: m for m in messages if m.get("role") == "user" and m.get("id")}
+    if not prompts:
+        return
+    rows = store._read(
+        "SELECT m.id, json_extract(e.payload,'$.content') AS content FROM cloud_bindings b "
+        "JOIN messages m ON m.session_id=b.sid JOIN cloud_runs r ON r.binding_id=b.binding_id "
+        "AND r.sid=b.sid AND r.owner=b.owner AND r.request_id=m.client_msg_id "
+        "JOIN cloud_events e ON e.run_id=r.run_id AND e.type='progress' "
+        "WHERE b.sid=? AND b.owner='owner' AND b.effective_target='cloud' "
+        "AND NOT EXISTS (SELECT 1 FROM session_users u WHERE u.session_id=b.sid) "
+        "AND r.status NOT IN ('preparing','submitted','running') "
+        f"AND m.id IN ({','.join('?' * len(prompts))}) ORDER BY m.id,e.seq", (sid, *prompts))
+    for row in rows:
+        text = row["content"]
+        if isinstance(text, str) and text.strip():
+            lines = prompts[row["id"]].setdefault("cloud_progress", [])
+            lines.append(text if len(text) <= PROGRESS_CHARS else text[:PROGRESS_CHARS-1] + "…")
+            del lines[:-PROGRESS_COUNT]
+
+
 def supported_channel(channel):
     if channel == "web":
         return True
@@ -402,7 +429,12 @@ class Execution:
             c.execute("UPDATE cloud_runs SET " + ",".join(k+"=?" for k in values) + " WHERE run_id=?",
                       (*values.values(), rid))
             c.execute("INSERT INTO cloud_events VALUES(?,?,?,?,?)", (rid, seq, source, kind, data))
-            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN ('turn','steer','effort')", (rid, seq-256))
+            c.execute("DELETE FROM cloud_events WHERE run_id=? AND seq<=? AND type NOT IN "
+                      "('turn','steer','effort','progress')", (rid, seq-256))
+            if kind == "progress":
+                c.execute("DELETE FROM cloud_events WHERE run_id=? AND type='progress' AND seq<="
+                          "(SELECT seq FROM cloud_events WHERE run_id=? AND type='progress' "
+                          "ORDER BY seq DESC LIMIT 1 OFFSET ?)", (rid, rid, PROGRESS_COUNT))
             return dict(sid=self.sid, run_id=rid, seq=seq, source=source, type=kind, payload=payload)
         return self.store._write(save)
 

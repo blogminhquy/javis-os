@@ -2610,6 +2610,7 @@ function restoreSession() {
     if (t.role === "user") {
       if (t.goalRound && window.JavisLenh && window.JavisLenh.vongHtml) { appendGoalRound(t.goalRound, false); return; }
       const _uel = appendUserMessage(t.text, t.atts || [], t.ts || 0);
+      if (t.cloud_progress) chatAppend(window.JavisSteps.ve(null, { progress: t.cloud_progress }, false));
       if (t.agentReactions && t.agentReactions.length && window.JavisChatReactions && window.JavisChatReactions.markUser) {
         window.JavisChatReactions.markUser(_uel, { sid: savedSessionId, mid: t.mid, list: t.agentReactions });
       }
@@ -2714,7 +2715,8 @@ function veTinDaLuu(m, brainCua, sidCua) {
         window.JavisChatReactions.markUser(el, { sid: sidCua, mid: m.id, list: _ar });
       }
     } catch (e) {}
-    return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata, mid: m.id,
+    if (m.cloud_progress) chatAppend(window.JavisSteps.ve(null, { progress: m.cloud_progress }, false));
+    return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata, mid: m.id, cloud_progress: m.cloud_progress,
              agentReactions: _ar || undefined };
   }
   // brainCua: the chat's own brain, so pictures in a chat of another brain still resolve; kept in convo too.
@@ -2889,7 +2891,7 @@ function _vanTayPhien(sess) {
   const ds = (sess && sess.messages) || [];
   return [sess && sess.brain, sess && sess.has_more ? 1 : 0, ds.length].concat(ds.map(m =>
     `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}` +
-    `:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
+    `:${m.cloud_progress?.length || 0}:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
 }
 // `ahead`: nobody waits for this chat (warmed, or refreshed off screen): kept out of the next switch's batch (aside).
 function _taiPhien(id, ahead) {

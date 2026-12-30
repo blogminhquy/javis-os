@@ -1611,6 +1611,11 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
   background: none; border: 0; padding: 3px 2px; cursor: pointer;
   color: var(--text3); font: inherit; text-align: left;
 }
+.steps-sum[hidden] { display: none; }
+.cloud-progress p {
+  margin: 0 0 0.7em; color: var(--text2); font-size: 15px; line-height: 1.55;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .steps-sum:hover { color: var(--text2); }
 .steps-sum svg { width: 13px; height: 13px; transition: transform 0.15s ease; }
 .msg-steps.steps-fold .steps-sum svg { transform: rotate(-90deg); }
