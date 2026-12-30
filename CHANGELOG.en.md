@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.815.1] - 2026-12-31
+### Improved
+- **An installed pack can bring its own logo and icons.** While Javis Business is active, the tab icon, the logo in the
+
 ## [0.815.0] - 2026-12-31
 ### Added
 - **Code in the cloud with an assistant.** In a private chat, select **+ → Choose project**, pick a GitHub repository and branch, then choose **Cloud** with Codex or Claude Code. New chats with that project keep the same assistant. Javis sends the assistant’s name, role and instructions when the session starts. Memory and pinned documents stay local.
