@@ -1446,7 +1446,7 @@
     var s = window.JAVIS_BRAND_STAR;
     return s && !cfg.image && cfg.shape === MAC_DINH.shape && cfg.palette === MAC_DINH.palette ? s[sang() ? "sun" : "moon"] : null;
   }
-  function dungDauAn() { return !!cfg.enabled && !_logoRieng && !brandStar(); }
+  function dungDauAn() { return !!cfg.enabled && !_logoRieng && !window.JAVIS_OWN_LOGO && !brandStar(); }
   function veDauAn() {
     var dung = dungDauAn();
     document.querySelectorAll(LO_DAU_AN).forEach(function (o) {
