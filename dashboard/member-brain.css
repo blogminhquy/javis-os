@@ -5,7 +5,7 @@
 .mbr-top > svg { width: 24px; height: 24px; flex: none; color: var(--accent-ink); }
 .mbr-top b { min-width: 0; overflow-wrap: anywhere; }
 .mbr-top .mbr-in { flex: 1; min-width: 0; font-weight: 600; }
-.mbr-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px; border: 1px solid var(--border);
+.mbr-tabs { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; padding: 6px; border: 1px solid var(--border);
   border-radius: 18px; background: var(--bg2); }
 .mbr-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 60px; min-width: 0;
   padding: 6px 2px; border: 0; border-radius: 13px; background: none; color: var(--text2); font: inherit; font-size: 16px;
