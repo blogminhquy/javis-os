@@ -1201,7 +1201,16 @@ def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
     return trong_vault                  # trong vault nhưng không tồn tại: để chỗ gọi báo
 
 
-def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_chat=False):
+def _vault_brain(vault_root) -> str:
+    """The name of the brain a tool list is built for (its entry in the brain list, the default brain's own name when it
+    is kept elsewhere), "" for work that names no brain. What a connection made for some brains is matched with."""
+    if not vault_root:
+        return ""
+    import account_background
+    return str(account_background._brain_facts(vault_root)[2] or "")
+
+
+def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_chat=False, vault_root=None):
     hidden = hidden or {}
     bo_qua = set(bo_qua or ())
     # Sức khoẻ từng nguồn (vòng check định kỳ). Import trong hàm: connect_health import
@@ -1221,7 +1230,8 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                         "trang Ứng dụng) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
                         "trang Ứng dụng). Sai ở nguồn, không phải ở brain.")}]
     who = _hub_account()
-    for c in mcp_store.list_connections():
+    # One an account made for the brain it runs is told of in that brain only (mcp_store.brains_of, 2026-12-30).
+    for c in mcp_store.for_brain(mcp_store.list_connections(), lambda: _vault_brain(vault_root)):
         con = mcp_catalog.get(c.get("connector_id")) or {}
         level = _account_level(who, c) if who else ""
         if who and not level:
@@ -1234,8 +1244,11 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                "is_default": c.get("is_default"), "transport": c.get("transport"),
                "source": "javis_hub"}
         sk = suc_khoe.get(c.get("id")) or {}
+        if "brains" in c:
+            rec["pham_vi"] = "Kết nối riêng của brain này (quản trị viên của brain đấu), brain khác không dùng."
         if not c.get("enabled"):
-            rec["trang_thai"] = "ĐANG TẮT - bật lại ở trang Ứng dụng là mọi brain dùng được ngay."
+            rec["trang_thai"] = ("ĐANG TẮT - bật lại ở trang Ứng dụng là mọi brain dùng được ngay." if "brains" not in c
+                                 else "ĐANG TẮT - bật lại ở trang Ứng dụng là brain này dùng được ngay.")
         elif c.get("id") in bo_qua:
             rec["trang_thai"] = ("KHÔNG DÒ ĐƯỢC lúc này nên tool của nguồn này đang vắng. Nói "
                                  "thẳng là nguồn đang hỏng/không nối được, bảo người dùng bấm "
@@ -1696,7 +1709,8 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         "vào TÀI KHOẢN Claude (Drive/Gmail/lịch...) - loại source='claude_account' gọi THẲNG qua "
         "tool native mcp__<tên>__*, KHÔNG qua javis_run_tool. Dùng khi cần biết đang có nguồn nào / "
         "tài khoản nào là mặc định, hoặc khi không tìm thấy tool tưởng phải có.",
-        {}, [], lambda args: _async_const(_connections_json(include_ambient, hidden, bo_qua, owner_chat=staging)))
+        {}, [], lambda args: _async_const(_connections_json(include_ambient, hidden, bo_qua, owner_chat=staging,
+                                                             vault_root=vault_root)))
 
     if not vault_root:
         return tools, route
@@ -2971,6 +2985,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # thường xuyên, và mỗi lần trượt trên loop là mọi request khác của dashboard phải chờ
     # (chủ repo 23/09: đổi trợ lý giữa lúc Gemini đang chạy thì màn hình đứng yên).
     conns = await asyncio.to_thread(mcp_store.resolved, enabled_only=True)
+    # A connection made for some brains is dialled and listed in those only (mcp_store.for_brain, 2026-12-30); the list
+    # is cached per brain, so it never reaches another one. Shared connections, all of them until then, are untouched.
+    conns = await asyncio.to_thread(mcp_store.for_brain, conns, lambda: _vault_brain(vault_root))
     bo_qua = set()
     raw_tools, raw_route = await mcp_client.discover_resolved(conns, bo_qua=bo_qua)
 
@@ -3906,9 +3923,10 @@ async def tra_loi_jsonrpc(request, mode, include_plugins=True, include_ambient=F
 # ============================================================
 # Config cho Claude Code / Codex - MỘT entry trỏ về hub
 # ============================================================
-def _has_connections():
+def _has_connections(vault_root=None):
     try:
-        return any(c.get("enabled") for c in mcp_store.list_connections())
+        on = [c for c in mcp_store.list_connections() if c.get("enabled")]
+        return bool(mcp_store.for_brain(on, lambda: _vault_brain(vault_root)))
     except Exception:
         return False
 
@@ -3940,7 +3958,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False, bearer=None):
     """
     mode = (mode or "full").strip().lower()
     # The "read_docs" bot level needs no connection at all: its tools come from the bot's own brain.
-    if not bearer and not _has_connections() and mode != chatbot_doc_tools.MODE:
+    if not bearer and not _has_connections(vault_root) and mode != chatbot_doc_tools.MODE:
         return None
     headers = {"Authorization": f"Bearer {bearer or hub_token()}", "X-Javis-Mode": mode,
                "X-Javis-Engine": "claude"}

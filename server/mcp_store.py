@@ -159,6 +159,48 @@ def _find(d, cid):
     return next((c for c in d["connections"] if c.get("id") == cid), None)
 
 
+# ============================================================
+# A connection made for some brains only (2026-12-30, brain_admin.py)
+# ============================================================
+# Connections are the install's: every brain uses them. The one exception is a connection an account that runs a brain
+# made for it. Its record carries `brains`, the names of those brains (their entries in the brain list), and it is used
+# in them only. The key is written once, by `add_connection`, and no edit touches it. A record WITHOUT the key is shared,
+# as every connection before this was; one whose key is empty or unreadable is used nowhere, never everywhere.
+
+def brains_of(c):
+    """None for a shared connection (no `brains` key), else the names of the brains it was made for, as a tuple."""
+    if not isinstance(c, dict) or "brains" not in c:
+        return None
+    raw = c.get("brains")
+    return tuple(b for b in raw if isinstance(b, str) and b) if isinstance(raw, (list, tuple)) else ()
+
+
+def used_in(c, brain) -> bool:
+    """Is this connection there for the brain named `brain` ("" for work that names no brain)?"""
+    only = brains_of(c)
+    return only is None or (bool(brain) and brain in only)
+
+
+def for_brain(conns, name_of):
+    """The connections of `conns` that a brain uses. `name_of()` gives the brain's name; it is called only when one of
+    them was made for some brains, so an install without such a connection does no work here."""
+    if all(brains_of(c) is None for c in conns):
+        return conns
+    try:
+        brain = str(name_of() or "")
+    except Exception as e:      # noqa: BLE001 - no name: only the shared ones
+        print(f"[mcp_store] cannot name a brain: {type(e).__name__}: {e}", file=sys.stderr)
+        brain = ""
+    return [c for c in conns if used_in(c, brain)]
+
+
+def ids_of_brain(brain) -> list:
+    """The ids of the connections made for the brain named `brain` (its entry in the brain list), [] for none. A shared
+    connection belongs to no brain and is never in it."""
+    brain = str(brain or "")
+    return [c.get("id") for c in _load()["connections"] if brain and brain in (brains_of(c) or ())]
+
+
 def _public(c):
     """Bản che secret trả ra frontend (giữ tên key, ẩn giá trị)."""
     h = c.get("headers") or {}
@@ -173,6 +215,8 @@ def _public(c):
         "command": c.get("command", ""), "args": c.get("args") or [],
         "header_keys": list(h.keys()), "env_keys": list(e.keys()), "secret_keys": list(s.keys()),
         "owner_only": bool(c.get("owner_only")),
+        # Only on one made for some brains: a shared connection reads as it always did.
+        **({} if brains_of(c) is None else {"brains": list(brains_of(c))}),
     }
 
 
@@ -278,7 +322,7 @@ def holds_last_key(conn_id, leaving=()):
 def stage_catalog_account(connector_id, label, fields, perm):
     """Reserve a disabled account for a chat check. A retry must never replace an existing key."""
     for row in list_connections():
-        if row["connector_id"] != connector_id:
+        if row["connector_id"] != connector_id or "brains" in row:
             continue
         if (row["label"] or "").strip().casefold() == label.casefold():
             return None, row
@@ -304,7 +348,8 @@ def finish_catalog_check(cid, label, fields, perm, *, passed):
 @_locked
 def add_connection(connector_id, data, *, enabled=True):
     """Thêm 1 tài khoản. data: {label?, fields{}, headers{}, env{}, url?, command?, args?,
-    transport?, perm?, config{}, auth?, deny_tools?}. Trả (id, None) hoặc (None, "lỗi")."""
+    transport?, perm?, config{}, auth?, deny_tools?, brains?}. Trả (id, None) hoặc (None, "lỗi").
+    `brains`: a list of brain names makes a connection for those brains only (`brains_of`); left out, it is shared."""
     connector_id = (connector_id or "custom").strip() or "custom"
     con = mcp_catalog.get(connector_id)
     if connector_id != "custom" and not con:
@@ -343,8 +388,11 @@ def add_connection(connector_id, data, *, enabled=True):
         "perm": data.get("perm") if data.get("perm") in mcp_catalog.PERM_RANK
                 else ((con or {}).get("default_perm") or "full"),
         "deny_tools": data.get("deny_tools") or [],
-        "is_default": not any(c.get("connector_id") == connector_id for c in d["connections"]),
+        "is_default": not any(c.get("connector_id") == connector_id and brains_of(c) is None for c in d["connections"]),
     }
+    if data.get("brains") is not None:
+        conn["brains"] = [str(b) for b in data["brains"] if str(b or "").strip()]
+        conn["is_default"] = False      # the install's default account of a service is a shared one
     d["connections"].append(conn)
     _save(d)
     return conn["id"], None
@@ -491,11 +539,26 @@ def delete_connection(cid):
     d["connections"] = [c for c in d["connections"] if c.get("id") != cid]
     if victim and victim.get("is_default"):   # chuyển default cho tài khoản còn lại cùng connector
         for c in d["connections"]:
-            if c.get("connector_id") == victim.get("connector_id"):
+            if c.get("connector_id") == victim.get("connector_id") and brains_of(c) is None:
                 c["is_default"] = True
                 break
     _save(d)
     return len(d["connections"]) < before
+
+
+@_locked
+def switch_off_for_gone_brain(brain) -> list:
+    """The brain named `brain` was deleted: switch off the connections made for it alone, and answer their ids. The
+    records stay, so restoring the brain brings them back once someone turns them on, and a brain made later under the
+    same name never starts with the keys of the one before it."""
+    d, off = _load(), []
+    for c in d["connections"]:
+        if c.get("enabled") and brains_of(c) == (str(brain or ""),):
+            c["enabled"] = False
+            off.append(c.get("id"))
+    if off:
+        _save(d)
+    return off
 
 
 @_locked
@@ -575,9 +638,13 @@ def resolved(enabled_only=True):
     headers, env, perm, deny_tools, is_default, connector(dict catalog hoặc None)}."""
     d = _load()
     conns = [c for c in d["connections"] if c.get("enabled") or not enabled_only]
+    # A connection made for some brains never renames the tools of a shared one: the shared ones are named first, by
+    # their own count, and it always carries its own slug.
+    conns = [c for c in conns if brains_of(c) is None] + [c for c in conns if brains_of(c) is not None]
     counts = {}
     for c in conns:
-        counts[c["connector_id"]] = counts.get(c["connector_id"], 0) + 1
+        if brains_of(c) is None:
+            counts[c["connector_id"]] = counts.get(c["connector_id"], 0) + 1
     out = []
     taken_ns = set()
     for c in conns:
@@ -605,7 +672,7 @@ def resolved(enabled_only=True):
         headers = {k: v for k, v in headers.items() if v}
         if c["connector_id"] == "custom":
             ns = c.get("slug") or _slugify(c.get("label"))
-        elif counts[c["connector_id"]] > 1:
+        elif brains_of(c) is not None or counts[c["connector_id"]] > 1:
             ns = f"{c['connector_id']}-{c.get('slug')}"
         else:
             ns = c["connector_id"]
@@ -779,6 +846,7 @@ def resolved(enabled_only=True):
             "perm": c.get("perm") or "full", "deny_tools": c.get("deny_tools") or [],
             "is_default": bool(c.get("is_default")), "auth": c.get("auth"), "connector": con,
             "owner_only": bool(c.get("owner_only")),
+            **({} if brains_of(c) is None else {"brains": brains_of(c)}),
         })
     return out
 
@@ -849,8 +917,8 @@ def rebuild_config():
     A connection made from a saved key (owner_only) runs through the hub only: here its value would lie in a plain file."""
     servers = {}
     for r in resolved(enabled_only=True):
-        if r.get("auth") == "oauth" or r.get("owner_only") or not r.get("namespace"):
-            continue
+        if r.get("auth") == "oauth" or r.get("owner_only") or not r.get("namespace") or "brains" in r:
+            continue        # this one file serves every brain, so one made for some brains is not in it
         t = r.get("transport") or "http"
         if t in ("http", "sse"):
             if not r.get("url"):
@@ -888,7 +956,7 @@ def servers_for_client():
     """Legacy cho MCP client HTTP: connection http/sse đang bật + headers THẬT. Not those made from a saved key."""
     out = []
     for r in resolved(enabled_only=True):
-        if r.get("auth") == "oauth" or r.get("owner_only"):
+        if r.get("auth") == "oauth" or r.get("owner_only") or "brains" in r:
             continue
         if (r.get("transport") or "http") not in ("http", "sse") or not r.get("url"):
             continue
