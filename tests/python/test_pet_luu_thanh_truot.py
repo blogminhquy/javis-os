@@ -52,4 +52,10 @@ assert pet["size"] == "rat_lon" and pet["eyeSize"] == "to", pet
 pet = luu({"color": 'red"><script>', "eyeColor": "#12345", "size": True, "palette": "<b>"})
 assert pet["color"] == "#fa4f05" and pet["eyeColor"] == "#2a62b0", pet
 assert pet["size"] == "rat_lon" and pet["palette"] == "custom", pet
+
+# The mark of the default look (pet.js newEyes) is kept: without it every reload would enlarge eyes the owner made small.
+assert "look" not in pet, pet
+assert luu({"look": "x"}).get("look") is None
+assert luu({"look": 2, "eyeSize": 1})["look"] == 2
+assert luu({"eyeSize": 1.1})["look"] == 2
 print("OK - pet settings: slider numbers, custom colors, clamping, legacy keys, junk rejection")

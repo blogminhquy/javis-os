@@ -44,7 +44,7 @@ def save(pet):
 # No picture yet: the tab keeps the logo.
 assert main._pet_icon_file() is None
 assert "/pet-icon" not in client.get("/").text
-# ... and with no uploaded logo either, the tab shows the default tab icon (star on a black disc).
+# ... and with no uploaded logo either, the tab shows the default tab icon (the star alone).
 if main._current_logo_file() is None:
     TAB = (main.DASHBOARD_PATH / "tab-icon.png").read_bytes()
     assert client.get("/brand-icon").content == TAB

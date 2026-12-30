@@ -76,5 +76,18 @@ for (const [theme, light] of [["sun", true], ["moon", false]]) {
   }
 }
 
+// The bigger default eyes (2026-12-31): a mascot saved before them, still the default star at the default eye size, gets
+// them once; whoever changed the star or the eyes keeps what they chose, and so does whoever picks the old size again.
+const eyes = (cfg) => load(cfg, null, false).pet.get().eyeSize;
+const old = { shape: "star", palette: "cam", eye: "den", eyeSize: 1, size: 96 };
+check("a new mascot has the big eyes", eyes({}) === 1.5);
+check("the old default star gets them, its size stays", eyes(old) === 1.5 && load(old, null, false).pet.get().size === 96);
+check("an old choice of another eye size stays", eyes({ ...old, eyeSize: 1.2 }) === 1.2 && eyes({ ...old, eyeSize: 0.8 }) === 0.8);
+check("another shape or colour keeps its eyes", eyes({ ...old, palette: "jade" }) === 1 && eyes({ ...old, shape: "circle" }) === 1);
+check("the old size, chosen since, stays", eyes({ ...old, look: 2 }) === 1);
+const chosen = load(old, null, false).pet;
+chosen.setCfg({ eyeSize: 1 });
+check("and is saved with the mark that keeps it", chosen.get().eyeSize === 1 && chosen.get().look === 2);
+
 if (fails.length) { console.log("\nFAIL: " + fails.length, fails); process.exit(1); }
 console.log("\nALL OK");

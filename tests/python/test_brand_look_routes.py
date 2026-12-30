@@ -38,7 +38,7 @@ client = TestClient(main.app, base_url="http://localhost")
 PNG = b"\x89PNG\r\n\x1a\n"
 DASH = main.DASHBOARD_PATH
 ADDRESSES = ("/brand-logo", "/brand-icon", "/favicon.ico", "/pet-icon", "/static/logo.svg", "/static/icon-192.png",
-             "/static/icon-512.png", "/static/icon-maskable-192.png?v=1", "/static/manifest.json?v=6")
+             "/static/icon-512.png", "/static/icon-maskable-192.png?v=2", "/static/manifest.json?v=7")
 
 
 def snapshot():

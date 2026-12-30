@@ -1,10 +1,10 @@
-/* Linh vật lúc KHÔNG theo con trỏ phải liếc VÀO TRONG màn hình, theo mép nó đang nép.
+/* Linh vật lúc KHÔNG theo con trỏ thì liếc LÊN BÊN PHẢI, nép mép nào cũng vậy.
 
        node tests/js/test_pet_huong_liec.js
 
-   Nép mép PHẢI thì liếc sang TRÁI, nép mép TRÁI thì liếc sang PHẢI. Trước 0.59.11 hướng liếc
-   là một hằng số luôn dương (NGHI_X), nên con pet đứng ở mép phải lại nhìn trổ ra ngoài viền
-   màn hình, trông như đang quay lưng lại với trang đang đọc.
+   Chủ dự án chốt 31/12/2026: "liếc sang bên trên bên phải nhé", cùng dáng với logo. Từ 0.59.11 tới
+   lúc đó hướng liếc lật theo mép đang nép để luôn nhìn vào trong trang. Nép mép phải thì mắt vẫn
+   phải nằm gọn trong nửa thân còn thấy được (thân dịch ra ngoài 48%).
 
    Vì sao phải CHẠY THẬT chứ không dò mã nguồn: hướng liếc chỉ hiện ra sau khi vòng vẽ
    requestAnimationFrame nội suy dần về đích, và vòng đó có ba cái chốt giết nó trong im lặng
@@ -68,23 +68,27 @@ global.CustomEvent = function () {};
 global.FormData = function () { this.append = function () {}; };
 
 // Gieo Math.random CỐ ĐỊNH trước khi nạp pet.js. pet.js chọn đích liếc bằng
-// nghiX() + (Math.random() * 2 - 1) * 0,17, nên để ngẫu nhiên thì mỗi bước dưới đây kết thúc ở
-// một chỗ khác nhau, và phép đo "đổi mép thì lật ngay" ở bước 3 lúc thì kịp qua mốc, lúc thì
-// dừng cách mốc một hai phần mười: đo thật thì chập chờn 3 lượt đỏ trên 150 lượt chạy.
-// Chọn đúng 0,5 vì nó làm số hạng nhiễu bằng 0 tuyệt đối: đích liếc trùng khít dáng nghỉ, hai
-// mép thành ẢNH GƯƠNG của nhau, nhờ vậy quãng đường lật mép mới đo được chính xác. Biên nhiễu
-// đảo mắt không phải thứ phép kiểm này canh, bỏ nó đi không mất gì.
+// REST_X + (Math.random() * 2 - 1) * 0,17, nên để ngẫu nhiên thì mỗi bước dưới đây kết thúc ở
+// một chỗ khác nhau. 0,5 làm số hạng nhiễu bằng 0: đích liếc trùng khít dáng nghỉ.
 Math.random = () => 0.5;
 
 require(path.join(root, "dashboard", "pet.js"));
 const P = window.JavisPet;
 check("pet.js nạp được với DOM giả", !!P && typeof P.setCfg === "function");
 
-// Tầm đưa mắt theo TRỤC NGANG đang được vẽ ra, đơn vị px trong viewBox. Âm = nhìn sang trái.
-function nhinNgang() {
-  const tf = nut[".pet-eyes"].style.transform || "";
-  const m = /translate\(([-\d.]+)px/.exec(tf);
-  return m ? Number(m[1]) : null;
+// Tầm đưa mắt đang được vẽ ra, đơn vị px trong viewBox: [ngang, dọc]. Dương = sang phải, xuống dưới.
+function dich(node) {
+  const m = /translate\(([-\d.]+)px,([-\d.]+)px/.exec(node.style.transform || "");
+  return m ? [Number(m[1]), Number(m[2])] : [null, null];
+}
+function nhinNgang() { return dich(nut[".pet-eyes"])[0]; }
+// The eyes' right and left end on the page, in viewBox units: their own place plus the glance plus the body's sway.
+async function eyeEnds() {
+  for (let i = 0; i < 40 && !nut[".pet-eyes"].innerHTML.includes("<ellipse"); i++) await new Promise((r) => setTimeout(r, 20));   // wait out a blink
+  const eyes = [...nut[".pet-eyes"].innerHTML.matchAll(/translate\(([\d.]+) [\d.]+\)(?: scale\(([\d.]+)\))?"><ellipse[^>]* rx="([\d.]+)"/g)]
+    .map((m) => [+m[1], +m[3] * (+m[2] || 1)]);
+  const by = dich(nut[".pet-eyes"])[0] + dich(nut[".pet-rig"])[0];
+  return eyes.length === 2 ? [Math.min(...eyes.map((e) => e[0] - e[1])) + by, Math.max(...eyes.map((e) => e[0] + e[1])) + by] : [null, null];
 }
 
 // Quay đồng hồ và gọi từng khung hình. Mỗi khung nhảy 200ms nhưng pet.js chặn dt ở 0,05s, nên
@@ -101,36 +105,24 @@ async function quay(soBuoc) {
 
 (async () => {
 
-// ---- 1. Mép PHẢI (mặc định): liếc sang TRÁI ----
+const HIDDEN = 320 * 0.48;   // style.css: a tucked body is moved 48% of its width past the edge
+
+// ---- 1. Mép PHẢI (mặc định) ----
 check("mặc định pet nép mép phải", P.get().side === "right");
 const phai = await quay(140);
-check("nép mép phải thì nhìn sang TRÁI, vào trong màn hình (x=" + phai + ")", phai !== null && phai < -1);
+check("nép mép phải: mắt liếc sang PHẢI (x=" + phai + ")", phai !== null && phai > 1);
+check("và LÊN TRÊN (y=" + dich(nut[".pet-eyes"])[1] + ")", dich(nut[".pet-eyes"])[1] < -1);
+const right = (await eyeEnds())[1];
+check("mắt vẫn nằm trọn trong nửa thân còn thấy (tới " + right + ")", right !== null && right < 320 - HIDDEN);
 
-// ---- 2. Mép TRÁI: liếc sang PHẢI ----
+// ---- 2. Mép TRÁI: vẫn liếc sang phải ----
 P.setCfg({ side: "left" });
 const trai = await quay(140);
-check("nép mép trái thì nhìn sang PHẢI, vào trong màn hình (x=" + trai + ")", trai !== null && trai > 1);
+check("nép mép trái: mắt cũng liếc sang PHẢI (x=" + trai + ")", trai !== null && trai > 1);
+const left = (await eyeEnds())[0];
+check("mắt vẫn nằm trọn trong nửa thân còn thấy (từ " + left + ")", left !== null && left > HIDDEN);
 
-// ---- 3. Đổi mép là đổi hướng NGAY, không chờ hết nhịp đảo mắt ----
-// Nhịp đảo mắt lúc nghỉ dài 3,6 đến 6,8 giây. Nếu đổi mép mà không chọn lại đích liếc thì vừa
-// thả tay con pet còn nhìn trổ ra ngoài suốt mấy giây, đúng cái cảm giác "nó bị kẹt".
-// Đo bằng QUÃNG ĐƯỜNG đã đi từ chỗ con mắt đang đứng (trai) về dáng liếc của mép bên kia, chứ
-// không bằng chốt trần "đã xuống dưới 0". Lý do: giá trị đọc được là kết quả nội suy GIỮA
-// CHỪNG, và 3 giây đồng hồ mới chỉ nuốt được 0,75 giây tích phân (pet.js chặn dt ở 0,05s), nên
-// mốc 0 nằm sát ngay chỗ con mắt vừa tới. Tính theo quãng thì con số nói rõ nó đã đi được bao
-// nhiêu phần, và mốc "quá nửa quãng" vẫn đúng bằng chốt cũ chứ không nhẹ hơn.
-const dichLat = -trai;            // dáng liếc hai mép là ảnh gương của nhau, xem nghiX()
-P.setCfg({ side: "right" });
-const motNhip = await quay(1);    // đúng MỘT khung hình sau khi đổi mép
-const nhipDau = motNhip === null ? 0 : (trai - motNhip) / (trai - dichLat);
-check("đổi mép thì ngay khung hình đầu mắt đã xê dịch về mép kia (" +
-  (nhipDau * 100).toFixed(2) + "% quãng)", nhipDau > 0.02);
-const ngay = await quay(14);      // tổng 3 giây, ngắn hơn một nhịp đảo mắt
-const diDuoc = ngay === null ? 0 : (trai - ngay) / (trai - dichLat);
-check("trong 3 giây mắt đi được quá nửa quãng sang mép kia (x=" + ngay + ", " +
-  (diDuoc * 100).toFixed(1) + "% quãng)", diDuoc > 0.5);
-
-// ---- 4. Tắt hiệu ứng thì mắt đứng nguyên ----
+// ---- 3. Tắt hiệu ứng thì mắt đứng nguyên ----
 // prefers-reduced-motion là một trong ba cái chốt làm vòng vẽ thoát sớm, và cũng là ca mà dò
 // mã nguồn không bao giờ bắt được, nên canh luôn ở đây.
 mqGiam.matches = true;
@@ -140,4 +132,5 @@ check("tắt hiệu ứng (prefers-reduced-motion) thì mắt đứng yên", nhi
 
 if (fails.length) { console.log("\nFAIL:", fails.length, fails); process.exit(1); }
 console.log("\nOK - hướng liếc của linh vật");
+process.exit(0);   // the mascot's own timers would keep node running
 })();
