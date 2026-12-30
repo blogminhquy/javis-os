@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.816.1] - 2026-12-31
+### Fixed
+- **The Javis Store no longer says "this is the latest" by mistake.** When the code of a paid pack stops working, its card says to sign in again to get new versions, with a Sign in again button, and you can update right after signing in. Without a network the card says it could not check.
+
 ## [0.816.0] - 2026-12-31
 ### Added
 - **An installed pack can bring the company's own logo.** It shows in the menu, on the sign-in screen, on the browser tab and as the app icon, and a wide logo is no longer cropped. Without such a pack nothing changes, and the picture uploaded in Settings works as before.
