@@ -74,7 +74,7 @@ check("Claude engine keeps the old entry (call the native tool directly)",
 
 _hub = (SERVER / "mcp_hub.py").read_text(encoding="utf-8")
 check("CANARY: the javis_connections tool passes the owner-chat flag",
-      "_connections_json(include_ambient, hidden, bo_qua, owner_chat=staging)" in _hub)
+      "_connections_json(include_ambient, hidden, bo_qua, owner_chat=staging," in _hub)
 
 # ============================================================
 # 3. The javis-builder agent template carries model_provider
