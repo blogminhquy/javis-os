@@ -6,7 +6,8 @@
 // the way back) and "I have bought it" instead of Install until a code is saved, then Install, with Change and Remove
 // code in the details window; the code form refuses a mistyped code before it reaches the server; the shop's `#license-code=` link is asked about once
 // and saved only on yes. Plus the console.js hook that clears the fragment, the locked "Staff" page handing over to
-// the Store card, the strings in both dictionaries and the 48px buttons.
+// the Store card, the strings in both dictionaries and the 48px buttons. And (2026-12-31) an installed pack whose newest
+// version nobody could tell never reads "this is the latest": it says what to do, with one button for it.
 const fs = require("fs");
 const path = require("path");
 
@@ -110,6 +111,41 @@ const builtin = P.markPaid({ license: { code_saved: false }, install_id: IID, pa
 const bcard = P.theKho(builtin);
 check("built-in entry: Buy opens the shop with the install id", bcard.indexOf("https://my.javisos.com/buy?install=" + IID) >= 0
   && /data-kho-act="signin"/.test(bcard) && bcard.indexOf('data-kho-act="cai"') < 0 && bcard.indexOf(" · v") < 0, bcard);
+
+// ---- installed, and the newest version is not known (`latest_check`, server/paid_packs.py) ----
+const here = (how, o) => P.markPaid({ license: { code_saved: how !== "no_code" }, install_id: IID, packs: [pack(Object.assign({
+  installed: true, installed_version: "0.14.1", version: "", latest_check: how }, o))] }).packs[0];
+const LATEST = VI["store.installed_latest"].replace("{ver}", "0.14.1");
+const said = (k) => VI["store.unchecked." + k].replace("{ver}", "0.14.1");
+const mainOf = (html) => (/<div class="kho-nut"><button class="([^"]*)" data-kho-act="([a-z]+)"[^>]*>([^<]*)</.exec(html) || []).slice(1);
+[["signin", "signin", "store.signin.again"], ["no_code", "signin", "auth.submit"], ["ended", "shop", "store.paid.open_shop"],
+ ["offline", "go", "store.btn.uninstall"]].forEach(([why, act, label]) => {
+  const g = here(why), html = P.theKho(g), body = P.detailsBody(g, { runs_code: true }), foot = P.detailsFoot(g);
+  check(why + ": the card says it, and never that this is the latest", html.indexOf(said(why)) >= 0 && html.indexOf(LATEST) < 0
+    && body.indexOf(said(why)) >= 0 && body.indexOf(LATEST) < 0, html);
+  check(why + ": the main button is the one way on", mainOf(html)[1] === act && mainOf(html)[2] === VI[label], mainOf(html));
+  check(why + ": the details window has the same button, and Uninstall", foot.indexOf('data-kho-act="' + act + '"') >= 0
+    && foot.indexOf('data-kho-act="go"') >= 0, foot);
+  check(why + ": sign-in is offered once in the window, not twice", (body + foot).split('data-kho-act="signin"').length === (act === "signin" ? 2 : 1));
+});
+check("signin: the window says the code stopped working, no green tick, and keeps Change and Remove",
+  P.detailsBody(here("signin")).indexOf(VI["store.paid.stale"]) >= 0 && P.detailsBody(here("signin")).indexOf(VI["store.paid.saved"]) < 0
+  && /doima[^]*xoama/.test(P.detailsBody(here("signin"))));
+check("a good answer still says it plainly", P.theKho(here("ok", { version: "0.14.1" })).indexOf(LATEST) >= 0
+  && mainOf(P.theKho(here("ok", { version: "0.14.1" })))[1] === "go");
+const keptNew = P.theKho(here("offline", { version: "0.19.1" }));
+check("offline with an older answer that has a newer version: the update is still offered", mainOf(keptNew)[1] === "cai"
+  && keptNew.indexOf(said("offline")) < 0);
+check("offline with an older answer that has the same version: not called the latest",
+  P.theKho(here("offline", { version: "0.14.1" })).indexOf(LATEST) < 0);
+check("a pack that is off keeps Turn on as its main button", mainOf(P.theKho(here("signin", { enabled: false })))[1] === "bat"
+  && P.theKho(here("signin", { enabled: false })).indexOf(said("signin")) >= 0);
+check("not installed: the same card as before", P.theKho(here("signin", { installed: false, installed_version: "" })).indexOf("kho-daicai") < 0
+  && P.uncheckedWhy(here("signin", { installed: false, installed_version: "" })) === "");
+const bare = { id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "", installed: true, installed_version: "1.0.0" };
+check("any pack the catalog gives no version for: not called the latest either", P.uncheckedWhy(bare) === "offline"
+  && P.uncheckedWhy(Object.assign({}, bare, { version: "1.0.0" })) === "" && P.uncheckedWhy(Object.assign({}, bare, { nguon: "app" })) === "");
+
 const free = P.theKho({ id: "acme.x", kind: "tool", name: { vi: "X" }, nguon: "kho", paid: {}, version: "1.0.0" });
 check("a free pack is untouched", free.indexOf("kho-btn-ma") < 0 && free.indexOf('data-kho-act="cai"') >= 0);
 check("a free pack has no code part in its details",
@@ -212,7 +248,7 @@ check("a free pack has no code part in its details",
   check("rail-layout.js passes store and pack on", /store: x\.store === true/.test(RAIL) && /pack: \/\^\[a-z0-9\]/.test(RAIL));
 
   // ---- strings and style ----
-  const keys = Object.keys(VI).filter(k => k.indexOf("store.paid.") === 0);
+  const keys = Object.keys(VI).filter(k => /^store\.(paid|unchecked)\./.test(k)).concat("store.signin.again");
   check("every new string is in vi and en", keys.length >= 15 && keys.every(k => VI[k] && EN[k]), keys.filter(k => !EN[k]));
   check("no long dash in the new strings", keys.every(k => !/[\u2013\u2014]/.test(VI[k] + EN[k])));
   check("the form explanation sits behind the (i)", /infoBody\(esc\(tw\("store\.paid\.form_info"\)\)\)/.test(SRC));

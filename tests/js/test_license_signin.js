@@ -273,6 +273,32 @@ function server(answers, extra) {
   check("an installed pack is not downloaded again", srv.posts.every(p => p[0] !== "/packs/install-url")
     && html().indexOf(say("store.signin.done_title", { name: "Javis Business" })) >= 0);
 
+  // signed in again because the saved code had stopped working: the new version is the next button
+  const updated = [];
+  const again2 = async (o) => {
+    srv = server({ "/packs/license-signin/start": { ok: true },
+                   "/packs/license-signin/verify": { ok: true, product: "javis.business", seats: 10, paid_until: 1797900000 } },
+                 { update: (g) => { updated.push(g); } });
+    srv.deps.get = (url) => url.indexOf("/packs/store") === 0
+      ? Promise.resolve({ ok: true, license: { code_saved: true }, packs: [pack(Object.assign({ installed: true, installed_version: "0.14.1" }, o))] })
+      : Promise.resolve({ items: [{ id: "ext:javis-business", unlocks: "staff" }], locked: [] });
+    P.signIn(pack({ installed: true, installed_version: "0.14.1", version: "" }), srv.deps);
+    els.sgnEmail.value = "lan@congtymau.vn";
+    await els.sgnSend.onclick();
+    els.sgnC0.value = "482913";
+    els.sgnC0.oninput();
+    for (let i = 0; i < 6; i++) await tick();
+  };
+  await again2({ version: "0.19.1" });
+  check("a new version is waiting: said, with Update as the main button and nothing installed by itself", !!els.sgnUpdate && !!els.sgnCloseBtn
+    && !els.sgnOpenPage && html().indexOf(say("store.btn.update_to", { ver: "0.19.1" })) >= 0 && updated.length === 0
+    && srv.posts.every(p => p[0] !== "/packs/install-url"), html());
+  els.sgnUpdate.onclick();
+  check("...pressing it updates that pack", updated.length === 1 && updated[0].version === "0.19.1" && updated[0].id === "javis.business", updated);
+  await again2({ version: "0.14.1" });
+  check("no new version: the done screen is the one there was", !els.sgnUpdate
+    && html().indexOf(say("store.signin.done_title", { name: "Javis Business" })) >= 0, html());
+
   // a download refused
   srv = server({ "/packs/license-signin/start": { ok: true },
                  "/packs/license-signin/verify": { ok: true, product: "javis.business", seats: 3, paid_until: 1797900000 },

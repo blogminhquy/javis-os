@@ -1952,6 +1952,9 @@ label.acc-ck { cursor: pointer; }
    nguyên xanh cho một dòng đang bảo người ta phải làm gì đó là tự triệt tiêu chính nó. */
 .kho-daicai.moi { color: var(--accent); }
 .kho-daicai.moi svg { width: 14px; height: 14px; }
+/* Nobody could say which version is the newest (2026-12-31): amber, because there is something to do. */
+.kho-daicai.can { align-items: flex-start; line-height: 1.4; color: var(--warn-ink); }
+.kho-daicai.can svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
 
 /* Băng báo bản mới, trên cùng trang Kho. Nói chuyện của CẢ kho nên nó nằm ngoài tabs. */
 .kho-bao-moi { display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
@@ -1960,6 +1963,10 @@ label.acc-ck { cursor: pointer; }
   background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .kho-bao-moi svg { width: 18px; height: 18px; flex: none; }
 .kho-bao-moi > span { margin-right: auto; }
+.kho-bao-moi.can { color: var(--text); border-color: var(--warn-line); background: var(--warn-wash); }
+.kho-bao-moi.can > svg { color: var(--warn-ink); }
+/* The words beside the icon, the button on its own row under them on a phone. */
+.kho-bao-moi.can > span { flex: 1 1 0; min-width: 0; }
 .kho-chip { padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 14px;
   font-weight: 600; cursor: pointer; color: var(--accent); background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
@@ -2014,6 +2021,7 @@ label.acc-ck { cursor: pointer; }
 .kho-ma-dong { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600;
   color: var(--ok-ink, #2f855a); }
 .kho-ma-dong svg { width: 18px; height: 18px; flex: none; }
+.kho-ma-dong.can { color: var(--warn-ink); }
 .kho-ma-form { gap: 10px; }
 .kho-ma-nhan { font-size: 16px; font-weight: 600; }
 .kho-ma-o { width: 100%; min-height: 48px; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }
@@ -2058,6 +2066,7 @@ label.acc-ck { cursor: pointer; }
 .sgn-ask-text svg { width: 18px; height: 18px; flex: none; margin-top: 4px; color: var(--danger-ink, #b3261e); }
 .sgn-done-line { display: flex; align-items: center; gap: 12px; font-size: 17px; }
 .sgn-done-line svg { width: 26px; height: 26px; flex: none; color: var(--green, #2f855a); }
+.sgn-done-new svg { color: var(--accent); }
 .pkm-chan .mp-btn.sgn-btn { min-height: 48px; padding: 0 20px; font-size: 16px; white-space: nowrap; }
 /* An empty search in one tab: the offer to run it on the All tab sits under the message, on the same left edge. */
 .kho-search-all { display: flex; margin-top: 12px; }
@@ -2275,6 +2284,7 @@ label.acc-ck { cursor: pointer; }
 .pkd > .kho-daicai { font-size: 16px; line-height: 1.4; }
 .pkd > .kho-daicai + .kho-daicai { margin-top: 6px; }
 .pkd > .kho-daicai svg { width: 17px; height: 17px; flex: none; }
+.pkd > .kho-daicai.can svg { margin-top: 3px; }
 .pkd-text { margin: 10px 0 0; color: var(--text2); overflow-wrap: anywhere; }
 .pkd-text:first-child { margin-top: 0; }
 .pkd > .kho-goc { margin-top: 10px; font-size: 16px; }
