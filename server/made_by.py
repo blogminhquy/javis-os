@@ -10,6 +10,8 @@ file changes it.
 - The owner switches it on or saves it: `take_over`, the key goes and it is the owner's from then on.
 - Its brain is deleted: `brain_deleted`, the one function both ways of deleting a brain call. What was made for it is
   switched off and marked `gone`: only the owner still sees it, also when a brain of the same name is made later.
+  The owner's own bots and bot accounts of that brain go on exactly as before; they carry `old_brain`, which nobody
+  sees, so that whoever runs a later brain of that name does not find them, their keys or their customers' chats there.
 - The plugins that keep something per brain hear of the deletion (`ctx.on_brain_deleted`).
 """
 from __future__ import annotations
@@ -26,6 +28,7 @@ import identity
 import localefmt
 
 KEY = "made_by"
+OLD = "old_brain"                 # True on the owner's own bot or bot account of a brain that was deleted
 LEFT, GONE = "left", "gone"       # why a thing sleeps: its maker no longer runs the brain, the brain was deleted
 
 # kind -> (store module, its lock, the list in its file)
@@ -52,6 +55,11 @@ def of(rec) -> Optional[dict]:
 
 def gone(rec) -> bool:
     return bool((of(rec) or {}).get("gone"))
+
+
+def past(rec) -> bool:
+    """Left from a brain that was deleted, whoever made it: a brain made later under that name does not have it."""
+    return gone(rec) or isinstance(rec, dict) and rec.get(OLD) is True
 
 
 def name(rec) -> str:
@@ -117,6 +125,12 @@ def concerns(bot) -> bool:
     return KEY in b or any(isinstance(a, dict) and KEY in a for a in b.get("accounts") or [])
 
 
+def to_settle(bot) -> bool:
+    """Does the owner saving this bot change whose or where it is (`take_over`)."""
+    b = bot if isinstance(bot, dict) else {}
+    return concerns(b) or past(b) or any(past(a) for a in b.get("accounts") or [])
+
+
 def bot_asleep(bot, account_id="") -> str:
     """Why a chatbot does not work now, "" when it does. `account_id`: on that account of it; without one, the bot
     sleeps when none of its accounts is left."""
@@ -173,7 +187,8 @@ def _accounts_of_bot(bot_id) -> set:
 def take_over(kind: str, rec_id) -> None:
     """The owner switched it on, saved it or pressed the button for it: the owner's from now on. A bot brings the
     accounts it runs on. What was made for a brain that is gone is bound to it no longer: an account belongs to no
-    brain, a connection to every brain, like the owner's others."""
+    brain, a connection to every brain, like the owner's others. What the owner had in a brain of that name before
+    (`old_brain`) is part of the one there is now, once there is one."""
     import channel_accounts
     import mcp_store
     todo = [(kind, str(rec_id or ""))] + ([("account", a) for a in _accounts_of_bot(rec_id)] if kind == "bot" else [])
@@ -182,8 +197,13 @@ def take_over(kind: str, rec_id) -> None:
             or k == "connection" and connection_asleep(mcp_store.get_connection(i)) == GONE
 
         def drop(r, i=i, k=k, lost=lost):
-            if r.get("id") != i or KEY not in r:
+            if r.get("id") != i:
                 return False
+            back = OLD in r and bool(brain_name(r.get("brain")))
+            if back:
+                r.pop(OLD)
+            if KEY not in r:
+                return back
             r.pop(KEY)
             if lost:
                 r.update(brain="") if k == "account" else r.pop("brains", None)
@@ -240,14 +260,16 @@ def keep_listeners(loaded) -> list:
 
 def brain_deleted(folder_name, root="", *, tell=True) -> bool:
     """The brain `folder_name` (its entry in the brain list) is no longer there; `root` is the folder it was, links
-    followed. Marks what accounts made for it, switches it off, and tells the plugins (`tell`, off when nothing was
+    followed. Marks what was made for it, switches off what accounts made, and tells the plugins (`tell`, off when nothing was
     deleted this time). May run again for the same deletion. True when a connection was switched off. Never raises: the
     brain is gone either way."""
     import mcp_store
     folder_name, root = str(folder_name or ""), str(root or "")
 
     def mark(r) -> bool:
-        if KEY not in r or gone(r):
+        if KEY not in r:                  # the owner's own: it goes on as before, a later brain of that name has it not
+            return past(r) is False and not r.update({OLD: True})
+        if gone(r):
             return False
         r[KEY] = {**(of(r) or {}), "gone": True}
         if r.get("enabled"):
@@ -261,7 +283,9 @@ def brain_deleted(folder_name, root="", *, tell=True) -> bool:
     steps = [lambda: _change("bot", lambda r: here(r) and mark(r)),
              lambda: _change("account", lambda r: here(r) and mark(r)),
              lambda: off.extend(mcp_store.switch_off_for_gone_brain(folder_name)),
-             lambda: _change("connection", lambda r: mcp_store.brains_of(r) == (folder_name,) and mark(r))]
+             lambda: _change("connection", lambda r: mcp_store.brains_of(r) == (folder_name,)
+                             # one the owner took over is an ordinary one of the owner's, switched off just above
+                             and (mark(r) if KEY in r else r.pop("brains") is not None))]
     steps += list(ON_CHANGE)
     if tell:
         with _guard:

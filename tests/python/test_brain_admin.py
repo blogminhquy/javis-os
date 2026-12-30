@@ -171,7 +171,7 @@ async def fake_validate(cid):
     return {k: v for k, v in CHECKS.items() if k != "seen"}
 
 
-mcp_hub.validate_connection = fake_validate
+real_validate, mcp_hub.validate_connection = mcp_hub.validate_connection, fake_validate
 
 
 async def no_check(cid):
@@ -628,6 +628,20 @@ check("C3. the right goes while the answer is composed: it is not sent", says(bo
       and len(chatbot_log.doc(bot, 50)) == n)
 ODD.clear()
 RUNS.add(("lan", "Shop"))
+WAITS = []
+
+
+async def leaves_while_waiting(seconds):
+    WAITS.append(seconds)
+    RUNS.discard(("lan", "Shop"))
+
+
+_was_sleep, chatbot_runtime._reply_sleep = chatbot_runtime._reply_sleep, leaves_while_waiting
+got = asyncio.run(chatbot_runtime._make_answer_fn(bot, reply_delay=True)("con hang khong", {
+    "chat_id": "78", "chat_type": "private", "user_id": "78", "user_name": "Khach", "account_id": acc, "message_id": "w1"}))
+check("D4. the right goes while the answer waits its turn to be sent: it is not sent", len(WAITS) == 1 and not got.get("text"), got)
+chatbot_runtime._reply_sleep = _was_sleep
+RUNS.add(("lan", "Shop"))
 
 
 async def rounds():
@@ -827,12 +841,56 @@ made_by.on_brain_deleted("broken", lambda name: 1 / 0)
 lan.post(f"/me/brain/bots/{bot_l}/update", json={"account_ids": [acc_l]})
 lan.post(f"/me/brain/bots/{bot_l}/enable", json={"on": True})
 before_log = chatbot_log.doc(bot_l, 50)
+# D1, D2: the owner's own there too: a bot on its own account, one on an account with no brain, a connection it took over
+acc_o = channel_accounts.create_account({"channel": "telegram", "token": "tok-cua-chu", "external_id": "cua_chu", "label": "Cua chu",
+                                      "brain": str(SHOP)})[0]
+acc_n = channel_accounts.create_account({"channel": "telegram", "token": "tok-khong-brain", "external_id": "khong_brain",
+                                      "label": "Khong brain"})[0]
+own_bots = []
+for name, acc in (("Bot cua chu", acc_o), ("Bot khong brain", acc_n)):
+    bid, err = chatbot_store.create_bot({"name": name, "brain": str(SHOP), "agent_brain": str(SHOP), "agent_slug": "ban-hang",
+                                         "account_ids": [acc], "muc_quyen": "suggest"})
+    check(f"D2. the owner has {name} there", bool(bid), err)
+    own_bots.append(bid)
+con_o = lan.post("/me/brain/connections/new", json={"brain": str(SHOP), "connector_id": "google-maps",
+                                                    "fields": {"api_key": "lan-secret-9"}}).json()["id"]
+owner.post("/connect/update", json={"id": con_o, "take_over": True, "fields": {"api_key": "OWNER-secret-XYZ"}})
+check("D1. the owner took a connection over", "made_by" not in mcp_store.get_connection(con_o)
+      and mcp_store.brains_of(mcp_store.get_connection(con_o)) == ("Shop",))
+KEY_SAID = "x" * 172 + " key OWNER-secret-XYZ is not valid"      # cut at 200 characters, the key would show its first half
+
+
+async def lists(spec, fresh=False):
+    return [{"name": mcp_catalog.get("google-maps")["validate"]["tool"]}]
+
+
+async def refuses(spec, tool, args):
+    return "ERROR:" + KEY_SAID
+
+
+async def cannot_dial(spec, fresh=False):
+    raise RuntimeError(KEY_SAID + "y" * 380)      # and so would the last 400 of this one
+
+
+_pool = (mcp_client.pool.list_tools, mcp_client.pool.call_tool)
+said = []
+for mcp_client.pool.list_tools in (lists, cannot_dial):
+    mcp_client.pool.call_tool = refuses
+    said.append(str(asyncio.run(real_validate(con_o)).get("error")))
+mcp_client.pool.list_tools, mcp_client.pool.call_tool = _pool
+check("D5. what the service says of a key is cleaned before it is cut", all("***" in x for x in said) and not any(
+    p in x for x in said for p in ("OWNER", "secret", "XYZ")), said)
+own_before = [{k: v for k, v in chatbot_store.get_bot(b).items() if k != "accounts"} for b in own_bots]
 r = owner.post("/brains/delete", data={"name": "Shop", "confirm": "Shop"})
 check("C1. the owner deletes the brain", r.status_code == 200 and not SHOP.exists(), r.text)
 check("8. the plugins hear of it once, one that fails stops nothing", HEARD == ["Shop"], HEARD)
 recs = (chatbot_store.get_bot(bot_l), channel_accounts.get_account(acc_l), mcp_store.get_connection(con))
 check("C1. what an account made there is off and marked, nothing is deleted", all(maker(x).get("gone") is True for x in recs)
       and not recs[0]["enabled"] and not recs[2]["enabled"] and chatbot_log.doc(bot_l, 50) == before_log)
+check("D2. the owner's own bots go on as before", [{k: v for k, v in chatbot_store.get_bot(b).items() if k not in ("accounts", "old_brain")}
+                                                   for b in own_bots] == own_before)
+rec = mcp_store.get_connection(con_o)
+check("D1. a connection the owner took over is off, and an ordinary one of the owner's", not rec["enabled"] and "brains" not in rec)
 chatbot_store.set_enabled(bot_l, True)      # as if a turn were already on its way
 n = len(REPLIES)
 check("C1. it never answers from the default brain", says(bot_l, acc_l) == "" and len(REPLIES) == n)
@@ -852,6 +910,19 @@ mcp_hub.invalidate_cache()
 pages = {p: lan.get(f"/me/brain/{p}", params={"brain": str(SHOP)}).json() for p in ("bots", "channels", "connections")}
 check("C4. a brain made again under that name: its admin finds nothing of the old one", bot_l not in json.dumps(pages)
       and acc_l not in json.dumps(pages) and con not in json.dumps(pages), pages)
+left_of_owner = own_bots + [acc_o, acc_n, con_o]
+check("D1, D2. nor of the owner's: bots, accounts, connections", not any(x in json.dumps(pages) for x in left_of_owner), pages)
+check("D2. nor their customers' chats", not {f"telegram:{acc_o}", f"telegram:{acc_n}"} & set(channel_accounts.keys_of_brain(str(SHOP))))
+check("D1, D2. nor by asking for them", all(lan.request(m, p, **({"json": b} if m == "POST" else {})).status_code == 404 for m, p, b in (
+    ("GET", f"/me/brain/bots/{own_bots[0]}/log", None), ("POST", f"/me/brain/bots/{own_bots[0]}/delete", {}),
+    ("POST", f"/me/brain/channels/{acc_o}/update", {"label": "x"}), ("POST", f"/me/brain/connections/{con_o}/update", {"enabled": True}))))
+r = owner.post(f"/chatbots/{own_bots[0]}/update", data={"name": "Bot cua chu", "agent_slug": "ban-hang", "brain": str(SHOP),
+                                                        "agent_brain": str(SHOP)})
+check("D2. once the owner saves its bot in the new brain, it is part of that one", r.status_code == 200
+      and own_bots[0] in json.dumps(lan.get("/me/brain/bots", params={"brain": str(SHOP)}).json())
+      and own_bots[1] not in json.dumps(lan.get("/me/brain/bots", params={"brain": str(SHOP)}).json()), r.text)
+for b in own_bots:
+    chatbot_store.delete_bot(b)
 check("C4. nor by asking for it", all(lan.request(m, p, **({"json": b} if m == "POST" else {})).status_code == 404 for m, p, b in (
     ("GET", f"/me/brain/bots/{bot_l}/log", None), ("GET", f"/me/brain/bots/{bot_l}/chats", None),
     ("POST", f"/me/brain/bots/{bot_l}/enable", {"on": True}), ("POST", f"/me/brain/channels/{acc_l}/update", {"label": "x"}),

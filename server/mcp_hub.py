@@ -4438,6 +4438,18 @@ def _friendly_tool_error(err, conn_id=""):
         + (err or "").strip()[:200])
 
 
+def _said_of_key(conn, text) -> str:
+    """What a service said while its key was tried, before anything cuts it short: whoever runs a brain reads this for a
+    connection of that brain, whose key may be the owner's, and half a key is no longer found by looking for the whole
+    one. Every other connection only the owner tries: its text stays as it was."""
+    out = key_box.clean(conn, str(text))
+    if mcp_store.brains_of(conn) is not None:
+        for v in mcp_store.connection_secrets(conn["id"]).values():
+            if len(str(v)) >= 6:
+                out = out.replace(str(v), "***")
+    return out
+
+
 async def validate_connection(conn_id, *, api_test_path=None):
     """Gọi thử connection: đếm tool + (nếu catalog khai validate) lấy label tên shop.
     Trả {ok, label, tools, error}."""
@@ -4495,7 +4507,7 @@ async def validate_connection(conn_id, *, api_test_path=None):
         # Giữ ĐUÔI chứ không giữ đầu: traceback Python để nguyên nhân ở dòng CUỐI, mà một
         # dòng "File .../.cache/uv/..." đã ~135 ký tự nên cắt [:160] từ đầu là NUỐT đúng
         # dòng "ModuleNotFoundError: ..." với mọi lỗi import của gói chạy qua uvx.
-        chi_tiet = key_box.clean(conn, str(e))
+        chi_tiet = _said_of_key(conn, e)
         if len(chi_tiet) > 400:
             chi_tiet = "..." + chi_tiet[-400:]
         # Crash vì phụ thuộc của gói MCP thì bảo đi kiểm key là dẫn user đi sai hướng
@@ -4539,6 +4551,6 @@ async def validate_connection(conn_id, *, api_test_path=None):
             # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
             # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.
             return {"ok": False, "label": "", "tools": len(tools), "stage": "validate",
-                    "error": _friendly_tool_error(key_box.clean(conn, str(res))[7:], conn_id)}
+                    "error": _friendly_tool_error(_said_of_key(conn, res)[7:], conn_id)}
         label = _extract_label(str(res), val.get("label_paths"))
     return {"ok": True, "label": label, "tools": len(tools), "error": ""}

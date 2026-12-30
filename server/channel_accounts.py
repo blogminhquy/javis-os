@@ -222,17 +222,21 @@ def keys_of_brain(brain: str) -> List[str]:
 
 
 def _left_keys() -> set:
-    """The keys of accounts left from a deleted brain, and of deleted accounts whose last bot was."""
+    """The keys of accounts left from a deleted brain (made_by.py), and of accounts that belong to no brain by themselves
+    (a personal Zalo connection, a deleted account) and are served, or were last answered, by a bot that is."""
     import chatbot_store
     import conversations
     with _lock:
-        rows = {f"{a.get('channel')}:{a.get('id')}": made_by.gone(a) for a in _load()["accounts"]}
-    bots = {b["id"] for b in chatbot_store.list_bots() if made_by.gone(b)}
+        rows = {f"{a.get('channel')}:{a.get('id')}": made_by.past(a) for a in _load()["accounts"]}
+        homes = {f"{a.get('channel')}:{a.get('id')}" for a in _load()["accounts"] if _clean_brain(a.get("brain"))}
+    old = [b for b in chatbot_store.list_bots() if made_by.past(b)]
+    bots = {b["id"] for b in old}
     try:
         last = conversations.account_bots() if bots else {}
     except Exception:       # noqa: BLE001 - an unreadable inbox has no chats to place
         last = {}
-    return {k for k, gone in rows.items() if gone} | {k for k, b in last.items() if b in bots and k not in rows}
+    served = {f"{a.get('channel')}:{a.get('id')}" for b in old for a in b.get("accounts") or []}
+    return {k for k, left in rows.items() if left} | (served - homes) | {k for k, b in last.items() if b in bots and k not in rows}
 
 
 def _ao_cua(conn_id: str, label: str = "") -> dict:

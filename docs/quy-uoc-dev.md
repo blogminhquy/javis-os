@@ -450,8 +450,10 @@ lỗi: mọi route dưới đây từ chối mọi tài khoản, và phía chủ
   nâng mức, hay trực một tài khoản ngoài brain thì là của chủ (`bot_kept`): người quản trị thấy tên, không sửa được, vì
   mở rộng ai được nói chuyện với một bot Toàn quyền là trao cả máy.
 - **Tài khoản bot**: chỉ kênh dán token là xong (`CHANNELS`: Telegram, Zalo Bot, Slack). Token không bao giờ trả lại. Brain của
-  tài khoản không đổi được. Token đã dùng ở chỗ khác thì từ chối mà không nói ở đâu. Tài khoản mà một bot của chủ đang trực
-  thì chỉ chủ đổi được khoá (`account_held`), không thì bot Toàn quyền đó sang tay người giữ token mới.
+  tài khoản không đổi được. Token đã dùng ở chỗ khác thì từ chối mà không nói ở đâu. Tài khoản mà một bot chủ giữ (`bot_kept`)
+  hay bot của brain khác đang trực thì chỉ chủ đổi được khoá (`account_held`), không thì bot Toàn quyền đó sang tay người
+  giữ token mới. Bot chỉ đọc và tài khoản bot chủ đã tạo trong brain đó thì người quản trị sửa, thay khoá, xoá được như chủ:
+  giao brain là giao cả chúng.
 - **Kết nối**: chỉ thẻ trong kho có địa chỉ https cố định và nhận khoá dán vào (`connector_open`). Không lệnh chạy trên máy,
   không địa chỉ tự gõ, không đăng nhập OAuth của chủ. Bản ghi mang `brains: ["<tên brain>"]`, ghi một lần lúc tạo.
   `mcp_store.for_brain` lọc ở hub (danh sách tool đã cache theo từng brain). Không có khoá `brains`: dùng chung như trước nay,
@@ -462,7 +464,7 @@ lỗi: mọi route dưới đây từ chối mọi tài khoản, và phía chủ
   Không có khoá này là của chủ, và không luật nào dưới đây chạm tới. Người quản trị dán khoá của mình vào, đổi mức hay đổi
   tên một kết nối chủ đã nhận thì nó lại là của người đó.
 - **Thức hay nghỉ**: bản ghi đó chỉ chạy khi người tạo còn quản trị brain (`access.brain_admin`, đúng tài khoản, đúng
-  `created`), hỏi lúc bật bot, đầu mỗi lượt (`chatbot_runtime._asleep`), một lần nữa sau khi soạn xong, mỗi 30 giây
+  `created`), hỏi lúc bật bot, đầu mỗi lượt (`chatbot_runtime._asleep`), một lần nữa sau khi soạn xong và sau quãng chờ trước khi gửi, mỗi 30 giây
   (`check_makers`), và ở hub lúc liệt kê lẫn lúc gọi. Hết quyền thì nghỉ: bot không đọc không trả lời, kết nối không
   dùng, không xoá gì. Có lại quyền là chạy tiếp. Bot của chủ đang trực một tài khoản bot như vậy thì chỉ nghỉ trên tài khoản đó.
 - **Chủ nhận**: chủ bật hoặc lưu một bot, tài khoản bot là khoá `made_by` mất và nó là của chủ (`take_over`). Kết nối thì
@@ -470,8 +472,10 @@ lỗi: mọi route dưới đây từ chối mọi tài khoản, và phía chủ
   Trước đó lượt, việc nền và bot của chủ không dùng kết nối này (`mcp_hub._not_ours`): nội dung nó trả về là của người
   khác. Quản trị viên kế tiếp của brain bật hay lưu một thứ đang nghỉ thì nó thành của người ấy (`made_by.wake`).
 - **Xoá brain**: cả hai đường (`main.delete_brain`, `git_brain._apply_tombstones`) gọi MỘT hàm `made_by.brain_deleted`:
-  tắt và đánh dấu `gone` những gì tài khoản tạo cho brain đó, dừng bot, báo plugin (`ctx.on_brain_deleted`). Brain làm lại
-  trùng tên không thấy gì của brain cũ, kể cả nhật ký và hộp thư. Bot như vậy không bao giờ trả lời bằng brain mặc định;
+  tắt và đánh dấu `gone` những gì tài khoản tạo cho brain đó, dừng bot, báo plugin (`ctx.on_brain_deleted`). Bot và tài khoản
+  bot của chính chủ ở brain đó chạy y như trước, chỉ thêm khoá ngầm `old_brain`; kết nối chủ đã nhận thì tắt và thành kết
+  nối thường của chủ. Người quản trị một brain làm lại trùng tên không thấy gì của brain cũ, kể cả nhật ký và hộp thư
+  (`made_by.past`), cho tới khi chủ lưu hay bật lại thứ đó ở brain mới. Bot như vậy không bao giờ trả lời bằng brain mặc định;
   chủ thấy nó ở brain mặc định, bấm Sửa rồi lưu là dùng lại được.
 - **Nhật ký và hộp thư đi theo tài khoản kênh**: dòng nhật ký bot và dòng chờ duyệt mang `acc` (`<kênh>:<id>`). Người quản
   trị chỉ thấy dòng của tài khoản kênh mà nó được xem hộp thư (`brain_admin.Inboxes`), không theo bot. Dòng không có `acc`

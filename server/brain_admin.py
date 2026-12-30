@@ -177,7 +177,7 @@ class Places:
         """The brain a stored bot belongs to, None unless the account runs it. Its partner must come from that brain
         too: a record pointing into another brain is not of this one."""
         b = bot if isinstance(bot, dict) else {}
-        p = None if made_by.gone(b) else self.brain(b.get("brain"))
+        p = None if made_by.past(b) else self.brain(b.get("brain"))
         if p is None or brain_ident.canonical((b.get("agent") or {}).get("brain")) != p.root:
             return None
         return p
@@ -186,7 +186,7 @@ class Places:
         """The brain a stored bot account was made for. One with no brain of its own (an old record, a personal Zalo
         nick) is nobody's here, although the default brain shows it to the owner."""
         a = acc if isinstance(acc, dict) else {}
-        if a.get("ao") or a.get("kind") != "bot" or made_by.gone(a):
+        if a.get("ao") or a.get("kind") != "bot" or made_by.past(a):
             return None
         return self.brain(a.get("brain"))
 
@@ -210,7 +210,7 @@ def same_brain(raw, place: Place) -> bool:
 def account_of_brain(acc, place: Place) -> bool:
     """Is this stored bot account made for this brain: a token account that names it."""
     a = acc if isinstance(acc, dict) else {}
-    return not a.get("ao") and a.get("kind") == "bot" and not made_by.gone(a) and same_brain(a.get("brain"), place)
+    return not a.get("ao") and a.get("kind") == "bot" and not made_by.past(a) and same_brain(a.get("brain"), place)
 
 
 def bot_kept(bot: dict, place: Place) -> str:
@@ -226,7 +226,7 @@ def bot_kept(bot: dict, place: Place) -> str:
 
 
 def bots_of(place: Place) -> List[dict]:
-    return [b for b in chatbot_store.list_bots() if not made_by.gone(b)
+    return [b for b in chatbot_store.list_bots() if not made_by.past(b)
             and same_brain(b.get("brain"), place) and same_brain((b.get("agent") or {}).get("brain"), place)]
 
 

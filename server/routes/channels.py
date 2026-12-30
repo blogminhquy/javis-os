@@ -340,7 +340,7 @@ def register(app, deps: ChannelsDeps):
             return _404(loi) if loi == channel_accounts.LOI_KHONG_CO else _400(loi)
         # The owner saved it: one an account added is the owner's from now on (made_by.py).
         slept = bool(made_by.account_asleep(cur))
-        if made_by.of(cur) is not None:
+        if made_by.of(cur) is not None or made_by.past(cur):
             made_by.take_over("account", account_id)
         # Token đổi thì poller đang chạy phải khởi động lại mới ăn.
         if token.strip() or slept:
@@ -435,7 +435,7 @@ def register(app, deps: ChannelsDeps):
             ok, loi = chatbot_store.update_bot(bot_id, {"account_ids": chatbot_store.account_ids_of(moi) + [account_id]})
             if not ok:
                 return _400(loi)
-            if made_by.concerns(chatbot_store.get_bot(bot_id)):
+            if made_by.to_settle(chatbot_store.get_bot(bot_id)):
                 made_by.take_over("bot", bot_id)      # the owner chose this bot for this account (made_by.py)
             _reload_bot(moi)
             conversations.set_account_bot(key, bot_id)

@@ -39826,7 +39826,7 @@ def _owner_saved_bot(bot_id: str) -> bool:
     """The owner saved or switched on a bot: one an account stands behind (made_by.py) is the owner's from now on. True
     when it was asleep."""
     bot = chatbot_store.get_bot(bot_id)
-    if not made_by.concerns(bot):
+    if not made_by.to_settle(bot):
         return False
     slept = bool(made_by.bot_asleep(bot))
     made_by.take_over("bot", bot_id)

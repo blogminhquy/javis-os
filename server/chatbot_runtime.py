@@ -4083,6 +4083,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False, *, after_wait=None):
         if not loi_ky_thuat and (dap.strip() or (out or {}).get("files")):
             if reply_delay:
                 await _pace_reply(cfg, kenh_luot, aid_luot, chat_id, turn_clock)
+                if _asleep(chatbot_store.get_bot(bot_id) or {}, meta):
+                    return {"text": "", "files": [], "im_lang": True}      # or while it waited to send
             taken = _person_took_over(cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started)
         if taken or (after_wait is not None and not after_wait()):
             _rp_retract(rp_dec, "taken_over")
