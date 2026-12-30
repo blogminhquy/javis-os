@@ -1,4 +1,7 @@
 {
+  "execution.partnerSharing": "Khi bắt đầu trên cloud, Javis gửi tên, vai trò và hướng dẫn của cộng sự. Bộ nhớ và tài liệu ghim vẫn ở trên máy.",
+  "execution.partnerMissing": "Không đọc được cộng sự này. Hãy kiểm tra lại ở trang Cộng sự.",
+  "execution.partnerSensitive": "Hướng dẫn của cộng sự có thể chứa mật khẩu hoặc khoá. Xoá thông tin đó trước khi chạy trên cloud.",
   "execution.where": "Chạy ở đâu?",
   "execution.onCloud": "Chat này chạy trên cloud",
   "execution.onLocal": "Chat này chạy trên máy",
@@ -99,6 +102,9 @@
   "execution.ci_stale": "Kết quả CI đã cũ",
   "execution.ci_merged": "Đã merge",
   "execution.openClaude": "Mở bên Claude",
+  "execution.openCodexApp": "Mở phiên này trong ứng dụng Codex",
+  "execution.codexAppHint": "Codex chỉ trả về mã phiên. Nút mở phiên cần ứng dụng Codex trên máy đã đăng nhập đúng tài khoản.",
+  "execution.copyThread": "Chép mã phiên Codex",
   "execution.openChatgpt": "Mở bên ChatGPT",
   "execution.claude_stopUnsure": "Chưa chắc đã dừng. Mở trang Claude để kiểm tra.",
   "execution.claude_needs_input": "Claude đang chờ bạn cho phép một bước ở trang Claude.",

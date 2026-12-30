@@ -13,7 +13,16 @@
 
   const $ = id => document.getElementById(id);
   const t = (key, vars) => window.t(`execution.${key}`, vars);
-  const CODEX = "https://chatgpt.com/codex";  // Codex says no address of a thread of its own.
+  const CODEX = "https://chatgpt.com/codex";
+  // Codex exec returns a thread UUID. It is not a web task ID. Use the same link as Codex CLI's /app.
+  const threadId = () => !claude() && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(run.remote_id)
+    ? run.remote_id : "";
+  function sessionLink() {
+    if (claude()) return run.url || "";
+    if (run.url?.startsWith(CODEX + "/") && run.url.length > CODEX.length + 1) return run.url;
+    const id = threadId();
+    return id ? "codex://threads/" + id : "";
+  }
   // States and problems whose text names the provider. Codex has the plain key.
   const CLAUDE = ["stopUnsure", "needs_input", "login", "cli", "notStarted", "unconfirmed", "noBranch"];
   const claude = () => (binding.locked_at ? binding.provider : model().provider) === "anthropic-cli";
@@ -38,7 +47,7 @@
   const repaint = () => window.JavisGithubRepos?.renderExecution();
   const menu = () => window.JavisComposerMenu?.openItem("github");
   let failure = null, failedModel = "", canStop = false, oldCodex = false, retry = 0;
-  let gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
+  let partner = false, gate = false, enabled = false, providers = [], binding = {}, cap = {}, run = {}, context = "", epoch = 0;
   let defaults = [];
   let editing = false, pending = false, loading = false, status = "", saving = Promise.resolve(), returning = "";
   const active = () => context === key() && !!binding.full_name;
@@ -124,8 +133,8 @@
     if (previousRuns.size > 16) previousRuns.delete(previousRuns.values().next().value);
     cursor = id; last = 0;
     // The next turn goes on in the same session, as cloud_store.accept has it.
-    const {url, branch, head_sha, pr, ci} = run;
-    run = {run_id: id, url, branch, head_sha, pr, ci};
+    const {url, remote_id, branch, head_sha, pr, ci} = run;
+    run = {run_id: id, url, remote_id, branch, head_sha, pr, ci};
   }
   function consume(e) {
     if (!e || e.sid !== sid() || !active()) return;
@@ -139,6 +148,7 @@
       const {status, error = "", detail = "", stopping = false, recovering = false, queued = false} = e.payload;
       Object.assign(run, {status, error, detail, stopping, recovering, queued});
     }
+    if (e.type === "thread" && e.payload.remote_id) run.remote_id = e.payload.remote_id;
     if (e.payload.url) run.url = e.payload.url;  // The session has just been opened.
     if (e.type === "github") Object.assign(run, e.payload);
   }
@@ -148,7 +158,7 @@
     if (k !== context) {
       previousRuns.clear();
       cursor = ""; last = 0;
-      context = k; ++epoch; binding = {}; cap = {}; run = {}; status = ""; pending = false; retry = 0;
+      context = k; ++epoch; partner = false; binding = {}; cap = {}; run = {}; status = ""; pending = false; retry = 0;
       editing = false; failure = null; canStop = false;
       $("executionDialog")?.close();
       $("executionNote")?.replaceChildren();
@@ -165,7 +175,7 @@
         if (cursor !== observed && state.run.run_id !== cursor) return;
         if (status === "network") status = "";  // The server answers again.
         if (state.binding.revision > 0) keepRejected(null);
-        binding = rejectedDraft()?.request || state.binding; gate = !!state.gate;
+        binding = rejectedDraft()?.request || state.binding; gate = !!state.gate; partner = !!state.partner;
         oldCodex = state.effort === false;
         if (canStop !== !!state.stop) { canStop = !!state.stop; window.JavisSyncActiveUI?.(); }
         // A project group offers its repository before anything is saved: apply the last choice there too.
@@ -280,7 +290,7 @@
       b.onclick = e => { e.stopPropagation(); dialog(); };
       chip.querySelector(".cp-pin-x")?.before(b);
       if (chip.querySelector(".cp-pin-x")) chip.querySelector(".cp-pin-x").hidden = locked();
-      page = binding.locked_at && where() === "cloud" && (run.url || !claude() && CODEX);
+      page = binding.locked_at && where() === "cloud" && sessionLink();
     }
     // Every step of a turn comes by here, so the link stays as it is, and with it the focus of a keyboard.
     let a = $("executionOpen");
@@ -288,16 +298,21 @@
     if (page) {
       if (!a) {
         a = document.createElement("a");
-        a.id = "executionOpen"; a.target = "_blank"; a.rel = "noopener noreferrer";
+        a.id = "executionOpen"; a.rel = "noopener noreferrer";
         a.innerHTML = window.ic?.("external-link") || "";
         a.onclick = e => e.stopPropagation();  // The tray opens the dialog.
         chip.append(a);
       }
-      a.href = page; a.title = t(claude() ? "openClaude" : "openChatgpt"); a.setAttribute("aria-label", a.title);
+      const desktop = page.startsWith("codex://");
+      a.target = desktop ? "_self" : "_blank";
+      a.href = page;
+      a.title = t(claude() ? "openClaude" : desktop ? "openCodexApp" : "openChatgpt");
+      a.setAttribute("aria-label", a.title);
     }
     const code = active() ? reason() : "", why = failure || run;
-    note.textContent = code ? say(code) : "";
-    note.hidden = !code;
+    const sharing = partner && active() && !binding.locked_at && where() === "cloud";
+    note.textContent = code ? say(code) : sharing ? t("partnerSharing") : "";
+    note.hidden = !code && !sharing;
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
     if (active() && why.detail && (code === "failed" || ["quota", "hookBlocked"].includes(code) && code === why.error)) note.append(" " + (code === "hookBlocked" ? "“" + why.detail + "”" : why.detail));
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
@@ -327,6 +342,19 @@
       });
       if (!run.pr && enabled) act("git-branch", "draftPR", "create");
       if (run.pr && enabled && ["green", "no_ci", "none"].includes(run.ci || "none")) act("git-merge", "mergePR", "merge");
+    }
+    const thread = threadId();
+    if (thread && sessionLink().startsWith("codex://")) {
+      d.append(node("p", t("codexAppHint")));
+      const copy = node("button", "", "ex-row");
+      copy.type = "button";
+      copy.innerHTML = icon("copy");
+      const label = node("span", t("copyThread"));
+      copy.append(label);
+      copy.onclick = async () => {
+        label.textContent = await window.JavisActs?.copy(thread) ? window.t("common.copied") : thread;
+      };
+      d.append(copy);
     }
     if (gate) row(d, "gauge", t("logs"), () => gatePanel(id, rid, k));
   }
@@ -397,8 +425,11 @@
     if (code === "claudeRepo") return ["git-branch", "claudeRepoOpen",
       () => openTab(String(detail || "").startsWith("https://claude.ai/") ? detail : CLAUDE_GITHUB)];
     if (code === "claudeSetup") return ["external-link", "claudeSetupOpen", () => openTab(CLAUDE_CODE)];
-    if (code === "needs_input" && claude()) return null;
-    if (["noProject", "needs_input"].includes(code)) return ["external-link", "openCodex", () => openTab(CODEX)];
+    if (code === "needs_input") {
+      const link = sessionLink();
+      return claude() || !link ? null : ["external-link", "openCodex", () => openTab(link)];
+    }
+    if (code === "noProject") return ["external-link", "openCodex", () => openTab(CODEX)];
     if (code === "noBranch") return ["git-branch", "branch", () => setTimeout(menu, 0)];
     if (["quota", "hookBlocked"].includes(code) && binding.locked_at) return ["plus", "another", fork];
     if (["managed", "quota", "claudeUnsure", "claudeLimit", "silent", "stopUnsure"].includes(code)) return null;
@@ -451,6 +482,7 @@
       place(group, "cloud", t("cloudLabel"), t(hint),
         () => cloud() ? choosePlace("cloud") : (d.close(), $("mbOpen").click()));
       d.append(group);
+      if (partner && cloud()) d.append(node("p", t("partnerSharing")));
       const code = blocked();
       if (where() === "cloud" && !cap.account_ref) d.append(node("p", t("checking"), "ex-why"));
       if (code) {
@@ -481,7 +513,7 @@
   }
   function openTab(url) {
     const a = node("a");
-    a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.href = url; a.target = url.startsWith("codex://") ? "_self" : "_blank"; a.rel = "noopener noreferrer";
     document.body.append(a); a.click(); a.remove();
   }
   const inFlight = () => run.run_id && ["preparing", "submitted", "running"].includes(run.status);

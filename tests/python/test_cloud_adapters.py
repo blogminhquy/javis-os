@@ -1,4 +1,5 @@
 """Contract fixtures, no provider credentials."""
+import json
 import unittest
 from _paths import ROOT  # noqa: F401 - initialize test paths
 from cloud_codex import Codex, command
@@ -26,6 +27,14 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("input_tokens", str(events))
         self.assertEqual(command("codex", "--env", "e", "m", ID),
                          ["codex", "exec", "resume", "--cloud", "--json", ID, "-"])
+
+    def test_thread_link_beats_generic_url(self):
+        url = "https://chatgpt.com/codex/tasks/task_abc"
+        parser = Codex("")
+        event = dict(type="thread.started", thread_id=ID, thread_url=url, url="https://chatgpt.com/codex")
+        events = parser.feed((json.dumps(event) + "\n").encode())
+        self.assertIn(("link", {"url": url}), events)
+        self.assertEqual(parser.remote, ID)
 
     def test_approval_and_mismatch(self):
         c = Codex(ID)

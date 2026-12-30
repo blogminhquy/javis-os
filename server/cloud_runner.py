@@ -9,14 +9,17 @@ import cloud_extras
 import cloud_store as cs
 
 
-def inherited_pick(store, row):
-    """Offer a single inherited project on a fresh web chat. Old chats keep normal seeding."""
+def inherited_pick(store, row, partner_repos=None):
+    """Offer a single project on a fresh chat. Legacy partner clients still seed locally."""
     import cloud_policy
-    if not (row and row.get("project_id") and row.get("channel") == "web"
-            and not row.get("msg_count") and cloud_policy.enabled("picker")):
+    if not row or row.get("msg_count"):
+        return ""
+    web = row.get("channel") == "web" and row.get("project_id")
+    partner = partner_repos and (row.get("channel") or "").startswith("agent:")
+    if not (web or partner) or not cloud_policy.enabled("picker"):
         return ""
     import coding_store
-    names = store.project_repo_names(row["project_id"])
+    names = store.project_repo_names(row["project_id"]) if web else list(dict.fromkeys(partner_repos(row)))
     if len(names) != 1 or coding_store.thu_muc_cua_phien(row["id"]):
         return ""
     return names[0]
@@ -30,7 +33,7 @@ def execution_row(store, sid, requested):
     return None
 
 
-def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None, names=None):
+def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None, names=None, instructions=""):
     from cloud_uploads import listed
     if pick["effective_target"] == "cloud" and not running(db.sid):
         last = db.recent()
@@ -51,6 +54,8 @@ def dispatch(db, pick, revision, request_id, prompt, publish, uploads=None, name
     # History keeps the typed message and where its files are. What is in them lives for one run.
     if uploads:
         run["upload_text"], run["upload_images"] = uploads
+    if instructions:
+        run["partner_instructions"] = instructions
     start_remote(db, pick, run, prompt, publish)
     if names:
         with contextlib.suppress(sqlite3.Error):
@@ -348,7 +353,7 @@ def finish_local(store, sid, status):
 
 
 async def intercept(store, payload, brain, route, mcfg, inherited, root, publish, reply, busy, ready=True,
-                    codex_model=None):
+                    codex_model=None, partner_instructions=None):
     import github_repos as repos
     from github_api import GitHubError
     sid = payload.get("session_id") or ""
@@ -372,14 +377,27 @@ async def intercept(store, payload, brain, route, mcfg, inherited, root, publish
             raise cs.Conflict("unavailable")
         await asyncio.to_thread(verify, db, pick, snapshot, route, mcfg, inherited, payload, codex_model)
         original = await asyncio.to_thread(store.get_session, sid)
+        if not original:
+            raise cs.Conflict("scope")
+        instructions = ""
+        if (original["channel"].startswith("agent:") and pick["effective_target"] == "cloud"
+                and not pick["locked_at"]):
+            from secret_redact import file_carries_secret
+            if not partner_instructions:
+                raise cs.Conflict("partnerMissing")
+            instructions = await asyncio.to_thread(partner_instructions, brain, original["channel"][6:])
+            if file_carries_secret(instructions) or "PRIVATE KEY-----" in instructions:
+                raise cs.Conflict("partnerSensitive")
+            if len(instructions) + len(payload["message"]) > 32000:
+                raise cs.Conflict("size")
         uploads = None
         if "execution_uploads" in payload:
             if pick["effective_target"] != "cloud":
                 raise cs.Conflict("context")
             from cloud_uploads import prepare
-            uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick, payload["message"])
+            uploads = await asyncio.to_thread(prepare, payload["execution_uploads"], pick, payload["message"] + instructions)
         if not dispatch(db, pick, snapshot["revision"], request, payload["message"].strip(), publish, uploads,
-                        payload.get("execution_uploads")):
+                        payload.get("execution_uploads"), instructions):
             try:
                 await asyncio.to_thread(prepare_local, db, pick, root)
             except Exception:  # noqa: BLE001 - Git and filesystem errors must not escape over the socket

@@ -85,6 +85,10 @@ UNREAD_RULE_SQL = (
 # on (brain, channel). Before, every history load evaluated the rule above for EVERY chat of the brain (unread chats
 # sort first, so none could be skipped): the cost of opening a history grew with the whole store.
 UNREAD_SQL = "(EXISTS (SELECT 1 FROM session_unread u WHERE u.session_id = s.id))"
+
+# A saved draft can still change destination. Show the cloud only after the first accepted turn.
+ON_CLOUD_SQL = ("EXISTS (SELECT 1 FROM cloud_bindings b WHERE b.sid = s.id "
+                "AND b.effective_target = 'cloud' AND b.locked_at IS NOT NULL)")
 # FROM clause of a read over the unread chats: the set first (CROSS JOIN pins that order), then each chat's own row.
 _UNREAD_FROM = "session_unread u CROSS JOIN sessions s ON s.id = u.session_id"
 _UNREAD_TABLE_SQL = (
@@ -1430,7 +1434,9 @@ class SessionStore:
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         rows = self._read("SELECT s.*, COALESCE(c.input_tokens,0) AS last_context_input_tokens, "
                           "COALESCE(c.provider,'') AS last_context_provider, "
-                          "p.pinned_reasoning AS pinned_reasoning, p.pinned_by_owner AS pinned_by_owner FROM sessions s "
+                          "p.pinned_reasoning AS pinned_reasoning, p.pinned_by_owner AS pinned_by_owner, "
+                          "b.locked_at AS execution_locked_at FROM sessions s "
+                          "LEFT JOIN cloud_bindings b ON b.sid=s.id "
                           "LEFT JOIN subscription_request_context c ON c.session_id=s.id "
                           "LEFT JOIN session_prefs p ON p.session_id=s.id WHERE s.id = ?",
                           (session_id,))
@@ -2109,18 +2115,18 @@ class SessionStore:
         return [r for r in rows if r["id"] not in skip][:want]
 
     def _hydrate(self, rows: List[sqlite3.Row]) -> List[Dict[str, Any]]:
-        """The rows of a page as the dicts list_sessions returns, with `preview` (the first words the person wrote)
-        and `unread`. Both are read here, for the rows of the page only: read inside the ordered query they were
-        computed for every chat it sorted."""
-        extra: Dict[str, Tuple[Any, bool]] = {}
+        """Read the preview and the unread and cloud indicators only for the rows on this page.
+        Computing them in the ordered query would do the work for every chat it sorts."""
+        extra: Dict[str, Tuple[Any, bool, int]] = {}
         ids = [r["id"] for r in rows]
         for i in range(0, len(ids), 400):
             part = ids[i:i + 400]
             for r in self._read(
                     "SELECT s.id, (SELECT substr(content, 1, 80) FROM messages WHERE session_id = s.id "
-                    f"AND role = 'user' ORDER BY ts, id LIMIT 1) AS preview, {UNREAD_SQL} AS unread "
+                    f"AND role = 'user' ORDER BY ts, id LIMIT 1) AS preview, "
+                    f"{UNREAD_SQL} AS unread, {ON_CLOUD_SQL} AS on_cloud "
                     f"FROM sessions s WHERE s.id IN ({','.join('?' * len(part))})", tuple(part)):
-                extra[r["id"]] = (r["preview"], bool(r["unread"]))
+                extra[r["id"]] = (r["preview"], bool(r["unread"]), r["on_cloud"])
         out = []
         for r in rows:
             if r["id"] not in extra:        # deleted between the two reads
@@ -2128,7 +2134,7 @@ class SessionStore:
             d = dict(r)
             d.pop("_rid", None)
             d["archived"] = bool(d["archived"])
-            d["preview"], d["unread"] = extra[r["id"]]
+            d["preview"], d["unread"], d["on_cloud"] = extra[r["id"]]
             out.append(d)
         return out
 
@@ -3361,7 +3367,7 @@ class SessionStore:
                     SELECT m.session_id, m.role, m.ts,
                            snippet(messages_fts, 0, '>>>', '<<<', '…', 12) AS snippet,
                            s.title, s.brain, s.engine, s.updated_at, COALESCE(s.pinned, 0) AS pinned,
-                           COALESCE(s.archived, 0) AS archived, s.project_id, s.channel
+                           COALESCE(s.archived, 0) AS archived, s.project_id, s.channel, {ON_CLOUD_SQL} AS on_cloud
                     FROM messages_fts
                     JOIN messages m ON m.id = messages_fts.rowid
                     JOIN sessions s ON s.id = m.session_id
@@ -3381,7 +3387,7 @@ class SessionStore:
             SELECT m.session_id, m.role, m.ts,
                    substr(m.content, max(1, instr(m.content, ?) - 30), 120) AS snippet,
                    s.title, s.brain, s.engine, s.updated_at, COALESCE(s.pinned, 0) AS pinned,
-                   COALESCE(s.archived, 0) AS archived, s.project_id, s.channel
+                   COALESCE(s.archived, 0) AS archived, s.project_id, s.channel, {ON_CLOUD_SQL} AS on_cloud
             FROM messages m
             JOIN sessions s ON s.id = m.session_id
             WHERE m.content LIKE ? ESCAPE '\\'{brain_clause}

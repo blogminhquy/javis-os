@@ -2,7 +2,7 @@
 
 ## Chọn nơi chạy
 
-Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi đúng nơi chat sẽ chạy: **Trên máy** hoặc **Trên cloud**. Bấm vào để đổi. Javis nhớ lựa chọn gần nhất cho từng loại kết nối trong trình duyệt này. Dòng dưới ô nhập chỉ hiện khi có lỗi hoặc có việc chủ cần làm: lượt đang chạy, đang dừng hay đã xong thì khung chat đã cho thấy, nên không ghi lại ở đó. Khi chat đã chạy trên cloud, cuối thanh dự án có một biểu tượng mở đúng phiên của chat ở trang Claude. Codex không cho biết địa chỉ của từng phiên, nên biểu tượng mở trang Codex. Nhánh, CI, PR và liên kết xem thay đổi nằm trong bảng mở từ nút **Trên cloud**.
+Mở chat mới, chọn dự án GitHub và model. Nút cạnh tên dự án ghi đúng nơi chat sẽ chạy: **Trên máy** hoặc **Trên cloud**. Bấm vào để đổi. Javis nhớ lựa chọn gần nhất cho từng loại kết nối trong trình duyệt này. Dòng dưới ô nhập chỉ hiện khi có lỗi hoặc có việc chủ cần làm: lượt đang chạy, đang dừng hay đã xong thì khung chat đã cho thấy, nên không ghi lại ở đó. Khi chat đã chạy trên cloud, cuối thanh dự án có một biểu tượng mở đúng phiên của chat ở trang Claude. Với Codex, biểu tượng mở đường dẫn web của phiên nếu CLI cung cấp. Nếu CLI chỉ trả mã phiên, Javis dùng liên kết `codex://threads/<id>` của ứng dụng Codex. Cần cài ứng dụng và đăng nhập cùng tài khoản. Có thể chép mã phiên trong bảng **Trên cloud**. Nhánh, CI, PR và liên kết xem thay đổi nằm trong bảng mở từ nút **Trên cloud**.
 
 | Kết nối | Trên cloud nghĩa là gì |
 | --- | --- |

@@ -85,11 +85,32 @@ class SocketTests(unittest.TestCase):
         """The second message comes over HTTP while the first turn runs. It waits, and is the next turn by itself."""
         self.codex_turns("direct", "sys.stdin.read().endswith('\\n\\none') and wait()", meanwhile=True)
 
-    def codex_turns(self, env, first, uploads=False, meanwhile=False):
+    def partner(self):
+        path = Path(root.name) / "developer.md"
+        path.write_text("---\nname: Dev\nrole: Reviewer\nassets:\n  repos:\n    - full_name: org/demo\n"
+                        "  files:\n    - path: private.txt\n---\nAlways check the tests.")
+        self.enterContext(patch("main._agent_read_path", return_value=path))
+        self.enterContext(patch("main._agent_memory", side_effect=AssertionError("private memory")))
+        return "agent:developer"
+
+    def test_core_project_keeps_its_model(self):
+        import javis_core
+        row = dict(channel=javis_core.CHANNEL, pinned_provider="openai-oauth", pinned_model="dev",
+                   execution_locked_at=1)
+        with patch("main._core_pin", return_value={"provider": "anthropic-cli", "model": "opus"}):
+            self.assertEqual(main._chat_selected({}, row)["model"], "dev")
+            self.assertEqual(main._chat_selected({}, dict(row, execution_locked_at=None))["model"], "opus")
+
+    def test_partner_codex(self):
+        self.codex_turns("direct", "(s := sys.stdin.read()) and 'Dev' in s and 'Reviewer' in s "
+                         "and 'Always check the tests.' in s and 'private.txt' not in s",
+                         channel=self.partner())
+
+    def codex_turns(self, env, first, uploads=False, meanwhile=False, channel="web"):
         import cloud_store
         store = main.get_store()
         brain = main._brain_key("brain")
-        sid = store.create_session(brain=brain)
+        sid = store.create_session(brain=brain, channel=channel)
         db = cloud_store.Execution(store, sid, brain)
         gh = Mock()
         gh.branch_sha.return_value = "b"*40
@@ -133,6 +154,11 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
             for msg in ("one", "two"):
                 packet = dict(session_id=sid,brain="brain",client_msg_id=msg,message=msg,
                               execution_text=msg,execution=selection)
+                if channel != "web" and msg == "one":
+                    with patch("main._cloud_partner_instructions", return_value="password=fixture"):
+                        ws.send_json(packet)
+                        self.assertEqual(ws.receive_json()["execution_error"], "partnerSensitive")
+                    self.assertEqual(store.get_messages(sid), [])
                 if uploads:
                     bad = dict(packet, execution_uploads=["../demo.py"])
                     ws.send_json(bad)
@@ -174,11 +200,14 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
     def test_explicit_cloud_repo_outside_project_defaults(self):
         self.claude_turns(project_repos=["org/first", "org/second", "org/third"])
 
-    def claude_turns(self, project_repos=None):
+    def test_partner_claude_and_forks(self):
+        self.claude_turns(channel=self.partner())
+
+    def claude_turns(self, project_repos=None, channel="web"):
         import cloud_store
         store = main.get_store()
         brain = main._brain_key("brain")
-        sid = store.create_session(brain=brain)
+        sid = store.create_session(brain=brain, channel=channel)
         if project_repos:
             project = store.create_project("Cloud defaults", brain=brain)
             store.set_project_repos(project, project_repos)
@@ -192,17 +221,24 @@ print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
         gh = Mock()
         gh.branch_sha.return_value = "a"*40
         gh.repo.return_value = {"id": 1, "full_name": "org/app"}
-        remote = "session_project" if project_repos else "session_demo"
+        remote = "session_partner" if channel != "web" else "session_project" if project_repos else "session_demo"
         cli = Path(root.name) / "fixture"
         cli.write_text("""#!/usr/bin/env python3
 import sys
+from pathlib import Path
 if '--cloud' in sys.argv:
-    assert sys.stdin.read() == 'fixture'
+    text = sys.stdin.read()
+    sent = Path(__file__ + '.sent')
+    if PARTNER and not sent.exists():
+        assert text.startswith('fixture') and 'Reviewer' in text
+        sent.touch()
+    else:
+        assert text == 'fixture'
     print('{"ok":true,"session_id":"session_demo","url":"https://claude.ai/code/session_demo"}')
 else:
     assert '-p' in sys.argv and '--environment' in sys.argv
     print('{"ok":true,"session_id":"session_demo","pool_id":"ccpool_sandbox","url":"https://claude.ai/code/session_demo"}')
-""".replace("session_demo", remote))
+""".replace("session_demo", remote).replace("PARTNER", str(channel != "web")))
         cli.chmod(0o700)
         with patch("github_repos.client",return_value=gh), patch("cloud_policy.supports",return_value=True), \
              patch("cloud_policy.verified",return_value=(str(cli),"--environment","ccpool_sandbox","fixture")), \
@@ -212,6 +248,11 @@ else:
              patch("github_repos.seed_session",side_effect=AssertionError) as seed, \
              patch("github_repos.revive_worktrees",side_effect=AssertionError) as revive, \
              patch("github_work.after_turn",side_effect=AssertionError) as ship:
+            if channel != "web":
+                gh.repo.return_value["default_branch"] = "main"
+                state = api.get(url, params={"brain": "brain"}).json()
+                self.assertTrue(state["partner"])
+                self.assertEqual(state["binding"]["full_name"], "org/demo")
             selected = api.put(url, json=data)
             self.assertEqual(selected.status_code, 200, selected.text)
             b = selected.json()["binding"]
@@ -271,11 +312,17 @@ else:
                 self.assertEqual(fork.status_code, 200, fork.text)
                 self.assertIsNone(fork.json()["binding"]["locked_at"])
                 self.assertFalse(store.get_messages(fork_sid))
+                self.assertEqual(store.get_session(fork_sid)["channel"], channel)
+                if channel != "web":
+                    wrong = store.create_session(brain=brain, channel="agent:other")
+                    self.assertEqual(api.put(f"/github/session/{wrong}/execution",
+                                             json=dict(data, fork_from=sid)).status_code, 409)
                 with patch("cloud_policy.supports", return_value=True), patch("cloud_policy.local_principal", return_value="fixture"):
                     local = api.put(f"/github/session/local_{sid}/execution", json=dict(
                         data, fork_from=sid, target_preference="local"))
                     self.assertEqual(local.status_code, 200, local.text)
                     self.assertEqual(local.json()["binding"]["effective_target"], "local")
+                    self.assertEqual(store.get_session("local_" + sid)["channel"], channel)
                     self.assertEqual(api.get(url, params={"brain":"brain"}).json()["binding"]["effective_target"], "cloud")
                 self.assertEqual(api.put(url,json=dict(data,revision=1)).status_code,409)
                 with patch.dict(os.environ,JAVIS_CLOUD_PICKER="0"):

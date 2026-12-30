@@ -48,6 +48,13 @@ RESUMABLE = (
     "AND EXISTS (SELECT 1 FROM cloud_events e WHERE e.run_id=r.run_id AND e.type='turn')")
 
 
+def supported_channel(channel):
+    if channel == "web":
+        return True
+    import skill_router
+    return bool(channel and channel.startswith("agent:") and skill_router.valid_file_slug(channel[6:]))
+
+
 class Conflict(Exception):
     """Only stable codes, never provider diagnostics."""
 
@@ -180,7 +187,7 @@ class Execution:
 
     def get(self):
         row = self.store.get_session(self.sid)
-        if (not row or row["brain"] != self.brain or row["channel"] != "web"
+        if (not row or row["brain"] != self.brain or not supported_channel(row["channel"])
                 or self.owner != "owner" or self.store.session_user(self.sid) != self.owner):
             raise Conflict("scope")
         b = binding(self.store, self.sid)
@@ -191,7 +198,7 @@ class Execution:
     def _check(self, c, revision):
         session = c.execute("SELECT s.brain,s.channel,u.user_id FROM sessions s LEFT JOIN session_users u "
                             "ON s.id=u.session_id WHERE s.id=?", (self.sid,)).fetchone()
-        if (not session or session["brain"] != self.brain or session["channel"] != "web"
+        if (not session or session["brain"] != self.brain or not supported_channel(session["channel"])
                 or (session["user_id"] or "owner") != self.owner):
             raise Conflict("scope")
         row = c.execute("SELECT * FROM cloud_bindings WHERE sid=?", (self.sid,)).fetchone()
@@ -283,11 +290,15 @@ class Execution:
                         "SELECT 1 FROM cloud_events WHERE run_id=? AND seq=? AND source='preflight'",
                         (previous["run_id"], previous["last_seq"])).fetchone():
                     raise Conflict("missing_session")
-            current = c.execute("SELECT s.*,p.pinned_reasoning FROM sessions s LEFT JOIN session_prefs p "
+            current = c.execute("SELECT s.*,p.pinned_reasoning,p.pinned_by_owner FROM sessions s LEFT JOIN session_prefs p "
                                 "ON p.session_id=s.id WHERE s.id=?", (self.sid,)).fetchone()
-            if (not current or current["brain"] != self.brain or current["channel"] != "web"
-                    or (current["pinned_provider"] and current["pinned_provider"] != row["provider"])
-                    or (current["pinned_model"] and current["pinned_model"] != row["model_id"])
+            # An assistant's initial model stamp may predate its chat preference. Only a window
+            # pin or a locked binding overrides the live route verified before this transaction.
+            if not current or current["brain"] != self.brain or not supported_channel(current["channel"]):
+                raise Conflict("stale")
+            pinned = current["channel"] == "web" or current["pinned_by_owner"] or row["locked_at"]
+            if ((pinned and current["pinned_provider"] and current["pinned_provider"] != row["provider"])
+                    or (pinned and current["pinned_model"] and current["pinned_model"] != row["model_id"])
                     or row["effective_target"] != "cloud"
                     and (current["pinned_reasoning"] or "") != (row["reasoning"] or "")):
                 raise Conflict("stale")

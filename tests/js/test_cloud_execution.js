@@ -375,6 +375,20 @@ async function places() {
   assert.deepEqual(writes, [["cloud", 1], ["local", 2]]);
   assert.equal(page.ui.beforeSend("", false, "hello").effective_target, "local");
 
+  // A fresh partner chat inherits the repo, shares the picker and explains what travels with the first turn.
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  page.sid("partner");
+  Object.assign(page.server, {partner: true, binding: {...fresh, revision: 0}});
+  await page.ui.reconnect();
+  assert.equal(page.note.textContent, text("partnerSharing"));
+  page.ui.dialog();
+  assert.equal(page.all(page.dialog()).filter(n => n?.className === "ex-place").length, 2);
+  assert.equal(page.ui.beforeSend("", false, "review").effective_target, "cloud");
+  page.sid("ordinary");
+  page.server.partner = false;
+  await page.ui.reconnect();
+  assert.equal(page.note.hidden, true);
+
   // Cloud picked once stays picked for that kind of model, and Codex sends at once.
   page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
   await page.ui.choose("org/app", "main");
@@ -494,13 +508,19 @@ async function places() {
     if (target) { button.onclick(); assert.deepEqual(page.opened, [target]); }
   }
 
-  // One icon at the end of the tray opens the session at Claude, or ChatGPT, which has no address of the thread.
+  // Never substitute the Codex homepage or a guessed web task for a thread.
+  const thread = "01234567-89ab-cdef-0123-456789abcdef";
+  const desktop = "codex://threads/" + thread;
+  const web = "https://chatgpt.com/codex/tasks/task_abc";
   const session = "https://claude.ai/code/session_01abc";
   for (const [provider, run, target, name] of [
     ["anthropic-cli", {status: "running", url: session}, session, "openClaude"],
     ["anthropic-cli", {status: "completed", url: session}, session, "openClaude"],
     ["anthropic-cli", {status: "preparing"}, "", ""],
-    ["openai-oauth", {status: "running"}, "https://chatgpt.com/codex", "openChatgpt"]]) {
+    ["openai-oauth", {status: "preparing"}, "", ""],
+    ["openai-oauth", {status: "running", remote_id: "invalid/path"}, "", ""],
+    ["openai-oauth", {status: "running", remote_id: thread}, desktop, "openCodexApp"],
+    ["openai-oauth", {status: "completed", remote_id: thread, url: web}, web, "openChatgpt"]]) {
     page = await open(provider, store({[PLACES]: `{"${provider}":"cloud"}`}));
     const chip = page.sandbox.document.getElementById("ghChip"), tray = [], made = page.sandbox.document.createElement;
     chip.append = child => tray.push(child);
@@ -519,9 +539,22 @@ async function places() {
       page.sandbox.document.getElementById = id => id === "executionOpen" ? link : find(id);
       await page.ui.reconnect();
       assert.equal(tray.length, 1);
+      assert.equal(link.target, target === desktop ? "_self" : "_blank");
+      if (target === desktop) {
+        page.ui.dialog();
+        await page.press("copyThread");
+        assert.deepEqual(page.copied, [thread]);
+        page.ui.event({session_id: "saved", event: {sid: "saved", run_id: "R2", seq: 1, type: "status", payload: {status: "running"}}});
+        assert.equal(link.href, desktop);
+        page.ui.event({session_id: "saved", event: {sid: "saved", run_id: "R2", seq: 2, type: "link", payload: {url: web}}});
+        assert.equal(link.href, web);
+        assert.equal(link.target, "_blank");
+      }
     } else {  // The session opens during the turn, and its address comes with an event.
-      page.ui.event({session_id: "saved", event: {sid: "saved", run_id: "R", seq: 2, type: "thread", payload: {url: session, status: "running"}}});
-      assert.equal(tray.at(-1)?.href, session);
+      const codex = provider === "openai-oauth";
+      const payload = codex ? {remote_id: thread} : {url: session};
+      page.ui.event({session_id: "saved", event: {sid: "saved", run_id: "R", seq: 2, type: "thread", payload}});
+      assert.equal(tray.at(-1)?.href, codex ? desktop : session);
     }
     let bubbled = true;
     link?.onclick({stopPropagation() { bubbled = false; }});

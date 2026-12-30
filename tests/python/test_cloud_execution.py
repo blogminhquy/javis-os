@@ -21,6 +21,33 @@ class ExecutionTests(unittest.TestCase):
                          model_id="test", target_preference="auto", account_ref="a",
                          env_ref="env", repo_id=42, base_sha="1"*40, effective_target="cloud")
 
+    def test_cloud_history_and_search(self):
+        for channel in ("web", "agent:dev"):
+            sid = self.store.create_session(channel=channel)
+            db = cs.Execution(self.store, sid, "brain")
+            db.select(self.pick, 0)
+            self.store.set_pinned(sid)
+
+            def marked():
+                rows = self.store.list_sessions(channel=channel, unread_first=True)
+                return {r["id"] for r in rows if r["on_cloud"]}
+
+            self.assertNotIn(sid, marked())
+            db.accept(self.pick, 1, "review", prompt="review")
+            local = self.store.create_session(channel=channel)
+            other = cs.Execution(self.store, local, "brain")
+            pick = dict(self.pick, effective_target="local", target_preference="local")
+            other.select(pick, 0)
+            other.accept(pick, 1, "local")
+            self.store.append_message(local, "user", "review")
+            self.assertEqual(marked(), {sid})
+            self.store.archive(sid)
+            self.assertTrue(self.store.list_sessions(channel=channel, archived_only=True)[0]["on_cloud"])
+            for fts in (self.store._fts_enabled, False):
+                with patch.object(self.store, "_fts_enabled", fts):
+                    hits = self.store.search("review", channel=channel)
+                    self.assertEqual({h["session_id"]: h["on_cloud"] for h in hits}, {sid: 1, local: 0})
+
     def test_draft_and_reopen_never_touch_local(self):
         with patch("github_repos.ensure_clone", side_effect=AssertionError), \
              patch("github_repos.ensure_worktree", side_effect=AssertionError):
@@ -96,6 +123,22 @@ class ExecutionTests(unittest.TestCase):
         with self.assertRaises(cs.Conflict):
             cs.Execution(self.store, self.sid, "other").get()
 
+
+    def test_partner_scope_and_model_lock(self):
+        for channel in ("workflow:dev", "agent:", "agent:../outside", "member-agent:dev", "coding:dev"):
+            with self.subTest(channel=channel), self.assertRaisesRegex(cs.Conflict, "scope"):
+                cs.Execution(self.store, self.store.create_session(channel=channel), "brain").select(self.pick, 0)
+        member = self.store.create_session(channel="agent:dev", user_id="other")
+        with self.assertRaisesRegex(cs.Conflict, "scope"):
+            cs.Execution(self.store, member, "brain").get()
+        sid = self.store.create_session(channel="agent:dev")
+        self.store.set_pinned_model(sid, "initial", "old")
+        db = cs.Execution(self.store, sid, "brain")
+        db.select(self.pick, 0)
+        db.accept(self.pick, 1, "first")
+        self.assertTrue(self.store.get_session(sid)["execution_locked_at"])
+        self.assertEqual(self.store.get_session(sid)["pinned_model"], "test")
+        self.assertFalse(self.store.set_pinned_model(sid, "another", "new"))
 
     def test_legacy_migration_scopes_and_recovery(self):
         other = self.store.create_session(user_id="other")

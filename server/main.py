@@ -5384,7 +5384,7 @@ def _agent_chat_row(row, mcfg=None):
     row = row or {}
     persona = workflow_chat.persona_cua_phien(row)
     is_agent = bool(persona and persona[0] == "agent")
-    if row.get("pinned_by_owner"):
+    if row.get("pinned_by_owner") or row.get("execution_locked_at"):
         return {**row, "pin_source": "window"} if is_agent else row
     if not is_agent:
         return row
@@ -5409,7 +5409,7 @@ def _chat_provider_for_session(mcfg, row):
 
     0.402.0 (owner, 29/10/2026): every Javis Core chat runs on Javis Core's own pin (`_core_pin`), or on the main
     model while it has none; the pin of the single chat is ignored."""
-    if javis_core.is_core_channel((row or {}).get("channel")):
+    if javis_core.is_core_channel((row or {}).get("channel")) and not row.get("execution_locked_at"):
         _cp = _core_pin(mcfg)
         row = {"pinned_provider": _cp.get("provider") or "", "pinned_model": _cp.get("model") or ""}
     else:
@@ -5445,7 +5445,7 @@ def _chat_selected(mcfg, row) -> dict:
     a Core chat), else MAIN. `_chat_provider_for_session` says where the turn really runs; the two differ while the
     chosen card is out of quota or cannot run (owner, 05/11/2026: the composer chip shows both)."""
     row = _agent_chat_row(row or {}, mcfg)
-    if javis_core.is_core_channel(row.get("channel")):
+    if javis_core.is_core_channel(row.get("channel")) and not row.get("execution_locked_at"):
         pin = _core_pin(mcfg)
     else:
         pp = str(row.get("pinned_provider") or "").strip()
@@ -18692,6 +18692,20 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
 
 
+def _cloud_partner_instructions(brain, slug):
+    """Only the authored role travels with a new hosted thread. Never assemble the local DM prompt."""
+    if javis_core.is_core_slug(slug):
+        meta, body = javis_core.read_core(_brain_root(brain))
+    else:
+        meta, body = _read_md(_agent_read_path(brain, slug))
+    if not meta and not body:
+        raise cloud_store.Conflict("partnerMissing")
+    display = _display_metadata(meta, localefmt.ngon_ngu_tra_loi())
+    return ("\n\n# Assistant instructions for this conversation\n"
+            f"You are {display.get('name') or slug}, the owner's assistant in Javis OS. "
+            f"Role: {display.get('role') or ''}\n{body}")
+
+
 def _agent_role(brain, slug) -> str:
     """The part of an assistant's prompt an open thread has to follow when the owner changes it (thread_rules.py)."""
     try:
@@ -30826,7 +30840,8 @@ async def _chat_socket(ws):
                             _inherited_repos(_bound_row, workflow_chat.persona_cua_phien(_bound_row), brain),
                             str(_brain_root(brain)),
                             send_raw, send_client, _CHAT_RUNTIME.get_job(_cmid_sid),
-                            ready=_route_ready(mcfg, _route_now[0]), codex_model=_codex_safe_model):
+                            ready=_route_ready(mcfg, _route_now[0]), codex_model=_codex_safe_model,
+                            partner_instructions=_cloud_partner_instructions):
                         continue
                 # Tin từ MIC: sửa TÊN nghe nhầm ("David", "Jarvis", "Gia vít" -> "Javis" và từ vựng
                 # người dùng khai) TRƯỚC khi lưu, bằng so khớp âm tất định của nghe_sua - không phải
@@ -32163,7 +32178,7 @@ def _sessions_meta_sync(session_id: str):
     sess = get_store().get_session(session_id)
     if not sess:
         return JSONResponse({"error": "not found"}, status_code=404)
-    if javis_core.is_core_channel(sess.get("channel")):
+    if javis_core.is_core_channel(sess.get("channel")) and not sess.get("execution_locked_at"):
         # 0.402.0: a Javis Core chat shows the pin of Javis Core, not an old stamp of this one chat.
         _cp = _core_pin(cfgmod.read_settings().get("model", {}))
         sess["pinned_provider"], sess["pinned_model"] = _cp.get("provider") or None, _cp.get("model") or None
@@ -39876,7 +39891,8 @@ import routes.github as github_routes   # noqa: E402
 github_routes.register(app, github_routes.GitHubDeps(brain_root=lambda b: str(_brain_root(b))))
 import routes.cloud as cloud_routes   # noqa: E402
 cloud_routes.register(app, _brain_key, _chat_provider_for_session, _route_ready, _CHAT_RUNTIME.get_job, _codex_safe_model,
-                      lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)))
+                      lambda obj: _CHAT_RUNTIME.publish(voice_turn_protocol.frame(obj)),
+                      lambda row: _inherited_repos(row, workflow_chat.persona_cua_phien(row), row["brain"]))
 import github_work   # noqa: E402
 # 0.363.0: the gate result (and from G3 the PR and CI news) lands in the chat that owns the repo, plus the inbox.
 def _github_team(sid: str):

@@ -1,4 +1,7 @@
 {
+  "execution.partnerSharing": "When a cloud chat starts, Javis shares the assistant’s name, role and instructions. Memory and pinned documents stay on this machine.",
+  "execution.partnerMissing": "Could not read this assistant. Check the Partners page.",
+  "execution.partnerSensitive": "The assistant’s instructions may contain a password or key. Remove it before running on cloud.",
   "execution.where": "Where should it run?",
   "execution.onCloud": "This chat runs in the cloud",
   "execution.onLocal": "This chat runs locally",
@@ -99,6 +102,9 @@
   "execution.ci_stale": "CI results out of date",
   "execution.ci_merged": "Merged",
   "execution.openClaude": "Open on Claude",
+  "execution.openCodexApp": "Open this thread in the Codex app",
+  "execution.codexAppHint": "Codex returned only a thread ID. Opening this thread requires the Codex desktop app signed in to the same account.",
+  "execution.copyThread": "Copy Codex thread ID",
   "execution.openChatgpt": "Open on ChatGPT",
   "execution.claude_stopUnsure": "It may not have stopped. Check on the Claude page.",
   "execution.claude_needs_input": "Claude is waiting for you to allow a step on the Claude page.",

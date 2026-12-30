@@ -203,11 +203,12 @@ class Codex:
                 self.begun = True
                 events.append(("turn", {}))
             if kind in ("thread.started", "approval.requested", "user_input.requested"):
-                url = event.get("url") or event.get("thread_url")
-                if isinstance(url, str) and re.fullmatch(
-                        r"https://chatgpt\.com/codex/(?:tasks/|cloud/)?[a-zA-Z0-9_-]{1,160}", url):
-                    self.url = url
-                    events.append(("link", {"url": url}))
+                for url in (event.get("thread_url"), event.get("url")):
+                    if isinstance(url, str) and re.fullmatch(
+                            r"https://chatgpt\.com/codex/(?:tasks/|cloud/)?[a-zA-Z0-9_-]{1,160}", url):
+                        self.url = url
+                        events.append(("link", {"url": url}))
+                        break
             if kind == "thread.started":
                 rid = thread(event.get("thread_id"))
                 if self.remote and rid != self.remote:

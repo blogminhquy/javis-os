@@ -62,7 +62,7 @@ def make_pick(db, data, mcfg, route, codex_model):
                 reasoning=db.store.get_session(db.sid).get("pinned_reasoning") or "")
 
 
-def register(app, brain_key, resolve, ready, busy, codex_model, publish):
+def register(app, brain_key, resolve, ready, busy, codex_model, publish, partner_repos=None):
     r = APIRouter()
 
     @r.get("/github/execution")
@@ -98,10 +98,10 @@ def register(app, brain_key, resolve, ready, busy, codex_model, publish):
                 after = 0
             if not run_id:
                 after = max(after, run.get("last_seq", 0) - 64)
+            row = db.store.get_session(sid)
             if not b:
                 from cloud_runner import inherited_pick
-                row = db.store.get_session(sid)
-                name = inherited_pick(db.store, row)
+                name = inherited_pick(db.store, row, partner_repos)
                 if name:
                     provider = resolve(config.read_settings().get("model", {}), row)[0]
                     b = dict(full_name=name, revision=0, target_preference=policy.default_preference(provider), base_ref="")
@@ -115,7 +115,9 @@ def register(app, brain_key, resolve, ready, busy, codex_model, publish):
                     (b.get("provider"), b.get("env_ref")) == ("anthropic-cli", policy.DIRECT))
             from cloud_process import stopping
             effort = b.get("provider") != "openai-oauth" or policy.codex_takes_effort() is not False
-            return dict(ok=True, binding=public(b), run=run, stop=stop, effort=effort, stopping=stopping(sid), gate=policy.enabled("gate_read"), events=db.events(rid, after) if rid else [])
+            return dict(ok=True, partner=row["channel"].startswith("agent:"), binding=public(b), run=run,
+                        stop=stop, effort=effort, stopping=stopping(sid), gate=policy.enabled("gate_read"),
+                        events=db.events(rid, after) if rid else [])
         except cs.Conflict as e:
             return error(e)
 
@@ -133,10 +135,20 @@ def register(app, brain_key, resolve, ready, busy, codex_model, publish):
                 raise cs.Conflict("disabled")
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", sid):
                 raise cs.Conflict("scope")
-            if not store.get_session(sid):
+            # A fork stays in its source chat's history. Never trust a channel supplied by the client.
+            source = original = None
+            if data.get("fork_from"):
+                parent = cs.Execution(store, str(data["fork_from"]), brain)
+                original = parent.get()
+                source = store.get_session(parent.sid)
+                if (not source or not original.get("locked_at") or original["full_name"] != data.get("full_name")
+                        or original["base_ref"] != data.get("base_ref")):
+                    raise cs.Conflict("scope")
+            creating = not store.get_session(sid)
+            if creating:
                 if not data.get("full_name") or data.get("revision") != 0:
                     raise cs.Conflict("stale")
-                store.create_session(session_id=sid, brain=brain)
+                store.create_session(session_id=sid, brain=brain, channel=source["channel"] if source else "web")
             current = db.get()
             if current.get("locked_at"):
                 raise cs.Conflict("locked")
@@ -145,12 +157,13 @@ def register(app, brain_key, resolve, ready, busy, codex_model, publish):
             if current.get("revision", 0) != data.get("revision"):
                 raise cs.Conflict("stale")
             m = config.read_settings().get("model", {})
-            route = resolve(m, store.get_session(sid))
-            if data.get("fork_from"):
-                original = cs.Execution(store, str(data["fork_from"]), brain).get()
-                if (not original.get("locked_at") or current or store.get_session(sid).get("msg_count")
-                        or original["full_name"] != data.get("full_name") or original["base_ref"] != data.get("base_ref")):
+            row = store.get_session(sid)
+            route = resolve(m, row)
+            if source:
+                if current or row.get("msg_count") or row["channel"] != source["channel"]:
                     raise cs.Conflict("scope")
+                if creating and source["channel"].startswith("agent:") and source.get("project_id"):
+                    store.set_project(sid, source["project_id"])
                 # A new chat can explicitly return to Local without changing the original Cloud session.
                 pref = original.get("target_preference") or policy.default_preference(route[0])
                 if data.get("target_preference") == "local":

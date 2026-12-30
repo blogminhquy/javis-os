@@ -2886,6 +2886,8 @@ textarea.dict-blank::placeholder { color: transparent !important; }
    of a bar on its left; every other action moved into the row's "..." menu. */
 .ci-pin { display: inline-flex; vertical-align: -1px; margin-right: 5px; color: var(--accent); }
 .ci-pin .ic, .ci-pin svg { width: 13px; height: 13px; }
+.ci-cloud { display: inline-flex; vertical-align: -2px; margin-right: 5px; color: var(--link-ink); }
+.ci-cloud .ic { width: 16px; height: 16px; }
 .cside-item.menu-on { background: var(--info-wash); border-color: var(--info-line); }
 .cside-item.archived .ci-title { color: var(--text2); font-weight: 500; }
 .ci-title { color: var(--text); font-size: 14px; font-weight: 600;
