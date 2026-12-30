@@ -310,9 +310,8 @@
       a.setAttribute("aria-label", a.title);
     }
     const code = active() ? reason() : "", why = failure || run;
-    const sharing = partner && active() && !binding.locked_at && where() === "cloud";
-    note.textContent = code ? say(code) : sharing ? t("partnerSharing") : "";
-    note.hidden = !code && !sharing;
+    note.textContent = code ? say(code) : "";
+    note.hidden = !code;
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
     if (active() && why.detail && (code === "failed" || ["quota", "hookBlocked"].includes(code) && code === why.error)) note.append(" " + (code === "hookBlocked" ? "“" + why.detail + "”" : why.detail));
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));

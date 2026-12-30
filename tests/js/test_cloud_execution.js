@@ -380,8 +380,13 @@ async function places() {
   page.sid("partner");
   Object.assign(page.server, {partner: true, binding: {...fresh, revision: 0}});
   await page.ui.reconnect();
-  assert.equal(page.note.textContent, text("partnerSharing"));
+  assert.equal(page.note.hidden, true);
+  assert.equal(page.note.textContent, "");
   page.ui.dialog();
+  assert.ok(page.all(page.dialog()).some(n => n?.textContent === text("partnerSharing")));
+  assert.equal(page.ui.beforeSend("voice", false, "review"), false);
+  assert.equal(page.note.hidden, false);
+  assert.equal(page.note.textContent, text("voice"));
   assert.equal(page.all(page.dialog()).filter(n => n?.className === "ex-place").length, 2);
   assert.equal(page.ui.beforeSend("", false, "review").effective_target, "cloud");
   page.sid("ordinary");
