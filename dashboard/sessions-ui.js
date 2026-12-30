@@ -2851,28 +2851,15 @@
       var chLabel = (kenhLoc && laBot) ? window.t("sess.bot_badge")
         : (ch === "telegram" ? "TG" : (ch && ch !== "web" && ch.indexOf("member-agent:") ? ch.slice(0, 8) : ""));
       var isRun = !!(window.JavisRunning && window.JavisRunning.has(s.id));
-      // KHÔNG có icon riêng cho từng hội thoại. Hàng nào cũng là một cuộc trò chuyện nên icon
-      // ở đây không phân loại được gì, chỉ thêm một nút phải bấm và một hàng nút chật thêm.
-      // Icon để PHÂN LOẠI thì nằm ở Project - xem openProjMenu.
-      // Trang trí do nơi gắn cột cấp (trang Cộng sự: avatar các trợ lý + trạng thái lần chạy).
-      // Bọc try: một hàm của bên ngoài ném lỗi thì chỉ mất phần trang trí, không được phép
-      // làm cụt cả danh sách hội thoại.
+      // A failing workflow decoration must leave the rest of the history visible.
       var tt = {};
       if (hamTrangTri) { try { tt = hamTrangTri(s) || {}; } catch (e) { tt = {}; } }
-      // Lớp `ghim` cho hàng ĐÃ GHIM: nhóm "Đã ghim" trên đầu nói được thứ tự, nhưng cuộn
-      // xuống giữa danh sách thì không còn thấy cái nhãn ấy nữa. Vạch màu bên trái và dấu ghim
-      // luôn hiện đi theo từng hàng, đúng khuôn danh sách trợ lý / quy trình của trang Cộng sự
-      // (chủ dự án chốt 16/09 sau khi dùng bản 0.59.20).
-      // Red dot for a chat Javis answered after the owner last looked. The chat open on screen is being read right now.
-      // Project tag: in every column that groups into projects (the Chat page, an assistant's history since
-      // 2026-11-30), and only when the list is not already filtered to that very project, where every row would
-      // repeat the same name.
+      // Omit the project tag when the column already shows only that project.
       var pid = (projectsOn() && s.project_id && s.project_id !== curProject()) ? String(s.project_id) : "";
       var pTag = projById(pid);
       var chuaDoc = !!s.unread && !isRun;   // still working: the spinner says so, the dot waits for the end
       if (chuaDoc && s.id === cur && chatOnScreen() && !isHeldUnread(s.id)) { chuaDoc = false; s.unread = false; markRead(s.id); }
-      // 2026-11-09: a pinned row shows a small pin before its title (no bar on the left any more); every other action
-      // is in the row's "..." menu (moMenuDong).
+      // Put status icons before the title so they survive truncation.
       var item = el('<div class="cside-item' + (s.id === cur ? " active" : "") + (isRun ? " running" : "") + (s.pinned ? " ghim" : "") + (chuaDoc ? " has-unread" : "") + (s.archived ? " archived" : "") + '">' +
         '<div class="ci-title">' + (chuaDoc ? '<span class="ci-unread" role="img" title="' + esc(window.t("sess.unread")) + '" aria-label="' + esc(window.t("sess.unread")) + '"></span>' : '') +
         (isRun ? '<span class="ci-run" title="' + esc(window.t("sess.running")) + '">' + ic("loader", { cls: "ic-spin" }) + '</span> ' : '') +
