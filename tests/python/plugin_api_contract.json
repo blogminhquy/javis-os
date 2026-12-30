@@ -63,7 +63,8 @@
   "register_brand": [
    "folder",
    "active",
-   "star="
+   "star=",
+   "own="
   ],
   "register_channel_holder": [
    "holder"

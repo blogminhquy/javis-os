@@ -1069,6 +1069,12 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   lần mở trang nên phải nhanh, lỗi thì coi là không. Chỉ thay hình MẶC ĐỊNH: logo chủ máy tải lên, ảnh riêng hay linh vật
   đã đổi luôn thắng. Không có gói thì mọi địa chỉ trả đúng như cũ. Test: `test_brand_look.py`,
   `test_brand_look_routes.py`, `tests/js/test_brand_star.js`.
+- Logo riêng của công ty (2026-12-31): cùng lời gọi, thêm `own={"vi": "trang Nhân viên", "en": "the Staff page"}` (chỗ chủ
+  máy đổi logo) và `folder` nằm trong `ctx.data_dir`, đủ sáu ảnh, logo là `logo.png` ngang hay vuông đều được. Logo này đứng
+  trên cả ảnh tải ở trang Cài đặt: ảnh đó giữ nguyên, hiện lại khi gói bỏ logo hoặc `active()` nói không, và trong lúc đó
+  `/branding/logo` trả 409 kèm chỗ để đổi. Các chỗ vẽ logo nằm trong `LOGO_CSS` của `brand_look.py`: thêm một chỗ mới vẽ
+  `/brand-logo` hay `/static/logo.svg` thì thêm nó vào đó và vào `SPOTS` của `test_brand_look.py`. Đổi ảnh xong gọi lại
+  `register_brand`; gọi không có `own` là về hình mặc định của gói.
 - Chưa làm: chủ của cộng sự theo team ("Của team", "Chia sẻ cho team") và chỗ dùng `share` (chưa có route nào cho tài
   khoản đưa cộng sự vào team); câu hỏi đã sẵn. Test: `tests/python/test_account_agents.py`,
   `tests/python/test_account_agents_review.py`, `tests/python/test_business_pack_agents.py` (chạy với gói thật khi

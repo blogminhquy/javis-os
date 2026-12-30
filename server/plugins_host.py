@@ -441,6 +441,7 @@ class PluginContext:
         self._http: List[dict] = []
         self._well_known: Dict[str, Callable] = {}
         self._webhook_handlers: Dict[str, dict] = {}
+        self._brand = False              # register_brand was called: its unload is set once, however often it is called
 
     @property
     def data_dir(self) -> Path:
@@ -858,7 +859,8 @@ class PluginContext:
         page_slots.register(self.slug, slot, script)
         self.on_unload(lambda: page_slots.unregister(self.slug))
 
-    def register_brand(self, folder: str, active: Callable, star: Optional[dict] = None) -> None:
+    def register_brand(self, folder: str, active: Callable, star: Optional[dict] = None,
+                       own: Optional[dict] = None) -> None:
         """Show this pack's own logo and icons in place of Javis's default star while `active()` is true (brand_look.py).
         `folder` is a folder of this plugin with pictures named like the default files they stand in for: "logo.svg",
         "tab-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", any subset, up
@@ -866,11 +868,18 @@ class PluginContext:
         and dark theme). A logo the owner uploaded, the mascot's own picture and a mascot the owner changed always win.
         `active` is asked on every page load: quick, never blocking; an error counts as no. Removed when the plugin is
         turned off. Raises ValueError for a wrong folder, file or colour. Only for a bundled plugin or a plugin of an
-        installed pack."""
+        installed pack.
+
+        With `own` the pictures are the company's logo, uploaded by the owner in the plugin: `folder` is then a folder of
+        `data_dir` holding all six, the logo as "logo.png" (any shape), and `own` names the page where it is changed, in
+        words that follow "Đổi ở" and "Change it on": {"vi": "trang Nhân viên", "en": "the Staff page"}. It outranks the
+        logo of the Settings page too. Call again after every change, or without `own` to go back to the plugin's look."""
         self._account_manager("bring its own logo")
         import brand_look
-        brand_look.register(self.slug, self.dir, folder, active, star)
-        self.on_unload(lambda: brand_look.unregister(self.slug))
+        brand_look.register(self.slug, self.data_dir if own is not None else self.dir, folder, active, star, own)
+        if not self._brand:
+            self._brand = True
+            self.on_unload(lambda: brand_look.unregister(self.slug))
 
     def channel_accounts(self) -> list:
         """Every channel account the core has, with its name: [{"id": "<channel>:<external account id>", "name",
