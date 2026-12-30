@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.815.2] - 2026-12-31
+### Improved
+- **The Javis star has new eyes.** The logo, the app icon and the mascot get bigger eyes that glance up to the right,
+- **The browser tab icon loses its black background.** Only the star is left, on a transparent background. A logo you
+
 ## [0.815.1] - 2026-12-31
 ### Improved
 - **An installed pack can bring its own logo and icons.** While Javis Business is active, the tab icon, the logo in the
