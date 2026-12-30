@@ -8,7 +8,9 @@
 //   - the item is always there, on the computer's column and in the phone's dropdown, on every kind tab, also at zero;
 //   - its number counts every kind, and pressing it lists exactly the packs that number counts;
 //   - with nothing to update it says so, and a search that finds nothing is not mistaken for "up to date";
-//   - Refresh, updating one pack and "Update all" keep the user on the list.
+//   - Refresh, updating one pack and "Update all" keep the user on the list;
+//   - a pack whose newest version nobody could tell (2026-12-31) stays in the list instead of "up to date", and a saved
+//     code that stopped working says so at the top of the Store, with the sign-in one press away.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -228,6 +230,27 @@ const open = async (packs, kind) => { catalog = packs; asked = []; await P.veKho
   await P.veKho(page, store, false, "all", "", true);
   check("the same in English", row().label === "Updates" && store.innerHTML.includes(en["store.empty_updates_all"]), row());
   lang = "vi";
+
+  // ---- 9b. A paid pack that could not be checked: never "everything is up to date" ----
+  const quiet = (why) => PACKS().map(g => Object.assign(g, g.installed ? { installed_version: g.version } : {},
+    g.id === "javis.business" ? { version: "", installed_version: "0.14.1", latest_check: why } : {}));
+  await open(quiet("signin"), "skill");
+  const banner = () => /<div class="kho-bao-moi can">[^]*?<\/div>/.exec(store.innerHTML);
+  check("the code stopped working: said at the top on every tab, with the sign-in button", banner()
+    && banner()[0].includes('data-kho-act="signin" data-kho-id="javis.business"') && banner()[0].includes("<b>javis.business</b>")
+    && row().count === 0, banner());
+  await press("kho-nhom", KEY);
+  check("the list holds that pack, with what to do, and does not say all is up to date", listed() === "javis.business"
+    && store.innerHTML.includes(vi["store.unchecked.signin"].replace("{ver}", "0.14.1"))
+    && !store.innerHTML.includes(vi["store.empty_updates_all"]) && store.innerHTML.includes(win.t("store.count_updates", { count: 0 })), listed());
+  await press("kho-act", "signin");
+  check("the button opens the sign-in", !!dialog.byId("sgnEmail"));
+  for (const why of ["no_code", "ended", "offline"]) {
+    await open(quiet(why), "all");
+    check(why + ": no line at the top", !banner());
+    await press("kho-nhom", KEY);
+    check(why + ": the pack stays in the list", listed() === "javis.business" && !store.innerHTML.includes(vi["store.empty_updates_all"]), listed());
+  }
 
   // ---- 10. Words: both languages, no long dash, and short: on a 360px phone the closed dropdown has about 120px for the
   // label and its number, which is what "Cập nhật (12)" takes at 16px ----

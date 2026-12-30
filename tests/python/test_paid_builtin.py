@@ -15,6 +15,8 @@ D. Updates: the installed pack with a saved code and no index entry gets its not
    index cannot be read); 401 or 403 means no update and no notice; a network error is quiet and keeps the last
    good answer; the answer is cached for the index's cadence, Refresh asks again at most every few minutes, and a
    new code is asked at once.
+E. `latest_check` on the card's entry says how the question went, so the page never calls the installed version the
+   newest when nobody could say so: ok, no_code, signin (401), ended (403), offline.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -394,6 +396,94 @@ check("D. no code: no call, no entry", asyncio.run(paid_packs.latest(PID)) is No
 noticed.clear()
 asyncio.run(pack_updates.check())
 check("D. no code: no paid update", noticed == [[]], noticed)
+
+# ═══════════ E. what the card is told when the newest version is not known ═══════════
+clock = __import__("time").time
+MINUTE = 60
+
+
+def told(refresh=False):
+    return store_card(refresh=refresh)[1].get("latest_check")
+
+
+def ask_at(now, refresh=False):
+    """(latest, check, how many times the cloud was asked) at a given time."""
+    n = asked.count(paid_packs.latest_url(PID))
+    got, how = asyncio.run(paid_packs.newest(PID, refresh=refresh, now=now))
+    return got, how, asked.count(paid_packs.latest_url(PID)) - n
+
+
+reset_cache()
+check("E. no code saved: no_code, nobody asked", told() == "no_code")
+packs_fetch.save_cloud_code(CODE)
+served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
+check("E. a good answer: ok", told() == "ok")
+
+# The code stops working (the plan was released or moved): once the cache is due, the card says to sign in.
+served[paid_packs.latest_url(PID)] = 401
+start = clock()
+got, how, n = ask_at(start + paid_packs.TTL + 1)
+check("E. 401: signin, and no version", got is None and how == "signin" and n == 1, (got, how, n))
+check("E. ...told from the cache too", ask_at(start + paid_packs.TTL + 2)[1:] == ("signin", 0))
+got, how, n = ask_at(start + paid_packs.TTL + 1 + MINUTE, refresh=True)
+check("E. ...Refresh does not press the cloud about a code that never works again", how == "signin" and n == 0, (how, n))
+packs_fetch.save_cloud_code("JM-" + "a" * 43)
+served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
+check("E. signed in again: the new code is asked at once, the card knows the version", told() == "ok")
+
+# 403: the plan is over or locked. After a renewal the same code works again, so Refresh soon after finds out.
+reset_cache()
+served[paid_packs.latest_url(PID)] = 403
+now = clock()
+got, how, n = ask_at(now)
+check("E. 403: ended", got is None and how == "ended" and n == 1, (got, how, n))
+served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
+check("E. ...a page opened a minute later asks nothing", ask_at(now + MINUTE)[1:] == ("ended", 0))
+check("E. ...nor does Refresh half a minute later (the cloud answers one code 60 times an hour)",
+      ask_at(now + 30, refresh=True)[1:] == ("ended", 0))
+got, how, n = ask_at(now + 2 * MINUTE, refresh=True)
+check("E. ...Refresh two minutes later sees the renewed plan", how == "ok" and got and got["version"] == "1.1.0", (got, how, n))
+
+# No answer: offline, also while an older good answer is kept, and Refresh really tries again.
+served.pop(paid_packs.latest_url(PID))
+late = now + 2 * MINUTE + paid_packs.TTL + 1
+got, how, n = ask_at(late)
+check("E. network error over a good answer: the version is kept, the check says offline",
+      got and got["version"] == "1.1.0" and how == "offline" and n == 1, (got, how, n))
+check("E. ...a second press right away asks nothing", ask_at(late + 5, refresh=True)[1:] == ("offline", 0))
+check("E. ...a press half a minute later asks again", ask_at(late + 30, refresh=True)[1:] == ("offline", 1))
+served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
+check("E. ...and the next one that gets through clears it", ask_at(late + 60, refresh=True)[1:] == ("ok", 1))
+reset_cache()
+served.pop(paid_packs.latest_url(PID))
+check("E. network error with nothing cached: offline", ask_at(late)[:2] == (None, "offline"))
+served[paid_packs.latest_url(PID)] = 503
+reset_cache()
+check("E. an answer that is neither yes nor no (503): offline, not signin", told() == "offline")
+
+# Rows stamped by a clock that was a month ahead must not hold the next question back once it is right again.
+MONTH = 30 * 24 * 3600
+reset_cache()
+served.pop(paid_packs.latest_url(PID))
+ask_at(now + MONTH)
+check("E. offline stamped a month ahead: asked again as soon as the clock is right", ask_at(now)[1:] == ("offline", 1))
+served[paid_packs.latest_url(PID)] = 403
+reset_cache()
+ask_at(now + MONTH)
+served[paid_packs.latest_url(PID)] = json.dumps(L2).encode()
+check("E. a 403 stamped a month ahead: the same", ask_at(now)[1:] == ("ok", 1))
+
+# A refusal remembered by a Javis before this one has no reason in it: asked once more, not guessed.
+served[paid_packs.latest_url(PID)] = 403
+row = {"tag": paid_packs._tag(packs_fetch.cloud_code()), "state": "refused", "fetched_at": now, "latest": None}
+paid_packs._write(PID, row)
+check("E. an old refusal without its reason is asked again", ask_at(now + 1)[1:] == ("ended", 1))
+check("E. the saved code never reaches the page or the cache file", "JM-aaa" not in client.get("/packs/store").text
+      and "JM-aaa" not in paid_packs.CACHE.read_text(encoding="utf-8"))
+catalog["packs"] = [{"id": PID, "version": "9.9.9", "name": {"en": "Listed"}, "download": {"url": "https://x.example/a.zip"}}]
+check("E. a pack the index lists keeps the index's version, with no check of its own",
+      store_card()[1]["version"] == "9.9.9" and "latest_check" not in store_card()[1])
+catalog["packs"] = []
 
 print("\nALL OK" if not fails else f"\nFAILED ({len(fails)}): " + ", ".join(fails))
 raise SystemExit(1 if fails else 0)

@@ -16,7 +16,13 @@ owner signs in ("I have bought it" on the Staff page, or the shop's `#license-co
 - Cache: `CACHE`, one row per pack, keyed by a hash of the code (a new code is asked at once, never with the old
   answer). A good answer and a refusal (401, 403: wrong code, expired past its grace days, revoked) last `TTL`, the
   index's own cadence; the Store's Refresh asks again at most once per `MIN_REFRESH`. A refusal means no update and no
-  notice, nothing more. A network error keeps the last good answer and is retried after `RETRY`, quietly.
+  notice. A network error keeps the last good answer and is retried after `RETRY`, quietly. Refresh asks again sooner
+  where a new answer is likely: `PRESS_RETRY` after a network error, `RENEW_RETRY` after a 403 (a plan just renewed).
+- The card must never call the installed version the newest when nobody could say so (2026-12-31: a code that stopped
+  working read "this is the latest" for days). `newest()` answers how the question went, `latest_check` on the entry:
+  "ok"; "no_code" (none saved, nobody asked); "signin" (401: the cloud no longer knows the saved code, because the plan
+  was released or moved, or a new key replaced it; it never works again, so the way on is to sign in); "ended" (403: the
+  plan is over, cancelled or locked); "offline" (no usable answer, also while an older good one is kept).
 - A pack installed from these entries, or downloaded from the API origin, is checked against the paid signing keys
   (pack_signing.check_paid); free packs never are.
 """
@@ -55,6 +61,8 @@ CACHE = STATE_DIR / "paid-packs-latest.json"
 TTL = 6 * 3600          # packs_store.TTL: no more often than the index itself
 MIN_REFRESH = 5 * 60    # the Store's Refresh button asks again at most this often
 RETRY = 5 * 60          # after a network error
+PRESS_RETRY = 20        # Refresh pressed after a network error
+RENEW_RETRY = 90        # Refresh pressed after a 403 (the cloud answers one code 60 times an hour)
 TIMEOUT = 15.0          # the whole latest.json call; the Store page waits for it
 MAX_JSON = 64 * 1024
 
@@ -159,21 +167,34 @@ def _due(row: dict, tag: str, now: float, refresh: bool) -> bool:
     if not isinstance(row, dict) or row.get("tag") != tag:
         return True
     age = now - float(row.get("fetched_at") or 0)
-    if row.get("state") == "error":
-        return now >= float(row.get("retry_at") or 0)
-    if float(row.get("retry_at") or 0) > now:      # a good answer kept through a network error
-        return False
-    return age >= TTL or (refresh and age >= MIN_REFRESH)
+    retry_at = float(row.get("retry_at") or 0)
+    if age < -RETRY or retry_at > now + 2 * RETRY:
+        return True                                # stamped by a clock that was ahead: it would hold Refresh back for days
+    if row.get("state") == "error" or retry_at:    # no answer the last time, with or without an older good one kept
+        return now >= retry_at or (refresh and now >= retry_at - RETRY + PRESS_RETRY)
+    if row.get("state") == "refused" and row.get("status") not in (401, 403):
+        return True                                # saved before 2026-12-31, without the reason: ask once more
+    return age >= TTL or (refresh and age >= (RENEW_RETRY if row.get("status") == 403 else MIN_REFRESH))
+
+
+def _check_of(row) -> str:
+    """How the last question went, from its cached row (see `latest_check` in the module text)."""
+    state = row.get("state")
+    if state == "ok":
+        return "offline" if row.get("retry_at") else "ok"
+    if state == "refused":
+        return "ended" if row.get("status") == 403 else "signin"
+    return "offline"
 
 
 async def _ask(pid: str) -> tuple:
-    """("ok", latest) | ("refused", None) | ("error", None). Never raises."""
+    """("ok", latest) | ("refused", 401 or 403) | ("error", None). Never raises."""
     import packs_fetch
     try:
         raw = await asyncio.wait_for(packs_fetch.tai(latest_url(pid), tran=MAX_JSON), TIMEOUT)
     except packs_fetch.LoiTai as e:
         if getattr(e, "status", None) in (401, 403):
-            return "refused", None
+            return "refused", e.status
         print(f"[paid packs] {pid} latest.json: {getattr(e, 'status', '') or 'error'}", file=sys.stderr)
         return "error", None
     except Exception as e:  # noqa: BLE001 - timeout or transport: quiet
@@ -189,32 +210,36 @@ async def _ask(pid: str) -> tuple:
     return "ok", got
 
 
-async def latest(pid: str, refresh: bool = False, force: bool = False, now: Optional[float] = None) -> Optional[dict]:
-    """The newest release of built-in pack `pid` for the saved code: {version, download}, or None (no code, refused,
-    or never reached). `refresh`: the Store's Refresh; `force`: ask now whatever the cache says (a signature check
-    whose cached answer did not match the file)."""
+async def newest(pid: str, refresh: bool = False, force: bool = False, now: Optional[float] = None) -> tuple:
+    """(latest, check): the newest release of built-in pack `pid` for the saved code, {version, download} or None, and
+    how the question went (`latest_check`, see the module text). `refresh`: the Store's Refresh; `force`: ask now
+    whatever the cache says (a signature check whose cached answer did not match the file)."""
     import packs_fetch
     if pid not in CATALOG:
-        return None
+        return None, "offline"
     code = packs_fetch.cloud_code()
     if not code:
-        return None
+        return None, "no_code"
     now = time.time() if now is None else now
     tag = _tag(code)
     row = _read().get(pid)
-    if not force and not _due(row, tag, now, refresh):
-        return row.get("latest") if row.get("state") == "ok" else None
-    state, got = await _ask(pid)
-    if state == "error":
-        kept = row if isinstance(row, dict) and row.get("tag") == tag and row.get("state") == "ok" else None
-        if kept:
-            kept = dict(kept, retry_at=now + RETRY)
-            _write(pid, kept)
-            return kept.get("latest")
-        _write(pid, {"tag": tag, "state": "error", "fetched_at": now, "retry_at": now + RETRY})
-        return None
-    _write(pid, {"tag": tag, "state": state, "fetched_at": now, "latest": got})
-    return got
+    if force or _due(row, tag, now, refresh):
+        state, got = await _ask(pid)
+        if state == "ok":
+            row = {"tag": tag, "state": state, "fetched_at": now, "latest": got}
+        elif state == "refused":
+            row = {"tag": tag, "state": state, "status": got, "fetched_at": now, "latest": None}
+        elif isinstance(row, dict) and row.get("tag") == tag and row.get("state") == "ok":
+            row = dict(row, retry_at=now + RETRY)
+        else:
+            row = {"tag": tag, "state": state, "fetched_at": now, "retry_at": now + RETRY}
+        _write(pid, row)
+    return (row.get("latest") if row.get("state") == "ok" else None), _check_of(row)
+
+
+async def latest(pid: str, refresh: bool = False, force: bool = False, now: Optional[float] = None) -> Optional[dict]:
+    """The newest release alone, or None (no code, refused, or never reached)."""
+    return (await newest(pid, refresh=refresh, force=force, now=now))[0]
 
 
 async def merge(index_packs, refresh: bool = False) -> list:
@@ -222,12 +247,13 @@ async def merge(index_packs, refresh: bool = False) -> list:
     out = list(index_packs or [])
     for pid in missing_from(index_packs):
         try:
-            got = await latest(pid, refresh=refresh)
+            got, how = await newest(pid, refresh=refresh)
         except Exception as e:  # noqa: BLE001 - the card still shows, with Buy only
             print(f"[paid packs] {pid}: {type(e).__name__}", file=sys.stderr)
-            got = None
+            got, how = None, "offline"
         e = entry(pid, got)
         if e:
+            e["latest_check"] = how
             out.append(e)
     return out
 
