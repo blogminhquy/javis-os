@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.815.0] - 2026-12-31
+### Added
+- **Code in the cloud with an assistant.** In a private chat, select **+ → Choose project**, pick a GitHub repository and branch, then choose **Cloud** with Codex or Claude Code. New chats with that project keep the same assistant. Javis sends the assistant’s name, role and instructions when the session starts. Memory and pinned documents stay local.
+- **Spot cloud chats at a glance.** A cloud icon appears before the title in chat history and search results on both the Chat and Partners pages.
+### Fixed
+- **Open the Codex thread from the project bar.** The button uses the thread’s web link when available. When Codex returns only a thread ID, the button opens the Codex desktop app. You can also copy the ID from **Cloud**.
+
 ## [0.814.0] - 2026-12-29
 ### Added
 - **Cloud chats run at the effort you pick.** The **Effort** button of the chat now works for Claude and Codex on Cloud. Until now Cloud ignored it and used the default of the model, usually Medium. Change it at any time: the next message runs at the new level.
