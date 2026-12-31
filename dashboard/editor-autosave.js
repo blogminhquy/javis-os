@@ -53,14 +53,20 @@
   function store() {
     try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; }
   }
+  // A draft says which account typed it (chat-cache.js, "Whose copies"): it stays when somebody else signs in on this
+  // browser, since it may be the only copy of the words, and is offered to its own account only (2026-12-31).
+  function kept() { return (typeof window !== "undefined" && window.JavisChatCache) || null; }
   function readDraft(key) {
-    var s = store();
+    var s = store(), c = kept(), rec = null;
     if (!s || !key) return null;
-    try { return JSON.parse(s.getItem(DRAFT_PREFIX + key) || "null"); } catch (e) { return null; }
+    try { rec = JSON.parse(s.getItem(DRAFT_PREFIX + key) || "null"); } catch (e) { return null; }
+    return rec && c && c.mine && !c.mine(rec) ? null : rec;
   }
   function writeDraft(key, rec) {
     var s = store();
     if (!s || !key) return;
+    var c = kept();
+    if (c && c.who) rec.who = c.who();
     try { s.setItem(DRAFT_PREFIX + key, JSON.stringify(rec)); } catch (e) { /* full or blocked: the server write still runs */ }
   }
   function dropDraft(key) {

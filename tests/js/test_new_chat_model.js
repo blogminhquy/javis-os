@@ -78,7 +78,7 @@ async function firstSend(ok, disconnected = false, action = "") {
     const saved = JSON.stringify({convo:env.convo, sessionId:"first", brain:"brain"});
     const tab = {localStorage:{getItem:()=>saved}, SESSION_KEY:"chat", chatInput:{value:""}, pendingAttachments:[],
       syncActiveUI:noop, datMoiTinCu:noop, notifySessions:noop, renderChips:noop, t:k=>k, ghiChuThoang:noop,
-      _safeDraw:noop, scrollBottom:noop, ghimDay:noop, sessionOpenSeq:0};
+      _safeDraw:noop, _ownCopy:() => true, scrollBottom:noop, ghimDay:noop, sessionOpenSeq:0};
     tab.window = tab;
     vm.runInNewContext(app.slice(app.indexOf("function restoreSession()"),app.indexOf("\n}",app.indexOf("function restoreSession()"))+2)+"\nrestoreSession()", tab);
     assert.equal(tab.chatInput.value, "hello");

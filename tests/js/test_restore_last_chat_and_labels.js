@@ -36,7 +36,7 @@ function functionSource(src, name) {
   vm.createContext(ctx);
   const brainBlock = app.slice(app.indexOf("let _lastBrain = currentBrainPath();"),
     app.indexOf("\n// ============================================\n// Realtime graph watch", app.indexOf("let _lastBrain = currentBrainPath();")));
-  vm.runInContext(brainBlock + "\n" + functionSource(app, "restoreSession"), ctx);
+  vm.runInContext(brainBlock + "\n" + functionSource(app, "_ownCopy") + functionSource(app, "restoreSession"), ctx);
   ctx.restoreSession();
   assert.equal(ctx.savedSessionId, "last-viewed");
   selected = "vault/other";
