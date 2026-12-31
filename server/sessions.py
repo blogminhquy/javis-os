@@ -1116,6 +1116,15 @@ class SessionStore:
                 **({"also": True} if d["id"] in theirs else {})} for d in self._hydrate(rows[:limit])]
         return {"sessions": out, "has_more": has_more}
 
+    def user_chats_naming(self, user_id: str, text: str) -> List[str]:
+        """The ids of the chats of an account, other than the owner, with a message that holds `text` as it is."""
+        uid = identity.creator(user_id)
+        if not uid or not text:
+            return []
+        return [r[0] for r in self._read(
+            "SELECT DISTINCT m.session_id FROM session_users su JOIN messages m ON m.session_id = su.session_id "
+            "WHERE su.user_id = ? AND instr(m.content, ?) > 0", (uid, str(text)))]
+
     def detach_user(self, user_id: str, to: str) -> int:
         """An account was removed (accounts.remove): its chats move to `to`, an id no account can ever take, so a later
         account with the same sign-in name does not inherit them, and they never read as the owner's (a chat without a

@@ -384,12 +384,16 @@ class MemberTasks:
     # ---- the person's own list ----
     def own_page(self, uid, looking=False) -> dict:
         """The list of one person. `looking`: somebody else looks at that person's screen (account_view.py), so what it
-        keeps to itself (private, habits) stays out, also from every number, and nothing is marked as seen."""
+        keeps to itself (private, habits, tags and stars, what was said about a task while it was private) stays out,
+        also from every number, and nothing is marked as seen. An administrator gets the tasks they are in charge of."""
         data = self.engine.page(uid, visit=not looking)
         now, seen = time.time(), {}
         if looking:
-            data["tasks"] = [t for t in data["tasks"] if self._shared(t)]
-            data.update(coach={"date": "", "head": {}, "habits": {}}, clean={"days": {}, "over_clears": 0},
+            by = identity.held_viewer(uid)
+            data["tasks"] = [dict({k: v for k, v in t.items() if k != "star"}, tags=[], project="",
+                                  log=[e for e in t.get("log") or [] if not e.get("own")])
+                             for t in data["tasks"] if self._shared(t) and (not by or self._in_charge(by, uid, t))]
+            data.update(projects=[], coach={"date": "", "head": {}, "habits": {}}, clean={"days": {}, "over_clears": 0},
                         done_total=my_tasks.done_total(data["tasks"]))
         elif any(t.get("given") and not t.get("seen_at") for t in data["tasks"]):
             store = self._load(uid)

@@ -31,7 +31,7 @@ something, or one that names a view, is refused when the two differ (`mismatch`)
 it does not show. Starting and ending a view closes the session's open sockets, and the page's own code reloads the
 other tabs (dashboard/account-mode.js).
 
-WHO IS TOLD. The security log keeps every start, end and chat opened; the person gets a notice in the bell with who
+WHO IS TOLD. The security log keeps every start, every end however it came, and every chat opened; the person gets a notice in the bell with who
 looked and when (view_as.py). A test account gets none.
 
 A TURN IN A VIEW OF A PERSON (main._member_answer) reads and never writes: the hub runs it at its reading level, and
@@ -199,6 +199,7 @@ class View:
     label: str = ""                                     # someone else. `label`: a few words beside the name in the bar
     started: float = field(default_factory=time.time)
     last: float = field(default_factory=time.time)
+    ended: str = ""                                     # why it is over: "left", "signed out", "account closed", "expired"
 
     @property
     def test(self) -> bool:
@@ -210,6 +211,7 @@ class View:
 
 _LOCK = threading.RLock()
 _VIEWS: dict = {}                                       # session key -> View
+_LEFT: dict = {}                                        # session key -> when its last view ended (drawn_before)
 _LISTENERS: list = []                                   # called with a View that began or ended
 
 
@@ -246,14 +248,19 @@ def start(token, user_id, label="") -> View:
     return view
 
 
-def end(view) -> bool:
-    """Close one view. False when it was over already."""
+def end(view, why="left") -> bool:
+    """Close one view. False when it was over already. `why`: see View.ended."""
     if view is None:
         return False
     with _LOCK:
         if _VIEWS.get(view.key) is not view:
             return False
         del _VIEWS[view.key]
+        view.ended = why
+        if cfgmod.session_key_alive(view.key):
+            _LEFT[view.key] = time.time()
+            for old in sorted(_LEFT, key=_LEFT.get)[:-500]:
+                _LEFT.pop(old, None)
     _tell(view, False)
     return True
 
@@ -287,7 +294,7 @@ def current(token) -> Optional[View]:
         print(f"[account view] cannot tell whether a view holds, closing it: {type(e).__name__}: {e}", file=sys.stderr)
         ok = False
     if not ok:
-        end(view)
+        end(view, "expired")
         return None
     view.last = now
     return view
@@ -297,14 +304,16 @@ def _closed(user_id) -> None:
     """accounts.on_closed: an account was locked or removed. No view of it, or by it, goes on."""
     for view in list(_VIEWS.values()):
         if user_id in (view.user_id, view.viewer):
-            end(view)
+            end(view, "account closed")
 
 
 def _sessions_changed() -> None:
     """config.on_sessions_changed: a sign-in ended, and its view with it."""
     for view in list(_VIEWS.values()):
         if not cfgmod.session_key_alive(view.key):
-            end(view)
+            end(view, "signed out")
+    for key in [k for k in list(_LEFT) if not cfgmod.session_key_alive(k)]:
+        _LEFT.pop(key, None)
 
 
 accounts.on_closed(_closed)
@@ -372,12 +381,34 @@ def mismatch(view, named, method) -> bool:
     return str(method or "").upper() not in ("GET", "HEAD", "OPTIONS")
 
 
+def drawn_before(token, method, path, accept="") -> Optional[tuple]:
+    """The answer for a form of a plugin's page that was drawn in a view and is sent after the view ended, None for any
+    other request. Such a page names no view (only the dashboard's own requests do), so without this the form filled in
+    on somebody's screen would be carried out as the viewer. It holds until this browser loads a page again. Asked by
+    the auth guard for a session with no view open; two comparisons on an install where nobody left one."""
+    if not _LEFT:
+        return None
+    key = cfgmod.live_session_key(token)
+    if key not in _LEFT:
+        return None
+    if str(method or "").upper() in ("GET", "HEAD", "OPTIONS"):
+        if "text/html" in str(accept or ""):
+            _LEFT.pop(key, None)
+        return None
+    return _stale() if str(path).startswith("/ext/") else None
+
+
 def refusal(view, named, method, path, app=None, public=False) -> Optional[tuple]:
     """(status, JSON body) when this request must not reach its route, None when it may. Asked by the auth guard for a
     request with a sign-in session; `view` is that session's view or None. A QUIET route of a person answers 200 with
     nothing done."""
     if public:
-        why = PUBLIC_KEPT.get((str(method or "").upper(), path)) if view is not None and named else None
+        if view is None:
+            return None
+        writes = str(method or "").upper() not in ("GET", "HEAD", "OPTIONS")
+        if writes and str(path).startswith("/ext/"):
+            return held(view, SHARED)       # a plugin's page is only read in a view, what it lets anyone send included
+        why = PUBLIC_KEPT.get((str(method or "").upper(), path)) if named else None
         return held(view, why) if why else None
     hit = access.match(app, method, path) if app is not None and view is not None else None
     if hit is not None and not named and access.route_class(*hit) == access.PLUGIN and decision(*hit) != LOOK:

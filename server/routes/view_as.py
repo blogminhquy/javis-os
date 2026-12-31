@@ -143,8 +143,6 @@ def register(app, deps: ViewAsDeps) -> None:
     @app.post("/view/stop")
     async def view_stop(request: Request):
         view = await asyncio.to_thread(account_view.stop, request.cookies.get("javis_session", ""))
-        if view is not None:
-            await asyncio.to_thread(view_as.record, view.user_id, "screen closed", request, view.viewer)
         return {"ok": True, "was": view.user_id if view is not None else ""}
 
     @app.get("/accounts/{user_id}/sessions")

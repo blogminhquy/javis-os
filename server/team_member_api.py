@@ -452,7 +452,7 @@ def register(app, api) -> None:
     @twin("GET /me/teams/{team_id}/shared/{file_id}")
     def shared_file(call: Call):
         f = api.files().file(call.team["team_id"], call.path["file_id"])
-        if f and f["author"] != call.uid:
+        if f and (f["author"] != call.uid or identity.held_viewer(call.uid)):
             # Only what is in a message this person may read: not one from before they joined, not one still unsent.
             msg = deps.session_store().team_message(call.team["session_id"], f["message"]) if f["message"] else None
             if not msg or float(msg.get("ts") or 0) < call.since or (msg.get("meta") or {}).get("gone"):

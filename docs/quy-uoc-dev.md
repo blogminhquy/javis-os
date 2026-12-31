@@ -1259,24 +1259,34 @@ không ai phải đăng xuất. Lõi lo cơ chế (`server/account_view.py`, `da
   người thật chỉ đọc, không chạy bằng tài khoản AI người đó tự đăng nhập, và tính tiền cho người xem.
 - **Tài khoản thử** (`accounts.create(..., test=True)`): một tài khoản không bao giờ có mật khẩu, không gắn được Telegram hay
   Zalo, không ai nhận thông báo. Xem như nó thì bấm thật được, trừ thứ khách đọc và thứ người khác dùng chung. Gói quản lý
-  người dùng tự lo việc không đếm nó vào số người. **Việc nền nó hẹn chạy sau đó bằng quyền của chính nó**, không còn hẹp theo
+  người dùng tự lo việc không đếm nó vào số người. Phiên hay token ghi cho một tài khoản thử không bao giờ mở được gì
+  (`config.may_sign_in`). **Việc nền nó hẹn chạy sau đó bằng quyền của chính nó**, không còn hẹp theo
   người xem nữa, nên gói chỉ mở cho một người không phải chủ tài khoản thử có quyền không hơn người đó.
+- **Danh sách nào giữ sẵn theo tài khoản** (cache, khoá là mã người) thì phải thêm người xem vào khoá (`identity.viewer_of`),
+  không thì bản hẹp và bản đủ lẫn vào nhau. Hỏi về một người ngoài yêu cầu của họ (gói WS, việc chạy sau) thì mang theo ngữ
+  cảnh của lần xem (`main._member_frame_open`), và mã nào lấy `user_id` ra rồi dựng lại `Principal` thì giữ `viewer`.
+- **Chỉ của người đó, ai xem cũng không thấy**: chat Telegram, Zalo đã gắn, tài khoản AI tự đăng nhập, việc riêng tư, lời ghi
+  lúc việc còn riêng tư, nhãn và sao. Chuông của quản trị viên chỉ hiện thông báo nói rõ nó thuộc về đâu mà cả hai cùng mở được
+  (`main._both_may_read`): loại thông báo mới thì mặc định không hiện.
 - **Trang Team.** Quản trị viên đang xem như một người chỉ thấy team cả hai cùng ở, từ lúc cả hai đã vào
   (`team_people.rights`, `team_people.person_seen`): lời trong đó còn là của người khác.
 - **Hai màn, một cookie.** Trang ghi tên lần xem nó được vẽ cho (`X-Javis-View` ở mỗi yêu cầu, `?view=` ở socket). Yêu cầu có
   thay đổi mà tên không khớp thì trả 409 `view_changed`, trang tự tải lại: tab cũ không bao giờ làm thay người nó không hiện.
+  Trang của plugin không ghi tên lần xem, nên lần xem vừa hết thì mọi lệnh ghi `/ext/...` của phiên đó bị từ chối cho tới khi
+  trình duyệt tải lại một trang (`account_view.drawn_before`).
 - **Thanh trên cùng.** `account-mode.js` thấy `view` trong `javis-fresh` thì nạp nhóm `accountview`: thanh "Đang xem như" luôn
   nằm trên mọi lớp. **Lớp phủ kín màn hình mới phải thêm vào danh sách trong `account-view.css`**, không thì thanh che mất
   đầu của nó (`test_account_view.js` đỏ và chỉ tên lớp). Bản sao của người xem trong trình duyệt được cất riêng rồi trả lại
   (`chat-cache.js`, `javis.aside`).
-- **Ai được báo.** Nhật ký bảo mật ghi lúc vào, lúc ra và từng đoạn chat được mở (`viewed_as`). Người được xem thấy trong
+- **Ai được báo.** Nhật ký bảo mật ghi lúc vào, lúc ra (kèm lý do, kể cả khi tự hết) và từng đoạn chat được mở (`viewed_as`). Người được xem thấy trong
   chuông ai đã xem, một lần mỗi giờ. Tài khoản thử thì không ai để báo.
 - **Từ trang của gói**: `parent.JavisAccount.viewAs(mã, {label, short, back, test})`. `label` là vài chữ cạnh tên trên máy tính (tên
   nhóm quyền), `short` là tên gọi ngắn cho ô chat và bảng "Chưa có gì thay đổi". `back` là địa chỉ để quay về, `test` là địa chỉ mở tài khoản thử (nút "Bấm thật bằng Người thử"). Một chỗ
   trong trang của plugin viết là `/#p=ext:<mã gói>&at=<phần sau dấu # đã mã hoá>`. Lõi cũ không có hàm đó: gói giữ cách cũ. Trang của gói
   tự gửi yêu cầu nên tự báo khi bị giữ lại: gặp `blocked: "view"` thì gọi `parent.JavisAccount.answered(thân, true)` nếu là
   người bấm, bảng của lõi sẽ hiện.
-- Test: `tests/python/test_account_view.py`, `tests/js/test_account_view.js`.
+- Test: `tests/python/test_account_view.py`, `tests/python/test_account_view_limits.py` (những đường vòng đã thử),
+  `tests/js/test_account_view.js`.
 
 ## Người trong nhóm chat team (G1, từ 2026-12-17)
 

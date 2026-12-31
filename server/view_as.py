@@ -23,6 +23,7 @@ import threading
 import time
 from typing import Optional
 
+import account_view
 import identity
 import member_chat
 
@@ -99,7 +100,7 @@ def notice_text(user_id: str, when: Optional[float] = None, by: str = identity.O
 
 def record(user_id: str, what: str, request=None, by: str = identity.OWNER_ID) -> None:
     """One `viewed_as` line in the security log for one read. `what` is "list", "chat:<session id>", or "screen" and
-    "screen closed" of a view; `by` who looked. Never raises."""
+    "screen closed (<why>)" of a view; `by` who looked. Never raises."""
     try:
         import security_log
         ip, ua = security_log.request_meta(request) if request is not None else ("", "")
@@ -107,6 +108,15 @@ def record(user_id: str, what: str, request=None, by: str = identity.OWNER_ID) -
                             source="owner" if by == identity.OWNER_ID else "account")
     except Exception as e:  # noqa: BLE001 - a log that cannot be written is reported on stderr; the read still goes on
         print(f"[view as] security log: {type(e).__name__}: {e}", file=__import__("sys").stderr)
+
+
+def _ended(view, began) -> None:
+    """account_view.on_change: every end is in the log, also one nobody pressed a button for (signed out, expired)."""
+    if not began:
+        record(view.user_id, f"screen closed ({view.ended})", by=view.viewer)
+
+
+account_view.on_change(_ended)
 
 
 def _notice_key(user_id, by, screen) -> str:

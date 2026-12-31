@@ -17,6 +17,7 @@ import sys
 from typing import Callable, Optional
 
 import access
+import accounts
 import identity
 import localefmt
 
@@ -43,7 +44,6 @@ def account_of(store, session_id) -> str:
 def _name(user_id: str) -> str:
     """The name of an account that exists, "" for a removed one (its chats keep an id nobody can have)."""
     try:
-        import accounts
         row = accounts.get(user_id)
         return str(row.get("name") or user_id) if row else ""
     except Exception:  # noqa: BLE001
@@ -57,6 +57,10 @@ def refusal(store, session_id) -> Optional[dict]:
     if not uid:
         return None
     name = _name(uid)
+    if uid.startswith(accounts.VIEW_PREFIX):        # a test chat of somebody viewing as an account (account_view.py)
+        return {"ok": False, "error": "not found", "code": CODE, "account": {"id": "", "name": ""},
+                "message": localefmt.chu("Đây là đoạn chat thử của người đang xem như nhân viên.",
+                                         "This is a test chat of someone viewing as another account.")}
     text = (localefmt.chu(f"Đây là cuộc trò chuyện của {name}, bạn không nhắn vào được.",
                           f"This chat belongs to {name}, you cannot write in it.") if name else
             localefmt.chu("Đây là cuộc trò chuyện của một tài khoản đã xoá.", "This chat belongs to a removed account."))

@@ -584,6 +584,11 @@ async def _auth_guard(request: Request, call_next):
             _no_view = account_view.refusal(_view, _named_view, request.method, path, app, public=public)
             if _no_view:
                 return JSONResponse(_no_view[1], status_code=_no_view[0])
+        elif _session_user:
+            _no_view = account_view.drawn_before(request.cookies.get("javis_session", ""), request.method, path,
+                                                 request.headers.get("accept", ""))
+            if _no_view:
+                return JSONResponse(_no_view[1], status_code=_no_view[0])
         # An account that is not the owner gets only what the class of this route allows (access.py). The owner
         # never reaches this, and a path the guard lets through without sign-in is not asked about either.
         _who = identity.of(request)
@@ -2164,7 +2169,8 @@ async def root(request: Request = None):
                          # `me_avatar` (2026-12-20): where the signed-in person's own profile picture loads from, for
                          # the Account item of the menu (account-mode.js). Absent when they have none.
                          **({"me_avatar": me_avatar} if me_avatar else {})}, ensure_ascii=False)
-           + "</script>\n</head>")
+           # `view` holds a name somebody typed: no "<" of it may close this block and open a tag of its own.
+           .replace("<", "\\u003c") + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
     headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
     if member:
@@ -9237,6 +9243,8 @@ def _member_ai_rows(uid, mcfg, prov, connected) -> list:
         field = ai_accounts.API_CARDS.get(prov)
         accs = [a for a in model_routing.accounts(mcfg, prov, field) if a.get("key")] if field else []
     own = {a["id"] for a in accs if ai_accounts.holder(mcfg, prov, a["id"]) == uid}
+    if identity.viewer_of(uid):         # somebody looks at their screen (account_view.py): their own sign-ins stay out
+        accs = [a for a in accs if a["id"] not in own]
     usable = ai_accounts.keep(mcfg, prov, accs)
     lock = plan_ban.locked(prov) if plan else ()
     out = []
@@ -12945,6 +12953,14 @@ def _duong_staging(name: str, who: str = "") -> Path:
     return f
 
 
+def _upload_shown(who, name) -> bool:
+    """An administrator looking at an account's screen (account_view.py) gets only the uploads named in a chat both may
+    open; anyone else has their own part of the staging folder and nothing more to be asked."""
+    if not identity.held_viewer(who.user_id):
+        return True
+    return any(_member_chat_row(who.user_id, sid) for sid in get_store().user_chats_naming(who.user_id, name))
+
+
 @app.get("/upload/raw")
 async def upload_raw(request: Request, name: str = Query(...), dl: int = Query(0)):
     """Phục vụ lại file VỪA DÁN / TẢI LÊN khung chat, đọc thẳng từ thư mục stage tạm.
@@ -12966,7 +12982,7 @@ async def upload_raw(request: Request, name: str = Query(...), dl: int = Query(0
         f = _duong_staging(name, who)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    if not f.is_file():
+    if not f.is_file() or not await asyncio.to_thread(_upload_shown, identity.of(request), f.name):
         return JSONResponse({"error": localefmt.chu("File tạm đã hết hạn hoặc đã được dọn", "The temporary file expired or was cleaned up")}, status_code=404)
     if dl:
         return FileResponse(str(f), filename=f.name)
@@ -27144,6 +27160,8 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     carries the shared-account risk those plans state; an API key or an API background model avoids it."""
     principal = identity.user(user_id, "system")
     uid = principal.user_id
+    if own_chat and identity.viewer_of(uid):    # asked for in a view (account_view.py): the narrower rights go along
+        principal = identity.view(uid, identity.viewer_of(uid), "system")
     if not uid or principal.is_owner or not await asyncio.to_thread(access.account_open, uid):
         yield {"type": "error", "content": member_chat.closed()}
         return
@@ -27594,9 +27612,13 @@ async def me_prefs(request: Request):
     if who.is_owner:
         return {"owner": True, "prefs": {}}
     rec = await asyncio.to_thread(accounts.get, who.user_id) if who.known else None
+    prefs = await asyncio.to_thread(user_prefs.get, who.user_id)
+    if (prefs.get("default_brain") and identity.held_viewer(who.user_id)
+            and (await asyncio.to_thread(_member_brain, who.user_id, prefs["default_brain"]))[1]):
+        prefs = {k: v for k, v in prefs.items() if k != "default_brain"}    # a brain the administrator may not know of
     # `name`: the account's shown name, for the head of its own Account page (D6 screen, 2026-12-17).
     # `ui_langs` (2026-12-17): the dashboard languages the account may pick, the same list as the owner's pickers.
-    return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id),
+    return {"owner": False, "prefs": prefs,
             "default_language": await asyncio.to_thread(accounts.default_language, who.user_id),
             "name": str((rec or {}).get("name") or who.user_id), "ui_langs": _ui_lang_choices()}
 
@@ -27712,6 +27734,13 @@ def _member_chat_row(user_id, session_id, write=False):
     return row
 
 
+def _member_frame_open(uid, obj) -> bool:
+    """May the page of the view being served get this live frame of `uid` too: a chat it may open, a team it may read."""
+    if obj.get("team_id"):
+        return _TEAM_API.reads(uid, str(obj["team_id"]))
+    return not obj.get("session_id") or _member_chat_row(uid, obj["session_id"]) is not None
+
+
 def _member_brain_view(user_id, brain_key) -> dict:
     """The brain fields of a chat for its account: the picker value and name only while it may still open that brain,
     so a brain taken back shows no name and the page does not offer to switch to it."""
@@ -27730,6 +27759,20 @@ def _member_brain_view(user_id, brain_key) -> dict:
 _member_messages = member_chat.visible_messages
 
 
+def _member_list_both(store, user_id, lane, keys, limit, before) -> dict:
+    """A page of an account's chats for an administrator looking at its screen: only the ones in a brain both may open,
+    read on until the page is full, so neither a gap nor the cursor tells of another one."""
+    want, rows, more = max(1, min(int(limit or 30), 200)), [], True
+    while more and len(rows) <= want:
+        page = store.user_sessions_page(user_id, brain=keys, limit=200, before=before,
+                                        also=lane if lane != user_id else "")
+        more = page["has_more"] and bool(page["sessions"])
+        rows += [s for s in page["sessions"] if _member_brain_view(user_id, s.get("brain"))["brain_open"]]
+        if more:
+            before = (page["sessions"][-1]["updated_at"], page["sessions"][-1]["id"])
+    return {"sessions": rows[:want], "has_more": len(rows) > want}
+
+
 def _member_list_sync(user_id, brain, limit, before):
     store = get_store()
     keys = []
@@ -27738,14 +27781,15 @@ def _member_list_sync(user_id, brain, limit, before):
         if why:
             return {"sessions": [], "has_more": False}
         keys = _brain_keys(brain)
-    lane, held = _member_lane(user_id), bool(identity.held_viewer(user_id))
-    page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before,
-                                    also=lane if lane != user_id else "")
+    lane = _member_lane(user_id)
+    if identity.held_viewer(user_id):
+        page = _member_list_both(store, user_id, lane, keys, limit, before)
+    else:
+        page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before,
+                                        also=lane if lane != user_id else "")
     out = []
     for s in page["sessions"]:
         view = _member_brain_view(user_id, s.get("brain"))
-        if held and not view["brain_open"]:
-            continue
         out.append({"id": s["id"], "title": s.get("title") or "", "preview": s.get("preview") or "",
                     "channel": s.get("channel") or "web", "created_at": s.get("created_at"),
                     "updated_at": s.get("updated_at"), "msg_count": s.get("msg_count") or 0,
@@ -28256,8 +28300,10 @@ def me_session_messages(session_id: str, request: Request, limit: int = Query(30
     if not row:
         return _member_not_found()
     before = (float(before_ts), int(before_id)) if before_ts is not None and before_id is not None else None
-    page = get_store().get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), before=before,
-                                         with_tools=False)
+    store = get_store()
+    if before is None and account_view.of_person(who) and store.session_user(row["id"]) == who.user_id:
+        view_as.record(who.user_id, "chat:" + row["id"], request, by=who.viewer)
+    page = store.get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), before=before, with_tools=False)
     return {"messages": _member_messages(page["messages"]), "has_more": page["has_more"]}
 
 
@@ -28324,16 +28370,18 @@ def _member_inbox_item(user_id, item) -> dict:
 
 
 def _both_may_read(user_id, item) -> bool:
-    """May the viewer of this account's screen read a bell item too (account_view.py)."""
-    link = str(item.get("channel") or "")
+    """May the administrator looking at this account's screen read a bell item too (account_view.py). A notice quotes
+    what it is about, so it shows only when that thing can be asked about and is open to both: a customer's chat, a
+    brain, the person's tasks. Any other (a team's, which does not say which team it is of) stays with the person."""
+    link, source = str(item.get("channel") or ""), str(item.get("source") or "")
     if link.startswith(channel_holder.LINK_PREFIX):
         conv = conversations.chi_tiet(int(link[len(channel_holder.LINK_PREFIX):] or 0)) if link[len(
             channel_holder.LINK_PREFIX):].isdigit() else None
         return bool(conv) and bool(access.inbox_level(user_id, str(conv.get("channel_account_id") or "")))
-    if item.get("source") == "channel_holder":
-        return False
+    if source == "mytask":
+        return access.member_task_allowed(identity.held_viewer(user_id), "view", person=user_id)
     brain = str(item.get("brain") or "")
-    return not brain or not _member_brain(user_id, brain)[1]
+    return source not in ("channel_holder", "team") and bool(brain) and not _member_brain(user_id, brain)[1]
 
 
 @app.get("/me/inbox")
@@ -28454,7 +28502,8 @@ async def me_channel_links(request: Request):
     who = identity.of(request)
     if who.is_owner or not who.known:
         return {"links": [], "channels": {}}
-    return {"links": await asyncio.to_thread(channel_links.links, who.user_id),
+    # The chats a person linked are theirs alone: whoever looks at their screen sees the page without them.
+    return {"links": [] if account_view.of_person(who) else await asyncio.to_thread(channel_links.links, who.user_id),
             "channels": await asyncio.to_thread(_member_channels, who.user_id)}
 
 
@@ -28506,13 +28555,24 @@ async def _member_chat_socket(ws, principal) -> None:
             except Exception:
                 pass
 
-    _MEMBER_SOCKETS.setdefault(mine, {})[sock_id] = reply
+    here = contextvars.copy_context()
+    # An administrator on a test account's screen shares the pages of that account with whoever else tries it out, and
+    # may know less than it does: a frame reaches their page only when they could have asked for what is in it.
+    held = bool(identity.held_viewer(uid))
+
+    async def shown(obj):
+        if await asyncio.to_thread(here.copy().run, _member_frame_open, uid, obj):
+            await reply(obj)
+
+    running = [(sid, e) for sid, e in list(_MEMBER_RUNNING.items()) if e["user"] == mine]
+    if held:
+        running = [(sid, e) for sid, e in running if await asyncio.to_thread(_member_chat_row, uid, sid)]
+    _MEMBER_SOCKETS.setdefault(mine, {})[sock_id] = shown if held else reply
     try:
         # `account` (2026-12-31): who this socket belongs to (_copies_code). A page of another account, still open when
         # somebody signed in over it, reloads instead of sending what it holds in their name (chat-cache.js strange()).
         await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [], "account": _copies_code(mine),
-                     "running": [{"session_id": sid, "text": e["text"]} for sid, e in list(_MEMBER_RUNNING.items())
-                                 if e["user"] == mine],
+                     "running": [{"session_id": sid, "text": e["text"]} for sid, e in running],
                      "resumes": []})
         while True:
             raw = await ws.receive_text()
@@ -43104,15 +43164,16 @@ def _brain_folder_named(name) -> str:
 
 def _brains_run_by(user_id) -> list:
     """The brains whose teams an account runs, where it may make one on the Team page: the permission provider's word on
-    a team that is not made yet (access.team_rights). Never someone's private Sub Brain."""
-    out = []
+    a team that is not made yet (access.team_rights). Never someone's private Sub Brain. While an administrator looks at
+    the account's screen: the ones both run."""
+    out, askers = [], [user_id, *filter(None, [identity.held_viewer(user_id)])]
     for root in _brain_folders():
         name = _member_brain_name(root)
         try:
             private = bool(own_sub_brain.claimed_by_name(name)) if name else True
         except Exception:  # noqa: BLE001 - not known whose it is: nobody's to make a team in
             private = True
-        if not private and (access.team_rights(user_id, "", name) or {}).get("manage"):
+        if not private and all((access.team_rights(uid, "", name) or {}).get("manage") for uid in askers):
             out.append({"name": name, "label": brain_label.display(root) or name, "root": root})
     return out
 

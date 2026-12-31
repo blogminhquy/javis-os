@@ -131,12 +131,17 @@ def readable_parent(root, account=None) -> Optional[Path]:
         return main if not brain_wall.held() or brain_wall.parent_ok(root) else None
     try:
         import access
+        import identity
         import own_sub_brain
         # The account's own Sub Brain reads its main brain read-only through the Sub Brain view (own_sub_brain.py,
         # 2026-12-18): the owner chose that main brain when making it. Opening the main brain itself still needs a grant.
         if access.account_open(who) and own_sub_brain.is_own_root(who, root):
             # A main brain that is still someone else's private Sub Brain (own_sub_brain.claimed, 2026-12-20) is never
             # read through, not even from the account's own Sub Brain.
+            # An administrator looking at that person's screen (account_view.py) reads it only when it is open to them.
+            by = identity.held_viewer(who)
+            if by and not access.brain_allowed(by, main.name):
+                return None
             return main if own_sub_brain.claimed_by_name(main.name) in ("", who) else None
         return main if access.brain_allowed(who, main.name) else None
     except Exception:  # noqa: BLE001 - a check that cannot answer opens nothing

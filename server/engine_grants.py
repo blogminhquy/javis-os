@@ -189,11 +189,13 @@ def granted(user_id, engine) -> bool:
     """May this account's turn use `engine`'s own tools now. The owner is never asked about here: this is only for
     accounts that are not the owner. Records a change of answer (`seen`)."""
     import access
+    import identity
     engine = str(engine or "")
     if engine not in ENGINES or not user_id:
         return False
     yes = access.engine_allowed(user_id, engine)
-    seen(user_id, engine, yes)
+    if not identity.viewer_of(user_id):     # a view answers for its viewer too (account_view.py): no news of the person
+        seen(user_id, engine, yes)
     return yes
 
 

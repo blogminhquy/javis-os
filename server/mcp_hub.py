@@ -643,7 +643,8 @@ def _guard(ent, fn, mode):
         # `strict` is passed on only for such an account, so the owner's calls are made exactly as before.
         perm, strict, whose = conn.get("perm"), (), {}
         if who:
-            whose = {"user_id": who}
+            by = identity.viewer_of(who)        # somebody looking at that account's screen made this call, not the person
+            whose = {"user_id": who, **({"viewer": by} if by else {})}
             granted = _account_level(who, conn)
             if not granted:
                 why = localefmt.chu(*_NOT_GRANTED)
@@ -2979,7 +2980,10 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         tool_allowlist = tuple(sorted(set(tool_allowlist)))
         key = key[:-1] + (tool_allowlist,) + key[-1:]
     if who:
-        key = key[:-1] + ("account:" + who,) + key[-1:]      # the owner's keys stay as they were
+        # The owner's keys stay as they were. A view of the account (account_view.py) may do less than the account, so
+        # neither is ever handed the other's list.
+        by = identity.viewer_of(who)
+        key = key[:-1] + ("account:" + who + ("@" + by if by else ""),) + key[-1:]
     mt = _store_mtime()
     # Connections made from a saved key: in this turn's list or not. A background refresh runs outside the turn it was
     # started in, so it is told (`private`) and does not ask.
