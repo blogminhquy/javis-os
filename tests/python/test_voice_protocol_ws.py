@@ -8,6 +8,7 @@ import types
 import unittest
 import uuid
 from pathlib import Path
+import chat_owner
 import sessions
 import voice_turn_protocol as vp
 
@@ -39,7 +40,7 @@ class VoiceProtocolWS(unittest.IsolatedAsyncioTestCase):
             reg=types.SimpleNamespace(cancel=lambda sid:False)
             import cloud_runner, cloud_store
             namespace=dict(_real_ws=Socket(),json=json,store=store,voice_turn_protocol=vp,
-                cloud_runner=cloud_runner,cloud_store=cloud_store,
+                cloud_runner=cloud_runner,cloud_store=cloud_store,chat_owner=chat_owner,
                 _CHAT_RUNTIME=runtime,cfgmod=cfg,_chat_provider_for_session=lambda *a:('test','api','key','test'),
                 _brain_key=lambda x:x,_cung_brain=lambda a,b:a==b,_brain_ui_value=lambda x:x,
                 _brain_root=lambda x:x,Path=Path,send_raw=send,send_client=send,sys=__import__('sys'),uuid=uuid,

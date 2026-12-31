@@ -25,7 +25,9 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+import chat_owner
 import fastyaml
+from identity import OWNER_ID
 
 SLUG = "javis-core"
 CHANNEL = "agent:" + SLUG
@@ -143,15 +145,21 @@ def _usable(row: Optional[dict], brain_key: str, same_brain: Callable[[str, str]
 def default_session(store: Any, brain_key: str, *, title: str = NAME,
                     same_brain: Optional[Callable[[str, str], bool]] = None) -> str:
     """The id of this brain's default Javis Core chat, made when missing. Safe to call concurrently:
-    the check and the create run under one lock, so two callers never make two chats."""
+    the check and the create run under one lock, so two callers never make two chats.
+
+    It is the owner's chat whoever is acting when it is made (2026-12-31). A report to the owner sent while an account
+    was acting used to leave it in that account's name, with the owner's reports in that person's history; such a one
+    is given back to the owner here."""
     brain_key = str(brain_key or "")
     same = same_brain or (lambda a, b: a == b)
     with _lock:
         data = _read_map()
         sid = data.get(brain_key)
         if sid and _usable(store.get_session(sid), brain_key, same):
+            if chat_owner.account_of(store, sid):
+                store.give_to_owner(sid)
             return sid
-        sid = store.create_session(brain=brain_key, title=title, channel=CHANNEL)
+        sid = store.create_session(brain=brain_key, title=title, channel=CHANNEL, user_id=OWNER_ID)
         data[brain_key] = sid
         try:
             _write_map(data)
