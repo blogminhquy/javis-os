@@ -14,6 +14,8 @@ A `Value` wraps one such read (the signature of a few files, a small JSON store)
   While that read is still running, later calls take the last value without waiting at all.
 - The loop reads for itself only when there is nothing to fall back on: the first call, or the call after `drop()`.
 - Every other thread reads for itself, exactly as before this module existed.
+- Inside `one_look()` a worker thread reuses what was read since the look began (2026-12-31): an answer that asks the
+  same question once per person of a team reads the disk once, not once per person.
 - `drop()` forgets the value. Code that just changed the files calls it, and the very next call reads them.
 
 So a change made through Javis shows at once. A change made behind its back (a hand edit, another process) shows
@@ -24,6 +26,7 @@ JAVIS_KEPT_OFF=1 switches the event-loop rules off: every caller then reads for 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import queue
 import sys
@@ -42,6 +45,9 @@ WAIT_S = 0.02
 # Helper threads shared by every Value. Each Value has at most one read waiting or running, so the queue never
 # holds more jobs than there are Values. More than one thread, so one stalled folder does not hold up the rest.
 HELPERS = 4
+
+# The longest a value is reused inside one look, however long the look itself takes.
+LOOK_S = 2.0
 
 # A read at least this slow is listed by `report()` even when no caller had to go on without it.
 SLOW_READ_S = 0.3
@@ -83,6 +89,22 @@ def on_loop() -> bool:
         return False
 
 
+_look = threading.local()
+
+
+@contextlib.contextmanager
+def one_look():
+    """One answer worked out by this thread, start to end, without awaiting: every `Value` read since it began is reused
+    in it (for LOOK_S at most), unless it was dropped meanwhile. Looks inside a look are the same look."""
+    was = getattr(_look, "at", None)
+    if was is None:
+        _look.at = time.monotonic()
+    try:
+        yield
+    finally:
+        _look.at = was
+
+
 class Value:
     """One value read from the disk by `read()`, kept for the event loop (see the module text).
 
@@ -120,6 +142,9 @@ class Value:
         age = time.monotonic() - st[2]
         fresh = self._fresh_s()
         if 0 <= age < fresh:
+            return st[1]
+        look = getattr(_look, "at", None)
+        if look is not None and st[2] >= look and age < LOOK_S and os.environ.get("JAVIS_KEPT_OFF") != "1":
             return st[1]
         if not on_loop():
             return self._read_now(k)

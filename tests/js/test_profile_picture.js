@@ -77,7 +77,8 @@ check("the menu's Account item follows the picture", () => {
 });
 check("a person's message on the Teams page shows their picture when the server sends one", () => {
   const src = read("teams.js");
-  assert.match(src, /personAvaHtml\(who, m\.author_avatar\)/);
+  assert.match(read("team-people.js"), /K\.personAva\(who, m\.author_avatar\)/);
+  assert.match(src, /personAva: personAvaHtml/);
   assert.match(src, /A\.avatarUrl\(url\)/, "the address is checked by account-mode.js, not a copy of its rule");
 });
 check("only the route's own refusals are shown as they come; a guard's 401 or 403 is the general error", () => {

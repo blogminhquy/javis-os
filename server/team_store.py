@@ -146,6 +146,11 @@ CREATE TABLE IF NOT EXISTS team_reaction_log(
   team_id TEXT NOT NULL, value TEXT, reasons_json TEXT NOT NULL DEFAULT '[]', comment TEXT NOT NULL DEFAULT '',
   content_sha TEXT NOT NULL DEFAULT '', nonce TEXT NOT NULL UNIQUE, created_at REAL NOT NULL);
 """
+def in_brain(team: Optional[dict], root: str) -> bool:
+    """Is this team on the Team page of the brain `root`: its own brain's, or the company's own team, shown in all."""
+    return bool(team) and (team["brain_id"] == root or bool(team.get("everywhere")))
+
+
 # G1 (2026-12-17): signed-in people (accounts that are not the owner) in a team chat, next to its agents. The owner is a
 # member of every team without a row. A new table only, created when missing: an older version never reads it, and a
 # store with no row here behaves exactly as before. `read_msg_id` is the person's read cursor (a message id), `muted`
@@ -245,6 +250,33 @@ def _tags_of(raw: Any) -> list:
     return [str(x) for x in v if str(x).strip()] if isinstance(v, list) else []
 
 
+# A team is named and described by whoever runs it, and that can be someone other than the owner (2026-12-31). The turns of
+# its AI coworkers, their judge and Javis's own chat run with the owner's rights, so words of anyone else never go into
+# what those read: a description not at all, a name only as plain letters and digits, enough to know which team it is.
+NAME_MAX, ABOUT_MAX = 120, 2000
+
+
+def _writer(by: Any) -> str:
+    """"" for the owner (and this program itself), else whoever wrote it."""
+    return "" if str(by or "owner") in ("owner", "host") else str(by)[:80]
+
+
+def _no_marks(by: Any, words: str) -> str:
+    """Somebody else's name or description never opens a control block of Javis's (each is an HTML comment), wherever it
+    is shown next."""
+    return words.replace("<", " ").replace(">", " ") if _writer(by) else words
+
+
+def ai_words(r) -> dict:
+    """{"ai_name", "ai_about"}: the name and the description as a prompt that runs with the owner's rights may hold them.
+    One somebody else wrote is not in it at all, the team goes by its id: even a short name can be an order."""
+    keys = r.keys()
+    name, about = str(r["name"] or ""), str(r["description"] or "")
+    if "name_by" in keys and r["name_by"]:
+        name = str(r["team_id"])
+    return {"ai_name": name, "ai_about": "" if "about_by" in keys and r["about_by"] else about}
+
+
 def new_team_id() -> str:
     return "tm_" + secrets.token_hex(8)
 
@@ -317,6 +349,15 @@ class TeamStore:
                 # Quyền làm việc của nhóm (0.207.0, team_gate.py): `gated` (mặc định, cả nhóm cũ) = hành động ra ngoài
                 # phải có yêu cầu chủ đã duyệt; `full` = chủ cho nhóm tự làm, không hỏi từng bước. Bản cũ bỏ qua cột.
                 c.execute("ALTER TABLE teams ADD COLUMN work_mode TEXT NOT NULL DEFAULT 'gated'")
+            # 2026-12-31 (team_links.py): a team an installed pack made and keeps, found again by the pack's own key;
+            # `everywhere`: the team of the whole company, listed first in every brain. An older version ignores them.
+            for col, decl in (("kept_by", "TEXT NOT NULL DEFAULT ''"), ("kept_key", "TEXT NOT NULL DEFAULT ''"),
+                              ("everywhere", "INTEGER NOT NULL DEFAULT 0"),
+                              # Who wrote the name and the description: "" the owner, else whoever did (`ai_name`).
+                              ("name_by", "TEXT NOT NULL DEFAULT ''"), ("about_by", "TEXT NOT NULL DEFAULT ''")):
+                if col not in tcols:
+                    c.execute(f"ALTER TABLE teams ADD COLUMN {col} {decl}")
+            c.execute("CREATE UNIQUE INDEX IF NOT EXISTS teams_kept ON teams(kept_by, kept_key) WHERE kept_key != ''")
             c.execute("CREATE UNIQUE INDEX IF NOT EXISTS teams_client_req ON teams(brain_id, client_req_id) "
                       "WHERE client_req_id IS NOT NULL")
 
@@ -360,7 +401,11 @@ class TeamStore:
                 # A new team counts from its creation: nothing in it is unread until someone writes.
                 "read_at": (r["read_at"] if "read_at" in r.keys() else None) or r["created_at"],
                 "muted": bool(r["muted"]) if "muted" in r.keys() else False,
-                "work_mode": (r["work_mode"] if "work_mode" in r.keys() else "") or "gated"}
+                "work_mode": (r["work_mode"] if "work_mode" in r.keys() else "") or "gated",
+                "kept_by": (r["kept_by"] or "") if "kept_by" in r.keys() else "",
+                "kept_key": (r["kept_key"] or "") if "kept_key" in r.keys() else "",
+                "everywhere": bool(r["everywhere"]) if "everywhere" in r.keys() else False,
+                **ai_words(r)}
 
     def _event(self, c, team_id: str, kind: str, by: str, before: Any = None, after: Any = None) -> None:
         c.execute("INSERT INTO team_events(team_id,kind,by,before_json,after_json,created_at) VALUES(?,?,?,?,?,?)",
@@ -368,12 +413,12 @@ class TeamStore:
 
     def create_team(self, brain_id: str, name: str, description: str, session_id: str, by: str = "owner",
                     team_id: Optional[str] = None, members: Optional[list] = None, leader_key: Optional[str] = None,
-                    client_req_id: Optional[str] = None) -> dict:
-        """`team_id` cho trước khi phiên hội thoại đã tạo với kênh `team:<team_id>` (xem `new_team_id`).
+                    client_req_id: Optional[str] = None, words_by: str = "") -> dict:
+        """`words_by`: who worded the name when that is not `by` (a pack that keeps the team). `team_id` cho trước khi phiên hội thoại đã tạo với kênh `team:<team_id>` (xem `new_team_id`).
 
         `members` [(agent_key, slug)] và `leader_key` ghi trong CÙNG giao dịch với nhóm (0.142.0): không còn nhóm nửa
         vời khi lỗi giữa chừng. `client_req_id` trùng (bấm hai lần, mạng chậm gửi lại) thì không tạo gì, trả nhóm cũ."""
-        name = str(name or "").strip()
+        name = _no_marks(words_by or by, str(name or "")).strip()
         if not name:
             raise TeamError("thiếu tên nhóm")
         tid = team_id or new_team_id()
@@ -387,9 +432,9 @@ class TeamStore:
                     tid = dup["team_id"]
             if dup is None:
                 c.execute("INSERT INTO teams(team_id,brain_id,name,description,session_id,created_at,updated_at,"
-                          "created_by,client_req_id) VALUES(?,?,?,?,?,?,?,?,?)",
-                          (tid, brain_id, name[:120], str(description or "")[:2000], session_id, now, now,
-                           str(by or "owner")[:80], req))
+                          "created_by,client_req_id,name_by,about_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                          (tid, brain_id, name[:NAME_MAX], _no_marks(words_by or by, str(description or ""))[:ABOUT_MAX], session_id, now, now,
+                           str(by or "owner")[:80], req, *[_writer(words_by or by)] * 2))
                 self._event(c, tid, "created", by, None, {"name": name})
                 for key, slug in dict.fromkeys((str(k), str(s)) for k, s in (members or [])):
                     c.execute("INSERT OR IGNORE INTO team_members(team_id,agent_key,slug_at_join,role,status,joined_at) "
@@ -432,11 +477,14 @@ class TeamStore:
             return self._team(r) if r else None
 
     def list_teams(self, brain_id: str, limit: int = 50, before: Optional[float] = None,
-                   include_archived: bool = False) -> list:
+                   include_archived: bool = False, company: bool = True) -> list:
         """Nhóm của brain, mới cập nhật trước. Trang đầu (`before` trống) mở bằng các nhóm đã ghim (ghim sau đứng trước);
-        phần còn lại (và mọi trang sau, theo con trỏ `updated_at`) chỉ gồm nhóm không ghim, nên không nhóm nào lặp."""
-        base = "SELECT * FROM teams WHERE brain_id=?" + ("" if include_archived else " AND status != 'archived'")
-        q = base + " AND pinned_at IS NULL"
+        phần còn lại (và mọi trang sau, theo con trỏ `updated_at`) chỉ gồm nhóm không ghim, nên không nhóm nào lặp.
+
+        A team marked `everywhere` (2026-12-31) heads the first page of every brain, whichever brain it was made in, while
+        the pack that keeps it is there (`company`); without it, it is one more team of the brain it was made in."""
+        live = "" if include_archived else " AND status != 'archived'"
+        q = "SELECT * FROM teams WHERE brain_id=?" + live + " AND pinned_at IS NULL" + (" AND everywhere=0" if company else "")
         args: list = [brain_id]
         if before is not None:
             q += " AND updated_at < ?"
@@ -445,7 +493,9 @@ class TeamStore:
         args.append(max(1, min(int(limit), 200)))
         with closing(self._conn()) as c:
             pinned = [] if before is not None else [self._team(r) for r in c.execute(
-                base + " AND pinned_at IS NOT NULL ORDER BY pinned_at DESC", (brain_id,)).fetchall()]
+                "SELECT * FROM teams WHERE (" + ("everywhere=1 OR " if company else "")
+                + "brain_id=? AND pinned_at IS NOT NULL)" + live
+                + " ORDER BY everywhere DESC, pinned_at DESC", (brain_id,)).fetchall()]
             return pinned + [self._team(r) for r in c.execute(q, args).fetchall()]
 
     def set_pinned(self, team_id: str, on: bool, by: str = "owner") -> Optional[dict]:
@@ -500,7 +550,10 @@ class TeamStore:
             raise TeamError(f"trường không đổi được: {sorted(bad)}")
         if "status" in fields and fields["status"] not in TEAM_STATUS:
             raise TeamError("trạng thái nhóm không hợp lệ")
-        if "name" in fields and not str(fields["name"] or "").strip():
+        for k, most in (("name", NAME_MAX), ("description", ABOUT_MAX)):
+            if k in fields:
+                fields[k] = _no_marks(by, str(fields[k] or "")).strip()[:most]
+        if "name" in fields and not fields["name"]:
             raise TeamError("thiếu tên nhóm")
         with self._Tx(self) as c:
             r = c.execute("SELECT * FROM teams WHERE team_id=?", (team_id,)).fetchone()
@@ -509,6 +562,9 @@ class TeamStore:
             cols = {("tags_json" if k == "tags" else k): (_j(clean_tags(v)) if k == "tags" else str(v))
                     for k, v in fields.items()}
             before = {k: (_tags_of(r["tags_json"]) if k == "tags" else r[k]) for k in fields}
+            for k, whose in (("name", "name_by"), ("description", "about_by")):
+                if k in fields and fields[k] != str(r[k] or ""):
+                    cols[whose] = _writer(by)
             sets = ", ".join(f"{k}=?" for k in cols)
             c.execute(f"UPDATE teams SET {sets}, updated_at=? WHERE team_id=?",
                       (*cols.values(), time.time(), team_id))
@@ -522,17 +578,28 @@ class TeamStore:
     _TEAM_TABLES = ("team_members", "team_events", "team_steps", "team_turns", "team_reactions", "team_authority",
                     "team_replies", "team_reaction_log", "agent_busy", "team_people")
 
+    def may_delete(self, team_id: str) -> None:
+        """TeamError when `delete_team` would refuse right now, so nothing that belongs to the team is ended before it. An
+        archived team starts no new turn, so one that may go stays so."""
+        with closing(self._conn()) as c:
+            r = c.execute("SELECT status FROM teams WHERE team_id=?", (team_id,)).fetchone()
+            self._deletable(c, team_id, r)
+
+    @staticmethod
+    def _deletable(c, team_id: str, r) -> None:
+        if r is None:
+            raise TeamError("không có nhóm này")
+        if r["status"] != "archived":
+            raise TeamError("chỉ xoá được nhóm đã lưu trữ, hãy lưu trữ nhóm trước")
+        if c.execute("SELECT 1 FROM agent_busy WHERE team_id=? AND lease_until>?", (team_id, time.time())).fetchone():
+            raise TeamError("nhóm còn lượt đang chạy, đợi lượt xong rồi xoá")
+
     def delete_team(self, team_id: str) -> dict:
         """Xoá hẳn MỘT nhóm ĐÃ LƯU TRỮ (lưu trữ đã huỷ việc đang chờ và dừng hoạt động). Nhóm chưa lưu trữ: TeamError.
         Một giao dịch: hoặc xoá hết dòng của nhóm, hoặc không xoá gì. Trả dòng `teams` vừa xoá (để xoá tiếp phiên chat)."""
         with self._Tx(self) as c:
             r = c.execute("SELECT * FROM teams WHERE team_id=?", (team_id,)).fetchone()
-            if r is None:
-                raise TeamError("không có nhóm này")
-            if r["status"] != "archived":
-                raise TeamError("chỉ xoá được nhóm đã lưu trữ, hãy lưu trữ nhóm trước")
-            if c.execute("SELECT 1 FROM agent_busy WHERE team_id=? AND lease_until>?", (team_id, time.time())).fetchone():
-                raise TeamError("nhóm còn lượt đang chạy, đợi lượt xong rồi xoá")
+            self._deletable(c, team_id, r)
             for table in self._TEAM_TABLES:
                 c.execute(f"DELETE FROM {table} WHERE team_id=?", (team_id,))
             c.execute("DELETE FROM teams WHERE team_id=?", (team_id,))
@@ -1115,10 +1182,11 @@ class TeamStore:
             self._event(c, team_id, "managed_set" if on else "managed_unset", by, None, {"agent_key": agent_key})
 
     def teams_with_member(self, agent_key: str) -> list:
-        """Nhóm (id, tên) mà agent đang là thành viên (để báo nhóm bị ảnh hưởng khi sửa cấu hình chung)."""
+        """Nhóm (id, tên, tên cho cộng sự đọc) mà agent đang là thành viên (để báo nhóm bị ảnh hưởng khi sửa cấu hình
+        chung)."""
         with closing(self._conn()) as c:
-            return [dict(r) for r in c.execute(
-                "SELECT t.team_id, t.name FROM team_members m JOIN teams t ON t.team_id=m.team_id "
+            return [{"team_id": r["team_id"], "name": r["name"], "ai_name": ai_words(r)["ai_name"]} for r in c.execute(
+                "SELECT t.* FROM team_members m JOIN teams t ON t.team_id=m.team_id "
                 "WHERE m.agent_key=? AND m.status='active'", (agent_key,)).fetchall()]
 
     # ───────────── reaction (T2, spec mục 14) ─────────────
@@ -1607,6 +1675,31 @@ class TeamStore:
                     out[r["_member"]].append(dict(built[r["team_id"]]))
         return out
 
+    # ───────────── teams a pack keeps (2026-12-31, team_links.py) ─────────────
+
+    def kept(self, by: str, key: str) -> Optional[dict]:
+        """The team the pack `by` made under its own `key`, None when there is none."""
+        if not by or not key:
+            return None
+        with closing(self._conn()) as c:
+            r = c.execute("SELECT * FROM teams WHERE kept_by=? AND kept_key=?", (str(by), str(key))).fetchone()
+            return self._team(r) if r else None
+
+    def keep(self, team_id: str, by: str, key: str, everywhere: bool = False) -> dict:
+        """Mark a team as the one the pack `by` knows by `key`. One team per key."""
+        with self._Tx(self) as c:
+            other = c.execute("SELECT team_id FROM teams WHERE kept_by=? AND kept_key=?", (by, key)).fetchone()
+            if other is not None and other["team_id"] != team_id:
+                raise TeamError("another team already has this key")
+            c.execute("UPDATE teams SET kept_by=?, kept_key=?, everywhere=? WHERE team_id=?",
+                      (by, key, 1 if everywhere else 0, team_id))
+        return self.get(team_id)
+
+    def all_teams(self) -> list:
+        """Every team of every brain, archived ones too, oldest first."""
+        with closing(self._conn()) as c:
+            return [self._team(r) for r in c.execute("SELECT * FROM teams ORDER BY created_at, team_id").fetchall()]
+
     # ───────────── people (G1, 2026-12-17) ─────────────
 
     @staticmethod
@@ -1634,6 +1727,38 @@ class TeamStore:
             self._event(c, team_id, "person_added", by, None, {"user_id": user_id})
             return self._person(c.execute("SELECT * FROM team_people WHERE team_id=? AND user_id=?",
                                           (team_id, user_id)).fetchone())
+
+    def set_people(self, team_id: str, wanted: dict, by: str = "owner") -> tuple:
+        """Make the active people of a team exactly `wanted` ({account id: joined at, epoch seconds}), for a pack that
+        keeps who is in the team itself. Someone already in keeps their join time, read cursor and mute; someone back
+        after a leave joins at the time given. ([added ids], [removed ids])."""
+        want = {str(u): float(t or 0) for u, t in (wanted or {}).items() if str(u or "")}
+        now = time.time()
+        added, removed = [], []
+        with self._Tx(self) as c:
+            if c.execute("SELECT 1 FROM teams WHERE team_id=?", (team_id,)).fetchone() is None:
+                raise TeamError("không có nhóm này")
+            have = {r["user_id"]: r["status"] for r in c.execute(
+                "SELECT user_id, status FROM team_people WHERE team_id=?", (team_id,)).fetchall()}
+            for uid, joined in want.items():
+                if have.get(uid) == "active":
+                    continue
+                at = joined or now
+                if uid in have:
+                    c.execute("UPDATE team_people SET status='active', added_by=?, joined_at=?, left_at=NULL "
+                              "WHERE team_id=? AND user_id=?", (str(by)[:80], at, team_id, uid))
+                else:
+                    c.execute("INSERT INTO team_people(team_id,user_id,status,added_by,joined_at) VALUES(?,?,?,?,?)",
+                              (team_id, uid, "active", str(by)[:80], at))
+                self._event(c, team_id, "person_added", by, None, {"user_id": uid})
+                added.append(uid)
+            for uid, status in have.items():
+                if status == "active" and uid not in want:
+                    c.execute("UPDATE team_people SET status='removed', left_at=? WHERE team_id=? AND user_id=?",
+                              (now, team_id, uid))
+                    self._event(c, team_id, "person_removed", by, {"user_id": uid}, None)
+                    removed.append(uid)
+        return added, removed
 
     def remove_person(self, team_id: str, user_id: str, by: str = "owner") -> bool:
         """Take a person out of the team. Their messages stay, with their id as the author. False when not active."""
@@ -1682,7 +1807,7 @@ class TeamStore:
             rows = c.execute("SELECT p.user_id AS _uid, p.status AS _pstatus, p.added_by AS _added_by, "
                              "p.joined_at AS _joined_at, p.left_at AS _left_at, p.read_msg_id AS _read_msg_id, "
                              "p.muted AS _pmuted, t.* FROM team_people p JOIN teams t ON t.team_id=p.team_id "
-                             "WHERE p.user_id=? AND p.status='active' ORDER BY t.updated_at DESC",
+                             "WHERE p.user_id=? AND p.status='active' ORDER BY t.everywhere DESC, t.updated_at DESC",
                              (str(user_id or ""),)).fetchall()
         return [{"team": self._team(r),
                  "person": {"team_id": r["team_id"], "user_id": r["_uid"], "status": r["_pstatus"],
@@ -1702,6 +1827,11 @@ class TeamStore:
             if cur != int(r["read_msg_id"] or 0):
                 c.execute("UPDATE team_people SET read_msg_id=? WHERE team_id=? AND user_id=?", (cur, team_id, user_id))
             return cur
+
+    def set_owner_read(self, team_id: str, ts: float) -> None:
+        """Put the owner's read mark at `ts` (a pack moving an old chat into this team brings its own mark along)."""
+        with closing(self._conn()) as c:
+            c.execute("UPDATE teams SET read_at=? WHERE team_id=?", (float(ts), str(team_id or "")))
 
     def set_person_muted(self, team_id: str, user_id: str, on: bool) -> bool:
         with self._Tx(self) as c:

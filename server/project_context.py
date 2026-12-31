@@ -380,7 +380,7 @@ class _TeamDocs(_Docs):
     kind_label = "nhóm"
 
     def __init__(self, d: Deps, store, team: dict):
-        super().__init__(team.get("name") or "")
+        super().__init__(team.get("ai_name") or "")
         self.d, self.store, self.team, self.sid = d, store, team, str(team.get("session_id") or "")
 
     def _with_notes(self, rows, kind, key):
