@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.817.0] - 2026-12-31
+### Added
+- **Let someone else run one brain.** When the permission plugin you installed allows it, that person gets a Settings page of their own: make and edit chatbots, add bot accounts, connect apps with a key, rename the brain and switch keeping memories on or off. All of it inside that brain only. Their chatbots stay at the two read-only levels, and a pasted key can never be read back. Without a permission plugin nothing changes.
+- **Apps connected for one brain.** An app connected by the person who runs a brain is used in that brain only, and your Apps page says so with the line "Used in ... only". Every app you connect is still shared as before.
+- **See who made it, and it sleeps when they leave.** Chatbots, bot accounts and apps made by the person who runs a brain say "Made by ..." on your pages. When that person no longer runs the brain, or the brain is deleted, they go to sleep and say why, and nothing is lost. Switch one on or save it and it is yours. Your own work uses an app they connected only after you press **Use it too**.
+
 ## [0.816.1] - 2026-12-31
 ### Fixed
 - **The Javis Store no longer says "this is the latest" by mistake.** When the code of a paid pack stops working, its card says to sign in again to get new versions, with a Sign in again button, and you can update right after signing in. Without a network the card says it could not check.

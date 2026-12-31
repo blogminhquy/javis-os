@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.817.0] - 2026-12-31
+### Thêm mới
+- **Giao một bộ não cho người khác quản trị.** Khi gói phân quyền bạn đã cài cho phép, người được giao có trang Cài đặt riêng: tạo và chỉnh chatbot, nối tài khoản bot, nối ứng dụng bằng khoá, đổi tên bộ não và bật tắt lưu ghi nhớ. Tất cả chỉ trong bộ não đó. Chatbot của họ chỉ ở hai mức chỉ đọc, khoá đã dán không ai đọc lại được. Không cài gói phân quyền thì mọi thứ y như trước.
+- **Ứng dụng nối riêng cho một bộ não.** Ứng dụng người quản trị bộ não tự nối chỉ dùng trong bộ não đó. Trang Ứng dụng của bạn ghi rõ dòng "Chỉ dùng trong ...". Mọi ứng dụng bạn nối vẫn dùng chung như trước.
+- **Biết ai tạo, và tự nghỉ khi hết quyền.** Chatbot, tài khoản bot và ứng dụng do người quản trị bộ não tạo có dòng "Do ... tạo" trên trang của bạn. Khi người đó thôi quản trị, hoặc bộ não bị xoá, chúng tự nghỉ và nói rõ vì sao, không mất gì. Bạn bật hoặc lưu lại thì chúng là của bạn. Việc của bạn chỉ dùng ứng dụng họ nối sau khi bạn bấm **Nhận dùng**.
+
 ## [0.816.1] - 2026-12-31
 ### Sửa lỗi
 - **Javis Store không còn báo nhầm "đang là bản mới nhất".** Khi mã của gói trả phí hết hiệu lực, thẻ gói nói rõ cần đăng nhập lại để lấy bản mới, kèm nút Đăng nhập lại, và cập nhật được ngay sau khi đăng nhập. Mất mạng thì thẻ báo chưa kiểm tra được.
