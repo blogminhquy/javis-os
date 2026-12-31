@@ -23,7 +23,8 @@ Three parts:
 
 5. A view (2026-12-31, account_view.py) runs as the account looked at. While the viewer is not the owner, every
    question about that account is answered with the narrower of the two answers (`_in_view`), in this one place, so no
-   caller has to know. A chat turn in a view of a person only reads, and a test account's turns never reach a customer
+   caller has to know. One thing is the person's own and opens with their screen: their own Sub Brain, where their
+   chats are (`_own_brain_shown`). A chat turn in a view of a person only reads, and a test account's turns never reach a customer
    (`_CAPS`), whoever is looking and also in work that runs later.
 
 The classes:
@@ -311,10 +312,17 @@ def _held_turn(uid, viewer) -> str:
     return "person" if viewer else ""
 
 
-def _in_view(none, join, caps=None):
+def _own_brain_shown(uid, viewer, brain, *_a) -> bool:
+    """The Sub Brain of the person looked at is part of their screen, so whoever may look at the screen reads it there:
+    nobody else's, and only inside the view (the brain stays closed to that viewer everywhere else)."""
+    return bool(uid) and _claim(str(brain or "")) == uid and view_allowed(viewer, uid)
+
+
+def _in_view(none, join, caps=None, shown=None):
     """Wrap a question about one account so that it also holds for a view of that account. `none`: the answer when
     something fails. `join(theirs, viewers)`: the narrower of two answers. `caps`: {"person": fn, "test": fn}, what is
-    left of an answer in a turn held that way (`_held_turn`), called with (answer, *the arguments of the question)."""
+    left of an answer in a turn held that way (`_held_turn`), called with (answer, *the arguments of the question).
+    `shown(uid, viewer, *arguments)`: True for what belongs to the person's own screen, which the view alone opens."""
     def wrap(fn):
         @functools.wraps(fn)
         def asked(who, /, *args, **about):
@@ -327,7 +335,7 @@ def _in_view(none, join, caps=None):
                 cap = (caps or {}).get(_held_turn(uid, viewer)) if caps else None
                 if cap is not None:
                     answer = cap(answer, *args)
-                if viewer and viewer != identity.OWNER_ID:
+                if viewer and viewer != identity.OWNER_ID and not (shown and answer and shown(uid, viewer, *args)):
                     theirs = identity.user(viewer, who.via) if isinstance(who, identity.Principal) else viewer
                     answer = join(answer, fn(theirs, *args, **about))
                 return answer
@@ -444,7 +452,7 @@ def _ask_brain(principal, brain, kind, about) -> bool:
     return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
 
 
-@_in_view(False, _both)
+@_in_view(False, _both, shown=_own_brain_shown)
 def brain_allowed(user_id, brain, /, **about) -> bool:
     """May an account open this brain in its chat (and so read it: every read path of an account asks this).
 
@@ -475,7 +483,7 @@ def brain_allowed(user_id, brain, /, **about) -> bool:
         return False
 
 
-@_in_view(False, _both, {"person": _no})
+@_in_view(False, _both, {"person": _no}, shown=_own_brain_shown)
 def brain_writable(user_id, brain, /, **about) -> bool:
     """May an account WRITE into this brain from its chat (2026-12-15, D11). Opening a brain (`brain_allowed`) gives
     reading only: writing is a question of its own, so a provider that only knows which brains a person may open never

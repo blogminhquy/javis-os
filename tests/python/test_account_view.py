@@ -519,6 +519,27 @@ owner.post("/view/stop", headers=H)
 raw = vy.get("/me/tasks", headers=H).text
 check("8. the person still sees all of it", "kham benh" in raw and "uong nuoc" in raw)
 
+# ---------------------------------------------------------------- 8b. the person's own Sub Brain
+# Where their chats are: part of the screen, to be read, and open to the viewer nowhere else.
+import own_sub_brain  # noqa: E402
+OWN = own_sub_brain.create("vy", "Shop", "Vy")["folder"]
+OWN_NAM = own_sub_brain.create("nam", "Kho", "Nam")["folder"]
+store.create_session(brain=main._brain_key(str(_BRAINS / OWN)), engine="", user_id="vy", session_id="vyown")
+store.append_message("vyown", "user", "trong bo nao rieng")
+check("8b. it opens with their screen", as_view("vy", "lan", lambda: access.brain_allowed("vy", OWN)))
+check("8b. ... to read: a turn there writes nothing", not as_view("vy", "lan", lambda: access.brain_writable("vy", OWN), turn=True))
+check("8b. ... and stays closed to the viewer outside the view", not access.brain_allowed("lan", OWN)
+      and not access.brain_writable("lan", OWN))
+check("8b. somebody else's stays closed in it", not as_view("vy", "lan", lambda: access.brain_allowed("vy", OWN_NAM))
+      and not as_view("vy", "owner", lambda: access.brain_allowed("vy", OWN_NAM)))
+check("8b. a viewer who may not look at that person reads nothing of it", not as_view("nam", "lan", lambda: access.brain_allowed("nam", OWN_NAM)))
+r, lv = begin(lan, "vy")
+check("8b. the administrator finds it in the list", lv and OWN in [b["name"] for b in lan.get("/me/brains", headers=seen(lv)).json()["brains"]], r.text[:200])
+check("8b. ... with the chats in it", lan.get("/me/sessions/vyown", headers=seen(lv)).status_code == 200)
+lan.post("/view/stop", headers=H)
+check("8b. and nothing of it once the view is over", lan.get("/me/sessions/vyown", headers=H).status_code == 404
+      and OWN not in [b["name"] for b in lan.get("/me/brains", headers=H).json()["brains"]])
+
 # ---------------------------------------------------------------- 9. a test account
 check("9. it is marked, and only it", accounts.get("thu")["test"] is True and "test" not in accounts.get("vy"))
 for name, act in (("a password", lambda: accounts.set_password("thu", "matkhau-thu-1")),

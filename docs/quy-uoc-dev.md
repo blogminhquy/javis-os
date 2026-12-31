@@ -1220,7 +1220,8 @@ không ai phải đăng xuất. Lõi lo cơ chế (`server/account_view.py`, `da
   xem. Mỗi yêu cầu hỏi lại từ đầu.
 - **Quyền của ai.** Yêu cầu, socket và lượt chat chạy với quyền của người được xem (`identity.view`: `user_id` là người đó,
   `viewer` là người thật sự ngồi đấy), nên không bao giờ hơn. Người xem không phải chủ thì `access.py` trả phần HẸP hơn của
-  hai người ở mọi câu hỏi (`_in_view`). Code mới cứ hỏi `access.*` như thường là đúng; muốn biết ai đang ngồi đó thì hỏi
+  hai người ở mọi câu hỏi (`_in_view`). Riêng Sub Brain của chính người được xem thì mở cùng màn hình đó, chỉ để đọc, vì đoạn chat của họ nằm ở
+  đấy; ngoài lần xem nó vẫn đóng với người xem. Code mới cứ hỏi `access.*` như thường là đúng; muốn biết ai đang ngồi đó thì hỏi
   `identity.viewer_of(uid)`.
 - **Làm được gì: `account_view.ROUTES`.** Danh sách đóng trên mọi route lớp `member`: xem, thử riêng (đoạn chat), chỉ tài
   khoản thử, tự gửi (đã đọc), hay không bao giờ (khách đọc, đăng nhập và khoá, đồ dùng chung). **Thêm một route `member` là
