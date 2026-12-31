@@ -27,6 +27,8 @@ PAD_SECONDS = 0.5
 PUSH_SAMPLES = 30 * RATE
 ERR = 512
 DECODER = "av>=12,<20"
+# No console window flashing up on Windows (server/winproc.py says why; this process cannot import it).
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 SURE = 0.9      # a language named with less than this is a guess (short clips, English words inside a sentence)
 
 
@@ -121,10 +123,9 @@ def _plain_wav(path):
 
 
 def _ffmpeg(path):
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     run = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(RATE),
                           "-f", "f32le", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, **flags)
+                         stderr=subprocess.PIPE, **NO_WINDOW)
     if run.returncode != 0 and not run.stdout:
         raise RuntimeError("ffmpeg: " + run.stderr.decode("utf-8", "replace").strip()[-160:])
     return run.stdout
@@ -288,7 +289,8 @@ def install(a):
     if not shutil.which("ffmpeg"):
         print("Installing the audio decoder ...", flush=True)
         code = subprocess.call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
-                                "--upgrade", "--only-binary", ":all:", "--target", a.pylib, DECODER])
+                                "--upgrade", "--only-binary", ":all:", "--target", a.pylib, DECODER],
+                               **NO_WINDOW)
         if code != 0:
             say(ok=False, error=f"pip exited with code {code}")
             return 1

@@ -135,9 +135,10 @@ def availability(cfg: dict) -> dict:
 def order(cfg: dict, brain_provider: str = "", choice: str = "") -> list:
     """Every ear that can run now, best first: what one sentence tries, one after another, until an ear hears it.
 
-    auto: the on-device ear when installed, then the main brain's own vendor (BRAIN_EAR), then RANKING. A chosen ear goes first and the others stay
-    behind it, so a vendor that is down still does not cost the sentence. off: none. `choice` overrides the setting
-    (voice messages pass "auto": `voice.ear` = off silences the dashboard mic's re-listen, not Telegram or Zalo)."""
+    auto: the on-device ear when installed, then the main brain's own vendor (BRAIN_EAR), then RANKING. A chosen ear goes
+    first and the others stay behind it, so a vendor that is down still does not cost the sentence. off: none. `choice`
+    overrides the setting (voice messages pass "auto": `voice.ear` = off silences the dashboard mic's re-listen, not
+    Telegram or Zalo)."""
     choice = choice if choice in CHOICES else setting(cfg)
     if choice == "off":
         return []
