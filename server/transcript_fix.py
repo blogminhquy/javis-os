@@ -62,6 +62,12 @@ starts a subscription CLI: no quick model on the machine means the word rules al
 sentence is rewritten by the vendor of the chat it goes into (`brain`): its API key, the ChatGPT plan, or the Claude plan
 (dictation_claude.py). Another API key on the machine comes after it. The ChatGPT plan is never asked for a chat on
 Claude any more; it still stands in for a vendor that never has a quick way (`has_quick_way`).
+
+2026-12-31, what a rewrite may change. The guards above look at the size of a rewrite, its language and its
+numbers, not at its words, so a dropped word or a synonym passed. A sentence an ear heard (`quick`) now follows the two
+rules of heard_words.py: nothing is asked when the browser wrote the same words, and of a rewrite only what can be a
+mishearing is taken. Measured with and without the rewrite before that: without it, about one word in six of a sentence
+with English in it stays wrong, so the step itself stays.
 """
 from __future__ import annotations
 
@@ -76,6 +82,7 @@ import unicodedata
 
 import aux_engine
 import gemini_models
+import heard_words
 import model_routing
 import nghe_sua
 import openai_responses
@@ -625,8 +632,15 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         return {"text": by_rules, "source": "rules", "ai": False}
     terms = _terms(cfg)
     ctx = [" ".join(str(c).split())[:300] for c in (context or []) if str(c or "").strip()][-6:]
+    second = nghe_sua.sua(" ".join(str(other or "").split())[:MAX_REWRITE_CHARS], nghe_sua.fix_vocabulary(cfg or {}))
     other = other_hearing(by_rules, other)
     longest = max(by_rules, other, key=len)
+    # Two hearings that agree on a plain Vietnamese sentence are not asked about: a rewrite could only make it worse.
+    # What the browser alone wrote is always rewritten, it comes without a full stop or a capital.
+    if quick and heard_words.settled(by_rules, second, terms):
+        print(f"[transcript_fix] rewrite {len(by_rules)} chars in {time.monotonic() - t0:.1f}s: rules {rules_s:.2f}s, "
+              "both hearings agree -> nothing to ask", file=sys.stderr)
+        return {"text": by_rules, "source": "rules", "ai": False}
     cache_key = (by_rules, other, tuple(ctx))
     if cache_key in _rewrite_cache:
         return dict(_rewrite_cache[cache_key])
@@ -651,6 +665,10 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         try:
             out = clean_rewrite(await asyncio.wait_for(run(), min(limit, left)))
             whole, same_facts = is_safe_rewrite(by_rules, out, other), keeps_facts(by_rules, out, other)
+            back = 0
+            if quick and whole and same_facts and not not_vietnamese(by_rules):
+                kept, back = heard_words.keep_heard(by_rules, out, other)
+                out = kept if keeps_facts(by_rules, kept, other) else by_rules
         except Exception as e:  # timeout, signed out, network, odd JSON: try the next one
             steps.append(f"{source} failed {time.monotonic() - t1:.1f}s ({type(e).__name__})")
             continue
@@ -664,7 +682,7 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         if not same_facts:
             steps.append(f"{source} {took} changed a number or a negation")
             continue
-        steps.append(f"{source} ok {took}")
+        steps.append(f"{source} ok {took}" + (f", {back} places as heard" if back else ""))
         result = {"text": out, "source": source, "ai": True}
         break
     # Measurements only, never the owner's words: this line is how a slow rewrite is traced.
