@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.819.0] - 2026-12-31
+### Thêm mới
+- **Tab "Của team" trên trang Nhiệm vụ.** Mỗi thành viên một thẻ: đang làm việc gì, đang kẹt ở đâu, việc nào quá hạn, hôm nay xong mấy việc. Bấm vào một người để xem hết việc của họ, trả lời, đổi hạn hay đổi người. Tab chỉ hiện khi máy có plugin cấp quyền cho nhân viên (ví dụ Javis Business); máy khác giữ nguyên trang Nhiệm vụ như cũ.
+- **Nhân viên có danh sách việc của mình.** Việc được giao và việc tự ghi nằm chung một chỗ, có hạn, lặp lại, việc con, nhắc giờ. Bấm Bắt đầu làm, Xong hay Đang kẹt là người giao thấy ngay. Việc đánh dấu Riêng tư thì chỉ mình họ thấy.
+- **Giao việc cho nhau trong chat team.** Bấm dấu + hoặc nút trên một tin nhắn, chọn người cùng team và hạn xong. Trong chat hiện một thẻ việc, trạng thái trên thẻ tự đổi theo.
+
 ## [0.818.0] - 2026-12-31
 ### Cải thiện
 - **Ba thứ ít người dùng chuyển ra Javis Store cho Javis gọn hơn.** Đó là tool đọc số liệu Meta Ads, Nhật ký dùng tool và skill HTML sang Webcake. Ai cần thì cài từ Store.

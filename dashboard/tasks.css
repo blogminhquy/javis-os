@@ -900,3 +900,132 @@ button.nv-hs-t:active { transform: scale(.97); }
 @media (prefers-reduced-motion: reduce) {
   .nv-ck.pop, .nv-ck.pop::after, .nv-hs-t.bump b, .nv-hs-t.shake, .nv-pop.in, .nv-celi, .nv-celn, .nv-pring .rf { animation: none !important; transition: none !important; }
 }
+
+/* ---- people's tasks (2026-12-31, tasks-team.js): the tab "Của team", and a person's own rows ----
+   Red needs you, blue is being done, green is done. Reading text stays 16px; the small tags are 13px like the chips. */
+.nv-root { --nv-red-wash: color-mix(in srgb, var(--red) 9%, transparent); --nv-red-line: color-mix(in srgb, var(--red) 38%, transparent);
+  --nv-run-wash: color-mix(in srgb, var(--nv-run) 10%, transparent); --nv-run-line: color-mix(in srgb, var(--nv-run) 42%, transparent); }
+.nv-tabs button > .nv-need, .nv-tabs button.on > .nv-need { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.nv-face { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--fs); height: var(--fs); border-radius: 50%;
+  overflow: hidden; background: var(--fc); color: #fff; font-size: calc(var(--fs) * .42); font-weight: 700; line-height: 1; }
+.nv-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.nv-dh > span { display: inline-flex; align-items: center; gap: 9px; }
+
+/* the four numbers, the team chips, one card per person */
+.nv-tst .nv-hs-t { background: var(--surface-1); }
+.nv-tst .nv-hs-t > .ic { width: 22px; height: 22px; }
+.nv-tst .k-stuck:not(.off) { background: var(--nv-red-wash); border-color: var(--nv-red-line); }
+.nv-tst .k-stuck:not(.off) .ic, .nv-tst .k-stuck:not(.off) b, .nv-tst .k-over:not(.off) .ic, .nv-tst .k-over:not(.off) b { color: var(--red); }
+.nv-tst .k-doing:not(.off) .ic, .nv-tst .k-doing:not(.off) b { color: var(--nv-run); }
+.nv-tst .k-done:not(.off) .ic, .nv-tst .k-done:not(.off) b { color: var(--nv-ok); }
+.nv-tchips { display: flex; gap: 8px; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.nv-tchips::-webkit-scrollbar { display: none; }
+.nv-tchip { display: inline-flex; align-items: center; flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface-1); color: var(--text2);
+  font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.nv-tchip[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent-ink); }
+.nv-pps { display: flex; flex-direction: column; gap: 7px; }
+.nv-pp { display: grid; grid-template-columns: 38px 200px minmax(0, 1fr) auto auto 20px; align-items: center; gap: 14px; width: 100%; min-height: 62px; padding: 9px 12px 9px 14px;
+  border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-1); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+:root[data-theme="light"] .nv-pp { background: #fff; box-shadow: 0 1px 2px rgba(76, 58, 38, .05); }
+.nv-pp:hover { border-color: var(--accent-line); }
+.nv-pp.att { border-color: var(--nv-red-line); }
+.nv-ppn { display: flex; flex-direction: column; min-width: 0; }
+.nv-ppn b { font-size: 16.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-ppn small { font-size: 14px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-ppb { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.nv-ppf { display: inline-flex; gap: 6px; }
+.nv-pnow { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text2); line-height: 1.35; }
+.nv-pnow > span:last-child, .nv-pwhy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-pnow .ic { width: 16px; height: 16px; }
+.nv-pnow.none { color: var(--text3); }
+.nv-pwhy { color: var(--red); font-size: 15.5px; line-height: 1.35; }
+.nv-pcnt { display: inline-flex; align-items: center; gap: 5px; color: var(--text3); font-size: 15px; font-variant-numeric: tabular-nums; }
+.nv-pcnt .ic { width: 15px; height: 15px; color: var(--nv-ok); }
+.nv-tg, .nv-meta .nv-tg { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text2);
+  font-size: 13px; font-weight: 600; line-height: 1.45; white-space: nowrap; flex: none; }
+.nv-tg.r { background: var(--nv-red-wash); color: var(--red); } .nv-meta .nv-tg.r { background: var(--nv-red-wash); color: var(--red); }
+.nv-meta .nv-tg.b { background: var(--nv-run-wash); color: var(--nv-run); }
+.nv-meta .nv-tg.n { background: var(--accent-wash); color: var(--accent-ink); }
+.nv-tg .ic { width: 13px; height: 13px; }
+
+/* one person: today's bar, then the tasks */
+.nv-phead { display: flex; align-items: center; gap: 12px; margin: 2px 0 4px; padding: 10px 12px 14px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface-1); }
+.nv-phb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.nv-phl { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; color: var(--text2); }
+.nv-phl span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-phl span:last-child { flex: none; }
+.nv-phl b { color: var(--text); font-variant-numeric: tabular-nums; }
+.nv-bar { display: block; height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+.nv-bar i { display: block; height: 100%; border-radius: 6px; background: var(--nv-run); }
+.nv-bar.ok i { background: var(--nv-ok); }
+.nv-row.nv-trow { grid-template-columns: 24px minmax(0, 1fr); gap: 0 10px; padding: 12px; }
+.nv-row.nv-trow .nv-body { gap: 5px; }
+.nv-row.nv-trow .nv-st .ic { width: 19px; height: 19px; }
+.nv-due { color: var(--text2); } .nv-due.c-over { color: var(--red); }
+.nv-tbar { display: flex; align-items: center; gap: 9px; margin-top: 2px; font-size: 14px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.nv-tbar .nv-bar { flex: 1; background: var(--nv-run-wash); }
+.nv-tby { color: var(--text2); font-weight: 600; }
+.nv-item.run { border-color: var(--nv-run-line); background: var(--nv-run-wash); }
+.nv-item.stk { border-color: var(--nv-red-line); background: var(--nv-red-wash); }
+:root[data-theme="light"] .nv-item.run { background: color-mix(in srgb, var(--nv-run) 5%, #fff); }
+:root[data-theme="light"] .nv-item.stk { background: color-mix(in srgb, var(--red) 4%, #fff); }
+.nv-item.run .nv-row:hover, .nv-item.stk .nv-row:hover, .nv-item.run .nv-row.sel, .nv-item.stk .nv-row.sel { background: none; }
+
+/* the one being done, on its person's own page: two buttons under it; the others start with one */
+.nv-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 12px 12px; }
+.nv-two .nv-btn, .nv-acts.two .nv-btn { justify-content: center; min-height: 44px; }
+.nv-acts.two > .nv-btn:only-child { grid-column: 1 / 3; }
+.nv-btn.okb { background: var(--nv-ok-fill, #15803d); border-color: var(--nv-ok-fill, #15803d); color: #fff; }
+.nv-btn.stb { background: none; color: var(--red); border-color: var(--nv-red-line); }
+.nv-start { width: 32px; height: 32px; color: var(--accent); }
+.nv-rw.mine.go { min-height: 48px; }
+.nv-start::after { content: ""; position: absolute; inset: -6px; }
+
+/* details: why it is stuck, the answer box, the history */
+.nv-tchs { gap: 6px 8px; margin-top: 8px; }
+.nv-twhy { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--nv-red-line); border-radius: 14px; background: var(--nv-red-wash);
+  font-size: 16.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.nv-twhy small { display: flex; align-items: center; gap: 7px; color: var(--red); font-size: 15px; font-weight: 600; }
+.nv-twhy .ic { width: 16px; height: 16px; }
+.nv-trep { display: flex; align-items: center; gap: 6px; min-height: 48px; margin-top: 10px; padding: 0 5px 0 14px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--nv-panel); }
+.nv-trep:focus-within { border-color: var(--accent-line); }
+.nv-trep input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; color: var(--text); font: inherit; outline: none; }
+.nv-trep button { position: relative; flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff); display: grid; place-items: center; cursor: pointer; }
+.nv-trep button::after { content: ""; position: absolute; inset: -5px; }
+.nv-trep button .ic { width: 17px; height: 17px; }
+.nv-trep + .nv-acts { margin-top: 10px; } .nv-twhy + .nv-acts { margin-top: 10px; }
+.nv-kv > span:first-child .ic { width: 17px; height: 17px; }
+.nv-lg { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 11px; padding: 6px 0; font-size: 16px; line-height: 1.4; }
+.nv-lg .ic { width: 17px; height: 17px; margin-top: 3px; color: var(--text3); }
+.nv-lg > span { overflow-wrap: anywhere; }
+.nv-lg time { color: var(--text3); font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nv-lg.r, .nv-lg.r .ic { color: var(--red); }
+
+/* choosing people */
+.nv-pick2 { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.nv-pk { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 0 2px 0 7px; border: 1px solid var(--accent-line); border-radius: 999px; background: var(--accent-wash);
+  font-weight: 600; box-sizing: border-box; }
+.nv-pk button { width: 40px; height: 42px; margin-left: -4px; border: 0; border-radius: 999px; background: none; color: var(--text3); display: grid; place-items: center; cursor: pointer; }
+.nv-pk button .ic { width: 16px; height: 16px; }
+.nv-addp { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px dashed var(--text3); border-radius: 999px; background: none; color: var(--text2); font: inherit; cursor: pointer; }
+.nv-addp .ic { width: 16px; height: 16px; }
+.nv-tpl { display: flex; flex-direction: column; }
+.nv-mbg .ma-page { padding: 0; }
+.nv-only { position: static; }
+
+@media (max-width: 760px) {
+  .nv-ptabs .nv-tabs.three button { padding: 0 4px; gap: 6px; font-size: 15.5px; }
+  .nv-ptabs .nv-tabs button > .nv-need, .nv-ptabs .nv-tabs button.on > .nv-need { min-width: 22px; padding: 0 6px; background: var(--red); color: #fff; font-size: 13px; }
+  .nv-pus.nv-tst .nv-hs-t { padding: 9px 9px; column-gap: 7px; }
+  .nv-pus.nv-tst .nv-hs-t span { font-size: 13px; }
+  .nv-pp { display: flex; gap: 12px; min-height: 66px; padding: 11px 10px 11px 12px; }
+  .nv-pp > .nv-ppb { flex: 1; gap: 4px; }
+  .nv-pp .nv-ppn { flex-direction: row; align-items: center; gap: 8px; }
+  .nv-pp .nv-pcnt { margin-left: auto; flex: none; }
+  .nv-row.nv-trow, .nv-item .nv-row.nv-trow { grid-template-columns: 24px minmax(0, 1fr); padding: 12px; }
+  .nv-item .nv-row.nv-trow > .nv-st { margin-top: 1px; }
+  .nv-item .nv-two { padding: 2px 12px 12px; }
+  .nv-rw.mine > .nv-ra > .nv-start { margin: 7px 4px 0 0; }
+  .nv-rw.mine.go .nv-ti { padding-right: 42px; }
+}

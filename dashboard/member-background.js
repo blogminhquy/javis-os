@@ -12,6 +12,9 @@
    - the menu shows the page while the account holds a level or still has items (console.js loadMemberPages). With
      neither left while it is open, the page says who can grant it.
 
+   2026-12-31: an account that keeps tasks of its own (server/member_tasks.py, `tasks` in the menu's answer) gets the
+   whole Tasks page (tasks.js) and this list becomes its tab "Của Javis" (`inside`).
+
    Routes: GET /me/background, POST /me/background/cancel, POST /me/background/switch (server/routes/account_background.py).
    console.js draws the page (JavisMemberBackground.render). The pure helpers and the drawn page are tested in node
    (tests/js/test_member_background.js). No em dash here. */
@@ -143,20 +146,40 @@
     }
   }
 
+  // Draws the list into `el`, a page of its own or the tab of the Tasks page.
+  function into(el) {
+    el.innerHTML = '<div class="ma-page"><div></div></div>';
+    host = el.querySelector(".ma-page > div");
+    asking = "";
+    host.addEventListener("click", onClick);
+    draw();
+    return load();
+  }
+  // The Tasks page of the account: the full page when it keeps tasks of its own, else this list alone.
+  var page = null, full = false;
+  async function render(el) {
+    page = el; full = false; host = null;
+    el.innerHTML = '<div class="pg-loading pg-page">' + esc(t("common.loading")) + "</div>";
+    var r = await call("/me/background?menu=1");
+    if (r.ok && r.data.tasks && root.JavisNapCham) await root.JavisNapCham.cho(["nhiemvu"]);
+    if (page !== el || el.isConnected === false) return;      // another page was opened meanwhile: console.js gave it a new node
+    if (!r.ok || !r.data.tasks || !root.JavisTasks) return into(el);
+    full = true;
+    el.innerHTML = "";
+    var cv = document.getElementById("cview");
+    if (cv) cv.classList.add("cview-nv");            // the page carries its own title, as for the owner
+    return root.JavisTasks.mount(el);
+  }
+
   // Back on the tab: a job may have finished, a reminder may have gone out.
   function again() { if (host && host.isConnected && !document.hidden && !asking && !busy) load(); }
   document.addEventListener("visibilitychange", again);
   if (root.addEventListener) root.addEventListener("javis:i18n", draw);
 
   root.JavisMemberBackground = {
-    render: function (el) {    // the Tasks page
-      el.innerHTML = '<div class="ma-page"><div></div></div>';
-      host = el.querySelector(".ma-page > div");
-      asking = "";
-      host.addEventListener("click", onClick);
-      draw();
-      return load();
-    },
-    refresh: load,
+    render: render,            // the Tasks page
+    inside: into,
+    // The account's rights changed while the page is open (console.js loadMemberPages).
+    refresh: function () { return full && page && page.isConnected ? render(page) : load(); },
   };
 })(typeof window !== "undefined" ? window : null);

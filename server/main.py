@@ -22846,6 +22846,7 @@ async def _start_scheduler():
                     if schedules_run_here():
                         await reminders_feature.tick()
                     await my_tasks_feature.tick()   # habit reminders (0.424.0)
+                    await member_tasks_feature.tick()   # the same for the lists of the other accounts (2026-12-31)
                     # 0.202.0: prompt-cache keep-warm (off unless switched on, see cache_keepwarm.py).
                     asyncio.create_task(_KEEPWARM.tick())
                 except Exception as rte:
@@ -45387,6 +45388,32 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
 # order of every route registered before stays as it was.
 import routes.account_background as account_background_routes   # noqa: E402
 account_background_routes.register(app)
+
+
+# 2026-12-31: the task lists of the other accounts, the tab "Of the team" on the Tasks page and tasks given in a team chat
+# (member_tasks.py). Only answers with a permission provider that knows the kind "member_task".
+async def _member_task_notify(user_id, text, dedup, ring=True):
+    """One notice about a task: in the bell of the person it is for. The owner's goes the way of its own task reminders
+    (bell, Telegram, push), never into a chat."""
+    if user_id == identity.OWNER_ID:
+        await _notify_owner("", text, kind="report", source="mytask", dedup=dedup, quiet=not ring, in_chat=False,
+                            user_id=user_id)
+        return
+    await _bo_vao_hom_thu("", text, kind="report", label=localefmt.chu("Nhiệm vụ", "Tasks"), source="mytask",
+                          group="question" if ring else "team", level="urgent" if ring else "important",
+                          dedup=str(dedup or ""), user_id=user_id)
+
+
+import member_tasks as member_tasks_mod   # noqa: E402
+import routes.member_tasks as member_tasks_routes   # noqa: E402
+import view_as as _view_as_mod   # noqa: E402
+
+member_tasks_feature = member_tasks_mod.install(member_tasks_mod.MemberTasksDeps(
+    state_dir=lambda: cfgmod.STATE_DIR, atomic_write_text=_atomic_write_text, tz=reminders_mod.VN_TZ,
+    notify=_member_task_notify, team_api=lambda: _TEAM_API,
+    owner_name=lambda: ((cfgmod.read_settings().get("auth") or {}).get("username") or ""),
+    language=_view_as_mod._language))
+member_tasks_routes.register(app, member_tasks_feature, _member_only, _small_json)
 
 
 # T9 (2026-12-20, view_as.py): the owner reads a person's chats, read-only; every read is logged and the person told.

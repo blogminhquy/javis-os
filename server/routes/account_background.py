@@ -5,7 +5,8 @@ Three narrow member routes for the member's own Tasks page (member-background.js
 
 - `GET /me/background`: the account's level ("", "reminder" or "loop") and its own reminders, loops and Kanban jobs,
   every brain (account_background.own_items), each brain named as in the brain list (no folder path). `?menu=1`:
-  only {level, shown}, whether the menu shows the page (it holds a level, or still has items to pause or cancel).
+  only {level, shown}, whether the menu shows the page (it holds a level, or still has items to pause or cancel, or
+  keeps tasks of its own, member_tasks.py: then `tasks` is true too).
 - `POST /me/background/cancel` {kind, brain, id}: cancel one of its own items ("reminder", "loop", "task").
 - `POST /me/background/switch` {kind, brain, id, on}: switch one of its own loops on or off, pause or resume one of
   its own reminders, or (kind "task", on true, 2026-12-22) let a job handed over to it run once it read it. Switching
@@ -27,6 +28,7 @@ import account_background
 import identity
 import localefmt
 import member_chat
+import member_tasks
 import task_store
 
 MAX_BODY = 8 * 1024
@@ -69,8 +71,10 @@ def register(app) -> None:
         if refusal is not None:
             return refusal
         level = await asyncio.to_thread(account_background.level, who.user_id)
-        if request.query_params.get("menu") == "1" and level:
-            return {"ok": True, "level": level, "shown": True}      # asked often: no need to read every brain
+        if request.query_params.get("menu") == "1":
+            tasks = await asyncio.to_thread(member_tasks.has_own, who.user_id)
+            if level or tasks:                                      # asked often: no need to read every brain
+                return {"ok": True, "level": level, "shown": True, **({"tasks": True} if tasks else {})}
         items = await asyncio.to_thread(account_background.own_items, who.user_id)
         if request.query_params.get("menu") == "1":
             # A finished job is no reason to keep the page: there is nothing left to pause or cancel on it.

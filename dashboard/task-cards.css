@@ -1,0 +1,29 @@
+/* A task people give each other in a team chat (task-cards.js, 2026-12-31). Red needs you, blue is being done, green is
+   done, the same as on the Tasks page. Reading text is 16px, a row to press is 48px high. */
+.tt-card { --tt-run: var(--info-ink, #8db8ff); --tt-ok: var(--green); align-self: center; width: 100%; max-width: 460px; box-sizing: border-box; margin: 8px auto; padding: 12px 14px 6px; border: 1px solid var(--hairline); border-radius: 16px;
+  background: var(--surface-1); color: var(--text); font-size: 16px; line-height: 1.45; text-align: left; }
+:root[data-theme="light"] .tt-card { background: #fff; box-shadow: 0 1px 2px rgba(76, 58, 38, .05); }
+.tt-card p { margin: 0; }
+.tt-card .ic { flex: none; width: 17px; height: 17px; }
+.tt-said, .tt-due { display: flex; align-items: flex-start; gap: 8px; color: var(--text2); font-size: 15px; }
+.tt-said .ic, .tt-due .ic { margin-top: 3px; }
+.tt-said .ic { color: var(--accent-ink); }
+.tt-title { padding-top: 6px; font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+.tt-due { padding-top: 4px; }
+.tt-gone { padding: 4px 0 8px 25px; color: var(--text3); }
+.tt-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 6px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; box-sizing: border-box; }
+.tt-title + .tt-row, .tt-due + .tt-row { margin-top: 8px; border-top: 1px solid var(--hairline); }
+button.tt-row { cursor: pointer; }
+button.tt-row > .ic { color: var(--text3); }
+button.tt-row:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; border-radius: 10px; }
+.tt-face { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 50%; overflow: hidden;
+  background: var(--fc, #7d6f63); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+.tt-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tt-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-own { color: var(--text3); font-size: 15px; }
+.tt-chip { flex: none; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--text2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.tt-chip.need { background: color-mix(in srgb, var(--red) 9%, transparent); color: var(--red); }
+.tt-chip.doing { background: color-mix(in srgb, var(--tt-run) 10%, transparent); color: var(--tt-run); }
+.tt-chip.done { background: color-mix(in srgb, var(--tt-ok) 11%, transparent); color: var(--tt-ok); }
+.tt-why { padding: 0 0 10px 40px; color: var(--red); font-size: 15px; overflow-wrap: anywhere; }

@@ -44,6 +44,7 @@ import calendar
 import json
 import json_store
 import kept
+import math
 import re
 import time
 import uuid
@@ -58,6 +59,7 @@ import localefmt
 
 STORE = "my-tasks.json"
 MAX_TASKS = 2000
+HABIT_DAYS = 1500                        # days a habit's chain is counted over, here and on the page (habitCalc)
 MAX_DONE_DATES = 800            # per repeating task: a bit over two years of daily ticks
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME = re.compile(r"^\d{2}:\d{2}$")
@@ -92,6 +94,8 @@ class MyTasksDeps:
     calendar: Optional[Callable[..., Any]] = None
     # Header countdown (2026-11-29): the dashboard's brain-picker value for a brain key, so a click switches to it.
     brain_ui: Optional[Callable[[str], str]] = None
+    # 2026-12-31: False for the stores of member_tasks.py, whose reminders carry no task card (the card ticks the owner's).
+    cards: bool = True
 
 
 def _now() -> float:
@@ -104,7 +108,10 @@ def _err(vi: str, en: str) -> dict:
 
 def _clean_date(v) -> Optional[str]:
     v = str(v or "").strip()
-    return v if _DATE.match(v) else None
+    try:
+        return v if _DATE.match(v) and date.fromisoformat(v) else None
+    except ValueError:                                     # Feb 30: the page and every pass over the list would fail on it
+        return None
 
 
 def _clean_time(v) -> str:
@@ -121,11 +128,12 @@ def clean_repeat(r) -> Optional[dict]:
         return None
     try:
         n = max(1, min(365, int(r.get("n") or 1)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         n = 1
     out = {"unit": unit, "n": n}
     if unit == "week":
-        days = sorted({int(d) for d in (r.get("days") or []) if str(d).lstrip("-").isdigit() and 0 <= int(d) <= 6})
+        got = r.get("days")
+        days = sorted({int(d) for d in (got if isinstance(got, (list, tuple, set)) else []) if str(d) in "0 1 2 3 4 5 6".split()})
         out["days"] = days
     return out
 
@@ -212,8 +220,9 @@ def clean_skips(new, old=None) -> dict:
         k = _clean_date(k)
         if not k or not v:
             continue
-        keep = old.get(k)
-        out[k] = keep if isinstance(keep, (int, float)) and keep > 1 else (v if isinstance(v, (int, float)) and v > 1 else _now())
+        # Infinity reads as a number, yet no answer can carry it.
+        at = [x for x in (old.get(k), v) if isinstance(x, (int, float)) and math.isfinite(x) and x > 1]
+        out[k] = at[0] if at else _now()
     return dict(sorted(out.items())[-MAX_SKIPS:])
 
 
@@ -343,8 +352,9 @@ def habit_state(task: dict, today: str) -> dict:
     start = max(anchor, hb.get("start") or anchor)
     dd = task.get("done_dates") or {}
     cur, miss, prev, days = 0, 0, None, {}
-    d = date.fromisoformat(start)
     end = date.fromisoformat(today)
+    # No more days than the page counts (habitCalc): a start centuries ago would keep the reminder pass walking for seconds.
+    d = max(date.fromisoformat(start), end - timedelta(days=HABIT_DAYS - 1))
     while d <= end:
         iso = d.isoformat()
         if not occurs_on(rep, anchor, iso):
@@ -421,7 +431,7 @@ def remind_minutes(t: dict) -> Optional[int]:
     r = str(t.get("remind") or "").strip()
     if r in ("0", "off"):
         return None
-    if r.isdigit():
+    if re.fullmatch(r"[0-9]+", r):                         # isdigit() also takes digits int() cannot read
         return int(r)
     return APPT_REMIND_DEFAULT if t.get("kind") == "appt" else 0
 
@@ -755,6 +765,31 @@ class MyTasks:
         return next((t for t in data.get("tasks", []) if t.get("id") == tid), None)
 
     # ---- operations (sync, call under self._io) ----
+    def page(self, brain: str) -> dict:
+        """What the Tasks page reads of one store (GET /my-tasks, and GET /me/tasks for an account, member_tasks.py)."""
+        tz = self.deps.tz() if self.deps.tz else None
+        today = datetime.now(tz).date().isoformat()
+        d = self.load(brain)
+        c = self.load_coach(brain)
+        # Clean days (2026-11-04): the days since the last visit are judged once, here, and kept.
+        if judge_clean_days(d, today, tz):
+            self.save(brain, d)
+        coach = {"date": c.get("date") or "", "head": c.get("head") or {},
+                 "habits": {k: {"frozen": v.get("frozen", "")} for k, v in (c.get("habits") or {}).items() if v.get("frozen")}}
+        cl = d.get("clean") or {}
+        recent = (date.fromisoformat(today) - timedelta(days=CLEAN_BACK)).isoformat()
+        clean = {"days": {k: v for k, v in (cl.get("days") or {}).items() if k >= recent},
+                 "over_clears": int(cl.get("over_clears") or 0)}
+        return {"ok": True, "tasks": d["tasks"], "projects": d["projects"], "rev": d["rev"], "coach": coach,
+                "clean": clean, "done_total": done_total(d["tasks"])}
+
+    def over_clear(self, brain: str) -> dict:
+        d = self.load(brain)
+        cl = d.setdefault("clean", {})
+        cl["over_clears"] = int(cl.get("over_clears") or 0) + 1
+        self.save(brain, d)
+        return {"ok": True, "over_clears": cl["over_clears"]}
+
     def create(self, brain: str, p: dict) -> dict:
         title = str(p.get("title") or "").strip()
         if not title:
@@ -941,7 +976,7 @@ class MyTasks:
         except Exception:
             brains = []
         items, seen = [], set()
-        for brain in brains + ["brain"]:
+        for brain in brains + (["brain"] if self.deps.cards else []):   # accounts have no such fallback
             try:
                 root = kept.resolved(self.deps.brain_root(brain))
             except Exception:
@@ -980,7 +1015,7 @@ class MyTasks:
         except Exception:
             brains = []
         sent, seen = 0, set()
-        for brain in brains + ["brain"]:
+        for brain in brains + (["brain"] if self.deps.cards else []):   # accounts have no such fallback
             try:
                 root = kept.resolved(self.deps.brain_root(brain))   # from memory on the event loop (kept.py)
             except Exception:
@@ -1021,7 +1056,7 @@ class MyTasks:
                     hb = t.get("habit") or {}
                     if not t.get("repeat") or not hb or hb.get("off") or hb.get("remind") == "off" or hb.get("nudged") == today:
                         continue
-                    st = habit_state(t, today)
+                    st = await asyncio.to_thread(habit_state, t, today)     # a long list of habits never holds up a chat
                     if st["rest"] or st["done_today"] or hm < nudge_time(t, st, tz):
                         continue
                     hb["nudged"] = today
@@ -1057,7 +1092,7 @@ class MyTasks:
                             ui = self.deps.brain_ui(brain) or "brain"
                         except Exception:
                             ui = "brain"
-                    card = chat_card(t, today, ui, kind)
+                    card = chat_card(t, today, ui, kind) if self.deps.cards else ""
                     full = (text + "\n\n" + card) if card else text
                     if st is None:
                         await self.deps.notify("", full, brain=brain, dedup=f"{kind}:{t.get('id')}:{today}", source="mytask",
@@ -1075,22 +1110,8 @@ class MyTasks:
 
         @router.get("/my-tasks")
         async def my_tasks_list(brain: str = Query("brain")):
-            tz = self.deps.tz() if self.deps.tz else None
-            today = datetime.now(tz).date().isoformat()
             async with self._io:
-                d = self.load(brain)
-                c = self.load_coach(brain)
-                # Clean days (2026-11-04): the days since the last visit are judged once, here, and kept.
-                if judge_clean_days(d, today, tz):
-                    self.save(brain, d)
-            coach = {"date": c.get("date") or "", "head": c.get("head") or {},
-                     "habits": {k: {"frozen": v.get("frozen", "")} for k, v in (c.get("habits") or {}).items() if v.get("frozen")}}
-            cl = d.get("clean") or {}
-            recent = (date.fromisoformat(today) - timedelta(days=CLEAN_BACK)).isoformat()
-            clean = {"days": {k: v for k, v in (cl.get("days") or {}).items() if k >= recent},
-                     "over_clears": int(cl.get("over_clears") or 0)}
-            return {"ok": True, "tasks": d["tasks"], "projects": d["projects"], "rev": d["rev"], "coach": coach,
-                    "clean": clean, "done_total": done_total(d["tasks"])}
+                return self.page(brain)
 
         @router.get("/my-tasks/next")
         async def my_tasks_next():
@@ -1107,11 +1128,7 @@ class MyTasks:
                 return _err("không rõ sự kiện", "unknown event")
             brain = str(p.get("brain") or "brain")
             async with self._io:
-                d = self.load(brain)
-                cl = d.setdefault("clean", {})
-                cl["over_clears"] = int(cl.get("over_clears") or 0) + 1
-                self.save(brain, d)
-            return {"ok": True, "over_clears": cl["over_clears"]}
+                return self.over_clear(brain)
 
         @router.get("/my-tasks/calendar")
         async def my_tasks_calendar(brain: str = Query("brain"), days: int = Query(14)):

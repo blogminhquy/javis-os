@@ -1139,7 +1139,7 @@
   <script src="/static/fetch-gop.js?v=2"></script>
   <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
        file that calls the server: a member's page never sends an owner route (2026-12-17). -->
-  <script src="/static/account-mode.js?v=6"></script>
+  <script src="/static/account-mode.js?v=7"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
@@ -1205,7 +1205,9 @@
  ],
  "teams": [
   "/static/team-github.js?v=1",
-  "/static/teams.js?v=40"
+  "/static/task-cards.css?v=1",
+  "/static/task-cards.js?v=1",
+  "/static/teams.js?v=41"
  ],
  "packs": [
   "/static/mcp-form-parse.js?v=1",
@@ -1265,7 +1267,7 @@
   "/static/set-password.css?v=2",
   "/static/profile-picture.js?v=1",
   "/static/set-password.js?v=2",
-  "/static/member-background.js?v=3",
+  "/static/member-background.js?v=4",
   "/static/member-agents.js?v=5",
   "/static/member-account.js?v=8"
  ],
@@ -1304,10 +1306,11 @@
  ],
  "nhiemvu": [
   "/static/date-range.css?v=1",
-  "/static/tasks.css?v=10",
+  "/static/tasks.css?v=11",
   "/static/date-range.js?v=1",
   "/static/tasks-stats.js?v=1",
-  "/static/tasks.js?v=14"
+  "/static/tasks-team.js?v=1",
+  "/static/tasks.js?v=15"
  ],
  "logins": [
   "/static/login-vault.js?v=3"
@@ -1446,7 +1449,7 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <script src="/static/app.js?v=183"></script>
+  <script src="/static/app.js?v=184"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>

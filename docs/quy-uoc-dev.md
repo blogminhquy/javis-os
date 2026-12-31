@@ -1220,6 +1220,30 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
   phán xử, việc hay đính kèm (`TeamRunner.post_member` chỉ lưu, phát và trả danh sách người cần báo).
 - Còn để sau: giao diện cho người, agent trả lời người bằng quyền của chính người gọi, đính kèm file của người.
 
+## Việc của từng người và giao việc cho nhau (từ 2026-12-31)
+
+Tab "Của team" trên trang Nhiệm vụ, danh sách việc của tài khoản không phải chủ, và giao việc trong chat team. Lõi giữ màn
+hình và kho việc, không giữ quyền: không có nhà cấp quyền khai loại `member_task` thì không có tab, không có nút, mọi
+đường API trả 404, trang Nhiệm vụ của chủ như trước.
+
+- Lời hỏi (`access.member_task_allowed`): `{"kind": "member_task", "action": "own" | "view" | "give", "person": <mã tài
+  khoản>, "team": <mã nhóm hoặc "">}`. `own`: tài khoản có danh sách việc của mình. `view`: thấy việc của người đó (trừ
+  việc riêng tư và thói quen). `give` không kèm `team`: giao và sửa việc của người đó; kèm `team`: giao cho người cùng nhóm
+  từ chat của nhóm. Chủ luôn có. Giá trị dự phòng là `False`, nhà cấp quyền lỗi hay trả sai kiểu thì không.
+- Một bộ máy việc cho cả hai: `my_tasks.MyTasks` chạy lần thứ hai trên kho theo tài khoản
+  (`STATE_DIR/.member-tasks/<mã>-<ngày tạo>/`), nên lịch lặp, nhắc giờ, tag, việc con của "Của tôi" sửa một chỗ là tài
+  khoản nào cũng có. `server/member_tasks.py` chỉ thêm phần giao: `given`, trạng thái, nhật ký, trả lại, đổi người.
+- Việc riêng tư không bao giờ rời máy chủ, kể cả với chủ. Lý do kẹt chỉ tới người làm và người được xem việc đó; cả nhóm
+  chỉ thấy tên việc, hạn và trạng thái.
+- Người nhận không sửa hay xoá được việc được giao, chỉ làm, báo kẹt, hỏi lại, trả lại. Người giao thường (không có `view`)
+  chỉ thấy đúng việc mình giao.
+- Trong chat team mỗi lần giao để lại đúng MỘT tin hệ thống (`meta.kind` = `task`, chỉ có mã người và mã việc). Thẻ
+  (`dashboard/task-cards.js`) hỏi máy chủ trạng thái mới nhất qua `GET /team-tasks/cards`, gói `team_task` báo việc nào vừa
+  đổi. Đổi trạng thái không thêm tin mới vào chat.
+- Nút giao trong chat mở đúng form của trang Nhiệm vụ (`JavisTasks.openGive`). Không viết form hay kho thứ hai.
+- Tách hẳn khỏi việc nhóm giao cho cộng sự AI: không đường nào ở đây chạy một lượt AI, kể cả khi tên việc có `@cộng sự`.
+- Test: `tests/python/test_member_tasks.py`, `tests/js/test_tasks_team.js`, `tests/js/test_task_cards.js`.
+
 ## Đếm số máy cài Javis (E5b, từ 2026-12-14)
 
 Chủ repo chốt 2026-12-14: Javis đếm số máy đang cài, bật sẵn, chạy im lặng, có công tắc tắt ở cuối trang Cài đặt. Chi
