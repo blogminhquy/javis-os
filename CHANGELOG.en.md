@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.819.0] - 2026-12-31
+### Added
+- **A "Team" tab on the Tasks page.** One card per member: what they are doing, where they are stuck, what is overdue, how much is done today. Press a person to see all their tasks, answer, change the due date or hand the task to someone else. The tab shows only when a plugin grants rights to staff accounts (Javis Business, for example); every other install keeps the Tasks page as it was.
+- **Staff accounts have a task list of their own.** Given tasks and their own notes sit in one place, with due dates, repeats, subtasks and reminders. Start, Done or Stuck reaches whoever gave the task at once. A task marked Private is seen by nobody else.
+- **Give each other tasks in a team chat.** Press + or the button on a message, choose people of the same team and a due date. The chat shows one task card whose state keeps itself up to date.
+
 ## [0.818.0] - 2026-12-31
 ### Improved
 - **Three things few people use moved to Javis Store, so Javis is lighter.** They are the tools that read Meta Ads figures, the Tool usage log and the HTML to Webcake skill. Install them from the Store if you need them.
