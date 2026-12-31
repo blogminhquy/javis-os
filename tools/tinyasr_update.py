@@ -189,7 +189,9 @@ def silent_clips(folder):
 
 
 def hear(home, sets, quiet):
-    """One version, installed the way a user's machine installs it, listens to everything."""
+    """One version, installed the way a user's machine installs it, listens to everything, with the word list Javis gives
+    every ear."""
+    import nghe_sua
     import stt_gate
     import tiny_ear
     tiny_ear.HOME = Path(home).resolve()        # the worker runs in another folder
@@ -205,16 +207,17 @@ def hear(home, sets, quiet):
             break
     if not got.get("ok") or not tiny_ear.up_to_date({}):
         raise Stop(f"version {tiny_ear.manifest()['commit']} does not install: {got}")
+    words = nghe_sua.goi_y_whisper(nghe_sua.vocabulary({}))
     took, report = 0.0, {"native": tiny_ear.manifest()["native"]}
     for name, clips in sets.items():
         rows = []
         for clip in clips:
-            got = run(tiny_ear.hear_command({}, "vi", tiny_ear._threads(), "", clip["path"]))
+            got = run(tiny_ear.hear_command({}, "vi", tiny_ear._threads(), words, clip["path"]))
             took += got.get("took") or 0.0
             rows.append({"ref": clip["text"], "terms": clip["terms"], "hyp": got["text"] if got.get("ok") else None})
         report[name] = stt_gate.score(rows) if rows else None
     report["seconds"] = round(took / max(1, sum(map(len, sets.values()))), 2)
-    report["made_up"] = " ".join(filter(None, (run(tiny_ear.hear_command({}, "vi", 1, "", p)).get("text") for p in quiet)))
+    report["made_up"] = " ".join(filter(None, (run(tiny_ear.hear_command({}, "vi", 1, words, p)).get("text") for p in quiet)))
     print(json.dumps(dict(report, native="..."), ensure_ascii=False), flush=True)
     return report
 

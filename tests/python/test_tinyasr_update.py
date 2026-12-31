@@ -233,7 +233,7 @@ spec.loader.exec_module(w)
 w.bind = lambda path: types.SimpleNamespace(says=open(path, encoding="utf-8").read(), tinyasr_free=lambda m: None)
 w.load_model = lambda *a: 1
 w.pick_language = lambda *a: "vi"
-w.hear = lambda lib, models, audio, *a: "" if max(audio) < 0.1 else lib.says
+w.hear = lambda lib, models, audio, lang, words: "" if max(audio) < 0.1 else lib.says if "Javis" in words else "no word list"
 w.shutil.which = lambda name: "ffmpeg"
 
 
