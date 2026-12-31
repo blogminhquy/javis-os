@@ -303,13 +303,13 @@
   function strange(who) {
     if (held || typeof who !== "string" || !who || who === account) return false;
     gone = true;
-    reload();
+    reload(true);
     return true;
   }
   // Gone for good. Blank first when the browser is somebody else's now: a page with unsaved text asks before it
   // reloads, and "Cancel" must not leave it on their screen.
-  function reload() {
-    try { if (read(area("localStorage"), OF_KEY) !== account) document.documentElement.style.visibility = "hidden"; } catch (e) {}
+  function reload(others) {
+    try { if (others || read(area("localStorage"), OF_KEY) !== account) document.documentElement.style.visibility = "hidden"; } catch (e) {}
     try { window.location.reload(); } catch (e) {}
   }
 

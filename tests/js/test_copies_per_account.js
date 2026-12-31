@@ -225,7 +225,7 @@ test("a socket that comes back as another account: nothing goes out, the page bl
   assert.equal(owner.ctx.JavisChatCache.strange(undefined), false, "a server that does not say");
   assert.equal(owner.reloads, 0);
   assert.equal(owner.ctx.JavisChatCache.strange(AN), true);
-  assert.equal(owner.reloads, 1);
+  assert.deepEqual([owner.reloads, owner.ctx.document.documentElement.style.visibility], [1, "hidden"]);
   assert.equal(owner.ctx.JavisChatCache.left(), true);
   const kept = b.tab({ account: AN, fromStore: true });
   assert.equal(kept.ctx.JavisChatCache.strange(BINH), false, "a held page has nothing to send; account-mode.js asks for the right one");
