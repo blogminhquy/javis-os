@@ -78,7 +78,8 @@ def team_manifest(team: dict, members: List[str], leader: str, instructions: Lis
     return {
         "format": "javis-team", "version": 1,
         "name": scrub(str(team.get("name") or ""))[:120],
-        "description": scrub(str(team.get("description") or ""))[:2000],
+        # Only one the owner wrote: whoever imports the file becomes its author (team_store.ai_words).
+        "description": scrub(str(team.get("ai_about", team.get("description")) or ""))[:2000],
         "tags": [str(t)[:40] for t in (team.get("tags") or [])][:10],
         "leader": leader if leader in members else "",
         "members": list(dict.fromkeys(members)),

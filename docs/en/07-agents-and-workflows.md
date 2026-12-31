@@ -277,6 +277,20 @@ You can package an agent, skill or workflow into **one `.zip`** to send to someo
 
 Note: an exported package only contains definition files. **An agent's memory and run log do not travel with it**, so the recipient gets the role and the skills, not the memories.
 
+## A Team with people (from 0.821.0)
+
+With a plugin that adds staff (Javis Business), the whole company shares one Team page: people and AI assistants sit in the same team and the same chat. Without such a plugin the Team page stays as it was.
+
+- **The company's own team** ("Cả team") is there from the start, first in the list. All staff are in it, and new people join by themselves.
+- **Add people:** open a team, press the gear, tab **Team**, press **Add people**. Tap a person to make them the lead or take them out. Somebody new reads only from the moment they joined.
+- **A team of people only** works too: name it and press Create team, no assistant needed.
+- **Mentions:** type **@** for a person or an assistant. **@all** calls the whole team and is the owner's alone.
+- **AI assistants answer staff** who mention them with @, with the rights and the AI account of whoever asked; a line under the answer says so. In a team an assistant only looks things up and answers staff; for real work they ask it in their own chat.
+- **Give each other tasks:** press the plus button by the message box and pick **Give a member a task**. The task shows as a card in the chat and sits on the Tasks page of whoever got it. The owner can turn this off per team.
+- **Take a message down:** everybody their own; whoever holds the right, other people's too. The files go with the message.
+
+Jobs for assistants, approvals, the working folder and GitHub of a team stay the owner's, because an assistant's job runs with the owner's rights.
+
 ## Share a whole Team
 
 On the Teams page, a team's **⋯** menu has **Share team**: it downloads one `.team.javis.zip` file with the team's partners, their skills, the leader and the pinned messages (as shared instructions). The file holds **no** chat history, keys, passwords, models or Auto switches; text that looks like an API key, a bot token or a `password: ...` line is replaced with `[REDACTED]` before writing.

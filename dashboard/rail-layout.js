@@ -134,12 +134,12 @@
   // owner routes only (server/route_access.json), so it would open on a wall of refused requests: the member's menu
   // leaves it out and opening it by link shows a short "only the owner" line (console.js navigateTo). Chat is the
   // member chat (D3, WS /ws), Account is their own page (D6, D7). A plugin's item is already checked by the server for
-  // this account (GET /ui/plugin-menu), so every "ext:" id stays. Teams is not here: the member routes of G1
-  // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
+  // this account (GET /ui/plugin-menu), so every "ext:" id stays. Add a page here only once everything it calls is a
+  // member route.
   var MEMBER_PAGES = ["chat", "account"];
   // Only once the server says so: C6 the member holds an inbox; "workspace" (Partners) it may use a partner or workflow;
-  // "tasks" it may make background work, or has some; "models" a plugin runs AI accounts for staff; "settings" it runs a brain.
-  var MEMBER_OPTIONAL = ["conversations", "workspace", "tasks", "models", "settings"];
+  // "tasks" it may make background work, or has some; "models" a plugin runs AI accounts for staff; "settings" it runs a brain; "teams" (2026-12-31) it is in a team, or may make one.
+  var MEMBER_OPTIONAL = ["conversations", "workspace", "tasks", "models", "settings", "teams"];
   var memberExtra = [];
   function setMemberExtra(ids) {
     memberExtra = (ids || []).filter(function (x) { return MEMBER_OPTIONAL.indexOf(x) >= 0; });

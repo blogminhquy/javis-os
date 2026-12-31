@@ -62,7 +62,7 @@ def _dispatch(ops, root, team, args, turn) -> str:
                                  request_id=_s(args.get("request_id")))
     task = got["task"]
     out = [("Việc này đã giao trước đó (cùng mã đối chiếu), KHÔNG tạo việc thứ hai."
-            if not got["created"] else f"Đã giao việc cho nhóm {team['name']}."),
+            if not got["created"] else f"Đã giao việc cho nhóm {team['ai_name']}."),
            f"Mã việc: {got['task_id']}", f"Mã đối chiếu: {got['correlation_id']}",
            "Trạng thái: " + team_dispatch.phase(task, None, team)[1]]
     if got["report_to"]:
@@ -122,7 +122,7 @@ def _find_team(ops, root, ref) -> dict:
     if team and team["brain_id"] == root:
         return team
     hits = [t for t in ops.api.teams().list_teams(root, limit=200, include_archived=True)
-            if _s(t.get("name")).lower() == ref.lower()]
+            if ref.lower() in (_s(t.get("name")).lower(), _s(t.get("ai_name")).lower())]
     if len(hits) == 1:
         return hits[0]
     if len(hits) > 1:
@@ -139,7 +139,7 @@ def _team_line(ops, team, models=None) -> str:
         mark = " (trưởng nhóm)" if m["agent_key"] == team.get("leader_key") else ""
         mdl = (models or {}).get(slug, ("", ""))[0]
         names.append(f"{slug}{mark}" + (f" [{mdl}]" if mdl else ""))
-    return (f"- {team['name']} | mã {team['team_id']} | {team['status']} | "
+    return (f"- {team['ai_name']} | mã {team['team_id']} | {team['status']} | "
             + (", ".join(names) or "chưa có trợ lý"))
 
 
@@ -171,8 +171,7 @@ def _do(op: str, args: dict, root: str, turn=None) -> str:
             + (models.get(a["slug"], ("", ""))[0] or "model chính") for a in rows[:80])
     if op == "get":
         team = _find_team(ops, root, args.get("team"))
-        return _team_line(ops, team, _agent_models(root)) + (f"\nMô tả: {team['description']}" if team.get("description")
-                                                             else "")
+        return _team_line(ops, team, _agent_models(root)) + (f"\nMô tả: {team['ai_about']}" if team.get("ai_about") else "")
     if op == "create":
         created = [_new_agent(ops, root, a) for a in (args.get("new_agents") or []) if isinstance(a, dict)]
         members = [_s(m) for m in (args.get("members") or []) if _s(m)] + created
@@ -194,7 +193,7 @@ def _do(op: str, args: dict, root: str, turn=None) -> str:
         if _s(args.get("team")):
             team = _find_team(ops, root, args.get("team"))
             ops.add_member(root, team["team_id"], slug)
-            msg += f" Đã thêm vào nhóm {team['name']}."
+            msg += f" Đã thêm vào nhóm {team['ai_name']}."
             if args.get("leader"):
                 ops.set_leader(root, team["team_id"], ops.member_key(team, slug))
                 msg += " Trợ lý này là trưởng nhóm."
@@ -230,18 +229,18 @@ def _do(op: str, args: dict, root: str, turn=None) -> str:
         return "Đã sửa nhóm.\n" + _team_line(ops, t)
     if op == "archive":
         ops.update(root, tid, status="archived")
-        return f"Đã lưu trữ nhóm {team['name']}: việc đang chờ của nhóm đã huỷ. Muốn mở lại dùng op=unarchive."
+        return f"Đã lưu trữ nhóm {team['ai_name']}: việc đang chờ của nhóm đã huỷ. Muốn mở lại dùng op=unarchive."
     if op == "unarchive":
         ops.update(root, tid, status="active")
-        return f"Đã mở lại nhóm {team['name']}."
+        return f"Đã mở lại nhóm {team['ai_name']}."
     if op == "delete":
         if args.get("confirm") is not True:
             return ("ERROR: xoá nhóm không hoàn tác được. Chỉ gọi lại với confirm=true khi chủ đã nói rõ là xoá nhóm "
-                    f"'{team['name']}'.")
+                    f"'{team['ai_name']}'.")
         if team["status"] != "archived":
-            return (f"ERROR: nhóm '{team['name']}' chưa lưu trữ. Lưu trữ trước (op=archive), rồi mới xoá được.")
+            return (f"ERROR: nhóm '{team['ai_name']}' chưa lưu trữ. Lưu trữ trước (op=archive), rồi mới xoá được.")
         ops.delete(root, tid)
-        return f"Đã xoá hẳn nhóm {team['name']} cùng cuộc trò chuyện của nhóm."
+        return f"Đã xoá hẳn nhóm {team['ai_name']} cùng cuộc trò chuyện của nhóm."
     if op == "add_member":
         slug = _s(args.get("slug"))
         if not slug:

@@ -22,10 +22,11 @@
   }
 
   function refresh() {
-    // A member's menu has none of the pages these counts are for, and the routes are the owner's (2026-12-17).
-    if (busy || (window.JavisAccount && window.JavisAccount.member())) return;
+    if (busy) return;
     var st = nav();
     if (!st) return;
+    // A member's menu has one page these counts are for: Team, once they are in one (2026-12-31).
+    if (window.JavisAccount && window.JavisAccount.member()) return refreshMember(st);
     busy = true;
     var b = encodeURIComponent(brain());
     // Chats still running or open on screen are not unread yet (sessions-ui.js unreadSkipQuery, owner 2026-11-20).
@@ -46,6 +47,18 @@
       if (document.visibilityState === "visible" && st.active && next[st.active] && st.active !== "workspace" &&
           st.active !== "teams") next[st.active] = false;
       if (!!cur.chat !== next.chat || !!cur.workspace !== next.workspace || !!cur.teams !== next.teams) st.unread = next;
+    });
+  }
+
+  function refreshMember(st) {
+    var L = window.JavisRailLayout;
+    if (!L || !L.memberPage || !L.memberPage("teams")) return;
+    busy = true;
+    getJson("/me/teams/unread").then(function (d) {
+      busy = false;
+      if (!d || d.teams === undefined) return;
+      var on = Number(d.teams) > 0, cur = st.unread || {};
+      if (!!cur.teams !== on) st.unread = Object.assign({}, cur, { teams: on });
     });
   }
 

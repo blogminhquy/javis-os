@@ -1,12 +1,12 @@
 /* page-slots.js - places on a core page where an installed pack draws its own part (2026-12-22, server/page_slots.py).
 
-   The owner's page asks GET /ui/page-slots once, loads each pack script it names (only /ext/<plugin>/...js), and a
-   script registers its drawing function: window.JavisPageSlots.register(slot, fn). A core page that has a slot calls
+   The owner's page asks GET /ui/page-slots once (the page of any other account GET /me/page-slots, which names only what
+   a pack draws for them too), loads each pack script it names (only /ext/<plugin>/...js), and a script registers its drawing function: window.JavisPageSlots.register(slot, fn). A core page that has a slot calls
    JavisPageSlots.fill(slot, el, data): the element stays empty until a pack has drawn into it, so with no pack the page
    is exactly as before. A pack that throws leaves its element empty and the page goes on.
 
-   Slots: "chatbot.channel_account" (inbox-channels.js: one nick or Page, data {channel_account, name, channel}).
-   Never asked by an account that is not the owner (the route is the owner's). No em dash here. */
+   Slots: "chatbot.channel_account" (inbox-channels.js: one nick or Page, data {channel_account, name, channel}),
+   "team.settings" (teams.js: the settings of one team, data {team_id, name, everywhere, may, owner}). No em dash here. */
 (function (root) {
   "use strict";
 
@@ -24,8 +24,7 @@
   function member() { try { return !!(root.JavisAccount && root.JavisAccount.member()); } catch (e) { return false; } }
   function load() {
     if (loading) return loading;
-    if (member()) { loading = Promise.resolve([]); return loading; }
-    loading = fetch("/ui/page-slots", { credentials: "same-origin" })
+    loading = fetch(member() ? "/me/page-slots" : "/ui/page-slots", { credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.json() : {}; })
       .then(function (d) {
         var list = (d && d.slots) || [];

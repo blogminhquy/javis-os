@@ -105,9 +105,13 @@ check("a brain that is not there has no unread team", api.unread_teams(str(BR / 
 # The dashboard asks only this route.
 ru = (Path(ROOT) / "dashboard" / "rail-unread.js").read_text(encoding="utf-8")
 code = ru.split("(function () {", 1)[1]
+owners, theirs = code.split("function refresh()", 1)[1].split("function refreshMember(", 1)
+theirs = theirs.split("\n  }\n", 1)[0]
 check("rail-unread.js makes one request per refresh",
-      code.count("getJson(") == 2 and '"/rail/summary?brain=" + b + skip' in code   # the helper and its one call
-      and "/sessions/unread-summary" not in code and "/teams/unread" not in code and "/kanban/waiting" not in code)
+      owners.count("getJson(") == 1 and '"/rail/summary?brain=" + b + skip' in owners
+      and "/sessions/unread-summary" not in code and '"/teams/unread' not in code and "/kanban/waiting" not in code)
+check("a member's menu asks for its own teams alone",
+      theirs.count("getJson(") == 1 and 'getJson("/me/teams/unread")' in theirs and code.count("getJson(") == 3)
 check("a missing answer or a missing part keeps what the rail shows",
       "if (!d) return;" in code and 'has("chat") ?' in code and 'has("workspace") ?' in code and 'has("teams") ?' in code)
 check("rail-unread.js reads nothing about Tasks", "tasks" not in code and "st.counts" not in code)

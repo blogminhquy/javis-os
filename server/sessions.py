@@ -184,6 +184,9 @@ TEAM_DECISION_LIKE = '%"decision": true%'
 # their account id. Their messages are left out of every read that feeds an agent prompt (`_NOT_PEOPLE`).
 TEAM_AUTHOR_KINDS = ("owner", "agent", "system", "member")
 _NOT_PEOPLE = "AND COALESCE(author_kind, '') != 'member' "
+# A line about a person coming into or leaving a team (team_people.EVENTS), and a message that was taken down: `event`
+# and `gone` are the first key of their meta. Neither is ever counted as an unread message.
+_NOT_EVENT = ("AND COALESCE(meta_json, '') NOT LIKE '{\"event\"%' AND COALESCE(meta_json, '') NOT LIKE '{\"gone\"%' ")
 _DM_REACTION_SQL = """
 CREATE TABLE IF NOT EXISTS dm_reactions (
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -1157,13 +1160,16 @@ class SessionStore:
     def append_team_message(self, session_id: str, role: str, content: str, *, author_kind: str,
                             author_ref: str = "", client_msg_id: Optional[str] = None, reply_to: Optional[int] = None,
                             task_id: Optional[str] = None, step_id: Optional[str] = None,
-                            meta: Optional[Dict[str, Any]] = None) -> Tuple[int, bool]:
+                            meta: Optional[Dict[str, Any]] = None, ts: Optional[float] = None) -> Tuple[int, bool]:
         """Ghi MỘT tin của phiên nhóm kèm người gửi. Trả (mã tin, có tạo mới không). Cùng `client_msg_id` trong cùng
         phiên (gửi lại sau rớt mạng, bấm hai lần) trả đúng tin cũ và không tạo dòng mới: không thêm việc, không thêm lượt.
 
         G1 (2026-12-17): `author_kind="member"` is a signed-in person who is not the owner, `author_ref` their account
         id; anything else there is refused. A resend whose `client_msg_id` names a message of another author is refused
-        too (ValueError), so one person cannot claim or replay another's message."""
+        too (ValueError), so one person cannot claim or replay another's message.
+
+        `ts` (2026-12-31): when the message was written, for a chat moved here from somewhere else. The chat itself is
+        not marked as active now for such a message."""
         if author_kind not in TEAM_AUTHOR_KINDS:
             raise ValueError("author_kind không hợp lệ")
         if author_kind == "member":
@@ -1184,10 +1190,10 @@ class SessionStore:
             cur = conn.execute(
                 "INSERT INTO messages (session_id, role, content, ts, author_kind, author_ref, client_msg_id, "
                 "reply_to, task_id, step_id, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (session_id, role, content, now, author_kind, author_ref or "", client_msg_id, reply_to, task_id,
-                 step_id, meta_json))
-            conn.execute("UPDATE sessions SET msg_count = msg_count + 1, updated_at = ? WHERE id = ?",
-                         (now, session_id))
+                (session_id, role, content, now if ts is None else float(ts), author_kind, author_ref or "",
+                 client_msg_id, reply_to, task_id, step_id, meta_json))
+            conn.execute("UPDATE sessions SET msg_count = msg_count + 1, updated_at = MAX(updated_at, ?) WHERE id = ?",
+                         (now if ts is None else float(ts), session_id))
             return int(cur.lastrowid), True
         return self._write(_do)
 
@@ -1244,6 +1250,15 @@ class SessionStore:
                           (session_id, int(message_id)))
         return self._team_msg(rows[0]) if rows else None
 
+    def team_messages_with_links(self, session_id: str, since_ts: float = 0, limit: int = 500) -> List[Dict[str, Any]]:
+        """The newest messages of a team from `since_ts` on that hold a web address and were written by somebody (never
+        a system line): [{"id", "ts", "content"}], newest first."""
+        rows = self._read("SELECT id, ts, content FROM messages WHERE session_id = ? AND ts >= ? "
+                          "AND author_kind IN ('owner', 'agent', 'member') AND content LIKE '%http%' "
+                          "ORDER BY ts DESC, id DESC LIMIT ?",
+                          (session_id, float(since_ts or 0), max(1, min(int(limit), 2000))))
+        return [{"id": int(r[0]), "ts": r[1] or 0, "content": str(r[2] or "")} for r in rows]
+
     def team_unread_for(self, session_id: str, after_id: int, user_id: str, since_ts: float = 0,
                         cap: int = 99) -> Dict[str, int]:
         """Unread messages of a team for one signed-in person (G1): after their read cursor `after_id` and not before
@@ -1251,7 +1266,8 @@ class SessionStore:
         `people` list of a person's message)."""
         uid = str(user_id or "")
         rows = self._read("SELECT meta_json FROM messages WHERE session_id = ? AND id > ? AND ts >= ? "
-                          "AND NOT (COALESCE(author_kind, '') = 'member' AND author_ref = ?) ORDER BY id DESC LIMIT ?",
+                          "AND NOT (COALESCE(author_kind, '') = 'member' AND author_ref = ?) " + _NOT_EVENT
+                          + "ORDER BY id DESC LIMIT ?",
                           (session_id, int(after_id or 0), float(since_ts or 0), uid, max(1, int(cap))))
         at = 0
         for r in rows:
@@ -1272,7 +1288,7 @@ class SessionStore:
         `cap`. `at`: bao nhiêu tin trong đó gọi tên chủ (meta.asks_owner), để danh sách nhóm hiện dấu @."""
         rows = self._read("SELECT COUNT(*), COALESCE(SUM(CASE WHEN meta_json LIKE '%\"asks_owner\": true%' THEN 1 "
                           "ELSE 0 END), 0) FROM (SELECT meta_json FROM messages WHERE session_id = ? AND ts > ? "
-                          "AND author_kind != 'owner' ORDER BY ts DESC LIMIT ?)",
+                          "AND author_kind != 'owner' " + _NOT_EVENT + "ORDER BY ts DESC LIMIT ?)",
                           (session_id, float(since_ts or 0), max(1, int(cap))))
         return {"n": int(rows[0][0] or 0), "at": int(rows[0][1] or 0)} if rows else {"n": 0, "at": 0}
 
@@ -1391,6 +1407,27 @@ class SessionStore:
                          (json.dumps(meta, ensure_ascii=False), session_id, int(message_id)))
             return True
         return self._write(_do)
+
+    def take_down_team_message(self, session_id: str, message_id: int, by: str, name: str = "") -> bool:
+        """Empty a team message for good (2026-12-31): its words and what it carried go, its place in the chat stays
+        with who took it down and when. The search index follows through its own trigger. False when there is no such
+        message, or it is already down."""
+        def _do(conn):
+            row = conn.execute("SELECT meta_json FROM messages WHERE session_id=? AND id=?",
+                               (session_id, int(message_id))).fetchone()
+            if row is None:
+                return False
+            try:
+                old = json.loads(row[0]) if row[0] else {}
+            except Exception:
+                old = {}
+            if isinstance(old, dict) and old.get("gone"):
+                return False
+            meta = {"gone": time.time(), "gone_by": str(by or "")[:80], "gone_name": str(name or "")[:120]}
+            return conn.execute("UPDATE messages SET content='', visual_content=NULL, meta_json=? "
+                                "WHERE session_id=? AND id=?",
+                                (json.dumps(meta, ensure_ascii=False), session_id, int(message_id))).rowcount == 1
+        return bool(self._write(_do))
 
     def set_message_reply(self, session_id: str, message_id: int, reply_to: Optional[int]) -> bool:
         """Gắn `reply_to` cho một tin (vd. bản sửa của lượt xem xét reaction ở chat riêng trả lời tin bị phản hồi)."""

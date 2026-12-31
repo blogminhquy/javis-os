@@ -406,6 +406,28 @@ def test_engine_notice_reaches_the_loop_from_a_worker_thread():
     assert got == ["engine down"]
 
 
+def test_one_look_reads_the_disk_once(monkeypatch):
+    """A worker thread that asks the same thing once per person of a team reads it once per answer (2026-12-31)."""
+    n = []
+    v = kept.Value(lambda: n.append(1) or len(n))
+    assert [v.get(), v.get()] == [1, 2]                 # a worker thread, no look: every call reads
+    with kept.one_look():
+        assert [v.get(), v.get(), v.get()] == [3, 3, 3]     # what was read before the look does not count
+        with kept.one_look():
+            assert v.get() == 3                         # a look inside a look is the same one
+        assert v.get() == 3
+        v.drop()
+        assert v.get() == 4                             # changed through Javis: read again at once
+        got = []
+        t = threading.Thread(target=lambda: got.append(v.get()))
+        t.start()
+        t.join()
+        assert got == [5] and v.get() == 5              # another thread is not in this look
+        monkeypatch.setattr(kept, "LOOK_S", 0.0)
+        assert v.get() == 6                             # nor is a value older than LOOK_S
+    assert v.get() == 7
+
+
 def test_startup_warm_pass_opens_few_sessions_at_once(monkeypatch):
     import mcp_client
     assert mcp_client.warm_parallel() == 3 < mcp_client._DIAL_SONG_SONG

@@ -39,6 +39,39 @@
   // Icon lấy từ bộ Lucide của dashboard; chạy trong Node (test) thì không có, trả chuỗi rỗng.
   var ic = function (n, o) { return (typeof window !== "undefined" && window.ic) ? window.ic(n, o) : ""; };
 
+  // ───────────── one page for everybody (2026-12-31) ─────────────
+  // The owner calls `/teams...`. A signed-in person who is not the owner (a pack adds them) calls the same paths under
+  // `/me` (server/team_member_api.py), which answer the same shapes with everything that is the owner's taken out. What
+  // they may do comes with each team (`team.may`) and is checked again by the server on every call: here it only decides
+  // what is drawn. What exists only with more people than the owner is drawn by team-people.js.
+  function isMember() {
+    var A = typeof window !== "undefined" && window.JavisAccount;
+    return !!(A && A.member && A.member());
+  }
+  function may(what) {
+    if (!isMember()) return true;
+    var t = S && S.team;
+    return !!(t && t.may && t.may[what]);
+  }
+  var PPL = null;
+  function PP() {
+    if (PPL) return PPL;
+    var M = (typeof window !== "undefined" && window.JavisTeamPeople) || require("./team-people.js");
+    PPL = M.make({ tw: tw, esc: esc, ic: ic, personAva: personAvaHtml, agentAva: agentAva, timeHtml: timeHtml, quoteHtml: quoteHtml,
+      splitQuote: function (t) { var Q = quoteApi(); t = String(t == null ? "" : t); return Q ? Q.tach(t) : { quote: "", rest: t }; },
+      isLong: function (t) { var A = actsApi(); return !!(A && A.isLongText && A.isLongText(t)); },
+      clamp: function (open) { var A = actsApi(); return A ? A.clampButtonHtml(open) : ""; },
+      marks: function (html, c) { return markMentions(html, c.members, c.people); },
+      mdBody: function (m, c) { return markMentions(bodyHtml(m, false), c.members, c.people).html; },
+      replyRef: replyRefHtml, fileUrl: sharedUrl, fileTile: fileTileHtml, linkRow: function (l) { return linkRowHtml(l, true); },
+      sizeText: sizeText, fold: foldName, stateIcon: stateIcon });
+    return PPL;
+  }
+  // A file people sent in a team's chat (team_files.py); opened by its id, never by where it is on the machine.
+  function sharedUrl(teamId, fileId) {
+    return (isMember() ? "/me" : "") + "/teams/" + q(teamId) + "/shared/" + q(fileId) + "?brain=" + q(brain());
+  }
+
   // Vai chỉ hiện cho bước của việc; câu trả lời trò chuyện thường không cần nhãn.
   var ROLE_KEY = { plan: "teams.role.plan", work: "teams.role.work", help: "teams.role.help",
     synthesize: "teams.role.synthesize" };
@@ -166,15 +199,22 @@
       : '<button type="button" class="tm-hact" data-give="' + id + '" aria-label="' + label + '" title="' + label + '">' + ic("user-plus") + "</button>";
   }
 
-  function hoverActsHtml(m) {
-    var id = esc(m.id);
-    return '<div class="tm-hacts">' + timeHtml(m) +
+  // The owner's own words in a team with more people can be taken down like anybody's, unless a coworker worked on them.
+  function canTakeDown(m, ctx) {
+    var meta = m.meta || {};
+    return !!(ctx && ctx.peopleOn && !ctx.member && m.author_kind === "owner" && !meta.as_job && !(m.replies || []).length);
+  }
+  function hoverActsHtml(m, ctx) {
+    var id = esc(m.id), c = ctx || {};
+    return '<div class="tm-hacts">' + timeHtml(m) + (c.member && c.readOnly ? "" :
       '<button type="button" class="tm-hact" data-reply="' + id + '" aria-label="' + esc(tw("teams.msg_reply")) + '" title="' +
-      esc(tw("teams.msg_reply")) + '">' + ic("quote") + "</button>" +
+      esc(tw("teams.msg_reply")) + '">' + ic("quote") + "</button>") +
       '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
-      esc(tw("teams.copy")) + '">' + ic("copy") + "</button>" + giveActHtml(id) +
-      ((m.meta || {}).decision ? "" : '<button type="button" class="tm-hact" data-decision="' + id + '" data-on="1" aria-label="' +
-        esc(tw("teams.decision_pin")) + '" title="' + esc(tw("teams.decision_pin")) + '">' + ic("pin") + "</button>") + "</div>";
+      esc(tw("teams.copy")) + '">' + ic("copy") + "</button>" + (c.member && c.readOnly ? "" : giveActHtml(id)) +
+      ((m.meta || {}).decision || c.member ? "" : '<button type="button" class="tm-hact" data-decision="' + id + '" data-on="1" aria-label="' +
+        esc(tw("teams.decision_pin")) + '" title="' + esc(tw("teams.decision_pin")) + '">' + ic("pin") + "</button>") +
+      (canTakeDown(m, c) ? '<button type="button" class="tm-hact" data-takedown="' + id + '" aria-label="' + esc(tw("teams.takedown")) +
+        '" title="' + esc(tw("teams.takedown")) + '">' + ic("undo-2") + "</button>" : "") + "</div>";
   }
 
   // Long press on a touch screen: emoji row (assistant messages) and Reply / Copy / Pin, right under the message.
@@ -215,16 +255,25 @@
       (p.who ? "<b>" + esc(p.who) + "</b>" + esc(p.words) : esc(p.words)).replace(/\n/g, "<br>") + "</span></button>";
   }
 
+  // The name a message goes by for whoever reads this page. An answer an AI coworker gave a person is the coworker's;
+  // somebody who is not the owner reads the owner's name, the owner reads "Team lead" as before.
+  function whoOf(m, members, authors) {
+    if (!m) return "";
+    if (m.author_kind === "member") return (m.agent && m.agent.name) || m.author_name || m.author_ref || tw("teams.person");
+    if (m.author_kind === "owner") return isMember() ? (m.author_name || tw("teams.people.owner")) : tw("teams.owner");
+    if (m.author_kind !== "agent") return tw("teams.system");
+    var a = memberOf(members, m.author_ref) || (authors || {})[m.author_ref];
+    return a ? (a.name || a.slug || m.author_ref) : (m.author_name || m.author_ref);
+  }
+
   // 0.192.0 (owner, 16/10/2026: "agent phản hồi ai thì phải tag vào hoặc quote lại"): an assistant's message that answers
   // another one shows that message on top, like a reply in a group chat. Tapping it goes to the message.
   function replyRefHtml(m, ctx) {
     var to = m.reply_to != null ? Number(m.reply_to) : 0;
     var t = to && ctx && ctx.byId ? ctx.byId[to] : null;
     if (!t) return "";
-    var mine = t.author_kind === "owner";
-    var a = mine ? null : (memberOf(ctx.members, t.author_ref) || (ctx.authors || {})[t.author_ref] || null);
-    var who = mine ? tw("teams.owner") : t.author_kind === "agent" ? (a ? (a.name || a.slug) : t.author_ref)
-      : t.author_kind === "member" ? (t.author_name || t.author_ref || tw("teams.person")) : tw("teams.system");
+    if (t.gone) return "";
+    var who = whoOf(t, ctx.members, ctx.authors);
     return '<button type="button" class="tm-quote tm-quote-ref" data-jump="' + esc(t.id) + '" data-ts="' + esc(t.ts) + '" title="' +
       esc(tw("teams.quote_open")) + '"><span class="tm-quote-ico" aria-hidden="true">' + ic("quote") + "</span>" +
       '<span class="tm-quote-body"><b>' + esc(who) + "</b>" + esc(plainPreview(t.content, 140)) + "</span></button>";
@@ -237,12 +286,15 @@
       return String(x || "").trim();
     }).filter(function (x) { return x && x !== "teams.owner_tags" && x !== "teams.owner"; });
   }
-  function markMentions(html, members) {
+  // `people` (2026-12-31): the people of the team, whoever reads this page among them (`you`).
+  function markMentions(html, members, people) {
     var names = [];
-    ownerTags().forEach(function (n) { names.push({ n: n, me: true }); });
+    var member = isMember();
+    ownerTags().forEach(function (n) { names.push({ n: n, me: !member }); });
     (members || []).forEach(function (m) {
       [m.name, m.slug].forEach(function (n) { n = String(n || "").trim(); if (n) names.push({ n: n, me: false }); });
     });
+    (people || []).forEach(function (p) { var n = String(p.name || "").trim(); if (n) names.push({ n: n, me: !!p.you }); });
     names.sort(function (a, b) { return b.n.length - a.n.length; });
     var me = false;
     var rx = new RegExp("@(" + names.map(function (x) {
@@ -269,6 +321,7 @@
       var sk = skillSplit(text);
       var t = Q ? Q.tach(sk.rest) : { quote: "", rest: sk.rest };
       // 0.191.0: files sent with the message show as chips; the paperclip names line stored for the team turns is not repeated.
+      // Somebody who is not the owner gets no path, only the id of a copy they may open (team-people.js draws those).
       var files = ((m.meta || {}).files || []).filter(function (f) { return f && f.path; });
       var rest = files.length ? t.rest.replace(/(?:\n\n)?\uD83D\uDCCE [^\n]*$/, "") : t.rest;
       // A long message collapses to ten lines with "Show more", like the main chat (chat-acts.js).
@@ -389,6 +442,17 @@
   // đầu trên nền màu.
   function agentAva(m, size) {
     m = m || {};
+    // A person among the faces of a team, or in the list of who @ names.
+    if (m.person) {
+      return '<span class="tm-face tm-pface" style="--pf:' + (size || 28) + 'px" aria-hidden="true">' +
+        personAvaHtml(m.name, m.avatar_url || (typeof m.avatar === "string" ? m.avatar : "")) + "</span>";
+    }
+    // An uploaded picture is read through the team by whoever is not the owner: the store itself is the owner's.
+    var img = isMember() && m.avatar && m.avatar.image;
+    if (img && TEN_ANH.test(img)) {
+      return '<span class="tm-face" aria-hidden="true"><span class="agent-avatar has-img" style="--avatar-size:' + (size || 28) + 'px"><img src="' +
+        esc(pictureUrl(m.team_id || (S && S.activeId), img)) + '" alt="" loading="lazy" decoding="async" draggable="false"></span></span>';
+    }
     var A = typeof window !== "undefined" && window.JavisAvatar;
     // `avatar_seed`: tác giả cũ không còn xác nhận được nhân dạng thì ảnh suy từ chính mã của họ, không suy từ slug (slug
     // có thể đã thuộc trợ lý mới; review 4f6268bd #1).
@@ -403,10 +467,15 @@
   // Gương mặt cho ảnh nhóm: dòng danh sách đã kèm `faces` và `member_count` từ server; đầu khung chat thì suy từ thành
   // viên (đang hoạt động, trưởng nhóm trước).
   function facesOf(t) {
-    if (t.faces) return { faces: t.faces, count: t.member_count != null ? Number(t.member_count) : t.faces.length };
+    if (t.faces) {
+      return { faces: isMember() ? t.faces.map(function (x) { return Object.assign({ team_id: t.team_id }, x); }) : t.faces,
+        count: t.member_count != null ? Number(t.member_count) : t.faces.length };
+    }
     var act = (t.members || []).filter(function (m) { return !m.status || m.status === "active"; });
     var lead = act.filter(function (m) { return m.agent_key === t.leader_key; });
     act = lead.concat(act.filter(function (m) { return m.agent_key !== t.leader_key; }));
+    // With more people than the owner: the people first, then the coworkers, as in the list.
+    if (t.people_on) act = PP().others(t).map(function (p) { return { person: true, name: PP().nameOf(p), avatar: p.avatar }; }).concat(act);
     return { faces: act.slice(0, 4), count: act.length };
   }
 
@@ -414,12 +483,16 @@
   // hơn 4 người thì ba ảnh và ô đếm "+N" (quá 99 ghi "99+"), như nhóm Zalo. Chưa có ai thì chữ đầu của tên nhóm.
   // Ảnh nhóm tự tải lên (0.176.0): tên ảnh do máy chủ đặt (băm + đuôi); có thì thay ảnh ghép.
   var TEN_ANH = /^[0-9a-f]{20}\.(png|jpg|webp|gif)$/;
+  // Where a picture of the store loads from: the owner reads it straight, anybody else through a team that uses it.
+  function pictureUrl(teamId, name) {
+    return isMember() ? "/me/teams/" + q(teamId) + "/picture/" + q(name) : "/avatars/" + name;
+  }
   function teamAvatarHtml(t, box) {
     t = t || {};
     box = box || 44;
     if (typeof t.avatar_image === "string" && TEN_ANH.test(t.avatar_image)) {
-      return '<span class="tm-gava tm-gava-img" style="--gava:' + box + 'px" aria-hidden="true"><img src="/avatars/' +
-        esc(t.avatar_image) + '" alt="" loading="lazy" decoding="async" draggable="false"></span>';
+      return '<span class="tm-gava tm-gava-img" style="--gava:' + box + 'px" aria-hidden="true"><img src="' +
+        esc(pictureUrl(t.team_id, t.avatar_image)) + '" alt="" loading="lazy" decoding="async" draggable="false"></span>';
     }
     var f = facesOf(t);
     if (!f.faces.length) return avaHtml(t.name);
@@ -457,6 +530,11 @@
   // ───────────── danh sách nhóm ─────────────
 
   function guideHtml() {
+    // Somebody who is not the owner: no team yet is not a thing to set up, unless they run a brain.
+    if (isMember()) {
+      return '<div class="tm-guide"><strong>' + esc(tw("teams.people.no_team")) + "</strong><span>" + esc(tw("teams.people.no_team_d")) + "</span>" +
+        (S && S.canCreate ? '<button type="button" class="ws-btn tm-primary tm-new">' + ic("plus") + esc(tw("teams.create_title")) + "</button>" : "") + "</div>";
+    }
     return '<div class="tm-guide"><strong>' + esc(tw("teams.guide_title")) + "</strong><ol>" +
       ["teams.guide_1", "teams.guide_2", "teams.guide_3"].map(function (k) { return "<li>" + esc(tw(k)) + "</li>"; }).join("") +
       '</ol><button type="button" class="ws-btn tm-primary tm-new">' + ic("plus") + esc(tw("teams.create_title")) +
@@ -466,9 +544,11 @@
   function teamBadge(t) {
     var c = t.counts || {};
     if (t.status === "archived") return '<span class="tm-badge">' + esc(tw("teams.status_archived")) + "</span>";
-    if (c.blocked) return '<span class="tm-badge tm-badge-owner">' + esc(tw("teams.needs_you")) + "</span>";
+    if (c.blocked && !isMember()) return '<span class="tm-badge tm-badge-owner">' + esc(tw("teams.needs_you")) + "</span>";
     if (t.status === "paused") return '<span class="tm-badge">' + esc(tw("teams.status_paused")) + "</span>";
     if (c.running) return '<span class="tm-badge tm-badge-run">' + esc(tw("teams.badge_running")) + "</span>";
+    // The team everybody of the company is in, there from the start.
+    if (t.everywhere) return '<span class="tm-badge tm-badge-all">' + esc(tw("teams.people.default")) + "</span>";
     return "";
   }
 
@@ -496,6 +576,8 @@
   // phối là một trợ lý AI. Chỉ đếm trợ lý đang hoạt động.
   function headLine(t) {
     var n = (t.members || []).filter(function (m) { return !m.status || m.status === "active"; }).length;
+    // More people than the owner, or a team of people only: how many of each.
+    if (t.people_on && ((t.people || []).length > 1 || !n)) return PP().counts((t.people || []).length, n);
     var who = tw("teams.head_people", { n: n });
     return who + " · " + (t.leader_key ? tw("teams.head_leader", { name: nameOf(t.members, t.leader_key) })
       : tw("teams.no_leader_short"));
@@ -503,8 +585,10 @@
 
   function previewText(t, members) {
     var last = t.last;
+    if (t.inside === false) return tw("teams.people.not_inside");      // they run it, its messages are not theirs to read
     if (!last || !last.text) return tw("teams.no_messages");
-    var who = last.author_kind === "owner" ? tw("teams.you") : last.author_kind === "agent" ? (last.author || "")
+    var who = last.mine || (last.author_kind === "owner" && !isMember()) ? tw("teams.you")
+      : last.author_kind === "agent" || last.author_kind === "owner" ? (last.author || "")
       : last.author_kind === "member" ? (last.author || tw("teams.person")) : "";
     return (who ? who + ": " : "") + plainPreview(last.text, 120);
   }
@@ -623,7 +707,9 @@
   // Unpin, Rename, Delete. `renaming`: the team whose name is being edited in place.
   function teamListHtml(teams, activeId, now, menuId, renaming, tagMode) {
     if (!teams || !teams.length) return guideHtml();
+    var member = isMember();
     return teams.map(function (t) {
+      var runs = !member || !!(t.may && t.may.manage);
       var on = t.team_id === activeId;
       var last = t.last || {};
       var pinned = !!t.pinned_at;
@@ -643,17 +729,18 @@
       var menu = !open ? "" : picker ? '<div class="tm-row-menu tm-tag-menu" role="menu" aria-label="' + esc(tw("ws.tag_menu")) + '">' +
         // Suggestions come from EVERY team, not only those the filter shows.
         picker.pickerHtml(tagPickRows(t, (S && S.teams && S.teams.length ? S.teams : teams))) + "</div>" : '<div class="tm-row-menu" role="menu" aria-label="' + esc(tw("teams.row_menu")) + '">' +
-        '<button type="button" role="menuitem" data-pin-team="' + id + '" data-on="' + (pinned ? "0" : "1") + '">' + ic("pin") +
+        // 2026-12-31: whoever is not the owner has their own switch for new messages, and renames or deletes a team they run.
+        (member ? "" : '<button type="button" role="menuitem" data-pin-team="' + id + '" data-on="' + (pinned ? "0" : "1") + '">' + ic("pin") +
         esc(tw(pinned ? "teams.unpin_team" : "teams.pin_team")) + "</button>" +
-        '<button type="button" role="menuitem" data-tag-team="' + id + '">' + ic("tag") + esc(tw("ws.tag_menu")) + "</button>" +
+        '<button type="button" role="menuitem" data-tag-team="' + id + '">' + ic("tag") + esc(tw("ws.tag_menu")) + "</button>") +
         // 0.197.0: notifications per team, so the owner follows only the teams they choose.
-        '<button type="button" role="menuitem" data-mute-team="' + id + '" data-on="' + (t.muted ? "0" : "1") + '">' +
-        ic(t.muted ? "bell" : "bell-off") + esc(tw(t.muted ? "teams.unmute_team" : "teams.mute_team")) + "</button>" +
-        '<button type="button" role="menuitem" data-rename-team="' + id + '">' + ic("pencil") + esc(tw("teams.rename")) + "</button>" +
+        (member && t.inside === false ? "" : '<button type="button" role="menuitem" data-mute-team="' + id + '" data-on="' + (t.muted ? "0" : "1") + '">' +
+        ic(t.muted ? "bell" : "bell-off") + esc(tw(t.muted ? "teams.unmute_team" : "teams.mute_team")) + "</button>") +
+        (runs ? '<button type="button" role="menuitem" data-rename-team="' + id + '">' + ic("pencil") + esc(tw("teams.rename")) + "</button>" : "") +
         // 0.200.0: the whole team as one file (server/team_bundle.py).
-        '<button type="button" role="menuitem" data-share-team="' + id + '">' + ic("share-2") + esc(tw("teams.share_team")) + "</button>" +
-        '<button type="button" role="menuitem" class="tm-danger" data-delete-team="' + id + '">' + ic("trash-2") +
-        esc(tw("teams.delete_team")) + "</button></div>";
+        (member ? "" : '<button type="button" role="menuitem" data-share-team="' + id + '">' + ic("share-2") + esc(tw("teams.share_team")) + "</button>") +
+        (runs && !t.everywhere ? '<button type="button" role="menuitem" class="tm-danger" data-delete-team="' + id + '">' + ic("trash-2") +
+        esc(tw("teams.delete_team")) + "</button>" : "") + "</div>";
       var tagTip = (t.tags || []).length ? ' title="' + esc(t.name + "\n" + tw("teams.tags_title") + ": " + t.tags.join(", ")) + '"' : "";
       return '<div class="tm-team-wrap' + (open ? " is-menu" : "") + '"><button type="button" class="tm-team' +
         (unread ? " has-unread" : "") + '" data-team="' + id + '"' + (on ? ' aria-current="true"' : "") + tagTip + ">" +
@@ -765,8 +852,12 @@
     if (m.author_kind !== "owner" && m.author_kind !== "agent" && meta.kind === "acceptance_review" && meta.acceptance) {
       return acceptanceCardHtml(m);
     }
-    // G1: a signed-in person's message is a chat bubble with their name and a person mark, never a system line.
-    if (m.author_kind === "member") return personMessageHtml(m, hit);
+    // 2026-12-31: a message taken down, a line about who came or went.
+    if (m.gone) return PP().goneHtml(m, hit);
+    if (m.event) return PP().eventHtml(m, hit);
+    // G1: a signed-in person's message is a chat bubble with their name and a person mark, never a system line. To anybody
+    // who is not the owner, the owner is one of the people.
+    if (m.author_kind === "member" || (m.author_kind === "owner" && isMember())) return personMessageHtml(m, hit, ctx);
     if (m.author_kind === "system" && meta.kind === "task" && taskCards() && S) return taskCards().slot(m, S.activeId, hit);
     if (m.author_kind !== "owner" && m.author_kind !== "agent") {
       return '<div class="tm-sys' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + esc(m.id) + '">' +
@@ -775,9 +866,11 @@
     var mine = m.author_kind === "owner";
     // Tác giả tra theo thành viên đang hoạt động rồi tới sổ tác giả (cả người đã rời): tin cũ giữ đúng tên và ảnh.
     var author = mine ? null : (memberOf(ctx.members, m.author_ref) || (ctx.authors || {})[m.author_ref] || null);
-    var who = mine ? tw("teams.owner") : author ? (author.name || author.slug || m.author_ref) : m.author_ref;
+    var who = mine ? tw("teams.owner") : author ? (author.name || author.slug || m.author_ref) : (m.author_name || m.author_ref);
     var head = [];
     if (!mine) head.push('<span class="tm-who">' + esc(who) + "</span>");
+    // Among people, an AI coworker says so.
+    if (!mine && ctx.peopleOn) head.push(PP().aiTag());
     if (!mine && meta.role && ROLE_KEY[meta.role]) head.push('<span class="tm-role">' + esc(tw(ROLE_KEY[meta.role])) + "</span>");
     if (m.task_id) {
       var title = (ctx.taskTitles || {})[m.task_id] || m.task_title || m.task_id;
@@ -790,12 +883,13 @@
     if (mine && meta.via_core) head.push('<span class="tm-role">' + esc(tw("teams.via_core")) + "</span>");
     if (meta.job_result) head.push('<span class="tm-result">' + esc(tw("teams.job_result")) + "</span>");
     var late = !mine && LATE.indexOf(meta.status) >= 0;
+    // `kind: "task"`: work somebody gave somebody, drawn by team-tasks.js in place of the words.
     var body = bodyHtml(m, mine, !!(ctx.unclamped && ctx.unclamped[m.id]));
     var asksMe = false;
     if (!mine && m.author_kind === "agent") {
-      var mk = markMentions(body, ctx.members);
+      var mk = markMentions(body, ctx.members, ctx.people);
       body = replyRefHtml(m, ctx) + mk.html;
-      asksMe = mk.me || !!meta.asks_owner;
+      asksMe = mk.me || (!!meta.asks_owner && !ctx.member);
       if (asksMe) head.push('<span class="tm-asks">' + ic("at-sign") + esc(tw("teams.asks_you")) + "</span>");
     }
     // "Xong" là bình thường nên không hiện; chỉ báo khi câu trả lời KHÔNG được áp dụng.
@@ -819,13 +913,14 @@
             esc(tw("teams.proposal_skip")) + "</button></div>") + "</div>";
     }
     // Pinned decision: the label is the unpin button. Not pinned yet: Pin sits in the hover actions and the long-press sheet.
-    var decision = meta.decision ? '<button type="button" class="tm-decision" data-decision="' + esc(m.id) + '" data-on="0" title="' +
+    var decision = meta.decision && ctx.member ? '<span class="tm-decision">' + ic("pin") + esc(tw("teams.decision_pinned")) + "</span>"
+      : meta.decision ? '<button type="button" class="tm-decision" data-decision="' + esc(m.id) + '" data-on="0" title="' +
       esc(tw("teams.decision_unpin")) + '">' + ic("pin") + esc(tw("teams.decision_pinned")) + "</button>" : "";
     var foot = decision;
     // Reactions of the leader and members (T2 contract 5): one read-only pill on the bubble's bottom edge, like Zalo
     // (since 2026-11-30); hover or tap it for who reacted. On an assistant bubble it sits left of the owner's like corner.
     var agentRx = JR.agentChipsHtml(m.agent_reactions, { prefix: "tm" });
-    var corner = mine ? "" : reactCornerHtml(m, ctx.lastAgent !== undefined && ctx.lastAgent !== null &&
+    var corner = mine || ctx.member ? "" : reactCornerHtml(m, ctx.lastAgent !== undefined && ctx.lastAgent !== null &&
       Number(ctx.lastAgent) === Number(m.id));
     var cls = "tm-msg" + (mine ? " tm-msg-owner" : " tm-msg-agent") + (late ? " tm-msg-late" : "") + (asksMe ? " tm-msg-asks" : "") +
       (meta.job_result ? " tm-msg-result" : "") + (hit ? " tm-msg-hit" : "") + (open ? " is-sheet" : "");
@@ -834,13 +929,13 @@
     // The assistant's picture opens that assistant's settings right here (name, role, model, prompt, skills).
     var face = "";
     if (!mine) {
-      var slug = author && !author.avatar_seed ? author.slug : "";
+      var slug = author && !author.avatar_seed && !ctx.member ? author.slug : "";
       face = slug ? '<button type="button" class="tm-face-btn" data-agent-edit="' + esc(slug) + '" aria-label="' +
         esc(tw("teams.agent_settings", { name: who })) + '" title="' + esc(tw("teams.agent_settings", { name: who })) + '">' +
-        agentAva(author, 28) + "</button>" : agentAva(author || { name: who }, 28);
+        agentAva(author, 28) + "</button>" : agentAva(author || m.agent || { name: who }, 28);
     }
     // The bubble and its action row stack in one column, so the row sits right under the bubble on its side.
-    var col = '<div class="tm-col">' + bubble + hoverActsHtml(m) + "</div>";
+    var col = '<div class="tm-col">' + bubble + hoverActsHtml(m, ctx) + "</div>";
     return '<div class="' + cls + '" data-mid="' + esc(m.id) + '">' +
       (mine ? col : face + col) + (open ? sheetHtml(m, mine) : "") + "</div>" +
       (mine ? replyStatusHtml(m, ctx) : "");
@@ -849,20 +944,12 @@
   // G1 (2026-12-17): a message written by a signed-in person the owner put in the team. Their name (escaped, plain text
   // only, no markdown) and a person mark head the bubble, on the left like a member's. No reaction and no pin: the
   // server refuses both for a person's message. Reply and copy stay.
-  function personMessageHtml(m, hit) {
-    var who = String(m.author_name || m.author_ref || tw("teams.person"));
-    var id = esc(m.id);
-    var head = '<div class="tm-head"><span class="tm-who">' + esc(who) + '</span><span class="tm-role tm-person">' +
-      ic("user") + esc(tw("teams.person")) + "</span></div>";
-    var body = '<div class="tm-text">' + esc(String(m.content == null ? "" : m.content)).replace(/\n/g, "<br>") + "</div>";
-    var acts = '<div class="tm-hacts">' + timeHtml(m) +
-      '<button type="button" class="tm-hact" data-reply="' + id + '" aria-label="' + esc(tw("teams.msg_reply")) + '" title="' +
-      esc(tw("teams.msg_reply")) + '">' + ic("quote") + "</button>" +
-      '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
-      esc(tw("teams.copy")) + '">' + ic("copy") + "</button>" + giveActHtml(id) + "</div>";
-    return '<div class="tm-msg tm-msg-agent tm-msg-person' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + id + '">' +
-      personAvaHtml(who, m.author_avatar) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts +
-      "</div></div>";
+  //
+  // 2026-12-31: drawn by team-people.js, with who leads, files, the AI coworker that answered them and for whom. On the page
+  // of somebody who is not the owner their own words stand on the right and the owner's are a person's.
+  function personMessageHtml(m, hit, ctx) {
+    ctx = ctx || {};
+    return PP().messageHtml(m, ctx, hit, !!(ctx.unclamped && ctx.unclamped[m.id]), giveActHtml(esc(m.id)));
   }
 
   // ───────────── việc ─────────────
@@ -906,7 +993,7 @@
   // one line per step, who and what. The only button with words is the way out of a job that waits for the owner.
   var JOBS_PER_PAGE = 5;
   var STEP_STATE = { done: "done", running: "run", waiting_owner: "ask", queued: "wait", held: "wait", waiting: "wait" };
-  var STATE_ICON = { run: "loader-circle", ask: "circle-alert", done: "circle-check", off: "circle-x" };
+  var STATE_ICON = { run: "loader-circle", ask: "circle-alert", done: "circle-check", off: "circle-x", hold: "pause" };
   var STATE_KEY = { done: "teams.jb.st.done", run: "teams.jb.st.run", wait: "teams.jb.st.wait", ask: "teams.jb.st.ask",
     off: "teams.jb.st.off" };
 
@@ -1043,7 +1130,7 @@
     var text = Q ? Q.ghep(quote, words) : quote + "\n\n" + words;
     if (mode === "ask") {
       var key = stuckAgent(t), mem = key ? memberOf(members, key) : null;
-      return { mode: "ask", path: "/messages", body: { text: text, as_job: false, client_msg_id: cid,
+      return { mode: "ask", path: "/messages", body: { text: text, as_job: false, client_msg_id: cid, quote_of: 0,
         mentions: mem && (!mem.status || mem.status === "active") ? [key] : [] } };
     }
     return { mode: "answer", path: "/tasks/" + encodeURIComponent(t.id) + "/answer",
@@ -1686,7 +1773,8 @@
     var cap = Number(st.cap || 3);
     var ments = st.mentions || [];
     if ((st.ambiguous || []).length) return { ok: false, text: tw("teams.mention_ambiguous", { name: st.ambiguous[0] }) };
-    if (st.all) return { ok: true, text: tw("teams.hint_all", { n: ments.length }) };
+    var peopled = ments.some(function (k) { return String(k).indexOf("u:") === 0; });
+    if (st.all) return { ok: true, text: tw(peopled ? "teams.people.hint_all" : "teams.hint_all", { n: ments.length }) };
     if (ments.length > cap) return { ok: false, text: tw("teams.hint_cap", { cap: cap }) };
     if (!st.asJob) return { ok: true, text: "" };
     if (ments.length) {
@@ -1719,6 +1807,7 @@
   }
 
   function membersHtml(team, agents, openKey) {
+    var peopled = !!team.people_on;
     // 18/11/2026 (owner: "tag phó nhóm trong cài đặt team nổi bật lên một chút vì phó nhóm sẽ điều phối toàn bộ team"):
     // the deputy stands right under the owner, on a tinted row with its own badge, so the coordinator is seen first.
     var mem = (team.members || []).slice().sort(function (a, b) {
@@ -1727,13 +1816,14 @@
     var rows = mem.map(function (m) {
       var lead = m.agent_key === team.leader_key;
       var open = openKey === m.agent_key;
-      var sub = [tw(lead ? "teams.leader_role" : "teams.member")];
+      // Among people the badge says who is the deputy; the line under the name is only for what the badge does not say.
+      var sub = peopled ? [] : [tw(lead ? "teams.leader_role" : "teams.member")];
       if (m.resonance_enabled) sub.push(rsText(true));
       var model = memberModelText(m);
       return '<div class="tm-mrow' + (lead ? " tm-mrow-lead" : "") + '"><button type="button" class="tm-mhead" data-expand="' +
         esc(m.agent_key) + '" aria-expanded="' +
         (open ? "true" : "false") + '">' + agentAva(m, 34) + '<span class="tm-mtext"><span class="tm-mname">' +
-        esc(m.name || m.slug) + '</span><span class="tm-mrole">' + esc(sub.join(" · ")) + "</span>" +
+        esc(m.name || m.slug) + "</span>" + (sub.length ? '<span class="tm-mrole">' + esc(sub.join(" · ")) + "</span>" : "") +
         (model ? '<span class="tm-mmodel" title="' + esc(model) + '">' + ic("cpu") + "<span>" + esc(model) + "</span></span>" : "") +
         "</span>" +
         (lead ? '<span class="tmp-badge tm-lead-badge">' + ic("star") + "<span>" + esc(tw("teams.leader")) + "</span></span>" : "") +
@@ -1758,6 +1848,7 @@
         (open && m.slug ? '<div class="agj-host" data-judge-slug="' + esc(m.slug) + '" data-judge-ctx="team:' +
           esc(team.team_id || "") + '"></div>' : "") + "</div></div>";
     }).join("");
+    if (peopled) return rows + PP().addAgentHtml();
     // Thêm người: mở hộp chọn kiểu Zalo (tìm không dấu, lọc tag, chọn nhiều người một lần), 0.142.0.
     var add = '<div class="tm-add"><button type="button" class="ws-btn tm-add-open">' + ic("users") +
       esc(tw("teams.pick.add_open")) + "</button></div>";
@@ -1840,13 +1931,16 @@
         esc(team.name) + '"' + off + "></label>" +
       '<label class="tm-field"><span>' + esc(tw("teams.description")) + '</span><textarea name="tm-set-desc" data-team-field="description" rows="2"' +
         off + ">" + esc(team.description) + "</textarea></label>" +
+      // The company's team is never paused, and with no AI coworker there is nothing to pause.
+      (team.everywhere || (team.people_on && !(team.members || []).length && team.status !== "paused") ? "" :
       '<label class="tm-rs tm-pause-row"><input type="checkbox" class="tm-pause-toggle"' + (team.status === "paused" ? " checked" : "") +
-        off + "><span>" + esc(tw("teams.pause_team")) + "</span></label></form>";
+        off + "><span>" + esc(tw("teams.pause_team")) + "</span></label>") + "</form>";
   }
 
   // Vùng nguy hiểm ở cuối tab (design-style mục 9): Lưu trữ (hay Mở lại khi đã lưu trữ) và Xoá team, đứng riêng, màu đỏ.
   function dangerZoneHtml(team) {
     var arch = team.status === "archived";
+    if (team.everywhere) return "";   // the company's team stays as long as the pack that keeps it is on
     return '<section class="tm-sec tm-danger-zone" aria-label="' + esc(tw("teams.danger_zone")) + '"><div class="tm-actions">' +
       (arch ? '<button type="button" class="ws-btn" data-team-unarchive="1">' + ic("archive-restore") + esc(tw("teams.unarchive_team")) + "</button>"
         : '<button type="button" class="ws-btn tm-danger" data-team-archive="1">' + ic("archive") + esc(tw("teams.archive_team")) + "</button>") +
@@ -2023,8 +2117,7 @@
     if (!results.length) return '<div class="tm-search-none">' + esc(tw("teams.search_none", { q: query || "" })) + "</div>";
     return '<div class="tm-search-count">' + esc(tw("teams.search_results", { n: results.length })) + "</div>" +
       results.map(function (x) {
-        var who = x.author_kind === "owner" ? tw("teams.owner") : x.author_kind === "agent" ? nameOf(members, x.author_ref)
-          : x.author_kind === "member" ? (x.author_name || x.author_ref || tw("teams.person")) : tw("teams.system");
+        var who = whoOf(x, members);
         return '<button type="button" class="tm-search-hit" data-jump="' + esc(x.id) + '" data-ts="' + esc(x.ts) + '">' +
           '<span class="tm-who">' + esc(who) + "</span> " + '<span class="tm-search-snip">' + esc(x.snippet) + "</span></button>";
       }).join("");
@@ -2327,6 +2420,7 @@
   function teamTabHtml(team, agents, ui) {
     ui = ui || {};
     var nAct = (team.members || []).filter(function (m) { return !m.status || m.status === "active"; }).length;
+    if (team.people_on) return peopledTabHtml(team, agents, ui, nAct);
     return '<section class="tm-sec"><div class="tm-qhead">' + esc(tw("teams.tab_members")) + " · " +
       esc(tw("teams.head_people", { n: nAct })) + "</div>" +
       membersHtml(team, agents, ui.openMember) + "</section>" +
@@ -2342,6 +2436,17 @@
       dangerZoneHtml(team);
   }
 
+  // 2026-12-31: the owner's Team tab once an installed pack adds more people: the people, the AI coworkers, what the
+  // pack puts in (page-slots.js "team.settings"), then the settings above. What only steers AI coworkers waits for one.
+  function peopledTabHtml(team, agents, ui, nAct) {
+    return '<section class="tm-sec tm-ppl">' + PP().peopleHtml(team, ui.people, { people: true, manage: true }) +
+      PP().sectionHtml("bot", "teams.ai.title", nAct) + membersHtml(team, agents, ui.openMember) + "</section>" + PP().slotHtml() +
+      (nAct ? mandateHtml(team, ui.mandateEdit) + '<section class="tm-sec">' + levelsHtml(team) + "</section>" + workModeHtml(team) : "") +
+      '<section class="tm-sec"><div class="tm-qhead">' + esc(tw("teams.tab_team")) + "</div>" + (team.everywhere ? "" :
+      '<label class="tm-rs tm-pin-row"><input type="checkbox" class="tm-pin-toggle"' + (team.pinned_at ? " checked" : "") +
+      "><span>" + esc(tw("teams.pin_top")) + "</span></label>") + settingsFormHtml(team) + "</section>" + dangerZoneHtml(team);
+  }
+
   // Băng báo gọn, kèm nút giải quyết khi có: tạm dừng thì Bật lại, chưa có trưởng nhóm thì Chọn.
   function bannersHtml(team, teamNames) {
     var out = [];
@@ -2350,10 +2455,12 @@
     };
     if (team.status === "archived") out.push(one(tw("teams.archived_banner")));
     else if (team.status === "paused") {
-      out.push(one(tw("teams.paused_banner"), '<button type="button" class="ws-btn" data-team-resume="1">' +
+      out.push(one(tw("teams.paused_banner"), isMember() ? "" : '<button type="button" class="ws-btn" data-team-resume="1">' +
         esc(tw("teams.resume_team")) + "</button>"));
     }
-    if (!team.leader_key) {
+    // A team of people only has nobody to lead for them, and who picks the deputy is not everybody's to answer.
+    var ai = (team.members || []).filter(function (m) { return !m.status || m.status === "active"; }).length;
+    if (!team.leader_key && !isMember() && (ai || !team.people_on)) {
       out.push(one(tw("teams.no_leader"), '<button type="button" class="ws-btn" data-open-team="1">' +
         esc(tw("teams.pick")) + "</button>"));
     }
@@ -2407,6 +2514,11 @@
   // button disabled waiting for it and nothing redrew, so only reopening the app helped. Every request now gives up after
   // CALL_MS and fails like a network error (a send that gave up is sent again with the same client id, never twice).
   var CALL_MS = 30000;
+  // A coworker's own key stays on the server: to anybody but the owner a coworker is its slug, in the list of members
+  // (`agent_key`) and in a message (`author_slug`). Read as `author_ref`, the rest of the page finds names and pictures.
+  function forMe(m) {
+    return m && m.author_kind === "agent" && !m.author_ref && m.author_slug ? Object.assign({}, m, { author_ref: m.author_slug }) : m;
+  }
   function call(method, url, body) {
     var opt = { method: method, credentials: "same-origin" };
     if (body !== undefined) {
@@ -2416,9 +2528,14 @@
     var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = null;
     if (ctl) { opt.signal = ctl.signal; timer = setTimeout(function () { ctl.abort(); }, CALL_MS); }
+    // Not the owner: the same path under /me (server/team_member_api.py).
+    if (url.indexOf("/teams") === 0 && isMember()) url = "/me" + url;
     var sep = url.indexOf("?") >= 0 ? "&" : "?";
     return fetch(url + sep + "brain=" + q(brain()), opt).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { return { code: r.status, j: j || {} }; });
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (isMember() && j && Array.isArray(j.messages)) j.messages = j.messages.map(forMe);
+        return { code: r.status, j: j || {} };
+      });
     }).then(function (x) { clearTimeout(timer); return x; }, function (e) { clearTimeout(timer); throw e; });
   }
 
@@ -2435,7 +2552,10 @@
       atts: [], folder: null, repos: [], ghIcon: null, skills: null, skillsBrain: "", info: null, typing: [], pinned: [], pinsOpen: false, tagFilter: readTagFilter(),
       autoOpened: false, unclamped: {}, outbox: [],
       jobFold: {}, finPage: 0, archPage: 0, archQuery: "", jobDetails: {}, fullReport: {},
-      atBtn: null, atObs: null, atSeen: null, atPend: [], olderBusy: null };
+      atBtn: null, atObs: null, atSeen: null, atPend: [], olderBusy: null,
+      // 2026-12-31: people. `people`: what is open in the list of people (team-people.js peopleHtml); `shared`: the files
+      // and links of the chat for whoever is not the owner; `canCreate`: they run a brain, so they may make a team.
+      people: {}, shared: null, canCreate: false, peopleOn: false };
   }
 
   function teamUrl(path) { return "/teams/" + q(S.activeId) + (path || ""); }
@@ -2469,9 +2589,9 @@
     S.el.innerHTML =
       '<div class="tm-page" data-view="' + S.view + '" data-side="0">' +
       '<aside class="tm-list"><div class="tm-bar tm-list-bar"><strong class="tm-list-title">' + esc(tw("page.teams.label")) + "</strong>" +
-      '<button type="button" class="ws-btn tm-new" title="' + esc(tw("teams.create")) + '">' + ic("plus") + esc(tw("teams.create")) + "</button>" +
-      '<button type="button" class="ws-btn tm-import" title="' + esc(tw("teams.import_title")) + '">' + ic("upload-cloud") +
-      esc(tw("teams.import")) + "</button></div>" +
+      '<button type="button" class="ws-btn tm-new" title="' + esc(tw("teams.create")) + '"' + (isMember() ? " hidden" : "") + ">" + ic("plus") + esc(tw("teams.create")) + "</button>" +
+      (isMember() ? "" : '<button type="button" class="ws-btn tm-import" title="' + esc(tw("teams.import_title")) + '">' + ic("upload-cloud") +
+      esc(tw("teams.import")) + "</button>") + "</div>" +
       '<div class="cside-proj ws-nhom-bar tm-tagbar" hidden></div>' +
       '<div class="tm-teams"></div><button type="button" class="ws-btn tm-more-teams" hidden>' + esc(tw("teams.next_page")) + "</button></aside>" +
       '<section class="tm-chat"><div class="tm-bar tm-chat-head"></div><div class="tm-search" hidden></div>' +
@@ -2517,6 +2637,10 @@
     var bar = S.el.querySelector(".tm-list-bar");
     // Chưa có nhóm nào: thẻ hướng dẫn đã có nút Tạo nhóm, khỏi lặp nút ở thanh trên.
     if (bar) bar.classList.toggle("tm-list-bar-empty", S.loaded && !S.teams.length);
+    var page = S.el.querySelector(".tm-page");
+    if (page) page.classList.toggle("tm-peopled", S.peopleOn || isMember());
+    var make = bar && isMember() && bar.querySelector(".tm-new");
+    if (make) make.hidden = !S.canCreate;
   }
 
   function drawPage() {
@@ -2539,6 +2663,8 @@
       head.hidden = false;
       // The name is a button: press it to rename the team in place (the old way hid renaming deep in the settings panel).
       var title = S.renamingHead ? '<div class="tm-title">' + renameInputHtml(t) + "</div>"
+        : !may("manage") ? '<button type="button" class="tm-title tm-title-btn tm-title-plain" data-team-info="1" title="' + esc(tw("teams.info_open")) + '">' +
+          "<strong>" + esc(t.name) + '</strong><span class="tm-sub">' + esc(lead) + "</span></button>"
         : '<button type="button" class="tm-title tm-title-btn" data-rename-head="1" title="' + esc(tw("teams.rename_head")) + '">' +
           "<strong>" + esc(t.name) + '</strong><span class="tm-sub">' + esc(lead) + "</span></button>";
       // 0.191.0: the team picture opens the team info panel (members, files, links, working folder), like a chat app.
@@ -2642,7 +2768,9 @@
   function ctx(lastAgent) {
     var byId = {};
     (S.msgs || []).forEach(function (m) { byId[Number(m.id)] = m; });
-    return { members: S.team ? S.team.members : [], authors: S.team ? S.team.authors : null, byId: byId,
+    var people = PP().people(S.team), me = PP().me(S.team);
+    return { people: people, peopleOn: people.length > 1, me: me ? me.user_id : "", member: isMember(), readOnly: !may("send") || !S.team || S.team.status === "archived",
+      teamId: S.activeId, members: S.team ? S.team.members : [], authors: S.team ? S.team.authors : null, byId: byId,
       leaderKey: S.team && S.team.leader_key, taskTitles: S.taskTitles,
       picker: S.picker, jumped: S.jumped, retrying: S.retrying, lastAgent: lastAgent, unclamped: S.unclamped };
   }
@@ -2741,6 +2869,12 @@
     return Array.prototype.slice.call(t.content.childNodes);
   }
 
+  // Somebody runs this team without being in it: they read and write in it once they join.
+  function outsideHtml() {
+    return '<div class="tm-empty tm-empty-chat tm-outside"><p>' + esc(tw("teams.people.outside")) + '</p><button type="button" class="ws-btn tm-primary" data-team-join="1">' +
+      ic("log-in") + "<span>" + esc(tw("teams.people.join")) + "</span></button></div>";
+  }
+
   // The keyed parts of the list for the open team: the bars on top, then each message and its reply status rows.
   // `lastAgent` is NOT baked into the HTML (it moves with every new answer and would replace the previous answer's
   // nodes, wiping a selection in it); drawMsgs marks it on the nodes instead.
@@ -2756,9 +2890,11 @@
         '</span><span class="tm-older-wait">' + esc(tw("teams.older_loading")) + "</span></button>" : "" },
       // Messages of this team not loaded yet: say so, rather than "no message yet" (2026-11-09, owner).
       { key: "empty", html: !list.length && !S.hasMore ? (S.msgsFor !== S.activeId ? loadingHtml("teams.loading_chat")
-        : '<div class="tm-empty tm-empty-chat">' + esc(tw(S.filterTask ? "teams.chat_empty_job" : "teams.chat_empty")) + "</div>") : "" }];
-    list.forEach(function (m) {
+        : S.team.inside === false ? outsideHtml()
+        : '<div class="tm-empty tm-empty-chat">' + esc(isMember() || (!S.filterTask && !(S.team.members || []).length) ? tw("teams.people.chat_empty") : tw(S.filterTask ? "teams.chat_empty_job" : "teams.chat_empty")) + "</div>") : "" }];
+    list.forEach(function (m, at) {
       var mm = m;
+      c.prev = at ? list[at - 1].id : null;
       if (S.skipped["p" + m.id] && m.meta && m.meta.proposal) mm = Object.assign({}, m, { meta: Object.assign({}, m.meta, { proposal: null }) });
       var h = messageHtml(mm, c);
       // An owner's message ends with its reply status rows: a key of their own, so a status change leaves the bubble alone.
@@ -2930,8 +3066,11 @@
     // in the whole chat still counts (it is not in that job's list).
     var seenAt = S.seenAt = Math.max(S.seenAt || 0, ownerSaidAt(S.msgs));
     var st = S.team ? stripState(S.queue, seenAt) : { tone: "" };
+    // Whoever is not the owner sees what is being worked on; a job that waits, waits for the owner.
+    if (isMember()) st = { tone: st.runs && st.runs.length ? "run" : "" };
     if (!st.tone) S.stripOpen = false;
-    var h = st.tone ? jobStripHtml(S.queue, S.team.members, { seenAt: seenAt, open: S.stripOpen }) : "";
+    var h = !st.tone ? "" : isMember() ? PP().stripHtml(S.queue, S.team.members, S.stripOpen)
+      : jobStripHtml(S.queue, S.team.members, { seenAt: seenAt, open: S.stripOpen });
     bar.hidden = !h;
     bar.className = "tm-jobs bg-strip" + (st.tone ? " bg-" + (st.tone === "ask" ? "stall" : "run") : "");
     if (bar.innerHTML !== h) bar.innerHTML = h;
@@ -2951,16 +3090,25 @@
     var old = box.querySelector(".tm-input");
     var draft = S.pending ? (S.pending.typed || S.pending.text) : old ? old.value : "";
     var off = S.team.status === "archived";
+    var member = isMember();
+    // Not in the team, or only reading it: no message box. The archived team keeps its closed one, as for the owner.
+    if (member && !off && !may("send")) {
+      box.innerHTML = S.team.inside === false ? "" : '<div class="tm-typing" role="status" aria-live="polite" hidden></div>' +
+        '<p class="tm-onlyread">' + ic("lock") + "<span>" + esc(tw("teams.people.only_read")) + "</span></p>";
+      drawTyping();
+      return;
+    }
     box.innerHTML = '<div class="tm-typing" role="status" aria-live="polite" hidden></div>' +
       '<div class="tm-sug" role="listbox" id="tm-sug" aria-label="' + esc(tw("teams.mention_list")) + '" hidden></div>' +
       composerTopHtml() + '<div class="tm-calls" hidden></div><div class="tm-hint" hidden></div>' + plusMenuHtml(off) +
-      '<div class="tm-row"><button type="button" class="tm-plus" aria-haspopup="menu" aria-expanded="' +
+      '<div class="tm-row' + (member ? " tm-row-plain" : "") + '"><button type="button" class="tm-plus" aria-haspopup="menu" aria-expanded="' +
       (S.plusOpen ? "true" : "false") + '" aria-label="' + esc(tw("teams.plus")) + '" title="' + esc(tw("teams.plus")) + '"' +
       (off ? " disabled" : "") + ">" + ic("plus") + "</button>" +
       '<textarea class="tm-input" rows="1" aria-autocomplete="list" aria-controls="tm-sug" placeholder="' + esc(tw(S.asJob ? "teams.placeholder_job" : "teams.placeholder")) + '"' +
       (off ? " disabled" : "") + ">" + esc(draft) + "</textarea>" +
-      '<button type="button" class="tm-mic" aria-pressed="false" aria-label="' + esc(tw("dict.btn")) + '" title="' + esc(tw("dict.btn")) + '"' +
-      (off ? " disabled" : "") + ">" + ic("mic") + "</button>" +
+      // Dictation runs on the owner's keys, so it is the owner's (2026-12-31).
+      (member ? "" : '<button type="button" class="tm-mic" aria-pressed="false" aria-label="' + esc(tw("dict.btn")) + '" title="' + esc(tw("dict.btn")) + '"' +
+      (off ? " disabled" : "") + ">" + ic("mic") + "</button>") +
       '<button type="button" class="tm-send" aria-label="' + esc(tw("teams.send")) + '" title="' + esc(tw("teams.send")) + '">' +
       ic("send") + "</button></div>";
     grow(box.querySelector(".tm-input"));
@@ -3025,14 +3173,21 @@
       return '<button type="button" ' + attr + ">" + (icon.charAt(0) === "<" ? icon : ic(icon)) + "<span>" + esc(label) + "</span>" +
         (checked ? '<span class="tm-plus-on">' + ic("check") + "</span>" : "") + "</button>";
     };
+    var give = mayGive() ? item('role="menuitem" data-give=""', "user-plus", tw("nv.tm.chat_give")) : "";
+    if (isMember()) {
+      return '<div class="tm-plus-menu" role="menu" aria-label="' + esc(tw("teams.plus")) + '">' +
+        (may("files") ? item('role="menuitem" data-plus-attach="1"', "paperclip", tw("teams.attach")) : "") + give +
+        (mentionPool().length ? item('role="menuitem" data-insert-at="1"', "at-sign", tw("teams.people.mention")) : "") +
+        item('role="menuitem" data-plus-search="1"', "search", tw("teams.search")) + "</div>";
+    }
     return '<div class="tm-plus-menu" role="menu" aria-label="' + esc(tw("teams.plus")) + '">' +
       item('role="menuitem" data-plus-attach="1"', "paperclip", tw("teams.attach")) +
       item('role="menuitem" data-plus-folder="1"', "folder", tw("cp.pin_folder")) +
       item('role="menuitem" data-plus-github="1"', ghLogo(), tw("gh.menu")) +
       item('role="menuitemcheckbox" aria-checked="' + (S.asJob ? "true" : "false") + '" class="tm-asjob" title="' +
         esc(tw("teams.as_job_title")) + '"', "list-todo", tw("teams.as_job"), S.asJob) +
-      (mayGive() ? item('role="menuitem" data-give=""', "user-plus", tw("nv.tm.chat_give")) : "") +
-      item('role="menuitem" data-insert-at="1"', "at-sign", tw("teams.mention_insert")) +
+      give +
+      item('role="menuitem" data-insert-at="1"', "at-sign", tw(PP().others(S.team).length ? "teams.people.mention" : "teams.mention_insert")) +
       item('role="menuitem" data-plus-search="1"', "search", tw("teams.search")) + "</div>";
   }
 
@@ -3079,29 +3234,34 @@
   // that assistant (when nobody else is @-mentioned), so the correction lands with the one who wrote the answer.
   function replyTarget(m, part) {
     if (!m || !S.team) return null;
+    if (m.gone || m.event) return null;
     var mine = m.author_kind === "owner";
-    var author = mine ? null : (memberOf(S.team.members, m.author_ref) || (S.team.authors || {})[m.author_ref] || null);
-    var who = mine ? tw("teams.owner")
-      : m.author_kind === "member" ? (m.author_name || tw("teams.person"))
-      : author ? (author.name || author.slug || m.author_ref) : (m.author_ref || tw("teams.system"));
+    // The coworker to call with the reply: whoever wrote it, also when that was an answer to a person.
+    var ref = m.agent && m.agent.slug ? ((S.team.members || []).filter(function (x) { return x.slug === m.agent.slug; })[0] || {}).agent_key || "" : m.author_ref;
+    var author = mine ? null : memberOf(S.team.members, ref);
+    var who = whoOf(m, S.team.members, S.team.authors);
+    // The person to tell: whoever wrote it, unless that is the one replying. An answer a coworker gave somebody is theirs:
+    // the owner's reply to it goes to them, and never calls the coworker with words the owner did not write.
+    var theirs = m.author_kind === "member" && !!m.agent;
+    var person = theirs ? (isMember() ? "" : m.author_ref) : m.mine ? "" : m.author_kind === "member" ? m.author_ref : mine && isMember() ? "owner" : "";
     var Q = quoteApi();
     var partShort = function (n) { return Q ? Q.xemTruoc(part, n) : part.replace(/\s+/g, " ").slice(0, n); };
-    var active = author && memberOf(S.team.members, m.author_ref);
     return { id: Number(m.id), who: who, preview: part ? partShort(160) : plainPreview(m.content, 160),
-      quote: who + ": " + (part || plainPreview(m.content, 280)),
-      key: !mine && active && (!active.status || active.status === "active") ? m.author_ref : "" };
+      quote: who + ": " + (part || plainPreview(m.content, 280)), person: person,
+      key: !mine && author && (!author.status || author.status === "active") && may("agents") && !(theirs && !isMember()) ? ref : "" };
   }
 
   // A button of a JAVIS_CARD in an assistant's message (chat-card.js): its words are sent as the owner's reply to that
   // message, in this team (they used to go to the hidden main chat).
   function sendCardReply(btn, text) {
     var host = btn && btn.closest && btn.closest(".tm-msg");
-    var target = host ? replyTarget(msgById(Number(host.getAttribute("data-mid"))), "") : null;
+    var from = host ? msgById(Number(host.getAttribute("data-mid"))) : null;
+    var target = from && from.author_kind !== "member" ? replyTarget(from, "") : null;       // never a button somebody else had written
     text = String(text || "").trim();
     if (!target || !text || S.team.status === "archived") return;
     var Q = quoteApi();
     var body = { text: Q ? Q.ghep(target.quote, text) : text, mentions: target.key ? [target.key] : [], as_job: false,
-      client_msg_id: newClientId() };
+      client_msg_id: newClientId(), quote_of: target.id };
     var forTeam = S.activeId;
     var post = function () {
       return call("POST", teamUrl("/messages"), body).then(function (r) {
@@ -3166,9 +3326,9 @@
   function copyTextOf(m) {
     if (!m) return "";
     var text = String(m.content == null ? "" : m.content);
-    if (m.author_kind === "owner") {
+    if (m.author_kind === "owner" || (m.author_kind === "member" && !m.agent)) {
       var Q = quoteApi();
-      var sk = skillSplit(text);
+      var sk = m.author_kind === "owner" ? skillSplit(text) : { rest: text };
       return Q ? Q.tach(sk.rest).rest : sk.rest;
     }
     var vm = typeof window !== "undefined" && window.JavisVisibleMarkdown;
@@ -3257,9 +3417,26 @@
     input.style.height = Math.min(input.scrollHeight || 0, INPUT_MAX_PX) + "px";
   }
 
+  // Everybody a message of this viewer can name with @: the AI coworkers they may call and, once there are any, the other
+  // people of the team (their key is "u:" and the account id).
+  function mentionPool() {
+    if (!S.team) return [];
+    var all = PP().pool(S.team);
+    return may("agents") ? all : all.filter(function (x) { return x.person; });
+  }
+  function onlyAgents(keys) { return (keys || []).filter(function (k) { return String(k).indexOf("u:") !== 0; }); }
+  function onlyPeople(keys) {
+    return (keys || []).filter(function (k) { return String(k).indexOf("u:") === 0; }).map(function (k) { return String(k).slice(2); });
+  }
+  // @all calls every AI coworker and tells every person at once: the owner's alone.
   function currentScan() {
-    var input = S.el.querySelector(".tm-input");
-    return S.team ? mentionScan(input ? input.value : "", S.team.members, S.picked) : { keys: [], ambiguous: [] };
+    var input = S.el.querySelector(".tm-input"), text = input ? input.value : "";
+    if (!S.team) return { keys: [], ambiguous: [] };
+    var sc = mentionScan(text, mentionPool(), S.picked);
+    return sc.all && isMember() ? mentionScan(withoutAll(text), mentionPool(), S.picked) : sc;
+  }
+  function withoutAll(text) {
+    return String(text || "").replace(new RegExp("@" + ALL_TOKEN + "(?![\\p{L}\\p{M}\\p{N}_])", "giu"), " ".repeat(ALL_TOKEN.length + 1));
   }
 
   function currentMentions() { return currentScan().keys; }
@@ -3394,16 +3571,11 @@
   function pinsHtml(pins, open, ctx) {
     pins = (pins || []).slice().reverse();      // newest first
     if (!pins.length) return "";
-    var who = function (p) {
-      if (p.author_kind === "owner") return tw("teams.owner");
-      var a = memberOf(ctx.members, p.author_ref) || (ctx.authors || {})[p.author_ref];
-      if (p.author_kind === "member") return p.author_name || p.author_ref || tw("teams.person");
-      return a ? (a.name || a.slug) : (p.author_kind === "agent" ? p.author_ref : tw("teams.system"));
-    };
+    var who = function (p) { return whoOf(p, ctx.members, ctx.authors); };
     var pinRow = function (p, x) {
       return '<div class="tm-pin-row"><button type="button" class="tm-pin-go" data-jump="' + esc(p.id) + '" data-ts="' + esc(p.ts) +
         '" title="' + esc(tw("teams.quote_open")) + '"><b>' + esc(who(p)) + "</b>" + esc(plainPreview(p.content, 160)) + "</button>" +
-        (x ? '<button type="button" class="tm-bar-x" data-decision="' + esc(p.id) + '" data-on="0" aria-label="' +
+        (x && !ctx.member ? '<button type="button" class="tm-bar-x" data-decision="' + esc(p.id) + '" data-on="0" aria-label="' +
           esc(tw("teams.decision_unpin")) + '" title="' + esc(tw("teams.decision_unpin")) + '">' + ic("x") + "</button>" : "") + "</div>";
     };
     var pinTop = '<div class="tm-pin-head"><span class="tm-pin-ico" aria-hidden="true">' + ic("pin") + "</span>" +
@@ -3477,13 +3649,14 @@
     var hintEl = S.el.querySelector(".tm-hint");
     if (!hintEl || !S.team) return;
     var sc = currentScan();
-    var h = composerHint({ mentions: sc.keys, all: sc.all, ambiguous: sc.ambiguous, asJob: S.asJob, cap: (S.team.caps || {}).mentions,
+    // The limit is on AI coworkers called at once; naming people only tells them.
+    var h = composerHint({ mentions: sc.all ? sc.keys : onlyAgents(sc.keys), all: sc.all, ambiguous: sc.ambiguous, asJob: S.asJob, cap: (S.team.caps || {}).mentions,
       members: S.team.members, leaderKey: S.team.leader_key });
     hintEl.textContent = h.text;
     hintEl.hidden = !h.text;
     var calls = S.el.querySelector(".tm-calls");
     if (calls) {
-      var ch = callsHtml(sc.keys, S.team.members, sc.all);
+      var ch = callsHtml(sc.keys, mentionPool(), sc.all);
       calls.innerHTML = ch;
       calls.hidden = !ch;
     }
@@ -3517,14 +3690,18 @@
     var typing = typeof document !== "undefined" && document.activeElement && side.contains(document.activeElement) &&
       document.activeElement.classList.contains("tm-as-q") ? document.activeElement.selectionStart : -1;
     var tabs = sideTabsHtml(S.tab, S.queue);
-    var body = S.tab === "info" ? (S.assets ? assetsHtml(S.assets, (S.info && S.info.counts) || {}) : infoTabHtml(S.team))
-      : S.tab === "jobs" ? queueHtml(S.queue, jobsView())
-      : teamTabHtml(S.team, S.agents, { openMember: S.openMember, advOpen: S.advOpen, turns: S.turns, mandateEdit: S.mandateEdit });
+    var member = isMember();
+    var body = member && S.tab === "info" ? peopleInfoHtml(S.team)
+      : S.tab === "info" ? (S.assets ? assetsHtml(S.assets, (S.info && S.info.counts) || {}) : infoTabHtml(S.team))
+      : S.tab === "jobs" ? (member ? PP().jobsHtml(S.queue, S.team.members) : queueHtml(S.queue, jobsView()))
+      : member ? PP().tabHtml(S.team, Object.assign({ brainMine: S.canCreate }, S.people))
+      : teamTabHtml(S.team, S.agents, { openMember: S.openMember, advOpen: S.advOpen, turns: S.turns, mandateEdit: S.mandateEdit, people: S.people });
     side.innerHTML = '<div class="tm-bar tm-side-bar"><div class="tm-tabs" role="tablist">' + tabs + "</div>" +
       '<button type="button" class="ws-btn tm-icon tm-close" aria-label="' + esc(tw("teams.close")) + '" title="' +
       esc(tw("teams.close")) + '">' + ic("x") + '</button></div><div class="tm-side-body" role="tabpanel" aria-label="' +
       esc(tw(TAB_KEY[S.tab])) + '">' + body + "</div>";
     var nb = side.querySelector(".tm-side-body");
+    keepPackSlot(nb);
     if (nb && keep) nb.scrollTop = top;
     var qbox = typing >= 0 ? side.querySelector(".tm-as-q") : null;
     if (qbox) { try { qbox.focus({ preventScroll: true }); qbox.setSelectionRange(typing, typing); } catch (e) { /* old browser */ } }
@@ -3541,6 +3718,21 @@
     jrRestore(false);
   }
 
+  // The part a pack draws in the Team tab ("team.settings", page-slots.js). The tab is drawn again on every event of the
+  // team; the pack's part is moved over as it stands, so an open list in it stays open, and is filled once per team.
+  function keepPackSlot(body) {
+    var hole = body && body.querySelector('[data-page-slot="team.settings"]');
+    if (!hole || !window.JavisPageSlots) return;
+    var id = S.team.team_id, mine = JSON.stringify(S.team.may || null);
+    if (S.packSlot && S.packSlot.id === id && S.packSlot.may === mine) {
+      hole.parentNode.replaceChild(S.packSlot.el, hole);
+      hole = S.packSlot.el;
+      if (hole.firstChild) return;      // left before the pack's script was in: asked again
+    }
+    S.packSlot = { id: id, may: mine, el: hole };
+    window.JavisPageSlots.fill("team.settings", hole, { team_id: id, name: S.team.name, everywhere: !!S.team.everywhere, may: S.team.may || null, owner: !isMember() });
+  }
+
   function drawAll(stick) {
     drawPage(); drawList(); drawHead(); drawJobs(); drawMsgs(stick); drawComposer(); drawSide();
   }
@@ -3552,10 +3744,11 @@
     S.side = true;
     S.tab = tab;
     S.tabAuto = false;
+    S.packSlot = null;      // opened again: the pack reads what is saved now
     rememberSide(true);
     drawSide(true);
     drawHead();
-    if (tab === "team") loadAgents().then(function () { if (S.side && S.tab === "team") drawSide(); });
+    if (tab === "team") { loadAgents().then(function () { if (S.side && S.tab === "team") drawSide(); }); }
     if (tab === "info") { loadInfo(); loadFolder(); }
     var first = S.el.querySelector(".tm-side .tm-tab[aria-selected=\"true\"]");
     if (first) first.focus();
@@ -3606,6 +3799,8 @@
       S.teams = append ? S.teams.concat(r.j.teams || []) : (r.j.teams || []);
       S.next = r.j.next || null;
       S.loaded = true;
+      S.canCreate = isMember() ? !!r.j.create : true;
+      S.peopleOn = !!r.j.people_on;
       S.teams.forEach(function (t) { S.teamNames[t.team_id] = t.name; });
       drawList();
       if (!S.team) drawMsgs(false);
@@ -3642,6 +3837,7 @@
   }
 
   function loadAgents() {
+    if (isMember()) return Promise.resolve();
     return call("GET", "/resonance/agents").then(function (r) {
       if (r.code === 200) S.agents = r.j.agents || [];
     });
@@ -3665,7 +3861,7 @@
     S.activeId = ""; S.team = null; S.queue = null; S.msgs = []; S.view = "list"; S.side = false;
     S.picker = null; S.draft = null; S.picked = []; S.filterTask = ""; S.turns = [];
     drawAll(false);
-    setNote(tw("teams.gone"));
+    setNote(isMember() ? tw("teams.people.gone") : tw("teams.gone"));
   }
 
   function loadTeam() {
@@ -3678,6 +3874,8 @@
       S.team = r.j.team;
       if (r.j.typing) S.typing = r.j.typing;
       S.pinned = r.j.pinned || [];
+      // The panel's list of people follows what the team has now.
+      if (S.people && S.people.adding) loadAddable();
       drawHead(); drawHint(); drawSide(); drawTyping(); drawPins();
     });
   }
@@ -3696,6 +3894,8 @@
     var seq = older ? S.msgsSeq : (S.msgsSeq = (S.msgsSeq || 0) + 1);
     return call("GET", url).then(function (r) {
       if (S.activeId !== forTeam || S.filterTask !== forTask || seq !== S.msgsSeq) return;
+      // Somebody who runs this team without being in it reads no message: the page offers to join (outsideHtml).
+      if (r.code === 403 && isMember()) { S.msgs = []; S.hasMore = false; S.msgsFor = forTeam; drawMsgs(false); return; }
       if (r.code !== 200) return fail(r);
       var got = r.j.messages || [];
       if (!older && !forTask && got.length) {
@@ -3814,6 +4014,7 @@
     S.tabAuto = S.side;
     if (S.side) S.tab = defaultTab(null, listed && listed.counts);
     S.picker = null; S.draft = null; S.picked = []; S.retrying = {};
+    S.people = {}; S.shared = null; S.packSlot = null;
     S.replyTo = null; S.plusOpen = false; S.renamingHead = false; forgetAtts(S.atts); S.atts = []; S.folder = null; S.repos = []; S.ghIcon = null; S.info = null; S.infoFind = null; S.assets = null;
     S.typing = []; S.typingOpen = false; S.pinned = []; S.pinsOpen = false; S.unclamped = {}; S.listCache = null; S.outbox = []; stopReveal();
     closeFolderPanel();
@@ -3881,6 +4082,7 @@
 
   function markOpened(id) {
     var t = S.teams.filter(function (x) { return x.team_id === id; })[0];
+    if (t && t.inside === false) return;
     if (t) { t.owner_at = Date.now() / 1000; t.unread = { n: 0, at: 0 }; }
     call("POST", "/teams/" + q(id) + "/opened", {}).then(function () {}, function () {});
   }
@@ -3888,6 +4090,7 @@
   // The chosen tag filter is a per-device convenience (localStorage); a blocked storage only forgets it.
   var TAG_FILTER_KEY = "javis.teams.tagFilter";
   function readTagFilter() {
+    if (isMember()) return "";
     try { return (typeof localStorage !== "undefined" && localStorage.getItem(TAG_FILTER_KEY)) || ""; } catch (e) { return ""; }
   }
   function setTagFilter(tag) {
@@ -3934,6 +4137,7 @@
   // Send is never blocked for good (it waits for busy chips). Resolves { code, j } like call(); rejects an Error with
   // `kind` once the retries are spent.
   function upload(file, a) {
+    if (isMember()) return uploadToTeam(file, a);
     var U = typeof window !== "undefined" && window.JavisUpload;
     if (!U) {
       var fd0 = new FormData();
@@ -3971,6 +4175,42 @@
       file = r.file;
       if (a) a.name = r.name;
       return once();
+    });
+  }
+
+  // Somebody who is not the owner sends a file to the team itself (POST /me/teams/{id}/uploads, the bytes are the body):
+  // it waits there for their message, never in the brain. The same stall watch, retries and smaller pictures.
+  // The server takes 3 files of one person at a time; the rest wait for their turn here.
+  var upNow = 0, upWait = [];
+  function inTurn(job) {
+    return new Promise(function (res, rej) { upWait.push(function () { return job().then(res, rej); }); nextUp(); });
+  }
+  function nextUp() {
+    while (upNow < 3 && upWait.length) { upNow++; upWait.shift()().then(function () { upNow--; nextUp(); }); }
+  }
+
+  function uploadToTeam(file, a) {
+    var U = window.JavisUpload, team = S.activeId, tries = 0;
+    var once = function () {
+      return U.send(file, function (loaded, total) {
+        a.status = loaded < 0 ? tw("app.att_saving") : tw("app.att_progress", { pct: total ? Math.min(99, Math.floor(loaded * 100 / total)) : 0 });
+        drawAttStatus(a);
+      }, { url: "/me/teams/" + q(team) + "/uploads?name=" + q(a.name || file.name) }).then(function (r) {
+        var j = {};
+        try { j = JSON.parse(r.text) || {}; } catch (e) { j = {}; }
+        return { code: r.status, j: j.file ? { staged: j.file.id } : j };
+      }, function (e) {
+        var kind = (e && e.kind) || "net";
+        if ((kind === "stall" || kind === "net") && tries < U.RETRIES) {
+          tries++;
+          a.status = tw("app.att_retrying", { n: tries + 1 }); drawAttStatus(a);
+          return new Promise(function (res) { setTimeout(res, 1500 * tries); }).then(once);
+        }
+        throw e;
+      });
+    };
+    return inTurn(function () {
+      return U.shrink(file, a.name || file.name).then(function (r) { file = r.file; a.name = r.name; return once(); });
     });
   }
 
@@ -4058,7 +4298,7 @@
         : f;
     }).catch(function () { return f; });
   }
-  function canAttach() { return !!(S && S.team && S.team.status !== "archived" && S.el.querySelector(".tm-input")); }
+  function canAttach() { return !!(S && S.team && S.team.status !== "archived" && may("files") && S.el.querySelector(".tm-input")); }
   function attachGrabbed(list) {
     Promise.all(list.map(grabFile)).then(function (files) { if (canAttach()) attachFiles(files); });
   }
@@ -4273,7 +4513,19 @@
     }, 0);
   }
 
+  // 2026-12-31: what people sent in the chat (files, and for whoever is not the owner the links too), read by id.
+  function loadShared() {
+    var forTeam = S.activeId;
+    if (!forTeam || !S.team || !S.team.people_on) return Promise.resolve();
+    return call("GET", teamUrl("/shared")).then(function (r) {
+      if (S.activeId !== forTeam) return;
+      S.shared = r.code === 200 ? { files: r.j.files || [], links: r.j.links || [] } : { files: [], links: [] };
+      if (S.side && S.tab === "info" && !S.assets) drawSide(true);
+    }, function () {});
+  }
+
   function loadInfo() {
+    loadShared();
     var sid = sessionId();
     if (!sid) return Promise.resolve();
     return fetch("/sessions/" + q(sid) + "/assets?brain=" + q(brain()), { credentials: "same-origin" })
@@ -4486,14 +4738,17 @@
     return m ? m[1].replace(/^www\./i, "") : "";
   }
 
+  function fileTileHtml(name) {
+    var ext = fileExt(name);
+    return '<span class="tm-as-type" data-ft="' + (FILE_TYPES[ext] || "other") + '"' + (ext.length > 3 ? ' data-long="1"' : "") + ">" +
+      esc((ext || "?").toUpperCase()) + "</span>";
+  }
+
   // One file row, the same on Info and in the archive: a tile with the extension, the name, a line with the size (and
   // the day on Info), the description, then the pencil and the X of a document attached to the team.
   function fileRowHtml(f, withDay) {
     var where = f.brain_path || f.path;
-    var ext = fileExt(f.name || f.label || where);
-    var tile = f.dir ? '<span class="tm-as-type" data-ft="dir">' + ic("folder") + "</span>"
-      : '<span class="tm-as-type" data-ft="' + (FILE_TYPES[ext] || "other") + '"' + (ext.length > 3 ? ' data-long="1"' : "") + ">" +
-        esc((ext || "?").toUpperCase()) + "</span>";
+    var tile = f.dir ? '<span class="tm-as-type" data-ft="dir">' + ic("folder") + "</span>" : fileTileHtml(f.name || f.label || where);
     var meta = [];
     if (f.size) meta.push(esc(sizeText(f.size)));
     if (f.exists === false) meta.push('<span class="tm-as-gone">' + ic("circle-alert") + esc(tw("teams.storage_gone")) + "</span>");
@@ -4657,19 +4912,40 @@
     });
   }
 
+  // The Info tab of somebody who is not the owner: the team, then what was shared in its chat since they joined.
+  function peopleInfoHtml(t) {
+    return infoHeadHtml(t) + (t.inside === false ? "" : PP().sharedHtml(S.shared, t.team_id, false));
+  }
+  function infoHeadHtml(t) {
+    // 2026-11-07 (owner): the description sits in the (i) beside the name instead of a line under it, to keep the head short.
+    return '<div class="tm-info-head">' + teamAvatarHtml(t, 64) + '<div class="tm-info-name"><span class="tm-info-title"><strong>' +
+      esc(t.name) + "</strong>" + (t.description ? infoBtn() : "") + "</span>" +
+      (t.description ? infoBody(esc(t.description).replace(/\n/g, "<br>")) : "") + "</div></div>";
+  }
+  // Who is in the team, on the owner's Info tab: the people first when there are more than the owner.
+  function infoPeopleRows(t) {
+    var P = PP(), people = P.people(t);
+    if (people.length < 2) {
+      // The empty slot where an assistant has its private chat button keeps both badges in one column.
+      return '<li>' + avaHtml(tw("teams.you")) + "<span>" + esc(tw("teams.you")) + '</span><span class="tm-info-badge tm-info-lead">' +
+        esc(tw(t.people_on ? "teams.people.owner" : "teams.lead_badge")) + '</span><span class="tm-bar-x tm-info-chat tm-info-gap" aria-hidden="true"></span></li>';
+    }
+    return people.map(function (p) {
+      return "<li>" + personAvaHtml(P.nameOf(p), p.avatar) + "<span>" + esc(p.you ? tw("teams.people.you", { name: P.nameOf(p) }) : P.nameOf(p)) + "</span>" +
+        (p.role === "owner" || p.role === "lead" ? '<span class="tm-info-badge' + (p.role === "owner" ? " tm-info-lead" : "") + '">' +
+          esc(tw(p.role === "owner" ? "teams.people.owner" : "teams.people.lead")) + "</span>" : "") +
+        '<span class="tm-bar-x tm-info-chat tm-info-gap" aria-hidden="true"></span></li>';
+    }).join("");
+  }
+
   // The info panel (0.191.0): who is in the team, the working folder, pictures, files and links shared in it.
   function infoTabHtml(t) {
     if (!t) return "";
     var I = S.info;
     var members = (t.members || []).filter(function (m) { return m.status !== "left"; });
-    // 2026-11-07 (owner): the description sits in the (i) beside the name instead of a line under it, to keep the head short.
-    var h = '<div class="tm-info-head">' + teamAvatarHtml(t, 64) + '<div class="tm-info-name"><span class="tm-info-title"><strong>' +
-      esc(t.name) + "</strong>" + (t.description ? infoBtn() : "") + "</span>" +
-      (t.description ? infoBody(esc(t.description).replace(/\n/g, "<br>")) : "") + "</div></div>";
-    h += '<section class="tm-info-sec"><h4>' + esc(tw("teams.info_members", { n: members.length + 1 })) + '</h4><ul class="tm-info-members">' +
-      // The empty slot where an assistant has its private chat button keeps both badges in one column.
-      '<li>' + avaHtml(tw("teams.you")) + "<span>" + esc(tw("teams.you")) + '</span><span class="tm-info-badge tm-info-lead">' +
-      esc(tw("teams.lead_badge")) + '</span><span class="tm-bar-x tm-info-chat tm-info-gap" aria-hidden="true"></span></li>' +
+    var h = infoHeadHtml(t);
+    h += '<section class="tm-info-sec"><h4>' + esc(tw("teams.info_members", { n: members.length + Math.max(1, PP().people(t).length) })) + '</h4><ul class="tm-info-members">' +
+      infoPeopleRows(t) +
       members.map(function (m) {
         return "<li>" + agentAva(m, 28) + "<span>" + esc(m.name || m.slug) + "</span>" +
           (m.agent_key && m.agent_key === t.leader_key ? '<span class="tm-info-badge">' + esc(tw("teams.leader_badge")) + "</span>" : "") +
@@ -4686,6 +4962,7 @@
           esc(r.full_name) + (r.branch ? ' <span class="tm-sub">' + esc(r.branch) + "</span>" : "") + "</span></div>";
       }).join("") + '<button type="button" class="ws-btn" data-gh-open="1">' + esc(tw("teams.change")) + "</button>"
       : '<button type="button" class="ws-btn" data-gh-open="1">' + ghLogo() + " " + esc(tw("teams.gh_attach")) + "</button>") + "</section>";
+    h += PP().sharedHtml(t.people_on ? S.shared : null, t.team_id, true);
     if (!I) return h + '<p class="tm-sub pg-loading">' + esc(tw("common.loading")) + "</p>";
     var imgs = newestFirst(I.files.filter(function (f) { return f.image; }));
     var docs = newestFirst(I.files.filter(function (f) { return !f.image; }));
@@ -4788,7 +5065,7 @@
     var who = String(ap.requested_by || "");
     var mem = who && who.indexOf("mandate:") !== 0 ? memberOf(S.team.members, who) : null;
     var body = { text: Q ? Q.ghep(quote, words) : quote + "\n\n" + words, mentions: mem && (!mem.status || mem.status === "active") ? [who] : [],
-      as_job: false, client_msg_id: AP_REPLY.cid || (AP_REPLY.cid = newClientId()),
+      as_job: false, client_msg_id: AP_REPLY.cid || (AP_REPLY.cid = newClientId()), quote_of: 0,
       // 18/11/2026: the card was answered, so the server clears its notice in the bell.
       approval_id: d.ap };
     var forTeam = S.activeId;
@@ -4871,27 +5148,34 @@
     var atts = S.atts.filter(function (a) { return a.path && !a.err; });
     if (!typed && !atts.length) return;
     dropNextSug();
-    var scan = mentionScan(typed, S.team.members, S.picked);
+    var scan = currentScan();
     if (scan.ambiguous.length) { drawHint(); return; }
-    var mentions = scan.keys;
+    var mentions = onlyAgents(scan.keys), people = onlyPeople(scan.keys), member = isMember();
     // A reply carries the quoted message as a markdown quote on top (the same convention as the main chat, so every
     // engine reads it and history shows it), and calls the assistant being replied to when nobody is @-mentioned.
     var Q = quoteApi();
     // 0.449.0: a /skill call goes first as the main chat's skill block; the quote and the owner's words follow it.
-    var X = window.JavisSlash;
+    var X = member ? null : window.JavisSlash;
     var call = X && X.buildSkillInvocation ? skillCall(typed, (S.skills || []).map(function (k) { return k.slug; })) : null;
     var words = call ? call.rest : typed;
     var text = S.replyTo && Q ? Q.ghep(S.replyTo.quote, words) : words;
     if (call) text = X.buildSkillInvocation(call.cmd, text, call.mid);
-    if (S.replyTo && S.replyTo.key && !mentions.length) mentions = [S.replyTo.key];
+    if (S.replyTo && S.replyTo.key && !mentions.length && !people.length) mentions = [S.replyTo.key];
+    // A reply tells the person it answers, like naming them.
+    if (S.replyTo && S.replyTo.person && people.indexOf(S.replyTo.person) < 0) people.push(S.replyTo.person);
     // The message shows at once as a pending bubble keyed by its client id; the server's copy replaces it when it
     // arrives. A retry after a dropped connection sends the SAME client id, so the server returns the message it may
     // already have stored instead of adding a turn.
     var entry = { cid: newClientId(), text: text, typed: typed, atts: atts, replyTo: S.replyTo, asJob: S.asJob, picked: S.picked,
       ts: Date.now() / 1000, state: "sending", err: "" };
-    var body = { text: text, mentions: mentions, as_job: S.asJob, client_msg_id: entry.cid };
+    var body = member ? { text: text, mentions: mentions, client_msg_id: entry.cid }
+      : { text: text, mentions: mentions, as_job: S.asJob, client_msg_id: entry.cid, quote_of: S.replyTo ? S.replyTo.id : 0 };
+    // @all: every AI coworker of the team, and everybody in it is told.
     if (scan.all) body.mention_all = true;
-    if (atts.length) body.attachments = atts.map(function (a) { return { path: a.path, name: a.name, kind: a.kind }; });
+    if (scan.all && people.length && !mentions.length) delete body.mention_all;      // a team of people only
+    if (people.length) body.people = scan.all ? ["*"] : people;
+    if (atts.length && member) body.files = atts.map(function (a) { return a.path; });
+    else if (atts.length) body.attachments = atts.map(function (a) { return { path: a.path, name: a.name, kind: a.kind }; });
     entry.body = body;
     // Sent while the chat shows one job only: the message belongs to the whole chat, so go back to it (like any
     // messaging app) instead of a filtered list that would never show it.
@@ -4932,6 +5216,7 @@
         return;
       }
       var inp = S.el.querySelector(".tm-input");
+      if (r.code === 409 && isMember()) entry.atts.forEach(function (a) { a.path = ""; a.err = tw("teams.attach_err"); });   // uploaded too long ago
       if (r.code >= 400 && r.code < 500 && inp && !inp.value.trim() && !S.atts.length && !S.replyTo) {
         dropEntry(entry, false);
         inp.value = entry.typed;
@@ -5006,6 +5291,7 @@
   // 0.449.0: "/" lists the brain's skills, in the same suggestion box as "@". Only skills: the main chat's session and
   // system commands (/new, /model...) act on a private chat, not on a team.
   function loadSkills() {
+    if (isMember()) return Promise.resolve([]);
     var b = brain();
     if (S.skills && S.skillsBrain === b) return Promise.resolve(S.skills);
     return fetch("/skills?brain=" + q(b), { credentials: "same-origin" })
@@ -5057,21 +5343,23 @@
     var input = S.el.querySelector(".tm-input");
     var box = S.el.querySelector(".tm-sug");
     if (!input || !box || !S.team) return;
-    var X = window.JavisSlash;
+    var X = isMember() ? null : window.JavisSlash;      // skills run with the owner's rights
     var tok = X && X.tokenAtCaret ? X.tokenAtCaret(input.value, input.selectionStart || 0) : null;
     if (tok) return skillSuggest(input, box, tok);
     var query = suggestQuery(input);
     if (query === null) { hideSug(); return; }
-    var list = mentionMatches(S.team.members, query, mentionsFromText(input.value, S.team.members, S.picked));
+    var pool = mentionPool();
+    var list = mentionMatches(pool, query, mentionsFromText(input.value, pool, S.picked));
     var seen = {};
-    (S.team.members || []).forEach(function (a) {
+    pool.forEach(function (a) {
       if (a.status && a.status !== "active") return;
       var n = foldName(a.name || a.slug).trim();
       seen[n] = (seen[n] || 0) + 1;
     });
-    var activeN = (S.team.members || []).filter(function (a) { return !a.status || a.status === "active"; }).length;
-    var withAll = activeN > 1 && ALL_TOKEN.indexOf(foldName(query).trim()) === 0;
-    if (withAll) list = [{ agent_key: "*all", name: "@" + ALL_TOKEN, title: tw("teams.mention_all", { n: activeN }), all: true }].concat(list);
+    var activeN = pool.filter(function (a) { return !a.status || a.status === "active"; }).length;
+    var withAll = !isMember() && activeN > 1 && ALL_TOKEN.indexOf(foldName(query).trim()) === 0;
+    var peopled = pool.some(function (a) { return a.person; });
+    if (withAll) list = [{ agent_key: "*all", name: "@" + ALL_TOKEN, title: tw(peopled ? "teams.people.mention_all" : "teams.mention_all", { n: activeN }), all: true }].concat(list);
     S.sugKeys = list.map(function (a) { return a.agent_key; });
     if (S.sugIdx == null || S.sugIdx >= list.length) S.sugIdx = 0;
     box.hidden = !list.length;
@@ -5084,7 +5372,8 @@
         '" aria-selected="' + (on ? "true" : "false") + '" data-mention="' + esc(a.agent_key) + '">' +
         (a.all ? '<span class="tm-sug-all" aria-hidden="true">' + ic("users") + "</span>" : agentAva(a, 28)) +
         '<span class="tm-sug-text"><span class="tm-sug-name">' + esc(a.name || a.slug) +
-        (dup ? ' <span class="tm-sug-slug">' + esc(a.slug) + "</span>" : "") + "</span>" +
+        (dup && a.slug ? ' <span class="tm-sug-slug">' + esc(a.slug) + "</span>" : "") +
+        (peopled && !a.all && !a.person ? PP().aiTag() : "") + "</span>" +
         (a.title ? '<span class="tm-sug-role">' + esc(a.title) + "</span>" : "") + "</span></button>";
     }).join("");
     if (list.length) input.setAttribute("aria-activedescendant", "tm-sug-" + S.sugIdx);
@@ -5138,7 +5427,7 @@
       key = "";
     }
     if (input && key) {
-      var label = nameOf(S.team.members, key);
+      var label = nameOf(mentionPool(), key);
       var pos = input.selectionStart || input.value.length;
       var before = input.value.slice(0, pos).replace(/@([^\s@]*)$/, "@" + label + " ");
       input.value = before + input.value.slice(pos);
@@ -5167,7 +5456,7 @@
       S.pending = null; grow(input); input.focus(); drawHint();
       return;
     }
-    var r = removeMention(input.value, S.team.members, S.picked, key);
+    var r = removeMention(input.value, mentionPool(), S.picked, key);
     input.value = r.text;
     S.picked = r.picked;
     S.pending = null;
@@ -5302,6 +5591,17 @@
   // Trợ lý của trang Cộng sự (tên, vai, tag, ảnh): cùng nguồn với cột trái trang Cộng sự để chip tag khớp.
   function loadRoster() {
     if (S.pickSt) S.pickSt.rosterState = "loading";
+    // Whoever is not the owner makes teams of the AI coworkers of a brain they run.
+    if (isMember()) {
+      return call("GET", "/teams/agents?brain_name=" + q((S.pickSt && S.pickSt.brain) || "")).then(function (r) {
+        if (r.code === 200) S.roster = (r.j.agents || []).map(function (a) { return { slug: a.slug, name: a.name, role: a.title || "", avatar: a.avatar, tags: [] }; });
+        if (S.pickSt && r.code === 200) {
+          S.pickSt.brains = r.j.brains || [];
+          if (!S.pickSt.brain && S.pickSt.brains.length) S.pickSt.brain = S.pickSt.brains[0].name;
+        }
+        if (S.pickSt) S.pickSt.rosterState = r.code === 200 ? "ok" : "error";
+      }, function () { if (S.pickSt) S.pickSt.rosterState = "error"; });
+    }
     return call("GET", "/agents?prompt=0").then(function (r) {
       if (r.code === 200) S.roster = r.j.agents || [];
       if (S.pickSt) S.pickSt.rosterState = r.code === 200 ? "ok" : "error";
@@ -5320,6 +5620,9 @@
       // 2026-11-15: GitHub repos picked in the create box, attached to the team's chat once it exists.
       repos: [], repoOpen: false,
       reqId: newClientId() };
+    // 2026-12-31: `people`: this install has more people than the owner, so a team may hold people only; `plain`: a
+    // person's page, no documents to pick; `brain`, `brains`: which brain they run to take coworkers from.
+    Object.assign(S.pickSt, { people: S.peopleOn || isMember(), plain: isMember(), brain: "", brains: [] });
     S.pickOpener = opener || null;
     document.removeEventListener("keydown", pickEsc, true);
     document.addEventListener("keydown", pickEsc, true);
@@ -5532,8 +5835,10 @@
     if (st.mode === "create") {
       var name = String(st.name || "").trim() || P.autoName(st, S.roster || []);
       var docs = P.docPayload(st);
-      call("POST", "/teams", { name: name, description: st.desc || "", members: st.selected.slice(), leader_slug: st.leader || "",
-        client_req_id: st.reqId, attachments: docs.attachments, links: docs.links })
+      var made = { name: name, description: st.desc || "", members: st.selected.slice(), leader_slug: st.leader || "",
+        client_req_id: st.reqId, attachments: docs.attachments, links: docs.links };
+      if (isMember()) { delete made.attachments; delete made.links; made.brain_name = st.brain || ""; }
+      call("POST", "/teams", made)
         .then(function (r) {
           if (r.code !== 200) return pickFail((r.j && r.j.error) || tw("teams.err", { e: r.code }));
           // Tạo xong: vào thẳng khung chat của nhóm mới, con trỏ đặt sẵn ở khung soạn.
@@ -5544,6 +5849,8 @@
           S.focusComposer = true;
           loadTeams(false).then(function () {
             openTeam(r.j.team.team_id);
+            // With more people on this install: the list to put them in, open right away.
+            if (st.people) { S.focusComposer = false; S.people = { adding: true }; openSide("team"); loadAddable(); }
             if (missed) setNote(tw("teams.pick.docs_partial", { n: missed }));
             attachNewTeamRepos(r.j.team, repos, missed > 0);
           });
@@ -5657,6 +5964,23 @@
       var cur = msgById(Number(d.mid));
       return sendReaction(Number(d.mid), nextReaction(cur && cur.reaction && cur.reaction.value, d.react));
     }
+    if (d.takedown) return takeDown(d.takedown);
+    if (d.person) { S.people = Object.assign({}, S.people, { open: S.people.open === d.person ? "" : d.person }); drawSide(true); return; }
+    if (d.personRole) return changePerson("POST", "/" + q(d.uid) + "/role", { role: d.personRole });
+    if (d.personOut) {
+      var outName = personName(d.personOut);
+      if (typeof confirm === "function" && !confirm(tw("teams.people.remove_confirm", { name: outName }))) return;
+      return changePerson("DELETE", "/" + q(d.personOut));
+    }
+    if (d.peopleAdd) {
+      S.people = Object.assign({}, S.people, { adding: !S.people.adding, query: "" });
+      drawSide(true);
+      if (S.people.adding) loadAddable();
+      return;
+    }
+    if (d.personAdd) return changePerson("POST", "", { user_id: d.personAdd });
+    if (d.teamJoin) return joinTeam(t);
+    if (d.teamLeave) return leaveTeam(t);
     if (d.reply) return startReply(d.reply);
     if (d.copy) return copyMsg(d.copy);
     if (d.typingToggle) { S.typingOpen = !S.typingOpen; drawTyping(); return; }
@@ -5713,7 +6037,7 @@
       var gm = d.give ? msgById(Number(d.give)) : null;
       if (!d.give) setPlus(false);
       else if (S.picker !== null) { S.picker = null; drawMsgs(false); }
-      return taskCards() && taskCards().open({ team: S.activeId, text: gm ? String(gm.content || "").replace(/\s+/g, " ").trim() : "" });
+      return giveTask(gm);
     }
     if (d.insertAt) {
       setPlus(false);
@@ -5805,6 +6129,7 @@
     if (d.tab) {
       // 19/11/2026: the Info tab pressed from the archive (or after it) opens on Info itself.
       if (d.tab === "info") S.assets = null;
+      S.packSlot = null;
       S.tab = d.tab; S.tabAuto = false; drawSide(true); drawHead();
       if (d.tab === "team") loadAgents().then(function () { if (S.side && S.tab === "team") drawSide(); });
       // 18/11/2026: a team that opened on Jobs never read its files and links, so Info showed "Loading..." for good.
@@ -6052,6 +6377,79 @@
     }
   }
 
+  // ───────────── the people of the team (2026-12-31) ─────────────
+
+  function personName(uid) {
+    var p = PP().people(S.team).filter(function (x) { return x.user_id === uid; })[0];
+    return p ? PP().nameOf(p) : uid;
+  }
+  // Who may still be added; read when the list opens and again after every change.
+  function loadAddable() {
+    var forTeam = S.activeId;
+    return call("GET", teamUrl("/people")).then(function (r) {
+      if (S.activeId !== forTeam) return;
+      if (r.code !== 200) { S.people.adding = false; fail(r); } else S.people.add = r.j.add || [];
+      if (S.side && S.tab === "team") drawPeopleAdd();
+    }, function () { setNote(tw("teams.err_network")); });
+  }
+  // The search box keeps its words and its cursor: only the rows under it are drawn again while somebody types there.
+  function drawPeopleAdd() {
+    var rows = S.el.querySelector(".tm-side-body .tm-padd"), a = document.activeElement;
+    if (rows && a && a.classList && a.classList.contains("tm-padd-q")) rows.innerHTML = PP().addRows(S.people);
+    else drawSide(true);
+  }
+  // One change of who is in the team: added, taken out, made lead. The server answers with the list as it is now.
+  function changePerson(method, path, body) {
+    var forTeam = S.activeId;
+    if (S.people.busy) return;
+    S.people.busy = "1";
+    drawPeopleAdd();
+    return call(method, teamUrl("/people" + path), body).then(function (r) {
+      if (S.activeId !== forTeam) return;
+      S.people.busy = "";
+      if (r.code !== 200) { fail(r); drawSide(true); return; }
+      S.people.open = "";
+      S.people.add = r.j.add || [];
+      if (S.team) S.team.people = r.j.people || S.team.people;
+      drawPeopleAdd(); drawHead();
+      loadTeams(false); loadTeam();
+    }, function () { S.people.busy = ""; setNote(tw("teams.err_network")); drawSide(true); });
+  }
+  function joinTeam(btn) {
+    btn.disabled = true;
+    return call("POST", teamUrl("/join"), {}).then(function (r) {
+      btn.disabled = false;
+      if (r.code !== 200) return fail(r);
+      S.team = r.j.team || S.team;
+      loadTeams(false); loadMsgs(false); loadQueue();
+      drawAll(true);
+    }, function () { btn.disabled = false; setNote(tw("teams.err_network")); });
+  }
+  function leaveTeam(btn) {
+    var id = S.activeId;
+    if (typeof confirm === "function" && !confirm(tw("teams.people.leave_confirm", { name: S.team ? S.team.name : "" }))) return;
+    btn.disabled = true;
+    return call("POST", teamUrl("/leave"), {}).then(function (r) {
+      btn.disabled = false;
+      if (r.code !== 200) return fail(r);
+      closeGone(id);
+      setNote(tw("teams.people.left"));
+      loadTeams(false);
+    }, function () { btn.disabled = false; setNote(tw("teams.err_network")); });
+  }
+  // Take a message down for everybody. Its words and files are gone from the server; the chat keeps a line that says so.
+  function takeDown(mid) {
+    if (typeof confirm === "function" && !confirm(tw("teams.takedown_confirm"))) return;
+    return call("POST", teamUrl("/messages/" + q(mid) + "/takedown"), {}).then(function (r) {
+      if (r.code !== 200) return fail(r);
+      loadMsgs(false); loadTeams(false);
+    }, function () { setNote(tw("teams.err_network")); });
+  }
+  // A task for somebody of this team (task-cards.js): an empty form from the "+" menu, or one that starts from a message.
+  function giveTask(m) {
+    return taskCards() && taskCards().open({ team: S.activeId, text: m ? String(m.content || "").replace(/\s+/g, " ").trim() : "" });
+  }
+
   function msgById(id) {
     for (var i = 0; i < S.msgs.length; i++) if (Number(S.msgs[i].id) === id) return S.msgs[i];
     return null;
@@ -6216,8 +6614,22 @@
       pickToggle(e.target.getAttribute("data-pick-slug"));
       return;
     }
+    if (S.pickSt && e.target.classList && e.target.classList.contains("tmp-brain-pick")) {
+      S.pickSt = Object.assign({}, S.pickSt, { brain: e.target.value, selected: [], leader: "", leaderTouched: false, leaderDropped: false });
+      S.roster = [];
+      loadRoster().then(function () { if (S.pickSt) drawPicker("all"); });
+      drawPicker("all");
+      return;
+    }
     if (S.pickSt && e.target.classList && e.target.classList.contains("tmp-leader-pick")) {
       S.pickSt = Object.assign({}, S.pickSt, { leader: e.target.value, leaderTouched: true });
+      return;
+    }
+    if (e.target.getAttribute && e.target.getAttribute("data-notify")) {
+      var bell = e.target, quiet = !bell.checked, bellTeam = S.activeId;
+      savePin(bell, function () { return call("POST", "/teams/" + q(bellTeam) + "/mute", { on: quiet }); },
+        function () { if (S.team && S.team.team_id === bellTeam) S.team.muted = quiet; loadTeams(false); drawSide(true); },
+        function (r) { if (r && r.network) setNote(tw("teams.err_network")); else fail(r); });
       return;
     }
     if (e.target.name === "tm-level") { setLevel(Number(e.target.value), e.target); return; }
@@ -6284,6 +6696,7 @@
   // Asked a moment after the last assistant message, so a team answering in turns gets one suggestion at the end.
   function queueNextSug(mid) {
     clearTimeout(sugTimer);
+    if (isMember()) return;      // asked of the owner's model
     sugTimer = setTimeout(function () {
       var sg = nextSug();
       if (!sg || !S || !S.team || (S.typing || []).length || S.filterTask) return;
@@ -6393,10 +6806,23 @@
       drawPicker("filter");
       return;
     }
-    if (S.pickSt && e.target.classList.contains("tmp-name-input")) { S.pickSt.name = e.target.value; return; }
+    if (S.pickSt && e.target.classList.contains("tmp-name-input")) {
+      S.pickSt.name = e.target.value;
+      if (S.pickSt.people && !S.pickSt.selected.length) {      // a team of people only: the name is what opens Create
+        var foot = S.pickHost && S.pickHost.querySelector(".tmp-foot-box");
+        if (foot) foot.innerHTML = TP().footerHtml(S.pickSt);
+      }
+      return;
+    }
     if (S.pickSt && e.target.classList.contains("tmp-desc-input")) { S.pickSt.desc = e.target.value; return; }
     if (S.pickSt && e.target.classList.contains("tmp-doc-search")) { pickDocSearch(e.target.value); return; }
     if (S.pickSt && e.target.classList.contains("tmp-link-input")) { S.pickSt.linkDraft = e.target.value; return; }
+    if (e.target.classList.contains("tm-padd-q")) {
+      S.people.query = e.target.value;
+      var addTo = S.el.querySelector(".tm-side-body .tm-padd");
+      if (addTo) addTo.innerHTML = PP().addRows(S.people);
+      return;
+    }
     if (e.target.classList.contains("tm-info-fsearch")) { infoFind(e.target.value); return; }
     if (e.target.classList.contains("tm-as-q")) { assetsSearch(e.target.value); return; }
     if (e.target.classList.contains("tm-input")) {
@@ -6422,7 +6848,9 @@
       if (d.team_id === S.activeId) { S.typing = d.typing || []; drawTyping(); }
       return;
     }
+    // Deleted, or whoever reads this page is no longer in it (sent to them alone).
     if (d.type === "team_state" && d.deleted && d.team_id === S.activeId) closeGone(d.team_id);
+    if (d.type === "team_state" && d.gone && d.team_id === S.activeId) closeGone(d.team_id);
     if (d.type === "team_replies" && d.team_id === S.activeId) {
       // Kết cục lượt trả lời đổi (0.142.0): chỉ vẽ lại khung tin, không cần hỏi lại danh sách.
       var k = S.msgs.findIndex(function (m) { return Number(m.id) === Number(d.message_id); });
@@ -6434,11 +6862,12 @@
       return;
     }
     // 0.197.0: a message landing in the team on screen is read; tell the server so the badge stays clear on every device.
-    if (d.type === "team_message" && d.team_id === S.activeId && d.message && d.message.author_kind !== "owner") readSoon();
+    if (d.type === "team_message" && d.team_id === S.activeId && d.message &&
+        (isMember() ? !d.message.mine : d.message.author_kind !== "owner")) readSoon();
     if (d.type === "team_message" && d.team_id === S.activeId && d.message) {
       var i = S.msgs.findIndex(function (m) { return Number(m.id) === Number(d.message.id); });
       // Gói không mang phản hồi (tin đổi nhãn, kết quả việc): giữ phản hồi đang có của tin.
-      var nm = d.message;
+      var nm = forMe(d.message);
       if (i >= 0 && !("reaction" in nm)) nm = Object.assign({}, nm, { reaction: S.msgs[i].reaction });
       if (i >= 0 && !("agent_reactions" in nm) && S.msgs[i].agent_reactions) {
         nm = Object.assign({}, nm, { agent_reactions: S.msgs[i].agent_reactions });
@@ -6455,6 +6884,7 @@
       // A new message while the owner reads higher up: the jump button becomes "New messages" (at the end it follows).
       if (i < 0 && S.scroll && !S.scroll.stuck()) toLatest(false);
       if (i < 0 && nm.author_kind === "agent") queueNextSug(nm.id);
+      if (i < 0 && (nm.meta || {}).files && S.side && S.tab === "info") loadShared();
     }
     // 2026-11-05: "the owner read this team" only changes the unread badge on the team list. It used to refetch the open
     // team and its queue too, the heaviest reads of the page, after every team switch and every agent message.
@@ -6665,7 +7095,7 @@
         bubble: ".tm-bubble",
         holdOn: ".tm-rx-btn",
         emoji: REACTIONS,
-        canReact: function (m) { return m.classList.contains("tm-msg-agent"); },
+        canReact: function (m) { return m.classList.contains("tm-msg-agent") && !m.classList.contains("tm-msg-person") && !isMember(); },
         current: function (m) {
           var x = msgById(Number(m.getAttribute("data-mid")));
           return x && x.reaction && x.reaction.value !== "none" ? x.reaction.value : "";
@@ -6680,9 +7110,13 @@
           var mid = m.getAttribute("data-mid");
           var x = msgById(Number(mid));
           if (!x) return [];
-          var out = [{ icon: "reply", label: tw("teams.msg_reply"), run: function () { startReply(mid); } },
-            { icon: "copy", label: tw("teams.copy"), run: function () { copyMsg(mid); } }];
-          if (!(x.meta || {}).decision) {
+          var c = ctx(null);
+          var out = c.member && c.readOnly ? [] : [{ icon: "reply", label: tw("teams.msg_reply"), run: function () { startReply(mid); } }];
+          out.push({ icon: "copy", label: tw("teams.copy"), run: function () { copyMsg(mid); } });
+          if (mayGive() && !(c.member && c.readOnly)) out.push({ icon: "user-plus", label: tw("nv.tm.chat_give"), run: function () { giveTask(x); } });
+          if (x.down || canTakeDown(x, c)) out.push({ icon: "undo-2", label: tw("teams.takedown"), run: function () { takeDown(mid); } });
+          // The owner alone pins, and only what the coworkers may follow: their own words and the team's (never a person's).
+          if (!(x.meta || {}).decision && !c.member && x.author_kind !== "member") {
             out.push({ icon: "pin", label: tw("teams.decision_pin_short"), run: function () {
               call("POST", teamUrl("/messages/" + q(mid) + "/decision"), { on: true }).then(function (r) {
                 if (r.code !== 200) return fail(r);
