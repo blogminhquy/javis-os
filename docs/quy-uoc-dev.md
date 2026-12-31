@@ -1235,7 +1235,10 @@ không ai phải đăng xuất. Lõi lo cơ chế (`server/account_view.py`, `da
   người thật chỉ đọc, không chạy bằng tài khoản AI người đó tự đăng nhập, và tính tiền cho người xem.
 - **Tài khoản thử** (`accounts.create(..., test=True)`): một tài khoản không bao giờ có mật khẩu, không gắn được Telegram hay
   Zalo, không ai nhận thông báo. Xem như nó thì bấm thật được, trừ thứ khách đọc và thứ người khác dùng chung. Gói quản lý
-  người dùng tự lo việc không đếm nó vào số người.
+  người dùng tự lo việc không đếm nó vào số người. **Việc nền nó hẹn chạy sau đó bằng quyền của chính nó**, không còn hẹp theo
+  người xem nữa, nên gói chỉ mở cho một người không phải chủ tài khoản thử có quyền không hơn người đó.
+- **Trang Team.** Quản trị viên đang xem như một người chỉ thấy team cả hai cùng ở, từ lúc cả hai đã vào
+  (`team_people.rights`, `team_people.person_seen`): lời trong đó còn là của người khác.
 - **Hai màn, một cookie.** Trang ghi tên lần xem nó được vẽ cho (`X-Javis-View` ở mỗi yêu cầu, `?view=` ở socket). Yêu cầu có
   thay đổi mà tên không khớp thì trả 409 `view_changed`, trang tự tải lại: tab cũ không bao giờ làm thay người nó không hiện.
 - **Thanh trên cùng.** `account-mode.js` thấy `view` trong `javis-fresh` thì nạp nhóm `accountview`: thanh "Đang xem như" luôn
@@ -1244,9 +1247,11 @@ không ai phải đăng xuất. Lõi lo cơ chế (`server/account_view.py`, `da
   (`chat-cache.js`, `javis.aside`).
 - **Ai được báo.** Nhật ký bảo mật ghi lúc vào, lúc ra và từng đoạn chat được mở (`viewed_as`). Người được xem thấy trong
   chuông ai đã xem, một lần mỗi giờ. Tài khoản thử thì không ai để báo.
-- **Từ trang của gói**: `parent.JavisAccount.viewAs(mã, {label, back, test})`. `label` là vài chữ cạnh tên trên máy tính (tên
-  nhóm quyền). `back` là địa chỉ để quay về, `test` là địa chỉ mở tài khoản thử (nút "Bấm thật bằng Người thử"). Một chỗ
-  trong trang của plugin viết là `/#p=ext:<mã gói>&at=<phần sau dấu # đã mã hoá>`. Lõi cũ không có hàm đó: gói giữ cách cũ.
+- **Từ trang của gói**: `parent.JavisAccount.viewAs(mã, {label, short, back, test})`. `label` là vài chữ cạnh tên trên máy tính (tên
+  nhóm quyền), `short` là tên gọi ngắn cho ô chat và bảng "Chưa có gì thay đổi". `back` là địa chỉ để quay về, `test` là địa chỉ mở tài khoản thử (nút "Bấm thật bằng Người thử"). Một chỗ
+  trong trang của plugin viết là `/#p=ext:<mã gói>&at=<phần sau dấu # đã mã hoá>`. Lõi cũ không có hàm đó: gói giữ cách cũ. Trang của gói
+  tự gửi yêu cầu nên tự báo khi bị giữ lại: gặp `blocked: "view"` thì gọi `parent.JavisAccount.answered(thân, true)` nếu là
+  người bấm, bảng của lõi sẽ hiện.
 - Test: `tests/python/test_account_view.py`, `tests/js/test_account_view.js`.
 
 ## Người trong nhóm chat team (G1, từ 2026-12-17)
