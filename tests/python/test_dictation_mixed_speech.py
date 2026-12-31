@@ -130,10 +130,15 @@ def rewrite(cfg, text, says, quick=True, other=""):
 
 
 try:
-    res = rewrite(KEY, EAR, EAR, other=BROWSER)
+    res = rewrite(KEY, BROWSER, EAR, other=EAR)
     check("both hearings reach the model, the first is the one to follow",
-          len(prompts) == 1 and f"<transcript_2>\n{BROWSER}\n</transcript_2>" in prompts[0][1]
+          len(prompts) == 1 and f"<transcript_2>\n{EAR}\n</transcript_2>" in prompts[0][1]
           and prompts[0][1].index("<transcript_2>\n") < prompts[0][1].index("<transcript>\n"), prompts)
+    rewrite(KEY, EAR, EAR, other=BROWSER)
+    check("a second hearing that has nothing the first one lost is not shown (heard_words.other_helps)",
+          len(prompts) == 1 and "<transcript_2>\n" not in prompts[0][1], prompts)
+    rewrite(KEY, EAR, EAR, quick=False, other=BROWSER)
+    check("... the browser's own words are still compared with what the ear heard", "<transcript_2>\n" in prompts[0][1])
     rewrite(KEY, EAR, EAR, other=EAR.lower().replace(",", ""))
     check("the same words twice are not sent twice", "<transcript_2>\n" not in prompts[0][1])
     rewrite(KEY, EAR, EAR, other="x " * 3000)

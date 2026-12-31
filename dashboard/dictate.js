@@ -8,7 +8,8 @@
    - A computer runs both side by side. A PHONE lets only ONE thing capture the mic (0.339.0): with an ear it only
      records, without one it only runs Web Speech (no level meter).
    Then POST /stt/fix rewrites the sentence in context (server/transcript_fix.py), `quick` when an ear heard it. It gets
-   both hearings: what one dropped or garbled is often whole in the other. Any trouble keeps the words as heard.
+   both hearings: when they agree the words stay (server/heard_words.py), and what one dropped may be whole in the
+   other. Any trouble keeps the words as heard.
 
    What browsers do, learned on real devices:
    - iOS opens a mic only during a tap (0.419.0): the ear is asked in the background and remembered (localStorage), so
