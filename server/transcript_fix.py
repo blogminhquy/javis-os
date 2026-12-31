@@ -52,7 +52,8 @@ starts a subscription CLI: no quick model on the machine means the word rules al
 
 2026-12-27, sentences that mix Vietnamese and English:
   - The rewrite can read TWO hearings of the sentence (`other`): the ear's and the browser's. Each drops or garbles a
-    different part, so what one lost is often whole in the other. The first one stays the text to follow.
+    different part, so what one lost is often whole in the other. The first one stays the text to follow. (Since
+    2026-12-31 only when the second one has what the first lost, see below.)
   - A rewrite that lost a number or a "không" is refused (`keeps_facts`), like one that changed the language.
   - The rewrite prompt is in English now, like every prompt. `keeps_language` therefore looks both ways.
   - A machine on the ChatGPT plan with no API key had no quick model at all, so a dictation there only got the word
@@ -62,6 +63,13 @@ starts a subscription CLI: no quick model on the machine means the word rules al
 sentence is rewritten by the vendor of the chat it goes into (`brain`): its API key, the ChatGPT plan, or the Claude plan
 (dictation_claude.py). Another API key on the machine comes after it. The ChatGPT plan is never asked for a chat on
 Claude any more; it still stands in for a vendor that never has a quick way (`has_quick_way`).
+
+2026-12-31, measured with and without the rewrite, and with each thing it is given. A strong model repairs nearly every
+English word and spoils nothing. A small one reading two hearings of a sentence mixes them, and turned words that were
+heard right into wrong ones; the messages of the chat did no harm and helped it with English words. Without any rewrite
+about one word in six of a sentence with English in it stays wrong, so the step stays. A sentence an ear heard (`quick`)
+now follows the rules of heard_words.py: nothing is asked when both hearings agree, the second hearing is only shown when
+it has what the ear lost, and of a rewrite only what can be a mishearing is taken.
 """
 from __future__ import annotations
 
@@ -76,6 +84,7 @@ import unicodedata
 
 import aux_engine
 import gemini_models
+import heard_words
 import model_routing
 import nghe_sua
 import openai_responses
@@ -356,14 +365,18 @@ def pick_quick_api(cfg: dict):
     return None
 
 
-def other_hearing(sentence: str, other) -> str:
-    """The second hearing of `sentence` when it is worth showing to the model: other words than the first one, and not
-    a text of a whole other size (another recording, a page gone wrong). "" otherwise."""
-    import stt
+def _second_hearing(sentence: str, other) -> str:
+    """What another recognizer wrote for the recording of `sentence`; "" for a text of a whole other size (another
+    recording, a page gone wrong)."""
     other = " ".join(str(other or "").split())
-    if not other or stt.compare_words(other) == stt.compare_words(sentence):
-        return ""
     return other if len(other) <= 6 * len(sentence) + 200 and len(other) <= MAX_REWRITE_CHARS else ""
+
+
+def other_hearing(sentence: str, other) -> str:
+    """The second hearing of `sentence` when it is worth showing to the model: other words than the first one."""
+    import stt
+    other = _second_hearing(sentence, other)
+    return "" if stt.compare_words(other) == stt.compare_words(sentence) else other
 
 
 def build_rewrite_prompt(sentence: str, terms: list, context: list, other: str = "") -> str:
@@ -625,9 +638,17 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         return {"text": by_rules, "source": "rules", "ai": False}
     terms = _terms(cfg)
     ctx = [" ".join(str(c).split())[:300] for c in (context or []) if str(c or "").strip()][-6:]
-    other = other_hearing(by_rules, other)
+    # `second` is for the rules of heard_words, `other` for the model: after an ear only when it has what the ear lost.
+    second = nghe_sua.sua(_second_hearing(by_rules, other), nghe_sua.fix_vocabulary(cfg or {})) if quick else ""
+    other = other_hearing(by_rules, other) if not quick or heard_words.other_helps(by_rules, second) else ""
     longest = max(by_rules, other, key=len)
-    cache_key = (by_rules, other, tuple(ctx))
+    # Two hearings that agree on a plain Vietnamese sentence are not asked about: a rewrite could only make it worse.
+    # What the browser alone wrote is always rewritten, it comes without a full stop or a capital.
+    if quick and heard_words.settled(by_rules, second):
+        print(f"[transcript_fix] rewrite {len(by_rules)} chars in {time.monotonic() - t0:.1f}s: rules {rules_s:.2f}s, "
+              "both hearings agree -> nothing to ask", file=sys.stderr)
+        return {"text": by_rules, "source": "rules", "ai": False}
+    cache_key = (by_rules, other, second, tuple(ctx), quick)
     if cache_key in _rewrite_cache:
         return dict(_rewrite_cache[cache_key])
     prompt = build_rewrite_prompt(by_rules, terms, ctx, other)
@@ -651,6 +672,10 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         try:
             out = clean_rewrite(await asyncio.wait_for(run(), min(limit, left)))
             whole, same_facts = is_safe_rewrite(by_rules, out, other), keeps_facts(by_rules, out, other)
+            same_language, back = keeps_language(by_rules, out), 0
+            if quick and whole and same_language and same_facts and not not_vietnamese(by_rules):
+                kept, back = heard_words.keep_heard(by_rules, out, second)
+                out = kept if keeps_facts(by_rules, kept, other) else by_rules
         except Exception as e:  # timeout, signed out, network, odd JSON: try the next one
             steps.append(f"{source} failed {time.monotonic() - t1:.1f}s ({type(e).__name__})")
             continue
@@ -658,13 +683,13 @@ async def rewrite_transcript(cfg: dict, text, context=None, quick: bool = False,
         if not whole:
             steps.append(f"{source} {took} not a rewrite ({len(out)} chars)")
             continue
-        if not keeps_language(by_rules, out):
+        if not same_language:
             steps.append(f"{source} {took} changed the language")
             continue
         if not same_facts:
             steps.append(f"{source} {took} changed a number or a negation")
             continue
-        steps.append(f"{source} ok {took}")
+        steps.append(f"{source} ok {took}" + (f", {back} places as heard" if back else ""))
         result = {"text": out, "source": source, "ai": True}
         break
     # Measurements only, never the owner's words: this line is how a slow rewrite is traced.
