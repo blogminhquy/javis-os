@@ -91,6 +91,7 @@ for system, machine, want in (("Linux", "x86_64", "linux-x86_64"), ("Linux", "aa
                               ("Windows", "AMD64", "windows-x86_64"), ("Linux", "armv7l", ""), ("FreeBSD", "amd64", "")):
     check(f"{system} {machine} -> {want or 'no build'}", tiny_ear.platform_key(system, machine) == want)
 check("this test machine has a build", tiny_ear.supported())
+check("CANARY: customers' messages and the owner's dictation do not share a queue", tiny_ear._MESSAGE is not tiny_ear._DICTATION)
 
 # ============================================================
 # 2. Languages and what gets downloaded
@@ -200,14 +201,20 @@ check("the words of the worker, with Javis's word list handed to it", r == {"ok"
 check("the recording is deleted right after", not list(tiny_ear.TMP_DIR.glob("*")))
 check("an empty recording is not sent", run(tiny_ear.transcribe(b"", "voice.webm"))["ly_do"] == "rong")
 
-_groq = stt.groq_nghe
+_vendors = (stt.groq_nghe, stt.openai_nghe)
 
 
 async def fake_groq(data, name, key, model="", lang=None, hotwords=""):
     HEARD.append("groq")
     return {"ok": True, "text": "bật đèn phòng khách", "model": "whisper"}
 
-stt.groq_nghe = fake_groq
+
+
+async def no_network(*a, **k):
+    HEARD.append("openai")
+    return {"ok": False, "ly_do": "loi"}
+
+stt.groq_nghe, stt.openai_nghe = fake_groq, no_network
 sel = voice_ear.select_ear(KEYS, "groq")
 r = run(voice_ear.transcribe_upload(KEYS, b"audio", "voice.webm", "vi", provider=sel["provider"], fallbacks=sel["fallbacks"]))
 check("CANARY: a dictated sentence is written down on the machine, no key used", r.get("ok") and r["model"] == "tinyasr"
@@ -343,7 +350,7 @@ async def queue():
 got = run(queue())
 check("CANARY: customers' voice messages in a queue all get their turn, however long the queue", all(g["ok"] for g in got), got)
 tiny_ear.TIMEOUT = _timeout
-stt.groq_nghe = _groq
+stt.groq_nghe, stt.openai_nghe = _vendors
 
 # Voice messages: a plan or key first, this ear last, where the offline Whisper was.
 GOT = {}
