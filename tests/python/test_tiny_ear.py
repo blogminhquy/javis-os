@@ -54,6 +54,7 @@ def check(name, cond, extra=""):
 
 
 def run(coro):
+    tiny_ear._MESSAGE, tiny_ear._DICTATION = asyncio.Lock(), asyncio.Lock()     # a lock belongs to one event loop
     return asyncio.run(coro)
 
 
@@ -149,7 +150,7 @@ for name in ALL:
 check("CANARY: every file is there but the install never finished: not installed, not first",
       not tiny_ear.installed({}) and voice_ear.order(KEYS, "groq") == ["groq", "openai"])
 card = ot.trang_thai("tiny_ear")
-check("its card offers Install again, not Remove", card["trang_thai"] == "chua_cai" and not card.get("go_duoc"), card)
+check("its card offers Install again, and Remove", card["trang_thai"] == "chua_cai" and card.get("go_duoc"), card)
 ready(tiny_ear.VAD, tiny_ear.LID)
 check("without a language model it is not installed", not tiny_ear.installed({}))
 ready(tiny_ear.VAD, tiny_ear.LID, **{"vi.tzf": "0" * 64})
@@ -238,15 +239,79 @@ def alive():
     return out
 
 
-check("the page still waits when the next ear gets its turn, and when this one is alone",
-      voice_ear.ON_DEVICE_LIMIT < 30 and voice_ear.ON_DEVICE_LIMIT_ALONE < 45)
-_limit, voice_ear.ON_DEVICE_LIMIT = voice_ear.ON_DEVICE_LIMIT, 1.0
+GAVE = []
+_transcribe = tiny_ear.transcribe
+ANSWERS = []
+
+
+async def scripted(data, name="", lang=None, hotwords="", cfg=None, limit=0.0):
+    GAVE.append(limit)
+    await asyncio.sleep(0.3)
+    return ANSWERS[min(len(GAVE), len(ANSWERS)) - 1]
+
+
+def upload(cfg, answers, **kw):
+    """One sentence with scripted answers of this ear; returns (result, the limits it was given, the vendors asked)."""
+    GAVE.clear(), HEARD.clear()
+    ANSWERS[:] = answers
+    s = voice_ear.select_ear(cfg, "groq")
+    r = run(voice_ear.transcribe_upload(cfg, b"audio", "voice.webm", provider=s["provider"], fallbacks=s["fallbacks"], **kw))
+    return r, list(GAVE), list(HEARD)
+
+
+tiny_ear.transcribe = scripted
+GOOD, NOTHING, LATE = {"ok": True, "text": "mở lịch hôm nay"}, {"ok": False, "ly_do": "khong_nghe_ro"}, {"ok": False, "ly_do": "late"}
+ALONE = {"model": {}, "voice": {}}
+PAGE = {True: 45, False: 8}         # how long the page waits: a dictation, a sentence of a voice call
+for dictation, seconds_ in ((True, 3.0), (False, 0.0)):
+    behind, alone = upload(KEYS, [GOOD], seconds=seconds_)[1][0], upload(ALONE, [GOOD], seconds=seconds_)[1][0]
+    check(f"CANARY: {'a dictation' if dictation else 'a voice call'}: this ear is done before the page leaves, and earlier with "
+          "another ear behind it", PAGE[dictation] / 3 < behind < PAGE[dictation] * 0.6 < alone < PAGE[dictation]
+          or (not dictation and behind <= 4 < alone < 8), (behind, alone))
+r, gave, heard = upload(KEYS, [NOTHING], seconds=20.0)
+check("CANARY: nothing heard twice: both tries share one budget, then a key hears it", r["ok"] and "groq" in heard
+      and len(gave) == 2 and gave[1] < gave[0] - 0.2, (r, gave, heard))
+r, gave, heard = upload(ALONE, [LATE], seconds=20.0)
+check("CANARY: too late and alone: the page is told so once, and does not upload it again", r["ly_do"] == "late" and len(gave) == 1, (r, gave))
+SHORT = [{"ok": True, "text": "mở"}, {"ok": True, "text": "mở lịch hôm nay của tôi giúp nhé"}]
+ASKED = []
+
+
+async def lossy_groq(data, name, key, model="", lang=None, hotwords=""):
+    ASKED.append(1)
+    return SHORT[min(len(ASKED), 2) - 1]
+
+stt.groq_nghe = lossy_groq
+r, gave, heard = upload(KEYS, [{"ok": True, "text": "mở"}], draft="mở lịch hôm nay của tôi giúp nhé", seconds=4.0)
+check("the ear behind it keeps its own second try", r["ok"] and len(ASKED) == 2 and r["text"].startswith("mở lịch"), (r, ASKED))
+stt.groq_nghe = fake_groq
+
+WHISPERED = []
+
+
+async def count_whisper(data, name, lang=None):
+    WHISPERED.append(1)
+    return {"ok": False, "ly_do": "khong_nghe_ro"}
+
+import local_stt  # noqa: E402
+_whisper = (local_stt.installed, local_stt.transcribe)
+local_stt.installed, local_stt.transcribe = lambda: True, count_whisper
+r, gave, heard = upload(ALONE, [NOTHING], seconds=20.0)
+check("CANARY: silence with only the offline Whisper behind: it is not woken up for it", r["ly_do"] == "khong_nghe_ro" and not WHISPERED, r)
+check("and it does not cost this ear any of its time", gave[0] > 30, gave)
+r, gave, heard = upload(ALONE, [{"ok": False, "ly_do": "loi"}], seconds=3.0)
+check("a broken ear still hands over to the offline Whisper, once", len(WHISPERED) == 1, WHISPERED)
+local_stt.installed, local_stt.transcribe = _whisper
+tiny_ear.transcribe = _transcribe
+
+_limit, voice_ear.DICTATION_LIMIT = voice_ear.DICTATION_LIMIT, (1.0, 1.0)
 HEARD.clear()
 t = time.monotonic()
-r = run(voice_ear.transcribe_upload(KEYS, b"audio", "voice.webm", "vi", provider=sel["provider"], fallbacks=sel["fallbacks"]))
+r = run(voice_ear.transcribe_upload(KEYS, b"audio", "voice.webm", "vi", provider=sel["provider"], fallbacks=sel["fallbacks"],
+                                    seconds=3.0))
 check("CANARY: it takes too long: the next ear hears the sentence", r.get("text") == "bật đèn phòng khách" and HEARD == ["groq"]
       and time.monotonic() - t < 15, (r, HEARD, time.monotonic() - t))
-voice_ear.ON_DEVICE_LIMIT = _limit
+voice_ear.DICTATION_LIMIT = _limit
 check("CANARY: and its process is gone", not alive(), alive())
 
 
@@ -261,9 +326,23 @@ async def two_at_once():
     return words, took
 
 words, took = run(two_at_once())
-check("CANARY: three sentences behind a customer's video all end within their limit, the wait included",
-      took < 10 and all(w["ly_do"] == "loi" for w in words), (took, words))
+check("CANARY: three sentences at once all end within their limit, the wait for their turn included",
+      took < 1.5 * 2 and all(w["ly_do"] == "late" for w in words), (took, words))
 check("a call that is cancelled leaves no process", not alive(), alive())
+
+fake_worker("import time\na = sys.argv[-1]\ntime.sleep(20 if a.endswith('.mp4') else 0.4)\n"
+            "print(json.dumps({'ok': True, 'text': 'xong'}))\n")
+words, took = run(two_at_once())
+check("CANARY: a customer's long video does not keep the owner's dictation waiting", all(w["ok"] for w in words), (took, words))
+tiny_ear.TIMEOUT, _timeout = 1.5, tiny_ear.TIMEOUT
+
+
+async def queue():
+    return await asyncio.gather(*(tiny_ear.transcribe(b"audio", f"{n}.ogg") for n in range(6)))
+
+got = run(queue())
+check("CANARY: customers' voice messages in a queue all get their turn, however long the queue", all(g["ok"] for g in got), got)
+tiny_ear.TIMEOUT = _timeout
 stt.groq_nghe = _groq
 
 # Voice messages: a plan or key first, this ear last, where the offline Whisper was.
@@ -287,8 +366,6 @@ ready(*ALL, **{"en-ru-uk.tzf": m["files"]["en-ru-uk.tzf"]["sha256"]})
 r = run(voice_ear.offline_ear(both)(b"x", "voice.ogg", "en"))
 check("CANARY: English interface, a Vietnamese voice message: both languages are open, not only the interface's",
       sorted(r.get("text", "").split()) == ["en", "vi"], r)
-import local_stt  # noqa: E402
-
 
 async def fake_whisper(data, name, lang=None):
     return {"ok": True, "text": "nghe bằng Whisper", "model": "whisper"}

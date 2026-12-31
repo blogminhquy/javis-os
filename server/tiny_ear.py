@@ -218,7 +218,7 @@ def status(d: dict, job: dict) -> dict:
     elif READY.exists():
         why = localefmt.chu("Có bản mới. Bấm Cài để tải về, trong lúc chờ các bộ nghe khác làm thay.",
                             "There is a newer version. Press Install to download it, the other ears work until then.")
-    d.update({"trang_thai": state, "ly_do": why, "go_duoc": state == "san_sang",
+    d.update({"trang_thai": state, "ly_do": why, "go_duoc": here,
               "duong_dan": str(ROOT) if here else "", "dung_luong": _mb(_size(ROOT)) if here and state == "san_sang" else ""})
     return d
 
@@ -278,28 +278,40 @@ def _last_json(out: str) -> dict:
     return {}
 
 
-async def _run_worker(argv: list, lock: asyncio.Lock) -> tuple:
+async def _run_worker(argv: list) -> tuple:
     """(exit code, stdout, stderr) of one worker, which never outlives this call: a time limit or a page that went away
     cancels it here, and a process left behind would keep a core busy for nobody."""
-    async with lock:
-        proc = await asyncio.create_subprocess_exec(
-            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            cwd=str(ROOT), env=_env(), **winproc.kwargs_no_window())
-        try:
-            out, err = await proc.communicate()
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-                await proc.wait()
-        return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        cwd=str(ROOT), env=_env(), **winproc.kwargs_no_window())
+    try:
+        out, err = await proc.communicate()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+async def _in_turn(argv: list, limit: float) -> tuple:
+    """`_run_worker` when its turn comes. A dictation ends after `limit` seconds, the wait for its turn included, because a
+    page is waiting. A customer's message waits as long as the queue is, and only its own work is limited."""
+    if not limit:
+        async with _MESSAGE:
+            return await asyncio.wait_for(_run_worker(argv), TIMEOUT)
+
+    async def turn():
+        async with _DICTATION:
+            return await _run_worker(argv)
+    return await asyncio.wait_for(turn(), limit)
 
 
 async def transcribe(data: bytes, file_name: str = "audio", lang: Optional[str] = None, hotwords: str = "",
                      cfg: Optional[dict] = None, limit: float = 0.0) -> dict:
     """Same contract as `stt.groq_nghe`: {"ok", "text", "model"} or {"ok": False, "ly_do", "noi_voi_javis"}.
 
-    `limit`: somebody is waiting for this sentence (dictation), so the whole call, the wait for its turn included, ends after
-    that many seconds. 0: a voice message or a video, which may take TIMEOUT."""
+    `limit`: seconds a page waits for this sentence, 0 for a voice message or a video (`_in_turn`). Past it the answer is
+    "late", never "loi": dictate.js uploads the recording again after "loi", and it would only be late again."""
     import stt
 
     def failed(code, detail=""):
@@ -318,9 +330,10 @@ async def transcribe(data: bytes, file_name: str = "audio", lang: Optional[str] 
         argv = _worker_args() + ["--languages", json.dumps(known), "--known", _all_codes(), "--threads", str(_threads()),
                                  "--hotwords", str(hotwords or ""), str(src)]
         try:
-            code, out, err = await asyncio.wait_for(_run_worker(argv, _DICTATION if limit else _MESSAGE), limit or TIMEOUT)
+            code, out, err = await _in_turn(argv, limit)
         except asyncio.TimeoutError:
-            return failed("loi", "bộ nghe trên máy chạy quá lâu")
+            print(f"[stt tinyasr] stopped after {limit or TIMEOUT:.0f}s", file=sys.stderr)
+            return dict(failed("loi", "bộ nghe trên máy chạy quá lâu"), ly_do="late" if limit else "loi")
         res = _last_json(out)
         if not res.get("ok"):
             why = str(res.get("error") or err[-200:] or f"mã {code}")

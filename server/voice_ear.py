@@ -74,10 +74,11 @@ BRAIN_EAR = {
 # more. So once installed it goes before every other ear, a saved `voice.ear` and the main brain's own vendor included; only
 # "off" is stronger. Removing it on the same card brings the order below back.
 ON_DEVICE = "tinyasr"
-# The page stops waiting for /stt after 45 s (STT_WAIT_MS in dictate.js). With another ear behind it the on-device ear gets
-# part of that, so a slow machine still leaves the next ear time to hear the sentence.
-ON_DEVICE_LIMIT = 25.0
-ON_DEVICE_LIMIT_ALONE = 40.0
+# Seconds the on-device ear may take, both tries together: (with a plan or key behind it, alone). The page stops waiting for
+# a dictation after 45 s (STT_WAIT_MS in dictate.js) and for a sentence of a voice call after 8 s (_taiNghe in voice.js), so
+# a slow machine still leaves the next ear time to hear it.
+DICTATION_LIMIT = (25.0, 40.0)
+CALL_LIMIT = (4.0, 7.0)
 
 # Mã lý do, trang Cài đặt dịch qua khoá i18n `settings.ear_reason_<mã>`.
 REASON_OFF = "off"
@@ -337,7 +338,8 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
     draft. An ear goes to the
     next one when it fails in a way another ear may fix (no login, the vendor down, a refused file), and since #2195
     also when its text disagrees with the browser's draft, or it heard nothing while the draft has words. An ear whose
-    text is much shorter than the draft is asked once more first. Silence with no draft stays silence.
+    text is much shorter than the draft is asked once more first. Silence with no draft stays silence, except from the
+    on-device ear, whose "nothing heard" a plan or key checks once more.
     """
     tv = nghe_sua.fix_vocabulary(cfg)
     hotwords = nghe_sua.goi_y_whisper(vocab(cfg))
@@ -349,13 +351,16 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         # and would have kept its draft anyway. So it only steps in when there is no draft to fall back on: the
         # browser's recognizer died (#2195) and only the recording holds the sentence.
         names += [f for f in _local_ear() if f not in names]
+    # The ears that listen somewhere else: fast whatever this machine is, so they are worth leaving time for.
+    vendors = [n for n in names if n not in (ON_DEVICE, "local")]
     res, retried, rejected = {}, False, []
 
     began = time.monotonic()
 
     async def hear(name, blob, blob_name, wanted_lang):
-        # One budget for both tries of the on-device ear, which is always the first of `names`.
-        left = (ON_DEVICE_LIMIT if len(names) > 1 else ON_DEVICE_LIMIT_ALONE) - (time.monotonic() - began)
+        # One budget for both tries of the on-device ear, which is always the first of `names`. Only a dictation says how
+        # long it is (`seconds`), a sentence of a voice call does not.
+        left = (DICTATION_LIMIT if seconds else CALL_LIMIT)[0 if vendors else 1] - (time.monotonic() - began)
         return await _hear(cfg, name, blob, blob_name, wanted_lang, hotwords, max(1.0, left))
 
     async def again(name, wanted_lang, why, got):
@@ -371,15 +376,16 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         res = await hear(name, data, fname, wlang)
         text = nghe_sua.sua(res.get("text", ""), tv) if res.get("ok") else ""
         if not retried and _missed(draft, res, text, seconds):
-            retried = name != ON_DEVICE     # its second try is quick and free, the ear behind it keeps its own
+            retried = name != ON_DEVICE or not vendors      # quick and free, so the vendor behind it keeps its own try
             res2, text2 = await again(name, wlang, "hut cau", text)
             # Nothing heard and no draft: the louder copy of a silence makes an ear write a closing line of its own.
             invented = not draft and not text and stt.like_an_outro(text2)
             if res2.get("ok") and len(text2.split()) > len(text.split()) and not invented:
                 res, text = res2, text2
         if not res.get("ok"):
-            # The on-device ear is a small model behind its own speech detector: its "nothing heard" is not the last word.
-            if res.get("ly_do") in stt._TRY_NEXT or name == ON_DEVICE or _missed(draft, res, text):
+            # The on-device ear is a small model behind its own speech detector: with a plan or key behind it, its "nothing
+            # heard" is not the last word. The offline Whisper is not asked, it would write something for a silence.
+            if res.get("ly_do") in stt._TRY_NEXT or (name == ON_DEVICE and vendors) or _missed(draft, res, text):
                 print(f"[stt] tai {name} hỏng ({res.get('ly_do')}), thử tai kế tiếp", file=sys.stderr)
                 continue
             break
@@ -387,7 +393,7 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         if draft:
             ok, word_sim, sound_sim = stt.khop_ban_nhap(draft, text)
             if not ok and not retried and not wlang and _wrong_language(draft, text):
-                retried = True
+                retried = name != ON_DEVICE or not vendors
                 res2, text2 = await again(name, "vi", "sai tieng", text)
                 if res2.get("ok") and stt.khop_ban_nhap(draft, text2)[0]:
                     res, text, ok = res2, text2, True
