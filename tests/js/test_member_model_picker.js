@@ -170,7 +170,7 @@ check("the grant taken back in an open chat: the chip follows the turn", async (
   const p = page({ sid: "s5" });
   p.meta = { pinned_provider: "groq", pinned_model: "b/two", pin_ok: true };
   await p.init();
-  p.meta = { pinned_provider: "groq", pinned_model: "b/two", pin_ok: false, route: { provider: "openrouter", model: "own/big", fallback: false, reasoning: "high" } };
+  p.meta = { pinned_provider: null, pinned_model: null, pin_ok: false, route: { provider: "openrouter", model: "own/big", fallback: false, reasoning: "high" } };
   p.bar.noteRoute("s5", { provider: "openrouter", model: "own/big", selected_provider: "openrouter", fallback: false, pin_ok: false });
   await settle();
   assert.equal(p.els.mbModelTxt.textContent, p.bar.prettyModel("own/big"));
@@ -185,6 +185,13 @@ check("on a card that stands in, the effort is saved on the person's own Models 
   await p.tap("#effBtn");
   await p.mounts.at(-1).onChange("high");
   assert.deepEqual(p.calls.find((c) => c[0] === "POST"), ["POST", "/me/models", { card: { provider: "groq", reasoning: "high" } }]);
+  const q = page({ sid: "s6", answer: async (u) => (u === "/me/models" ? { ok: false } : null) });
+  q.meta = p.meta;
+  await q.init();
+  await q.tap("#effBtn");
+  await q.mounts.at(-1).onChange("high");
+  assert.deepEqual(q.notes, ["mpick.save_failed"]);
+  assert.equal(q.els.effTxt.textContent, "eff.low", "a refused save does not stay on the chip");
 });
 
 check("the owner's picker still reads the owner's routes", async () => {

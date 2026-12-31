@@ -27733,10 +27733,12 @@ async def me_session_meta(request: Request, session_id: str):
             return None
         route, prov = _member_route(uid, cfgmod.read_settings(), row), str(row.get("pinned_provider") or "").strip()
         level = str(row.get("pinned_reasoning") or "").strip()
-        # An effort that no longer counts (the card is not theirs to set) is not shown as the chat's own.
-        kept = level and route["pin_ok"] and (route["fallback"] or route["reasoning"] == level)
-        return {"id": row["id"], "pinned_provider": prov or None, "pinned_model": row.get("pinned_model") or None,
-                "pin_ok": route["pin_ok"], "pinned_reasoning": level if kept else None, "route": route}
+        # A model that is not theirs to use now is not named, and an effort that does not count is not shown as the chat's.
+        ok = route["pin_ok"]
+        level = level if ok and (route["fallback"] or route["reasoning"] == level) else ""
+        return {"id": row["id"], "pinned_provider": prov if prov and ok else None, "pin_ok": ok,
+                "pinned_model": row.get("pinned_model") if prov and ok else None, "pinned_reasoning": level or None,
+                "route": route}
     return await asyncio.to_thread(_view) or _member_not_found()
 
 
@@ -27774,9 +27776,11 @@ async def me_session_model(request: Request, session_id: str, provider: str = Fo
         if prov:
             why = (localefmt.chu("Tên model không hợp lệ.", "The model name is not valid.")
                    if name and not user_prefs.model_ok(name) else _member_pick_error(uid, prov, name))
+            if why and automatic:       # taken back since the page asked: the chat simply opens on what is theirs
+                return {"ok": True, "pinned_provider": None, "pinned_model": None}
             if why:
                 return JSONResponse({"ok": False, "error": why}, status_code=403)
-        row, no = _member_pick_row(uid, session_id, brain)
+        row, no = _member_pick_row(uid, session_id, brain if prov else "")
         if no is not None:
             return no
         if automatic:
@@ -27802,11 +27806,12 @@ async def me_session_reasoning(request: Request, session_id: str, level: str = F
                             status_code=400)
 
     def _do():
-        settings = cfgmod.read_settings()
+        settings, dead = cfgmod.read_settings(), False
         install = settings.get("model") or {}
         if lv:
             with ai_accounts.acting_as(uid):
                 was = _member_chat_row(uid, session_id)
+                dead = bool(was and was.get("pinned_provider") and not _member_chat_pick(uid, settings, was)[0])
                 main = model_routing.main_provider(_member_model_cfg(uid, settings, chat=was))
                 pinned = was and _member_chat_pick(uid, settings, was)[0]
                 if not pinned and not (_member_card(uid, install, user_prefs.get(uid), main) or {}).get("granted"):
@@ -27814,9 +27819,11 @@ async def me_session_reasoning(request: Request, session_id: str, level: str = F
                         "Chủ máy đang chọn model và Effort cho bạn. Muốn tự chọn, nhờ chủ máy bật quyền.",
                         "The owner picks the model and Effort for you. To pick your own, ask them to turn it on.")},
                         status_code=403)
-        row, no = _member_pick_row(uid, session_id, brain)
+        row, no = _member_pick_row(uid, session_id, brain if lv else "")
         if no is not None:
             return no
+        if dead:       # the effort is for the model that answers now: the pick that no longer counts makes way for it
+            get_store().set_pinned_model(row["id"], "", "", by_owner=False)
         if not get_store().set_pinned_reasoning(row["id"], lv):
             return JSONResponse({"ok": False}, status_code=409)
         return {"ok": True, "pinned_reasoning": lv or None}
@@ -31279,7 +31286,8 @@ async def _chat_socket(ws):
                 # not replace the owner's pin with the fallback model; `_pin_to_stamp` keeps the pin in that case.
                 try:
                     _stamp = _pin_to_stamp(mcfg, _prow, prov, api_model)
-                    if _stamp:
+                    # A chat of another account keeps the model that person picked, or none (2026-12-31).
+                    if _stamp and store.session_user(conv_sid) == identity.OWNER_ID:
                         store.set_pinned_model(conv_sid, *_stamp)
                 except Exception:
                     pass

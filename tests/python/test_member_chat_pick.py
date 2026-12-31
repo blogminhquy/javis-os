@@ -218,13 +218,20 @@ CARDS["lan"].discard("groq")
 check("4. the grant taken back: the chat runs as the person's other ones", runs("lan", "lan-1")
       == ("openrouter", "owner/big", "high"), runs("lan", "lan-1"))
 d = meta(lan, "lan-1").json()
-check("4. ... and says the pick does not count now", d["pin_ok"] is False and d["pinned_reasoning"] is None
+check("4. ... and says the pick does not count now, without naming it", d["pin_ok"] is False
+      and (d["pinned_provider"], d["pinned_model"], d["pinned_reasoning"]) == (None, None, None) and "g-two" not in json.dumps(d)
       and d["route"]["model"] == "owner/big" and d["route"]["fallback"] is False, d)
 ONLY["lan"] = {("groq", "g-owner")}
 check("4. another model of that card is no stand-in", runs("lan", "lan-1")[:2] == ("openrouter", "owner/big"))
 ONLY["lan"] = set()
 CARDS["lan"].add("groq")
 check("4. granted again, it counts again", runs("lan", "lan-1") == ("groq", "g-two", "low"))
+pick(lan, "lan-4", "groq", "g-two")
+CARDS["lan"].discard("groq")
+check("4. an effort picked while the model does not count goes to the one that answers",
+      effort(lan, "lan-4", "low").json()["ok"] is True and runs("lan", "lan-4") == ("openrouter", "owner/big", "low")
+      and meta(lan, "lan-4").json()["pinned_reasoning"] == "low" and meta(lan, "lan-4").json()["pin_ok"] is True, runs("lan", "lan-4"))
+CARDS["lan"].add("groq")
 SHARED["groq|acc_groq0001"].discard("lan")
 check("4. no account of that card for the person: not listed, not picked, not run", picks(models()) == ["openrouter"]
       and pick(lan, "lan-9", "groq", "g-two").status_code == 403 and runs("lan", "lan-1")[0] == "openrouter")
@@ -248,6 +255,8 @@ for sid in ("owners", "hung-1"):
 check("5. an unknown chat", meta(lan, "nobody").status_code == 404
       and lan.post("/me/sessions/nobody/model", data={"provider": "groq", "model": "g-two"}).status_code == 404
       and lan.post("/me/sessions/nobody/reasoning", data={"level": "low"}).status_code == 404)
+check("5. giving back a pick makes no chat", pick(lan, "lan-e", "", "").status_code == 404
+      and effort(lan, "lan-e", "").status_code == 404 and store.get_session("lan-e") is None)
 check("5. a new chat on a brain that is not theirs", pick(lan, "lan-s", "groq", "g-two",
       brain=str(_TMP / "brains" / "Secret")).status_code == 403 and store.get_session("lan-s") is None)
 check("5. an id that is not a plain one", pick(lan, "a.b", "groq", "g-two").status_code == 404
@@ -257,7 +266,7 @@ pick(lan, "lan-d", "openrouter", "a/one", brain="brain")
 check("5. \"brain\" is the person's own default", (store.get_session("lan-d") or {}).get("brain") == main._brain_key(WORK))
 
 # ---- 6. what a new chat opens on ----
-for sid in ("lan-1", "lan-3", "lan-d"):
+for sid in ("lan-1", "lan-3", "lan-4", "lan-d"):
     store.delete(sid)
 r = lan.get("/me/chat/route", params={"brain": WORK}).json()
 check("6. nothing picked yet: the person's own first card", (r["provider"], r["model"], r.get("preferred"))
@@ -277,6 +286,10 @@ check("6. the suggestion is kept in the new chat", pick(lan, "lan-auto", "openro
 check("6. ... never over a pick", pick(lan, "lan-v0", "openrouter", "b/two", automatic="1").status_code == 409
       and runs("lan", "lan-v0")[1] == "g-two")
 check("6. ... and is no vote", ("openrouter", "b/two") not in store.frequent_chat_models(main._brain_keys(WORK), "lan"))
+CARDS["lan"].discard("groq")
+check("6. ... and one taken back since the page asked holds nothing up", pick(lan, "lan-late", "groq", "g-two", automatic="1").json()
+      == {"ok": True, "pinned_provider": None, "pinned_model": None} and store.get_session("lan-late") is None)
+CARDS["lan"].add("groq")
 (_TMP / "brains" / "Work" / "agents" / "ke-toan.md").write_text(
     "---\nname: Kế toán\ndescription: Sổ sách\n---\nBạn là kế toán.\n", encoding="utf-8")
 real_allowed, main.account_agents.allowed_in = main.account_agents.allowed_in, lambda *a, **k: True
@@ -365,6 +378,8 @@ real_of, main.channel_links.session_of = main.channel_links.session_of, lambda c
 asyncio.run(main._member_channel_turn("lan", "telegram", "777", "hi"))
 check("8. a linked channel runs its chat on the same pick", seen[-1] == ("lan-v0", "groq", "g-two", "xhigh"), seen[-1])
 access.channel_allowed, main.channel_links.session_of = real_ch, real_of
+check("8. a turn of the owner in someone's chat stamps no model on it", "if _stamp and store.session_user(conv_sid) == "
+      "identity.OWNER_ID:" in (Path(SERVER) / "main.py").read_text(encoding="utf-8"))
 main._member_answer, main._member_send = real_answer, real_send
 
 # ---- the pure part ----

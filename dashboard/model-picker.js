@@ -191,7 +191,7 @@
       setRoute((d && d.route) || null);
       // pin_ok=false: ghim còn trong DB nhưng không chạy được (provider mất key) -
       // server đang rơi về mặc định chung, nên hiển thị cũng phải theo mặc định chung.
-      pinBroken = !!(d && d.pinned_provider && d.pin_ok === false);
+      pinBroken = !!(d && d.pin_ok === false);
       pinLimited = (d && d.pin_limited_until) || 0;
       // 0.193.0: in an assistant's chat the effort chip shows and sets that assistant's own level (default medium).
       // 27/11/2026: `pinned` = the level comes from the assistant's chat pin (the last level picked in a chat with it).
@@ -484,14 +484,18 @@
       const pid = route.provider;
       route.reasoning = v; renderBar();
       await saveModel({ profile: { provider: pid, reasoning: v } });
-      await loadState(); renderBar();   // that card may be MAIN, whose effort is the chat's main level
+      await loadState();   // that card may be MAIN, whose effort is the chat's main level
+      if (member()) await refreshRoute();   // the level really kept, when the save was refused
+      renderBar();
       return;
     }
     // 25/11/2026: this window only. The Models page, the assistant's file and every other chat stay as they are.
     const sid = curSid();
     if (sid) {
       sessionEff = v; pendingEff = null; renderBar();
-      if (!await pinEffort(sid, v) && member() && sid === curSid()) { await loadSessionPin(); renderBar(); saveFailed(); }
+      const ok = await pinEffort(sid, v);
+      if (member() && (!ok || pinBroken) && sid === curSid()) { await loadSessionPin(); renderBar(); }
+      if (member() && !ok) saveFailed();
     } else { pendingEff = v; renderBar(); }
   }
 
