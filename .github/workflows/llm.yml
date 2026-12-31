@@ -11,8 +11,8 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 7
-      matrix: { s: [0] }
+      max-parallel: 9
+      matrix: { s: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -30,4 +30,4 @@ jobs:
           curl -sSL -o /tmp/m.gguf https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/$F; ls -la /tmp/m.gguf
           B=$(find /tmp/l -name llama-server | head -1); (LD_LIBRARY_PATH=$(dirname $B) nohup $B -m /tmp/m.gguf -c 6000 -np 1 -t 4 --jinja --host 127.0.0.1 --port 8080 > /tmp/srv.log 2>&1 &)
           for i in $(seq 60); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 3; done; tail -3 /tmp/srv.log; free -g
-          python llm/run.py ${{ matrix.s }} 1; tail -5 /tmp/srv.log; free -g
+          python llm/run.py ${{ matrix.s }} 9; tail -5 /tmp/srv.log; free -g
