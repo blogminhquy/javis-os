@@ -492,7 +492,9 @@ Since 0.55.44, when the provider states the **reset time**, a card **"Auto-resum
 
 On the Models page: drag the provider you want to the top of the **Usage order** (or press the up arrow on the card) and tap that card to pick a model. The top card becomes MAIN immediately. The **◆ Background model** block has its own **Change model ▾** (opening **BACKGROUND MODEL**), and the **Effort** chip on each card applies as soon as you pick a level.
 
-You do not even need the Models page: pick a model on the model chip under the chat. Picking a model from another provider moves that provider's card to the top of the Usage order.
+You do not even need the Models page: pick a model on the model chip under the chat, and the thinking level on the Effort chip beside it. Both change the open chat only; the Models page and your other chats stay as they are.
+
+**People who share your Javis (accounts that are not the owner)** have the same two chips, and see only the cards and models the owner granted them. Someone with no grant sees a lock on the chips: the chat runs the model the owner chose, and tapping a chip says to ask the owner for access. When you take a grant back, their chat returns to the default model from the next message.
 
 ## Switching model mid-conversation
 

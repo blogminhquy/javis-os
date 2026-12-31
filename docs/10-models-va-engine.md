@@ -495,7 +495,9 @@ Từ 0.55.44, khi nhà cung cấp nói rõ **mốc mở lại**, dưới câu b�
 
 Trên trang Models: kéo thẻ nhà bạn muốn lên đầu **Thứ tự dùng** (hoặc bấm mũi tên lên trên thẻ) và bấm vào thẻ đó để chọn model. Thẻ trên cùng thành MAIN ngay. Khối **◆ Model việc nền** có nút **Đổi model ▾** riêng của nó (mở bảng **MODEL VIỆC NỀN**), còn chip **Effort** trên từng thẻ áp dụng ngay khi chọn.
 
-Không cần mở trang Models cũng được: chọn model ở chip model dưới khung chat. Chọn model của một nhà khác thì thẻ nhà đó tự lên đầu Thứ tự dùng.
+Không cần mở trang Models cũng được: chọn model ở chip model dưới khung chat, chọn mức suy nghĩ ở chip Effort bên cạnh. Hai lựa chọn này chỉ đổi cuộc chat đang mở; trang Models và các cuộc chat khác giữ nguyên.
+
+**Người dùng chung máy (tài khoản không phải chủ)** cũng có hai chip này, và chỉ thấy những thẻ và model chủ máy đã cấp cho họ. Ai chưa được cấp thì chip có hình ổ khoá: chat chạy model chủ máy chọn, bấm vào chip sẽ thấy câu nhắc nhờ chủ máy bật quyền. Rút quyền lúc nào thì từ tin nhắn kế, chat của họ quay về model mặc định.
 
 ## Đổi model giữa chừng một cuộc trò chuyện
 

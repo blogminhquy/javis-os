@@ -83,6 +83,8 @@ ROUTES = {
     "GET /me/brains": LOOK,
     "GET /me/channel-bots": LOOK,
     "GET /me/channel-links": LOOK,
+    "GET /me/chat/models": LOOK,
+    "GET /me/chat/route": LOOK,
     "GET /me/customer-inbox": LOOK,
     "GET /me/customer-inbox/{conv_id}/messages": LOOK,
     "GET /me/inbox": LOOK,                              # without the notices of tasks kept private (main.me_inbox)
@@ -91,6 +93,7 @@ ROUTES = {
     "GET /me/sessions": LOOK,
     "GET /me/sessions/{session_id}": LOOK,
     "GET /me/sessions/{session_id}/messages": LOOK,
+    "GET /me/sessions/{session_id}/meta": LOOK,
     "GET /me/tasks": LOOK,                              # without the tasks kept private (member_tasks.own_page)
     "GET /me/page-slots": LOOK,
     "GET /me/teams": LOOK,                              # for an administrator only what both may see (team_people.rights)
@@ -114,6 +117,8 @@ ROUTES = {
     "POST /me/sessions/new": TRY,
     "POST /me/sessions/{session_id}/rename": TRY,
     "POST /me/sessions/{session_id}/delete": TRY,
+    "POST /me/sessions/{session_id}/model": TRY,        # of a test chat only, like its name (main._member_chat_row)
+    "POST /me/sessions/{session_id}/reasoning": TRY,
     # the account's own things
     "POST /upload": TEST,
     "POST /me/avatar": TEST,
