@@ -214,7 +214,7 @@ MODEL_GRANT["lan"].add("openrouter")
 STARTED = []
 
 
-async def fake_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg):
+async def fake_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, route=None):
     STARTED.append({"sid": conv_sid, "root": root, "prov": prov, "model": api_model})
 
 

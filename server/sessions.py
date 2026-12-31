@@ -2411,8 +2411,8 @@ class SessionStore:
             "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL)",
             (pid, session_id, session_id)).rowcount == 1)
 
-    def frequent_chat_models(self, brain) -> list:
-        """One vote per manually pinned web chat of the current user. Recent activity breaks ties."""
+    def frequent_chat_models(self, brain, user_id=None) -> list:
+        """One vote per manually pinned web chat of the current user (or of `user_id`). Recent activity breaks ties."""
         where, args = loc_brain(brain)
         if not where:
             return []
@@ -2422,12 +2422,23 @@ class SessionStore:
             "LEFT JOIN session_users u ON u.session_id=s.id "
             "WHERE s.channel='web' AND s.pinned_provider IS NOT NULL "
             "AND COALESCE(u.user_id, '')=? "
-            f"AND {where} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 30", (identity.creator(), *args))
+            f"AND {where} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 30", (identity.creator(user_id), *args))
         counts = {}
         for row in rows:
             pair = (row[0], row[1] or "")
             counts[pair] = counts.get(pair, 0) + 1
         return sorted(counts, key=counts.get, reverse=True)
+
+    def last_chat_pick(self, user_id: str, brain: str, channel: str) -> Dict[str, str]:
+        """{"provider", "model", "reasoning"} of the last chat this account picked a model or an effort in on one channel
+        of one brain ({} for none): what its next chat there opens on."""
+        rows = self._read(
+            "SELECT s.pinned_provider, s.pinned_model, p.pinned_reasoning FROM sessions s "
+            "JOIN session_users u ON u.session_id=s.id AND u.user_id=? "
+            "JOIN session_prefs p ON p.session_id=s.id "
+            "WHERE s.channel=? AND s.brain=? AND (s.pinned_provider IS NOT NULL OR p.pinned_reasoning IS NOT NULL) "
+            "ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 1", (identity.creator(user_id), channel, brain))
+        return {"provider": rows[0][0] or "", "model": rows[0][1] or "", "reasoning": rows[0][2] or ""} if rows else {}
 
     def set_initial_model(self, session_id: str, provider: str, model: str, brain: str) -> bool:
         """A delayed suggestion cannot replace a manual pick or change an existing conversation."""

@@ -72,33 +72,50 @@
     return n ? n[0].toUpperCase() + n.slice(1) : n;
   }
   const $ = (id) => document.getElementById(id);
+  // An account that is not the owner picks through routes of its own (/me/..., the same shapes, 2026-12-31). Its
+  // `providers` are the cards the owner granted, plus the card its chats run on with `configured` false when that one
+  // is the owner's choice: shown, not to be changed.
+  const member = () => !!(window.JavisAccount && window.JavisAccount.member());
+  const me = () => (member() ? "/me" : "");
+  const provOf = (id) => state.providers.find((x) => x.id === id);
+  const canPick = (id) => !member() || !!(provOf(id) || {}).configured;
+  // No card to pick on at all: both chips carry a lock and a tap says whose choice it is.
+  const locked = () => member() && state.providers.length > 0 && !state.providers.some((x) => x.configured);
   const curSid = () => { try { return (window.JavisSessions && window.JavisSessions.current()) || null; } catch (e) { return null; } };
   const curBrain = () => { try { return (window.JavisSessions && window.JavisSessions.brain()) || ""; } catch (e) { return ""; } };
   // Model ĐANG HIỆU LỰC cho khung chat trước mặt: ghim của phiên thắng mặc định chung.
   const effective = () => sessionPin || pendingPin || state.main;
-  // What the composer SHOWS (owner, 05/11/2026: "khung chat bị chuyển thì phải chuyển luôn model ở khung đang chat"): the
-  // fallback card really answering, else the chosen model. Chip, picker tick, effort lock, Fast bolt, plan ring and
-  // `/model` all follow it. The choice itself (`effective`) is kept, so the chat goes back to it once its quota returns.
+  // What the composer SHOWS (05/11/2026): the fallback card really answering, else the chosen model. Chip, picker tick,
+  // effort lock, Fast bolt, plan ring and `/model` follow it. The choice itself (`effective`) is kept for its quota's return.
   const shown = () => (route && route.fallback ? { provider: route.provider, model: route.model || "" } : effective());
-  // The Effort the chip shows and the slider sets (owner, 05/11/2026: "Effort cũng theo model dự phòng luôn"): an
-  // assistant's own level in its chat, the fallback card's own level while one answers, else the chosen card's.
+  // The Effort the chip shows and the slider sets: an assistant's own level in its chat, the fallback card's own level
+  // while one answers, else the chosen card's.
   const onFallback = () => !!(route && route.fallback && route.reasoning);
   // 25/11/2026: a fallback card always shows its own setting; otherwise this window's effort, then its default.
   const shownEffort = () => (onFallback() ? route.reasoning : sessionEff || pendingEff
-    || (agentEff ? agentEff.level : state.reasoning));
+    || (agentEff ? agentEff.level : (provOf(effective().provider) || {}).reasoning || state.reasoning));
 
   async function saveModel(patch) {
+    if (member()) {   // a person's side of it: what one card runs, on their own Models page
+      const r = await fetch("/me/models", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ card: patch.profile }) }).catch(() => ({}));
+      if (!r.ok) saveFailed();
+      return;
+    }
     const fd = new FormData();
     fd.append("section", "model");
     fd.append("data", JSON.stringify(patch));
     try { await fetch("/settings", { method: "POST", body: fd }); } catch (e) {}
   }
 
+  function saveFailed() { if (window.JavisAttach) window.JavisAttach.note(window.t("mpick.save_failed")); }
+
   async function pinEffort(sid, level) {
     const fd = new FormData();
     fd.append("level", level || "");
     fd.append("brain", curBrain());
-    try { await fetch(`/sessions/${encodeURIComponent(sid)}/reasoning`, { method: "POST", body: fd }); } catch (e) {}
+    try { return (await fetch(`${me()}/sessions/${encodeURIComponent(sid)}/reasoning`, { method: "POST", body: fd })).ok; }
+    catch (e) { return false; }
   }
 
   function pinToSession(sid, prov, model, automatic, preview) {
@@ -122,7 +139,7 @@
         }
         fd.append("provider", prov);
         fd.append("model", model || "");
-        const r = await fetch(`/sessions/${encodeURIComponent(sid)}/model`, { method: "POST", body: fd });
+        const r = await fetch(`${me()}/sessions/${encodeURIComponent(sid)}/model`, { method: "POST", body: fd });
         return r.ok;
       } catch (e) { return false; }
     };
@@ -143,7 +160,7 @@
 
   async function loadState() {
     try {
-      const s = await (await fetch("/settings")).json();
+      const s = await (await fetch(member() ? "/me/chat/models" : "/settings")).json();
       const m = s.model || {};
       state.providers = m.providers || [];
       state.main = m.main || { provider: "anthropic-cli", model: "" };
@@ -168,7 +185,7 @@
     try {
       if (pinWrites.has(sid)) await pinWrites.get(sid);
       if (revision !== pinRevision || sid !== curSid()) return;
-      const r = await fetch(`/sessions/${encodeURIComponent(sid)}/meta`);
+      const r = await fetch(`${me()}/sessions/${encodeURIComponent(sid)}/meta`);
       const d = r.ok ? await r.json() : null;
       if (pinSid !== sid || revision !== pinRevision || curSid() !== sid) return;   // user đã nhảy sang phiên khác trong lúc chờ
       setRoute((d && d.route) || null);
@@ -206,7 +223,7 @@
     if (sid && pinWrites.has(sid)) return;
     if (!sid && pendingPin && !pendingPin.automatic) return;
     try {
-      const url = sid ? `/sessions/${encodeURIComponent(sid)}/meta` : "/chat/route" + (brain ? "?brain=" + encodeURIComponent(brain) : "");
+      const url = me() + (sid ? `/sessions/${encodeURIComponent(sid)}/meta` : "/chat/route") + (!sid && brain ? "?brain=" + encodeURIComponent(brain) : "");
       const read = fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
       if (!sid) routePreview = {brain, read};
       const d = await read;
@@ -270,27 +287,25 @@
   function renderBar() {
     window.JavisExecution?.check();
     const eff = effective();
-    const p = state.providers.find((x) => x.id === eff.provider);
+    const p = provOf(eff.provider);
     const mt = $("mbModelTxt");
-    // Owner, 05/11/2026: a fallback card answering shows ITS model on the chip, with an amber dot; the tooltip keeps
-    // the chosen one and why it is not running. The choice itself is untouched and comes back by itself.
+    // A fallback card answering shows ITS model on the chip, with an amber dot; the tooltip keeps the chosen one and why
+    // it is not running.
     const fb = route && route.fallback ? route : null;
-    const runP = fb ? state.providers.find((x) => x.id === fb.provider) : null;
+    const runP = fb ? provOf(fb.provider) : null;
     if (mt) {
-      // 0.180.0 (owner): the chip shows the model name only, like "Opus 5.5" in the Claude app. The provider moves to
-      // the tooltip; the pin state shows as an icon (below).
+      // The chip shows the model name only. The provider is in the tooltip, the pin state is an icon (below).
       mt.textContent = fb ? chipLabel({ provider: fb.provider, model: fb.model }, runP) : chipLabel(eff, p);
-      mt.title = fb ? fallbackTitle(fb, state.providers.find((x) => x.id === fb.selected_provider), runP)
+      mt.title = fb ? fallbackTitle(fb, provOf(fb.selected_provider), runP)
         : (p ? p.label + " · " + (eff.model || defText(eff.provider)) + "\n" : "") + (sessionPin
         ? window.t(agentEff && agentEff.slug === "javis-core" ? "mpick.core_pin_title"
           : agentEff && pinSource === "agent_chat" ? "mpick.agent_chat_pin_title"
             : agentEff && pinSource === "agent" ? "mpick.agent_model_title" : "mpick.pin_title")
         : pendingPin ? window.t(pendingPin.automatic ? "mpick.frequent" : "mpick.pin_title")
         : pinBroken
-          ? window.t(pinLimited ? "mpick.pin_limited_title" : "mpick.pin_broken_title")
-          : window.t("mpick.follow_default"));
-      // The per-session pin keeps a visible mark (owner: "chế độ ghim vẫn hoạt động nhé"): a small pin icon on the
-      // chip instead of the old "· ghim" text, orange-amber when the pin is broken. Screen readers get it in words.
+          ? window.t(member() ? "mpick.pin_off_title" : pinLimited ? "mpick.pin_limited_title" : "mpick.pin_broken_title")
+          : window.t(locked() ? "mpick.owner_picks" : "mpick.follow_default"));
+      // The chat's own pin: a small icon on the chip, amber when the pin is broken. Screen readers get it in words.
       const chip = $("mbOpen");
       if (chip) {
         chip.classList.toggle("is-pinned", !!sessionPin);
@@ -305,8 +320,10 @@
           chip.insertBefore(pin, chip.querySelector(".mb-caret"));
         }
         pin.hidden = !(sessionPin || pinBroken);
+        lockMark(chip, locked());
         chip.setAttribute("aria-label", mt.textContent
           + (fb ? ", " + window.t("mpick.fallback_aria", { nha: fb.selected_name || fb.selected_provider }) : "")
+          + (locked() ? ", " + window.t("mpick.owner_picks") : "")
           + (sessionPin ? ", " + window.t("mpick.pin") : pinBroken ? ", " + window.t("mpick.pin_broken") : ""));
       }
     }
@@ -318,15 +335,23 @@
         ? window.JavisEffortSlider.lockedLevel(effM.model) : "";
       const lvl = shownEffort();
       eb.textContent = window.t(EFF_KEY[own || (EFFORT.find((e) => e[0] === lvl) || EFFORT[0])[0]]);
-      const effB = $("effBtn");
-      if (effB) effB.title = agentEff ? window.t("mpick.eff_agent")
-        : onFallback() ? window.t("mpick.eff_fallback", { nha: route.name || route.provider }) : "";
+      const effB = $("effBtn"), mine = canPick(effM.provider);
+      if (effB) {
+        effB.title = !mine ? window.t("mpick.owner_picks") : agentEff ? window.t("mpick.eff_agent")
+          : onFallback() ? window.t("mpick.eff_fallback", { nha: route.name || route.provider }) : "";
+        lockMark(effB, !mine);
+      }
     }
     renderFast();
   }
 
-  // 0.329.0: the bolt sits in the Effort popover (effort-slider.js) and the composer button became the plan usage
-  // ring (plan-limit.js). The Effort chip carries a small bolt while Fast mode is on, so it stays visible.
+  // A chip whose choice is the owner's carries a lock where its caret was.
+  function lockMark(chip, on) {
+    const c = chip.querySelector && chip.querySelector(".mb-caret");
+    if (c) c.innerHTML = on ? ic("lock") : "▾";
+  }
+
+  // The Fast mode bolt sits in the Effort popover (effort-slider.js); the Effort chip carries a small one while it is on.
   function fastTitle(on) {
     const eff = shown();
     const n = fastNote(eff.provider, eff.model);
@@ -372,13 +397,16 @@
   async function renderPop() {
     const pop = $("mbPop");
     if (!pop) return;
+    if (locked()) {
+      pop.innerHTML = '<p class="mb-note">' + ic("lock") + "<span>" + escAttr(window.t("mpick.owner_picks")) + "</span></p>";
+      return;
+    }
     if (expanded == null) expanded = shown().provider || state.main.provider || "anthropic-cli";
     const luot = ++luotVe;
     // Nhà nào chưa có danh sách thì vẽ khung + dòng "đang tải" NGAY, rồi vẽ lại khi mạng về
     // (o.cho). Trước đây popup mở ra trống trơn trong lúc chờ (Codex mất vài giây).
     const o = {
-    // Thân bảng (ô tìm + nhà + model + hàng khoá) dựng bởi model-list.js, dùng CHUNG với ô
-    // The assistant's model on the Studio side. The thinking level has its own chip and popover since 0.153.0.
+      // The body is model-list.js, shared with the assistant's model on the Studio side.
       providers: state.providers,
       expanded, filter,
       selected: shown(),   // the tick sits on the model really answering
@@ -397,9 +425,8 @@
       html = '<button type="button" class="mb-follow">' + (typeof ic === "function" ? ic("rotate-cw") : "") + " " +
         window.t(agentEff.slug === "javis-core" ? "mpick.follow_main" : "mpick.follow_agent") + "</button>" + html;
     }
-    // Ô tìm đang được gõ thì giữ con trỏ ở đó sau khi vẽ lại. Mới MỞ bảng thì chỉ tự focus
-    // trên máy có bàn phím thật: trên điện thoại focus là bật bàn phím ảo che nửa bảng, người
-    // dùng chỉ muốn bấm chọn model (chủ repo báo 27/09 "tự nhảy lên bàn phím").
+    // Ô tìm đang được gõ thì giữ con trỏ ở đó sau khi vẽ lại. Mới MỞ bảng thì chỉ tự focus trên máy có bàn phím
+    // thật: trên điện thoại focus là bật bàn phím ảo che nửa bảng.
     const dangGo = document.activeElement && document.activeElement.id === "mbSearch";
     pop.innerHTML = html;
     const se = $("mbSearch");
@@ -426,11 +453,23 @@
     effClose(); closePlus(); closeLimit();
     dropKeyboard();
     pop.hidden = false; renderPop();
-    // 21/11/2026: the chip sits under the card on the right now, so the list opens over it (as Effort and usage do), kept
-    // inside the card, instead of at the card's left edge.
+    // The chip sits under the card on the right, so the list opens over it, kept inside the card.
     const btn = $("mbOpen"), card = pop.offsetParent;
     const maxLeft = card ? Math.max(8, card.clientWidth - pop.offsetWidth - 8) : 8;
     pop.style.left = (btn ? Math.min(btn.offsetLeft, maxLeft) : 8) + "px";
+    freshGrants();
+  }
+  // The owner may give or take a card while this page is open: each panel opens on what it has and reads that again.
+  async function freshGrants() {
+    if (!member()) return;
+    const pid = shown().provider, was = canPick(pid);
+    await loadState(); renderBar();
+    if (isOpen()) renderPop();
+    if (was !== canPick(pid)) redrawEffort();
+  }
+  function redrawEffort() {
+    if (sheetIsOpen() && sheetPart === "eff") effMount();
+    else if (effIsOpen()) { effClose(); effOpen(); }
   }
   function close() {
     if (sheetIsOpen()) { sheetClose(); return; }
@@ -450,8 +489,10 @@
     }
     // 25/11/2026: this window only. The Models page, the assistant's file and every other chat stay as they are.
     const sid = curSid();
-    if (sid) { sessionEff = v; pendingEff = null; renderBar(); await pinEffort(sid, v); }
-    else { pendingEff = v; renderBar(); }
+    if (sid) {
+      sessionEff = v; pendingEff = null; renderBar();
+      if (!await pinEffort(sid, v) && member() && sid === curSid()) { await loadSessionPin(); renderBar(); saveFailed(); }
+    } else { pendingEff = v; renderBar(); }
   }
 
   // Effort chip (0.153.0): split from the model picker, opens a small popover with a slider.
@@ -464,18 +505,19 @@
     const eff = shown();
     pop.hidden = false;
     pop.style.left = "";
-    const locked = window.JavisEffortSlider.isLocked(eff.provider, eff.model);
+    const mine = canPick(eff.provider), named = window.JavisEffortSlider.isLocked(eff.provider, eff.model);
     if (btn) btn.setAttribute("aria-expanded", "true");
     const fn = fastNote(eff.provider, eff.model);
     effSlider = window.JavisEffortSlider.mount(pop, {
       value: shownEffort(),
-      fast: {
+      fast: !member() && {
         supported: fn.supported, on: state.fast, title: fastTitle,
         onHover: () => { if (state.fast) refreshFastState(); },
         onToggle: async (on) => { state.fast = on; renderFast(); await saveModel({ fast: state.fast }); },
       },
-      locked: locked,
-      lockedValue: locked ? window.JavisEffortSlider.lockedLevel(eff.model) : "",
+      locked: named || !mine,
+      lockedKey: mine ? "" : "mpick.owner_picks",
+      lockedValue: named ? window.JavisEffortSlider.lockedLevel(eff.model) : "",
       onChange: saveEffort,
     });
     return true;
@@ -491,6 +533,7 @@
     const maxLeft = card ? Math.max(8, card.clientWidth - pop.offsetWidth - 8) : 8;
     pop.style.left = (btn ? Math.min(btn.offsetLeft, maxLeft) : 8) + "px";
     if (effSlider.focus) effSlider.focus();
+    freshGrants();
   }
   function effUnmount() {
     const pop = $("effPop"), btn = $("effBtn");
@@ -505,17 +548,14 @@
   function effIsOpen() { const pop = $("effPop"); return pop && !pop.hidden; }
 
   // SHEET_BEGIN
-  // Phone sheet (owner, 11/11/2026: "sắp xếp lại mức suy luận và lựa chọn mô hình cũng như hiển thị mức dùng của gói được
-  // gọn hơn"): up to 860px the ring, the model chip and the Effort chip read as ONE pill (style.css), and a tap on any
-  // of them opens ONE sheet from the bottom with the three panels stacked: plan usage, Effort, model list. The panels
-  // are the same elements a computer opens one by one (#limitPop, #effPop, #mbPop), so both widths share every rule.
+  // Phone sheet (11/11/2026): up to 860px a tap on the model chip, the Effort chip or the ring opens a sheet from the
+  // bottom with that chip's panel ("model", "eff" or "limit"). The panels are the same elements a computer opens as
+  // popovers (#mbPop, #effPop, #limitPop), so both widths share every rule.
   const sheetMq = (() => { try { return window.matchMedia("(max-width: 860px)"); } catch (e) { return null; } })();
   const sheetMode = () => !!(sheetMq && sheetMq.matches && $("cpSheet"));
   const sheetIsOpen = () => { const s = $("cpSheet"); return !!(s && s.classList.contains("is-open")); };
   const SHEET_CHIPS = ["mbOpen", "effBtn", "limitBtn"];
   let sheetHome = null;   // where #cpSheet lives in the card, to put it back on close
-  // Owner, 22/11/2026: "ở điện thoại có đủ không gian để hiển thị ... thành 3 nút [như] trên máy tính": the three chips
-  // stand apart again, and each opens the sheet with ITS panel only ("model", "eff" or "limit").
   const SHEET_TITLE = { model: "cps.model", eff: "eff.title", limit: "lim.title" };
   let sheetPart = "";
   function sheetOpen(part) {
@@ -524,8 +564,7 @@
     part = SHEET_TITLE[part] ? part : "model";
     closePlus();
     dropKeyboard();
-    // The sheet covers the whole screen, so it leaves the card for <body> while open: an ancestor that clips or
-    // transforms (the Chat page slot, a sliding page) cannot cut it or drag it along.
+    // The sheet leaves the card for <body> while open, so no ancestor that clips or transforms can cut it.
     sheetHome = { parent: s.parentNode, next: s.nextSibling };
     document.body.appendChild(s);
     s.classList.add("is-open");
@@ -553,6 +592,7 @@
     else { try { if (window.JavisPlanLimit && window.JavisPlanLimit.showInSheet) window.JavisPlanLimit.showInSheet(); } catch (e) {} }
     const chip = $(SHEET_CHIPS[["model", "eff", "limit"].indexOf(part)]);
     if (chip) chip.setAttribute("aria-expanded", "true");
+    freshGrants();
     const x = $("cpSheetClose");
     if (x && !camUng()) { try { x.focus({ preventScroll: true }); } catch (e) {} }
   }
@@ -604,19 +644,15 @@
   // SHEET_END
 
   // POP_ANCHOR_BEGIN
-  // Owner, 14/11/2026: "ấn vào model trong khung cộng sự popup bị nhảy lên trên khá xa với khung khiến cho việc lựa
-  // chọn model bị khó khăn". The composer's popovers (model list, Effort, plan usage, the + menu) opened above the WHOLE
-  // card, so a tall card (a file attached, a few lines typed) left them far above the chip, and a long model list then
-  // ran past the top of the chat column, which cut its first rows off. They now open just above the row of chips and
-  // stop at the top of the part of the screen in view (style.css reads the two values). A phone's sheet is not in the
-  // card, so it is not affected.
+  // The composer's popovers (model list, Effort, plan usage, the + menu) open just above the row of chips, however tall
+  // the card is (a file attached, a few lines typed), and stop at the top of the part of the screen in view, so a long
+  // list never loses its first rows (style.css reads the two values). A phone's sheet is not in the card.
   const ANCHORED_POPS = ["mbPop", "effPop", "limitPop", "plusMenu"];
   const POP_GAP = 6;     // between the popover and the row, as it was between the popover and the card
   const POP_MIN = 160;   // a few rows at least, even in a very short window
   // 21/11/2026: the card is one row and the chips sit under it. The row itself has no box (display: contents), so the
   // mic and send group (#cpRight) marks its top: the + menu still opens just above the card's last line. The model list,
-  // Effort and plan usage open right above THEIR chips under the card, over the card itself, as Claude's do (owner,
-  // 21/11/2026: "khi ấn vào model nó phải hiện model ở trên khung chọn model"); before, the whole card sat between them.
+  // Effort and plan usage open right above THEIR chips under the card, over the card itself.
   function placePops() {
     const card = $("hudVoice"), row = $("cpRight"), under = $("cpUnder");
     if (!card || !row || row.offsetParent !== card) return;
@@ -672,7 +708,7 @@
       if (sid !== curSid()) return;
       if (!saved) {
         await loadSessionPin(); renderBar();
-        if (window.JavisAttach) window.JavisAttach.note(window.t("mpick.save_failed"));
+        saveFailed();
         return;
       }
       coreChanged();
@@ -688,9 +724,7 @@
     await loadState(); await refreshRoute(); renderBar();   // the route too: picking a card lifts its out-of-quota mark
     // ...and the usage ring's red mark with it (server: _clear_pin_limit), so the ring reads the meters again now.
     try { if (window.JavisPlanLimit) window.JavisPlanLimit.refresh(); } catch (e) {}
-    // The new model may lock or unlock the slider.
-    if (sheetIsOpen() && sheetPart === "eff") effMount();
-    else if (effIsOpen()) { effClose(); effOpen(); }
+    redrawEffort();   // the new model may lock or unlock the slider
   }
 
   // `/model <tên>`: tìm trong model của các nhà ĐÃ KẾT NỐI. Khớp NGUYÊN id thì thắng ngay; nếu
@@ -756,8 +790,7 @@
       return;
     }
     const prov = e.target.closest(".mb-prov");
-    // Bấm lại tên nhà đang mở là THU lại: OpenRouter hơn 300 model, không thu được thì phải
-    // cuộn hết mới sang được nhà khác (chủ repo báo 27/09).
+    // Bấm lại tên nhà đang mở là THU lại: OpenRouter hơn 300 model, không thu được thì phải cuộn hết.
     if (prov && prov.dataset.prov) {
       expanded = expanded === prov.dataset.prov ? "" : prov.dataset.prov;
       renderPop(); return;
@@ -777,7 +810,7 @@
   window.initModelBar = async function () {
     await loadState(); await loadSessionPin(); renderBar();
     // Tải sẵn danh sách của nhà đang dùng lúc rảnh, để lần bấm chip đầu tiên mở ra có ngay.
-    try { const pid = state.main.provider; if (pid && window.JavisModelList) window.JavisModelList.models(pid); } catch (e) {}
+    try { const pid = state.main.provider; if (pid && canPick(pid) && window.JavisModelList) window.JavisModelList.models(pid); } catch (e) {}
   };
 
   window.JavisModelBar = {
@@ -795,7 +828,12 @@
       } else if (preview) {
         saving = pinToSession(sid, "", "", true, preview);
       }
-      if (pendingEff) { sessionEff = pendingEff; pinEffort(sid, pendingEff); pendingEff = null; }
+      if (pendingEff) {
+        // The first message waits for the effort too, saved after the model: it may only be theirs on that card.
+        const level = sessionEff = pendingEff;
+        pendingEff = null;
+        saving = Promise.resolve(saving).then((ok) => ok !== false && pinEffort(sid, level).then(() => true));
+      }
       renderBar();
       return saving;
     },
@@ -810,12 +848,16 @@
     },
     fastNote: fastNote,
     prettyModel: prettyModel,
-    // app.js hands over each turn's "route" frame (owner, 05/11/2026): the chip follows the model really answering,
+    // app.js hands over each turn's "route" frame: the chip follows the model really answering,
     // with no reload and no engine restart. Returns the one line to add to the chat, or "".
     noteRoute: function (sid, d) {
       if (!sid || !d || !d.provider) return "";
       const line = routeLine(sid, d);
-      if (sid === curSid()) { setRoute(d); renderBar(); if (isOpen()) renderPop(); }
+      if (sid === curSid()) {
+        setRoute(d); renderBar(); if (isOpen()) renderPop();
+        // The model picked here is not this person's any more: read the chat again, its chip follows.
+        if (d.pin_ok === false && sessionPin) loadSessionPin().then(renderBar);
+      }
       return line;
     },
     closeAll: function () { close(); effClose(); closePlus(); },
@@ -823,12 +865,12 @@
     sheetOwns: function () { return sheetMode() || sheetIsOpen(); },
     hienTai: function () {
       const eff = shown();
-      const p = state.providers.find((x) => x.id === eff.provider);
+      const p = provOf(eff.provider);
       return { label: p ? provShort(p.label) : eff.provider, model: eff.model || "" };
     },
     // Mirror the server stamp immediately.
     noteStamped: function (sid) {
-      if (!sid || (sessionPin && pinSid === sid)) return;
+      if (!sid || member() || (sessionPin && pinSid === sid)) return;   // the server stamps no account's chat
       // Core follows its own card without a per-chat stamp.
       if (agentEff && agentEff.slug === "javis-core" && pinSid === sid) return;
       if (pendingPin) return;   // claimPending pins the model picked before the first message

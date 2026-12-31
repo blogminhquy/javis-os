@@ -34,6 +34,8 @@
     "POST /me/teams/{team_id}/messages", "POST /me/teams/{team_id}/mute", "POST /me/teams/{team_id}/read",
     "GET /ui/plugin-menu", "POST /upload", "GET /upload/raw", "GET /files/raw",
     "GET /me/sessions", "POST /me/sessions/new", "GET /me/sessions/{session_id}", "GET /me/sessions/{session_id}/messages",
+    "GET /me/chat/models", "GET /me/chat/route", "GET /me/sessions/{session_id}/meta", "POST /me/sessions/{session_id}/model",
+    "POST /me/sessions/{session_id}/reasoning",
     "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
     "POST /me/avatar", "POST /me/avatar/remove", "GET /accounts/{user_id}/avatar",

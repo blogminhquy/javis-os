@@ -1,9 +1,7 @@
-/* plan-limit.js - the composer's plan usage ring (0.329.0).
- * Takes the place of the old Fast mode bolt (which moved into the Effort popover). It shows only for brains
- * that run on a plan the user already pays for: Claude Code on its signed-in session, ChatGPT through Codex.
- * The ring fills with the larger of the two meters (5-hour session, weekly) and turns amber, then red, when
- * either gets close to its limit. Clicking it opens the two meters with their reset times, like Claude's
- * "Plan usage limits". Numbers come from GET /plan-limits (server/plan_limits.py).
+/* plan-limit.js - the composer's plan usage ring (0.329.0), the owner's only.
+ * It shows for brains that run on a plan the user already pays for: Claude Code on its signed-in session, ChatGPT
+ * through Codex. The ring fills with the larger of the two meters (5-hour session, weekly) and turns amber, then
+ * red. Clicking it opens the two meters with their reset times. Numbers: GET /plan-limits (server/plan_limits.py).
  * The Models page draws the same meters on each plan card from api.load/data/resetText (console-models.js, 2026-12-14).
  * 2026-12-18: the panel names the account in use, with a drop-down to switch, and API cards get a key panel; both
  * are drawn by plan-account.js (lazy). Data: GET /plan-limits/account (server/account_panel.py).
@@ -286,8 +284,10 @@
   }
 
   // withNames: the popover opening also asks the server to name each plan (it may run `claude auth status`).
+  // No ring and no read for an account that is not the owner.
+  function member() { return !!(window.JavisAccount && window.JavisAccount.member()); }
   function refresh(force, withNames) {
-    if (busy) return busy;
+    if (busy || member()) return busy || Promise.resolve(null);
     if (!force && Date.now() - lastFetch < 15000) return Promise.resolve(data);
     busy = fetch("/plan-limits" + (withNames ? "?goi=1" : "")).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       if (d) data = d;
@@ -301,6 +301,7 @@
   // model-picker.js calls this whenever the composer repaints, with the model it shows. A new provider or model reads
   // the meters again: picking a model lifts the old refusal on the server, and the ring must not keep the old red.
   function setProvider(p, m) {
+    if (member()) return;
     var changed = (p || "") !== provider || (m || "") !== model;
     provider = p || "";
     model = m || "";

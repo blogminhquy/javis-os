@@ -102,6 +102,23 @@ def settings_for(m, prefs, card_of, can_lead, top="") -> dict:
     return out
 
 
+def for_chat(prefs, pin, level, lead) -> dict:
+    """What one chat of this person runs on (2026-12-31): the model picked in it (`pin`, {"provider", "model"} or {})
+    ahead of what they set for all of their chats, and the effort picked in it (`level`, "" for none) on that card, or
+    on `lead()`, the card the chat runs on, when it has no model of its own. A copy for this chat only: nothing is
+    saved, and `card()` still asks about every part of it on every turn."""
+    prov, out = str((pin or {}).get("provider") or ""), dict(prefs or {})
+    if prov:
+        head = out.get("main_model") or {}
+        kept = with_card(prefs, head["provider"], head["model"])["ai"] if head.get("model") else ai(prefs)
+        out["ai"] = {**kept, "order": [prov] + [p for p in order(prefs) if p != prov]}
+        out["main_model"] = {"provider": prov, "model": str(pin.get("model") or "")}
+        out.update(with_card(out, prov, out["main_model"]["model"], level or None))
+    elif level:
+        out.update(with_card(out, lead(), None, level))
+    return out
+
+
 def moved(prefs, line, cards) -> dict:
     """The patch that saves a new usage order. `line`: the cards from the top, `cards(prov)` as `card`."""
     c, was = cards(line[0]) or {}, (prefs or {}).get("main_model") or {}

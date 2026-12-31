@@ -702,6 +702,20 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   hay xoá tài khoản còn dừng ngay lượt đang chạy của nó (`accounts.on_closed` gọi `main._member_account_closed`): lượt
   dashboard bị huỷ, lượt kênh ngoài chỉ dừng tiến trình engine (huỷ task thì giết cả bộ xử lý kênh) và hub từ chối lần
   đọc kế.
+- Model và Effort trong khung chat (2026-12-31): đúng bộ chọn của chủ (`dashboard/model-picker.js`, `model-list.js`,
+  `effort-slider.js`), chỉ đổi đường: `GET /me/chat/models` (thay `/settings`), `GET /me/chat/route`,
+  `GET /me/sessions/{id}/meta`, `POST /me/sessions/{id}/model`, `POST /me/sessions/{id}/reasoning`, và
+  `GET /me/models?provider=` cho tên model. Mỗi đường trả đúng hình dạng đường của chủ mà nó thay, nên sửa bộ chọn là cả
+  hai bên cùng có; thêm một lần đọc của chủ vào bộ chọn thì thêm đường `/me/...` cùng hình dạng. Không tên, mã, khoá,
+  gói, hạn mức của tài khoản AI nào đi ra: thẻ dự phòng chỉ nói "hết lượt" kèm giờ, hoặc "chưa chạy được".
+  - Chọn gì thì chỉ cuộc chat đó đổi (cột ghim của phiên, như chủ). Chat mới mở bằng model người đó hay chọn nhất trong
+    brain đó; chat mới với một cộng sự (`member-agent:<slug>`, qua `POST /me/sessions/new`) mở bằng lựa chọn gần nhất
+    với cộng sự đó. Còn lại theo trang Models riêng của họ, rồi tới model của máy.
+  - Ghim không cấp quyền gì. `main._member_chat_pick` hỏi lại ở mỗi lượt (đã nối, `access.model_allowed`, còn tài khoản
+    AI cho người đó) rồi `member_models.for_chat` đặt nó lên trước lựa chọn riêng của họ; không qua thì lượt chạy như
+    các chat khác, ghim vẫn nằm đó và có lại khi được cấp lại. Đường chạy lượt mới của tài khoản phải truyền hàng của
+    phiên vào `_member_engine(..., chat=row)`.
+  - Người chưa được cấp thẻ nào thấy hai chip kèm ổ khoá và một câu nói chủ máy đang chọn giúp.
 - Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
   không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
 - Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
