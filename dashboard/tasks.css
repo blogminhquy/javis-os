@@ -1027,4 +1027,5 @@ button.nv-hs-t:active { transform: scale(.97); }
   .nv-item .nv-row.nv-trow > .nv-st { margin-top: 1px; }
   .nv-item .nv-two { padding: 2px 12px 12px; }
   .nv-rw.mine > .nv-ra > .nv-start { margin: 7px 4px 0 0; }
+  .nv-rw.mine.go .nv-ti { padding-right: 42px; }
 }
