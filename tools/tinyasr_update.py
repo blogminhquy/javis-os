@@ -1,9 +1,9 @@
 """Follow tinyasr: is there a newer version, is it at least as good for Vietnamese, and if so propose it.
 
     python tools/tinyasr_update.py look [--force] [--out DIR]     # DIR/manifest.json + DIR/news.json when there is one
-    python tools/tinyasr_update.py pack BUILT_DIR                 # libraries of tinyasr-native.yml -> third_party/tinyasr
+    python tools/tinyasr_update.py pack --new DIR --built BUILT_DIR    # that version -> third_party/tinyasr
     python tools/tinyasr_update.py exam --before DIR --out FILE   # third_party/tinyasr against an older copy of it
-    python tools/tinyasr_update.py write --news F --exam F --new DIR --body F   # the files of the pull request
+    python tools/tinyasr_update.py write --new DIR --built BUILT_DIR --exam FILE --out DIR    # the pull request
 
 Run once a week by .github/workflows/tinyasr-update.yml. Every machine downloads what third_party/tinyasr/manifest.json
 names (server/tiny_ear.py), so a new version is never taken straight from tinyasr's repository: one bad commit there would
@@ -17,8 +17,6 @@ import gzip
 import hashlib
 import json
 import os
-import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -32,12 +30,14 @@ UPSTREAM = "https://github.com/dkaraush/tinyasr"
 RAW = "https://raw.githubusercontent.com/dkaraush/tinyasr/{}/models/"
 BRANCH = "tinyasr/"             # + the first 12 characters of the commit
 CODE = ("src/", "include/", "Cargo.toml")       # what the libraries are built from; the rest of the repository is not shipped
-SYSTEMS = ("linux-arm64", "linux-x86_64", "macos-arm64", "macos-x86_64", "windows-x86_64")
+LIBRARIES = {"linux-arm64": "linux-arm64.so.gz", "linux-x86_64": "linux-x86_64.so.gz", "macos-arm64": "macos-arm64.dylib.gz",
+             "macos-x86_64": "macos-x86_64.dylib.gz", "windows-x86_64": "windows-x86_64.dll.gz"}
 
 # FLEURS (Google, CC BY 4.0): sentences read by Vietnamese speakers. The dev set is the start of the archive.
 FLEURS = "https://storage.googleapis.com/xtreme_translations/FLEURS102/vi_vn.tar.gz"
 CLIPS = 300
 WER_MARGIN = 0.005              # about 30 words of the 7,000 in those clips: below that two versions are the same
+WER_LIMIT = 0.12                # without anything to compare with; the version of 2026-12-31 gets 7% to 9% wrong
 SLOWER = 1.5                    # a sentence may take this many times as long as before
 
 
@@ -124,17 +124,19 @@ def proposed(commit):
 
 # ---------------------------------------------------------------- pack
 
-def pack(built):
-    """The five libraries just built go beside the manifest, which gets their checksums."""
-    manifest = load(HOME / "manifest.json")
-    files = {f.name.split(".")[0]: f for f in Path(built).glob("*.gz")}
-    if tuple(sorted(files)) != SYSTEMS:
-        raise Stop(f"expected one library for each of {SYSTEMS}, got {sorted(files)}")
-    manifest["native"] = {key: {"file": f.name, "sha256": hashlib.sha256(gzip.decompress(f.read_bytes())).hexdigest()}
-                          for key, f in sorted(files.items())}
-    for f in files.values():
-        shutil.copy(f, HOME / "native" / f.name)
+def pack(new, built):
+    """third_party/tinyasr becomes the version `look` found, with the five libraries just built and their checksums."""
+    manifest = load(Path(new) / "manifest.json")
+    gone = [name for name in LIBRARIES.values() if not (Path(built) / name).is_file()]
+    if gone:
+        raise Stop("no library was built for: " + ", ".join(gone))
+    manifest["native"] = {}
+    for key, name in LIBRARIES.items():
+        packed = (Path(built) / name).read_bytes()
+        (HOME / "native" / name).write_bytes(packed)
+        manifest["native"][key] = {"file": name, "sha256": hashlib.sha256(gzip.decompress(packed)).hexdigest()}
     save(HOME / "manifest.json", manifest)
+    return manifest
 
 
 # ---------------------------------------------------------------- exam
@@ -188,7 +190,7 @@ def hear(home, sets, quiet):
     """One version, installed the way a user's machine installs it, listens to everything."""
     import stt_gate
     import tiny_ear
-    tiny_ear.HOME = Path(home)
+    tiny_ear.HOME = Path(home).resolve()        # the worker runs in another folder
     tiny_ear.manifest.cache_clear(), tiny_ear._native.cache_clear()
 
     def run(argv):
@@ -198,23 +200,26 @@ def hear(home, sets, quiet):
     got = run(tiny_ear.install_command()[0])
     if not got.get("ok") or not tiny_ear.up_to_date({}):
         raise Stop(f"version {tiny_ear.manifest()['commit']} does not install: {got}")
-    known, took, report = tiny_ear.languages({}, "vi"), 0.0, {"commit": tiny_ear.manifest()["commit"]}
+    took, report = 0.0, {"native": tiny_ear.manifest()["native"]}
     for name, clips in sets.items():
         rows = []
         for clip in clips:
-            got = run(tiny_ear.hear_command(known, tiny_ear._threads(), "", clip["path"]))
+            got = run(tiny_ear.hear_command({}, "vi", tiny_ear._threads(), "", clip["path"]))
             took += got.get("took") or 0.0
             rows.append({"ref": clip["text"], "terms": clip["terms"], "hyp": got["text"] if got.get("ok") else None})
         report[name] = stt_gate.score(rows) if rows else None
     report["seconds"] = round(took / max(1, sum(map(len, sets.values()))), 2)
-    report["made_up"] = " ".join(filter(None, (run(tiny_ear.hear_command(known, 1, "", p)).get("text") for p in quiet)))
-    print(json.dumps(report, ensure_ascii=False), flush=True)
+    report["made_up"] = " ".join(filter(None, (run(tiny_ear.hear_command({}, "vi", 1, "", p)).get("text") for p in quiet)))
+    print(json.dumps(dict(report, native="..."), ensure_ascii=False), flush=True)
     return report
 
 
 def judge(before, after):
-    """"" when the new version may be proposed, otherwise why not."""
+    """"" when the new version may be proposed, otherwise why not. `before` None: the version in use could not be scored."""
     import stt_gate
+    if not before:
+        return "it writes words where nobody spoke" if after["made_up"] else \
+            f"it gets more than {WER_LIMIT:.0%} of the words wrong" if after["real"]["wer"] > WER_LIMIT else ""
     if after["real"]["answered"] < before["real"]["answered"]:
         return "it gives no answer to more recordings"
     if after["real"]["wer"] > before["real"]["wer"] + WER_MARGIN:
@@ -236,7 +241,12 @@ def exam(before_home, count=CLIPS):
         if len(sets["real"]) < count:
             raise Stop(f"only {len(sets['real'])} of {count} recordings could be read")
         quiet = silent_clips(folder)
-        before, after = (hear(home, sets, quiet) for home in (before_home, HOME))     # the update path of a real machine
+        try:
+            before = hear(before_home, sets, quiet)
+        except Stop as e:       # its files are gone from tinyasr: the more reason to move on
+            print(f"::warning::the version in use cannot be scored: {e}")
+            before = None
+        after = hear(HOME, sets, quiet)         # over the version before it, as on a user's machine
     return {"before": before, "after": after, "why_not": judge(before, after)}
 
 
@@ -244,60 +254,67 @@ def exam(before_home, count=CLIPS):
 
 FRAGMENT = """---
 bump: patch
-title: The offline ear moves to a newer tinyasr
+title: {title}
 ---
 ## vi
 ### Cải thiện
-- **Bộ nghe offline lên bản tinyasr mới.** Máy đang dùng bộ này tự tải phần thay đổi ở nền, trong lúc tải vẫn nghe bằng bản cũ.
+- **{vi}** Máy đang dùng bộ này tự tải phần thay đổi ở nền, trong lúc tải vẫn nghe bằng bản cũ.
 
 ## en
 ### Improved
-- **The offline ear moves to a newer tinyasr.** A machine that uses it fetches what changed in the background and keeps hearing with the old version meanwhile.
+- **{en}** A machine that uses it fetches what changed in the background and keeps hearing with the old version meanwhile.
 """
+NEWER = dict(title="Offline ear: newer tinyasr", vi="Bộ nghe offline lên bản tinyasr mới.",
+             en="The offline ear moves to a newer tinyasr.", lead="tinyasr có bản mới. Bản này đã được dựng cho cả năm loại máy")
+REBUILT = dict(title="Offline ear: libraries built again", vi="Bộ nghe offline được dựng lại bằng công cụ mới hơn.",
+               en="The offline ear is built again with newer tools.",
+               lead="tinyasr không đổi gì, bộ nghe được dựng lại cho cả năm loại máy")
 
 
 def body(news, scores):
     """The pull request, in Vietnamese: the person who decides reads it on a phone."""
-    old, new = scores["before"], scores["after"]
+    old, new = scores["before"] or {}, scores["after"]
+    mixed = bool(old.get("mixed") and new["mixed"])
 
-    def percent(r):
-        return f"{r['wer'] * 100:.1f}%".replace(".", ",")
-    rows = [("Câu tiếng Việt, số từ sai", percent(old["real"]), percent(new["real"]))]
-    if old["mixed"] and new["mixed"]:
-        rows += [("Câu xen tiếng Anh, số từ sai", percent(old["mixed"]), percent(new["mixed"])),
-                 ("Từ tiếng Anh nghe đúng", *(f"{r['mixed']['terms']}/{r['mixed']['terms_total']}" for r in (old, new)))]
-    rows.append(("Thời gian chép một câu", *(f"{r['seconds']} giây".replace(".", ",") for r in (old, new))))
+    def row(name, value):
+        cells = [str(value(r)).replace(".", ",") if r else "không đo được" for r in (old, new)]
+        return f"| {name} | {cells[0]} | {cells[1]} |"
+    rows = [row("Câu tiếng Việt, số từ sai", lambda r: f"{r['real']['wer'] * 100:.1f}%")]
+    if mixed:
+        rows += [row("Câu xen tiếng Anh, số từ sai", lambda r: f"{r['mixed']['wer'] * 100:.1f}%"),
+                 row("Từ tiếng Anh nghe đúng", lambda r: f"{r['mixed']['terms']}/{r['mixed']['terms_total']}")]
+    rows.append(row("Thời gian chép một câu", lambda r: f"{r['seconds']} giây"))
     code = [p for p in news["changed"] if p.startswith(CODE)]
     models = [p.removeprefix("models/").removesuffix(".gz") for p in news["changed"] if p not in code]
-    lines = ["tinyasr có bản mới. Bản này đã được dựng cho cả năm loại máy và chấm điểm với bản đang dùng, kết quả không kém hơn.", "",
-             "| | Bản đang dùng | Bản mới |", "|---|---|---|", *(f"| {a} | {b} | {c} |" for a, b, c in rows), "",
+    lines = [(NEWER if news["changed"] else REBUILT)["lead"] + (
+                 " và chấm điểm với bản đang dùng, kết quả không kém hơn." if old else
+                 " và chấm điểm. Bản đang dùng không tải được nữa nên không có gì để so."), "",
+             "| | Bản đang dùng | Bản mới |", "|---|---|---|", *rows, "",
              f"- Chấm trên {new['real']['clips']} câu đọc của người Việt (FLEURS). Các thứ tiếng khác không chấm."]
-    if not (old["mixed"] and new["mixed"]):
-        lines.append("- Lần này không đo được câu xen tiếng Anh, vì không gọi được giọng đọc mẫu.")
-    lines += [f"- Thay đổi: {len(code)} tệp mã nguồn, {len(models)} tệp model"
-              + (f" ({', '.join(models[:8])}{'...' if len(models) > 8 else ''})." if models else "."),
-              f"- Xem thay đổi: {UPSTREAM}/compare/{news['before']}...{news['commit']}"]
+    if not mixed:
+        lines.append("- Lần này không so được câu xen tiếng Anh.")
+    if news["changed"]:
+        lines += [f"- Thay đổi: {len(code)} tệp mã nguồn, {len(models)} tệp model"
+                  + (f" ({', '.join(models[:8])}{'...' if len(models) > 8 else ''})." if models else "."),
+                  f"- Xem thay đổi: {UPSTREAM}/compare/{news['before']}...{news['commit']}"]
     if news["unknown"]:
         lines.append("- Có model mới Javis chưa dùng: " + ", ".join(p.removeprefix("models/") for p in news["unknown"]) + ".")
-    lines += ["", "Merge là phát hành cho tất cả mọi người ở bản Javis kế tiếp. Không muốn lấy bản này thì đóng PR, lần sau không hỏi lại "
-              "đúng bản này nữa."]
+    lines += ["", "Merge là phát hành cho tất cả mọi người ở bản Javis kế tiếp. Không muốn lấy bản này thì đóng PR, lần sau không hỏi "
+              "lại đúng bản này nữa."]
     return "\n".join(lines) + "\n"
 
 
-def write(news, scores, new, body_file):
-    """Only the manifest, the five libraries it names and the changelog fragment: nothing else of what the build left."""
-    manifest = load(Path(new) / "manifest.json")
-    if tuple(sorted(manifest["native"])) != SYSTEMS or manifest["commit"] != news["commit"]:
-        raise Stop("the manifest that was scored is not the one of this version")
-    for key, entry in manifest["native"].items():
-        raw = (Path(new) / "native" / entry["file"]).read_bytes()
-        if not re.fullmatch(re.escape(key) + r"\.(so|dylib|dll)\.gz", entry["file"]) \
-                or hashlib.sha256(gzip.decompress(raw)).hexdigest() != entry["sha256"]:
-            raise Stop(f"{key}: the library is not the one that was scored")
-        (HOME / "native" / entry["file"]).write_bytes(raw)
-    save(HOME / "manifest.json", manifest)
-    (ROOT / "changelog.d" / f"tinyasr-{news['commit'][:12]}.md").write_text(FRAGMENT, encoding="utf-8")
-    Path(body_file).write_text(body(news, scores), encoding="utf-8")
+def write(new, built, scores, out):
+    """What the pull request changes. The manifest comes from the job that never ran tinyasr's code, the libraries from the
+    jobs that built them, and they must be the ones that were scored."""
+    news = load(Path(new) / "news.json")
+    if pack(new, built)["native"] != scores["after"]["native"]:
+        raise Stop("the libraries are not the ones that were scored")
+    words = NEWER if news["changed"] else REBUILT
+    (ROOT / "changelog.d" / f"tinyasr-{news['commit'][:12]}.md").write_text(FRAGMENT.format(**words), encoding="utf-8")
+    Path(out).mkdir(parents=True, exist_ok=True)
+    (Path(out) / "body.md").write_text(body(news, scores), encoding="utf-8")
+    (Path(out) / "title.txt").write_text(f"{words['title']} ({news['commit'][:12]})\n", encoding="utf-8")
 
 
 def output(**values):
@@ -312,15 +329,17 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="step", required=True)
     s = sub.add_parser("look")
-    s.add_argument("--force", action="store_true", help="also when nothing changed: build and score the pinned version again")
+    s.add_argument("--force", action="store_true", help="take the newest version even when nothing Javis ships changed")
     s.add_argument("--out", default="new")
-    sub.add_parser("pack").add_argument("built")
+    s = sub.add_parser("pack")
+    for name in ("--new", "--built"):
+        s.add_argument(name, required=True)
     s = sub.add_parser("exam")
     s.add_argument("--before", required=True)
     s.add_argument("--out", default="exam.json")
     s.add_argument("--clips", type=int, default=CLIPS)
     s = sub.add_parser("write")
-    for name in ("--news", "--exam", "--new", "--body"):
+    for name in ("--new", "--built", "--exam", "--out"):
         s.add_argument(name, required=True)
     a = p.parse_args(argv)
     try:
@@ -335,15 +354,16 @@ def main(argv=None):
                 save(Path(a.out) / "news.json", found[1])
             output(commit=found[1]["commit"] if found else "")
         elif a.step == "pack":
-            pack(a.built)
+            pack(a.new, a.built)
         elif a.step == "exam":
             scores = exam(a.before, a.clips)
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
             save(a.out, scores)
             if scores["why_not"]:
                 print(f"::warning::the new tinyasr is not proposed: {scores['why_not']}")
             output(good="" if scores["why_not"] else "yes")
         else:
-            write(load(a.news), load(a.exam), a.new, a.body)
+            write(a.new, a.built, load(a.exam), a.out)
     except Stop as e:
         print(f"::error::{e}")
         return 1

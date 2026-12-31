@@ -23,7 +23,7 @@ router = APIRouter()
 
 EAR_FIRST_LOOK = 90             # seconds after start: not together with the rest of startup
 EAR_LOOK_EVERY = 10 * 60        # a look costs a few small file reads
-EAR_LOOK_AFTER_FAIL = 6 * 3600
+EAR_LOOK_AFTER_RUN = 6 * 3600   # after a download, failed or not: whatever goes wrong, 40 MB never comes every 10 minutes
 
 
 @dataclass
@@ -83,7 +83,7 @@ def register(app, deps: ToolsDeps):
                 if outcome != said:
                     print(f"[cong-cu] offline ear: {outcome}", file=sys.stderr)
                 said = outcome
-                await asyncio.sleep(EAR_LOOK_AFTER_FAIL if outcome.startswith(("failed", "error")) else EAR_LOOK_EVERY)
+                await asyncio.sleep(EAR_LOOK_EVERY if outcome.startswith("skipped") else EAR_LOOK_AFTER_RUN)
         _TASKS.add(t := asyncio.create_task(_run()))
         t.add_done_callback(_TASKS.discard)
 

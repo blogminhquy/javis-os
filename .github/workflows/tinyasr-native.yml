@@ -25,7 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tinyasr-${{ github.event.pull_request.number || github.ref }}
+  # A called workflow sees its caller's github context, so the input keeps the two apart.
+  group: tinyasr-native-${{ inputs.manifest }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

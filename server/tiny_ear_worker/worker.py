@@ -246,10 +246,9 @@ def transcribe(a):
 
 # ---------------------------------------------------------------- install
 
-def download(url, target, sha256):
+def download(url, target, sha256, name):
     """`url` to `target` with a progress line every 10%. `sha256` is of the downloaded file."""
     import httpx     # not urllib: the python.org build for macOS has no certificates of its own, httpx carries certifi
-    name = os.path.basename(target).removesuffix(".gz.part").split("-", 1)[-1]
     h, done, shown = hashlib.sha256(), 0, -1
     with httpx.stream("GET", url, follow_redirects=True, timeout=60) as r:
         r.raise_for_status()
@@ -273,9 +272,9 @@ def fetch(item, folder):
     if os.path.exists(target) and sha256_of(target) == item["sha256"]:
         return target
     os.makedirs(folder, exist_ok=True)
-    packed = target + ".gz.part"
+    packed = f"{target}.{os.getpid()}.gz.part"       # two Javis on one state folder must not write into one file
     try:
-        download(item["url"], packed, item["gz_sha256"])
+        download(item["url"], packed, item["gz_sha256"], item["name"])
         unpack(packed, target, item["sha256"])
     finally:
         if os.path.exists(packed):
@@ -286,13 +285,14 @@ def fetch(item, folder):
 def sweep(a, files):
     """What an older version left behind. Only after --ready names the new one; a file in use on Windows stays until next
     time."""
-    keep = {item["file"] for item in files}
+    keep, yesterday = {item["file"] for item in files}, time.time() - 86400
     for name in os.listdir(a.model_dir):
-        if name not in keep:
-            try:
-                os.unlink(os.path.join(a.model_dir, name))
-            except OSError:
-                pass
+        path = os.path.join(a.model_dir, name)
+        try:
+            if name not in keep and not (name.endswith(".part") and os.path.getmtime(path) > yesterday):
+                os.unlink(path)
+        except OSError:
+            pass
     mine = os.path.dirname(os.path.abspath(a.lib))
     for name in os.listdir(os.path.dirname(mine)):
         if name != os.path.basename(mine):
@@ -320,7 +320,7 @@ def install(a):
         if item["name"].endswith(".tzf"):
             lib.tinyasr_free(load_model(lib, os.path.join(a.model_dir, item["file"]), a.vad, 1))
     with open(a.ready + ".part", "w", encoding="utf-8") as f:
-        json.dump({"commit": a.commit, "files": {item["name"]: item["sha256"] for item in files}}, f)
+        f.write(a.note)
     os.replace(a.ready + ".part", a.ready)
     sweep(a, files)
     say(ok=True)
@@ -339,7 +339,7 @@ def main(argv=None):
     p.add_argument("--files", default="[]")
     p.add_argument("--model-dir", default="")
     p.add_argument("--ready", default="", help="file written when everything above worked")
-    p.add_argument("--commit", default="", help="tinyasr commit the files come from, noted in --ready")
+    p.add_argument("--note", default="", help="what --ready says")
     p.add_argument("--languages", default="{}", help="JSON: language code -> model file on this machine")
     p.add_argument("--known", default="", help="every language code tinyasr has a model for, comma separated")
     p.add_argument("--hotwords", default="")
@@ -347,7 +347,7 @@ def main(argv=None):
     p.add_argument("audio", nargs="?")
     a = p.parse_args(argv)
     try:
-        if not os.path.exists(a.lib):
+        if not os.path.exists(a.lib) or a.install and sha256_of(a.lib) != a.lib_sha256:     # Install repairs it
             unpack(a.lib_gz, a.lib, a.lib_sha256)
         return install(a) if a.install else transcribe(a)
     except Exception as e:      # noqa: BLE001 - the caller reads the JSON line, not a traceback

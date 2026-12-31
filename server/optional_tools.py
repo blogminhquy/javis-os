@@ -718,8 +718,11 @@ def auto_ear_skip_reason() -> str:
 async def auto_install_ear() -> str:
     """Download the light offline ear, or what is new of it, in the background. Shows on its card like a pressed Install.
     Returns what happened, for the log."""
-    if (reason := await asyncio.to_thread(auto_ear_skip_reason)):
-        return f"skipped: {reason}"
+    import tiny_ear
+    reason = await asyncio.to_thread(auto_ear_skip_reason)
+    # Again, because Remove or Install may have been pressed while that looked around.
+    if reason or tiny_ear.REMOVED.exists() or (_viec.get("tiny_ear") or {}).get("dang_chay"):
+        return f"skipped: {reason or 'the card was used just now'}"
     await _chay_tai("tiny_ear")
     err = (_viec.get("tiny_ear") or {}).get("loi")
     return f"failed: {err}" if err else "installed"
