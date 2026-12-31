@@ -85,6 +85,9 @@ server/accounts/
 server/plan_bans.json*
 # Công cụ Javis tự cài ngầm lúc chạy (bản ghim của CLI Zalo javis-zalo, chạy thẳng bằng Node). Sinh ra lúc chạy, có node_modules nặng.
 server/tools/
+# The offline ear downloads itself here (tiny_ear.py, 2026-12-31), 50 MB per machine, and the note that its owner removed it.
+server/tiny-ear/
+server/tiny-ear-removed
 # cloudflared that Remote access downloads on first use (remote_tunnel.py, 0.242.0): a 40 MB binary per machine.
 server/bin/
 # Lựa chọn GỠ năng lực mặc định (connector lõi...). Dữ liệu người dùng, mỗi máy một kiểu.
