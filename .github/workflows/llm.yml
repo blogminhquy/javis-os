@@ -1,0 +1,29 @@
+name: scratch dictation rewrite
+on:
+  push:
+    branches: [claude/dictation-measure]
+    paths: ["llm/**"]
+permissions:
+  contents: read
+jobs:
+  llm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix: { s: [0] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: main, path: repo }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          pip install -q "httpx>=0.27,<1"
+          mkdir -p /tmp/l && gh release download -R ggml-org/llama.cpp -p 'llama-*-bin-ubuntu-x64.tar.gz' -D /tmp/l && tar xzf /tmp/l/*.tar.gz -C /tmp/l
+          curl -sSL -o /tmp/m.gguf https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-mxfp4.gguf; ls -la /tmp/m.gguf
+          B=$(find /tmp/l -name llama-server | head -1); (LD_LIBRARY_PATH=$(dirname $B) nohup $B -m /tmp/m.gguf -c 6000 -np 1 -t 4 --jinja --port 8080 > /tmp/srv.log 2>&1 &)
+          for i in $(seq 60); do curl -s localhost:8080/health | grep -q ok && break; sleep 3; done; tail -3 /tmp/srv.log
+      - run: python llm/run.py ${{ matrix.s }} 1
