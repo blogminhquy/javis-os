@@ -42,7 +42,9 @@ check("trạng thái là một trong ba giá trị đã định",
       d["trang_thai"] in ("san_sang", "chua_cai", "dang_cai"), d["trang_thai"])
 check("có lý do bằng LỜI cho người đọc, không phải mã máy", len(d["ly_do"]) > 15)
 check("công cụ lạ thì báo lỗi rõ, không nổ", ct.trang_thai("khong-co-that").get("ok") is False)
-check("danh sách trả về đúng số công cụ đang khai", len(ct.danh_sach()) == len(ct.CONG_CU))
+# 2026-12-31: two offline ears are declared, a machine is offered one of them (`_listed`, test_tiny_ear.py).
+check("danh sách trả về mọi công cụ đang khai, trừ một trong hai bộ nghe offline",
+      len(ct.danh_sach()) == len(ct.CONG_CU) - 1 and len({"tiny_ear", "local_ear"} & {d["id"] for d in ct.danh_sach()}) == 1)
 
 # Máy nào có sẵn Chrome/Chromium thì PHẢI báo sẵn sàng, không mời tải.
 he_thong = ct._chrome_he_thong()

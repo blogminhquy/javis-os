@@ -183,8 +183,15 @@ finally:
 check("not installed -> not offered to the chain", not local_stt.installed())
 r = run(local_stt.transcribe(b"x", "a.ogg", "vi"))
 check("not installed -> thieu_key", r.get("ly_do") == "thieu_key", r)
-ids = [d["id"] for d in ot.danh_sach()]
-check("CANARY: the Tools page lists the offline ear right after the browsers", ids[:3] == ["browser", "browser_full", "local_ear"], ids)
+# 2026-12-31: a light offline ear (tiny_ear, tests in test_tiny_ear.py) took this one's place on machines it has a build for.
+import tiny_ear  # noqa: E402
+_supported = tiny_ear.supported
+for light, want in ((False, "local_ear"), (True, "tiny_ear")):
+    tiny_ear.supported = lambda light=light: light
+    ids = [d["id"] for d in ot.danh_sach()]
+    check("CANARY: the Tools page lists one offline ear right after the browsers: " + want,
+          ids[:3] == ["browser", "browser_full", want] and len({"local_ear", "tiny_ear"} & set(ids)) == 1, ids)
+tiny_ear.supported = _supported
 d = ot.trang_thai("local_ear")
 check("its card says not installed, with a size hint", d["trang_thai"] == "chua_cai" and d.get("dung_luong_uoc"), d)
 check("its card has both languages", local_stt.describe()["ten"])
@@ -244,7 +251,12 @@ body = body[:body.index("\n\n\n")]
 check("CANARY: _stt_nghe uses every ear, not Groq only", "stt.listen_any(" in body
       and ("openai_api_key" in body or 'aux_engine.api_key_for(p, _cfg) for p in ("groq", "openai", "gemini")' in body)
       and ("gemini_api_key" in body or '"gemini": _keys["gemini"]' in body)
-      and "local_stt.transcribe if local_stt.installed()" in body)
+      and "local=voice_ear.offline_ear(" in body)
+import voice_ear  # noqa: E402
+check("no offline ear installed -> none is offered to the chain", voice_ear.offline_ear({}) is None)
+_was, local_stt.installed = local_stt.installed, lambda: True
+check("the offline Whisper installed -> it is the last ear", voice_ear.offline_ear({}) is local_stt.transcribe)
+local_stt.installed = _was
 check("keys are still read at the time of listening", "cfgmod.read_settings()" in body)
 
 # ============================================================

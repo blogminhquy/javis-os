@@ -32,6 +32,9 @@ version the MCP runs: since 16/11/2026 Javis hands the MCP the exact file (`exec
 because the two drifted apart and broke every Playwright call. It skips when a system Chrome/Edge exists, when the user pressed Remove
 (marker file), when JAVIS_SKIP_BROWSER is set, and when the image was built without the system
 libraries (JAVIS_BROWSER_DEPS=0), since the download could not run there anyway.
+
+The light offline ear comes the same way (`auto_install_ear`, 2026-12-31, the owner's decision: dictation works on a new
+machine without a key), and there the background job also fetches what a Javis update changed.
 """
 from __future__ import annotations
 
@@ -100,11 +103,32 @@ def _mo_ta_tai_offline() -> dict:
     return local_stt.describe()
 
 
+def _describe_tiny_ear() -> dict:
+    import tiny_ear
+    return tiny_ear.describe()
+
+
 # 0.435.0: the offline ear (`local_stt`) is the second optional tool. Its own module says how it is checked, installed
 # and removed; the branches below only route to it.
 # `browser_full`: the whole Chromium, for extensions on the Browser page. It sits next to the headless shell of `browser`
 # in BROWSERS_DIR; removing it leaves the shell alone.
-CONG_CU = {"browser": _mo_ta_trinh_duyet, "browser_full": _describe_full_browser, "local_ear": _mo_ta_tai_offline}
+# `tiny_ear` (2026-12-31): the light offline ear that took the place of `local_ear` (Whisper) for people who speak
+# Vietnamese. `_listed` says who still sees Whisper.
+CONG_CU = {"browser": _mo_ta_trinh_duyet, "browser_full": _describe_full_browser, "tiny_ear": _describe_tiny_ear,
+           "local_ear": _mo_ta_tai_offline}
+
+
+def _listed(tool: str) -> bool:
+    """Whether the page offers this tool on this machine."""
+    if tool not in ("tiny_ear", "local_ear"):
+        return True
+    import local_stt
+    import tiny_ear
+    if tool == "tiny_ear":
+        return tiny_ear.supported()
+    # Whisper: where the owner has it already, where the light ear has no build, and with an interface that is not Vietnamese,
+    # because its reader may speak any of the languages only Whisper hears.
+    return local_stt.ROOT.exists() or not tiny_ear.supported() or localefmt.ngon_ngu_giao_dien() != "vi"
 
 
 # ─────────────────────────── dò xem đã có gì chưa ───────────────────────────
@@ -419,6 +443,9 @@ def trang_thai(cong_cu: str = "browser") -> dict:
     if cong_cu == "local_ear":
         import local_stt
         d = local_stt.status(d, viec)
+    elif cong_cu == "tiny_ear":
+        import tiny_ear
+        d = tiny_ear.status(d, viec)
     elif cong_cu == "browser_full":
         d = _status_full_browser(d, viec)
     else:
@@ -432,7 +459,7 @@ def trang_thai(cong_cu: str = "browser") -> dict:
 
 
 def danh_sach() -> list:
-    return [trang_thai(k) for k in CONG_CU]
+    return [trang_thai(k) for k in CONG_CU if _listed(k)]
 
 
 # ─────────────────────────── cài và gỡ ───────────────────────────
@@ -457,6 +484,9 @@ def _lenh_cai(cong_cu: str) -> tuple:
     if cong_cu == "local_ear":
         import local_stt
         return local_stt.install_command()
+    if cong_cu == "tiny_ear":
+        import tiny_ear
+        return tiny_ear.install_command()
     BROWSERS_DIR.mkdir(parents=True, exist_ok=True)
     moi_truong = dict(os.environ)
     moi_truong[ENV_BROWSERS_PATH] = str(BROWSERS_DIR)
@@ -478,13 +508,14 @@ async def _chay_tai(cong_cu: str) -> None:
     v = _viec.setdefault(cong_cu, {})
     v.update({"dang_chay": True, "loi": "", "log": "", "tien_do": localefmt.chu("Đang chuẩn bị...", "Preparing..."),
               "bat_dau": time.time()})
-    lenh, thu_muc, moi_truong, tran_gio, loi_thieu = _lenh_cai(cong_cu)
+    loi_thieu = ""
     try:
+        lenh, thu_muc, moi_truong, tran_gio, loi_thieu = _lenh_cai(cong_cu)
         tt = await asyncio.create_subprocess_exec(
             *lenh, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             env=moi_truong, cwd=thu_muc, **winproc.kwargs_no_window())
-    except FileNotFoundError:
-        v.update({"dang_chay": False, "loi": loi_thieu})
+    except FileNotFoundError as e:
+        v.update({"dang_chay": False, "loi": loi_thieu or str(e)})
         return
     except Exception as e:
         v.update({"dang_chay": False, "loi": f"{type(e).__name__}: {e}"})
@@ -537,6 +568,9 @@ def _cai_xong(cong_cu: str) -> bool:
     if cong_cu == "local_ear":
         import local_stt
         return local_stt.installed()
+    if cong_cu == "tiny_ear":
+        import tiny_ear
+        return tiny_ear.installed()
     return bool(full_browser() if cong_cu == "browser_full" else duong_dan_chrome())
 
 
@@ -549,6 +583,9 @@ def bat_dau_cai(cong_cu: str = "browser") -> dict:
     # A manual install undoes an earlier Remove, so the automatic download may run again later.
     if cong_cu == "browser":
         REMOVED_MARKER.unlink(missing_ok=True)
+    if cong_cu == "tiny_ear":
+        import tiny_ear
+        tiny_ear.REMOVED.unlink(missing_ok=True)
     t = asyncio.get_event_loop().create_task(_chay_tai(cong_cu))
     _TASKS.add(t)
     t.add_done_callback(_TASKS.discard)
@@ -559,12 +596,13 @@ def go(cong_cu: str = "browser") -> dict:
     """Xoá bản Javis tự tải. KHÔNG bao giờ đụng tới trình duyệt có sẵn của máy."""
     if cong_cu not in CONG_CU:
         return {"ok": False, "error": localefmt.chu(f"không có công cụ tên {cong_cu!r}", f"no tool named {cong_cu!r}")}
-    if cong_cu == "local_ear":
+    if cong_cu in ("local_ear", "tiny_ear"):
         if (_viec.get(cong_cu) or {}).get("dang_chay"):
             return {"ok": False, "error": localefmt.chu("Đang cài, chờ xong rồi gỡ.", "Installing, wait until it finishes.")}
         import local_stt
+        import tiny_ear
         _viec.pop(cong_cu, None)
-        return local_stt.remove()
+        return (local_stt if cong_cu == "local_ear" else tiny_ear).remove()
     if cong_cu == "browser_full":
         return _remove_full_browser()
     goc = BROWSERS_DIR
@@ -647,6 +685,48 @@ async def auto_install_browser(on_ready=None) -> str:
             print(f"[cong-cu] hub refresh after browser download failed: {type(e).__name__}: {e}",
                   file=sys.stderr)
     return "installed"
+
+
+ENV_SKIP_EAR = "JAVIS_SKIP_EAR"
+EAR_FREE_BYTES = 500 * 1024 * 1024      # an almost full disk hurts the brain more than a missing ear hurts dictation
+
+
+def auto_ear_skip_reason() -> str:
+    """Why `auto_install_ear` should not download now, empty when it should."""
+    import config
+    import tiny_ear
+    if _env_on(ENV_SKIP_EAR):
+        return f"{ENV_SKIP_EAR} is set"
+    if tiny_ear.REMOVED.exists():
+        return "the user removed the ear"
+    if not tiny_ear.supported():
+        return "no build for this machine"
+    if (_viec.get("tiny_ear") or {}).get("dang_chay"):
+        return "already downloading"
+    cfg = config.read_settings()
+    if tiny_ear.up_to_date(cfg):
+        return "up to date"
+    # An install the owner made with another interface language is kept up to date too, it is only never started unasked.
+    # Before the first setup there is no language yet; a machine from before that question existed reads Vietnamese.
+    ui = (cfg.get("locale") or {}).get("ui_lang") or ("vi" if config.owner_known(cfg) else "")
+    if ui != "vi" and not tiny_ear.installed(cfg):
+        return "not a Vietnamese interface"
+    if shutil.disk_usage(STATE_DIR).free < EAR_FREE_BYTES:
+        return "not enough free disk"
+    return ""
+
+
+async def auto_install_ear() -> str:
+    """Download the light offline ear, or what is new of it, in the background. Shows on its card like a pressed Install.
+    Returns what happened, for the log."""
+    import tiny_ear
+    reason = await asyncio.to_thread(auto_ear_skip_reason)
+    # Again, because Remove or Install may have been pressed while that looked around.
+    if reason or tiny_ear.REMOVED.exists() or (_viec.get("tiny_ear") or {}).get("dang_chay"):
+        return f"skipped: {reason or 'the card was used just now'}"
+    await _chay_tai("tiny_ear")
+    err = (_viec.get("tiny_ear") or {}).get("loi")
+    return f"failed: {err}" if err else "installed"
 
 
 def env_cho_connector() -> dict:

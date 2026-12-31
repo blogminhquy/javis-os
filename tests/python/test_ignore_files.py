@@ -110,7 +110,7 @@ CHAY = [
     "server/logs/x.jsonl", "server/brain-trash/x/y.md", "server/plugins/p/plugin.py",
     "server/connector-home/x", "server/usage.json", "server/javis.log",
     "server/tools/javis-zalo/node_modules/javis-zalo/src/index.js",
-    "server/plan_bans.json",
+    "server/plan_bans.json", "server/tiny-ear/models/0123-vi.tzf", "server/tiny-ear-removed",
 ]
 NANG = [
     "server/brains-backup/.git/objects/x", "server/.staging/sach.txt", ".staging/x",

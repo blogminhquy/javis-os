@@ -2077,6 +2077,7 @@
     .pl-mic{width:40px;height:40px;flex:none;border-radius:12px;background:var(--surface-2);color:var(--text2);display:grid;place-items:center}
     .pl-mic .ic{width:20px;height:20px}
     .pl-mbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+    .pl-mbtns{flex:none;display:flex;gap:8px}
     .pl-mbody .pl-nm{display:flex;align-items:center;gap:6px}
     .pl-mst{display:inline-flex;align-items:center;gap:6px;font-size:13.5px}
     .pl-mst.ok{color:var(--green)} .pl-mst.busy{color:var(--info-ink)} .pl-mst.none{color:var(--text3)}
@@ -2139,7 +2140,8 @@
       .pl-ds{font-size:15px;-webkit-line-clamp:2}
       .pl-rmain{padding:14px 4px 14px 14px}
       .pl-mrow{flex-wrap:wrap}
-      .pl-mrow > .pl-btn{margin-left:54px}
+      .pl-mbody{flex-basis:calc(100% - 54px)}
+      .pl-mbtns{margin-left:54px}
       .pl-fab{display:grid;place-items:center;position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:20;width:56px;height:56px;border-radius:50%;border:0;background:var(--accent-solid);color:var(--on-accent);cursor:pointer;box-shadow:var(--shadow-2)}
       .pl-fab .ic{width:26px;height:26px}
       .pl-drawer{top:auto;left:0;width:100vw;max-height:88vh;border-left:0;border-top:1px solid var(--hairline);border-radius:20px 20px 0 0;padding-top:10px}
@@ -2285,16 +2287,17 @@
     // ---------- software on this machine ----------
     function drawMachine(host) {
       const ST = { san_sang: ["ok", "cs.ct_san_sang"], dang_cai: ["busy", "cs.ct_dang_cai"], chua_cai: ["none", "cs.ct_chua_cai"] };
-      const ICON = { browser: "globe", browser_full: "puzzle", local_ear: "mic" };
+      const ICON = { browser: "globe", browser_full: "puzzle", tiny_ear: "mic", local_ear: "mic" };
       host.innerHTML = `<p class="pl-intro">${esc(tt("cs.ct_intro"))}</p><div class="pl-list">` + ui.tools.map(ct => {
         const s = ST[ct.trang_thai] || ST.chua_cai;
         const size = ct.dung_luong || (ct.trang_thai === "chua_cai" ? ct.dung_luong_uoc : "") || "";
         // Server description: two clamped lines, the full text in (i) when it is long (0.214.0).
         const longD = (ct.mo_ta || "").length > 100;
+        // A half-finished or outdated install shows both: finish it, or take it off (2026-12-31).
         const btn = ct.trang_thai === "dang_cai"
           ? `<button type="button" class="pl-btn sm ghost" disabled>${esc(tt("cs.ct_dang_cai"))}</button>`
-          : ct.go_duoc ? `<button type="button" class="pl-btn sm ghost" data-mrm="${esc(ct.id)}">${esc(tt("cs.ct_go"))}</button>`
-          : ct.trang_thai === "chua_cai" ? `<button type="button" class="pl-btn sm pri" data-minst="${esc(ct.id)}">${esc(tt(ct.loi ? "cs.ct_cai_lai" : "cs.ct_cai"))}</button>` : "";
+          : (ct.trang_thai === "chua_cai" ? `<button type="button" class="pl-btn sm pri" data-minst="${esc(ct.id)}">${esc(tt(ct.loi ? "cs.ct_cai_lai" : "cs.ct_cai"))}</button>` : "")
+            + (ct.go_duoc ? `<button type="button" class="pl-btn sm ghost" data-mrm="${esc(ct.id)}">${esc(tt("cs.ct_go"))}</button>` : "");
         return `<div class="pl-mrow"><span class="pl-mic">${ic(ICON[ct.id] || "cpu")}</span><div class="pl-mbody">`
           + `<span class="pl-nm">${esc(ct.ten)}${longD ? infoBtn() : ""}</span>${longD ? infoBody(esc(ct.mo_ta)) : ""}`
           + (ct.mo_ta ? `<span class="pl-ds two">${esc(ct.mo_ta)}</span>` : "")
@@ -2302,7 +2305,7 @@
           + (ct.ly_do ? `<span class="pl-why">${esc(ct.ly_do)}</span>` : "")
           + (ct.tien_do && ct.trang_thai === "dang_cai" ? `<span class="pl-why busy">${esc(ct.tien_do)}</span>` : "")
           + (ct.loi ? `<span class="pl-why bad">${esc(ct.loi)}</span>` : "")
-          + `</div>${btn}</div>`;
+          + `</div>${btn ? `<div class="pl-mbtns">${btn}</div>` : ""}</div>`;
       }).join("") + `</div>`;
     }
 
