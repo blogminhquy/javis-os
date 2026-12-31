@@ -5,5 +5,5 @@ m = WhisperModel("large-v3", device="cpu", compute_type="int8", cpu_threads=4)
 for i, l in enumerate(open(lst)):
     if i % n != s: continue
     r = json.loads(l)
-    t = " ".join(x.text.strip() for x in m.transcribe(r["path"], language="vi", initial_prompt=hot, beam_size=1)[0])
+    t = " ".join(x.text.strip() for x in m.transcribe(r["path"], language="vi", initial_prompt=hot)[0])
     print("ROW " + json.dumps({"e": "whisper", "id": r["id"], "hyp": t}, ensure_ascii=False), flush=True)

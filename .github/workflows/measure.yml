@@ -2,6 +2,7 @@ name: scratch dictation measure
 on:
   push:
     branches: [claude/dictation-measure]
+    paths-ignore: ['llm/**', '.github/workflows/llm.yml']
 permissions:
   contents: read
 jobs:
@@ -14,18 +15,17 @@ jobs:
       matrix:
         include:
           - { set: cmd, s: 0, n: 1, only: "3" }
-          - { set: med, s: 0, n: 40, only: "" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: |
-          pip install -q "edge-tts>=7.0.0,<8" faster-whisper
+          pip install -q "edge-tts>=7.0.0,<8" faster-whisper "av>=12,<16"
           sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg pulseaudio pulseaudio-utils xvfb > /dev/null
           npm i --silent playwright-core
       - run: if [ "${{ matrix.set }}" = cmd ]; then python tts.py ${{ matrix.only }}; else python sets.py ${{ matrix.set }}; fi
       - run: if [ "${{ matrix.s }}" = 0 ]; then python hear.py clips.jsonl; fi
       - run: |
-          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=mic; pactl set-default-source mic.monitor
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=mic; pactl load-module module-remap-source master=mic.monitor source_name=vmic; pactl set-default-source vmic; pactl list short sources
           timeout 1500 xvfb-run -a node chrome.mjs clips.jsonl ${{ matrix.s }} ${{ matrix.n }} || true
       - run: python whisper.py clips.jsonl ${{ matrix.s }} ${{ matrix.n }}
