@@ -1,15 +1,16 @@
 /* account-view.js - viewing Javis as another account (2026-12-31, server/account_view.py): the way in, the bar and the
    way out. Lazy group "accountview": account-mode.js loads it on the page of a view, and when somebody opens one.
 
-   - start(userId, {label, back, test}): POST /view/start, then "/" loads again as that account's page. `label` is a few
-     words the bar shows on a computer. `back` is the address of this Javis to return to ("/" without one), `test` the
-     one that opens a test account, for the sheet's second button.
+   - start(userId, {label, short, back, test}): POST /view/start, then "/" loads again as that account's page. `label` is
+     a few words the bar shows on a computer, `short` the name people call them by, for the chat box and the sheet.
+     `back` is the address of this Javis to return to ("/" without one), `test` the one that opens a test account, for
+     the sheet's second button.
    - bar(view): the bar over every page of the view, sheets and pop-ups included, with the one way out.
-   - held(body): what a refused press shows. A person's own things stay as they are; the sheet says so and offers the
+   - held(body, now): what a refused press shows. A person's own things stay as they are; the sheet says so and offers the
      test account. Only after a press: a request the page sent on its own says nothing.
    - leave(where): POST /view/stop, then back to where the view was opened from.
 
-   The address to return to stays in this tab (sessionStorage), so another tab of the browser goes to its own page.
+   All but the label stay in this tab (sessionStorage), so another tab of the browser goes to its own page.
    place, held words and the choice of a sheet are pure and tested in node (tests/js/test_account_view.js). */
 (function (root) {
   "use strict";
@@ -21,9 +22,9 @@
     return /^\/(?![\/\\])[^\s\\]{0,500}$/.test(s) ? s : "";
   }
   // The words of the sheet: i18n key and what goes into it.
-  function words(view, body) {
+  function words(view, body, short) {
     var why = String((body && body.why) || "");
-    if (!view.test) return { key: "view.held_person", vars: { name: view.name } };
+    if (!view.test) return { key: "view.held_person", vars: { name: short || view.name } };
     return { key: why === "customer" ? "view.held_customer" : why === "key" ? "view.held_key" : "view.held_shared", vars: {} };
   }
 
@@ -42,6 +43,7 @@
   function stored() {
     try { return JSON.parse(sessionStorage.getItem(BACK_KEY) || "{}") || {}; } catch (e) { return {}; }
   }
+  function callName(view) { return String(stored().short || "") || view.name; }
   async function post(url, body) {
     try {
       var r = await root.fetch(url, { method: "POST", credentials: "same-origin",
@@ -59,7 +61,7 @@
     o = o || {};
     var r = await post("/view/start", { user_id: String(userId || ""), label: String(o.label || "") });
     if (!r.ok || !r.data.ok) { toast(r.data.error || t("view.start_fail")); return r.data; }
-    try { sessionStorage.setItem(BACK_KEY, JSON.stringify({ back: place(o.back), test: place(o.test) })); } catch (e) {}
+    try { sessionStorage.setItem(BACK_KEY, JSON.stringify({ back: place(o.back), test: place(o.test), short: String(o.short || "").slice(0, 40) })); } catch (e) {}
     go("/");
     return r.data;
   }
@@ -101,7 +103,7 @@
   var box = null;
   function hint() {
     if (!box) return;
-    var now = box.getAttribute("placeholder"), mine = t("view.chat_ph", { name: shown.name });
+    var now = box.getAttribute("placeholder"), mine = t("view.chat_ph", { name: callName(shown) });
     var usual = [t("bar.input_ph"), t("mchat.input_ph_short")];
     if (now !== mine && (usual.indexOf(now) >= 0 || box.getAttribute("data-view-ph") === now || now === box.defaultHint)) {
       box.setAttribute("placeholder", mine);
@@ -124,10 +126,10 @@
     document.removeEventListener("keydown", onKey, true);
   }
   function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close(); } }
-  function held(body) {
+  function held(body, now) {
     var view = shown || (root.JavisAccount && root.JavisAccount.view());
-    if (!view || sheet || Date.now() - pressed > PRESS_MS) return;
-    var w = words(view, body), test = !view.test && place(stored().test);
+    if (!view || sheet || !now && Date.now() - pressed > PRESS_MS) return;
+    var w = words(view, body, callName(view)), test = !view.test && place(stored().test);
     sheet = document.createElement("div");
     sheet.className = "view-sheet";
     sheet.innerHTML = '<div class="view-card" role="dialog" aria-modal="true" aria-labelledby="viewHeldT">' +

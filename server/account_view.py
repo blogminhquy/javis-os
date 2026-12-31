@@ -350,11 +350,13 @@ def refusal(view, named, method, path, app=None, public=False) -> Optional[tuple
     if public:
         why = PUBLIC_KEPT.get((str(method or "").upper(), path)) if view is not None and named else None
         return held(view, why) if why else None
+    hit = access.match(app, method, path) if app is not None and view is not None else None
+    if hit is not None and not named and access.route_class(*hit) == access.PLUGIN and decision(*hit) != LOOK:
+        return held(view, SHARED)       # a plugin's page sends by itself and names no view: it is told why, not to reload
     if mismatch(view, named, method):
         return _stale()
     if view is None:
         return None
-    hit = access.match(app, method, path) if app is not None else None
     if hit is None or access.route_class(*hit) not in (access.MEMBER, access.PLUGIN, access.PUBLIC):
         return None                     # the owner's route, or none: the guard refuses it as it does for the account
     if access.route_class(*hit) == access.PUBLIC:

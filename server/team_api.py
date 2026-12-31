@@ -2007,10 +2007,16 @@ def _register_people(app, api: "TeamApi") -> None:
     def _not_person() -> JSONResponse:
         return _err(400, "Chủ máy dùng trang Team.", "The owner uses the Teams page.")
 
+    def _viewer_too(uid: str, team: dict) -> bool:
+        """An administrator looking at this person's screen (account_view.py) reads only the teams it is in itself: the
+        words there are other people's too."""
+        by = identity.held_viewer(uid)
+        return not by or api.may_enter(by, team)
+
     def _person_team(uid: str, team_id: str):
         """(team, person row) when `uid` may enter `team_id` now, else (None, the 404 answer)."""
         team = api.teams().get(team_id) if api.exists() else None
-        if not team or not api.may_enter(uid, team):
+        if not team or not api.may_enter(uid, team) or not _viewer_too(uid, team):
             return None, None, _err(404, "Không có nhóm này", "Team not found")
         return team, api.teams().person(team_id, uid), None
 
@@ -2068,7 +2074,7 @@ def _register_people(app, api: "TeamApi") -> None:
             rows = []
             for got in api.teams().teams_of_person(uid):
                 team, person = got["team"], got["person"]
-                if not api.may_enter(uid, team):
+                if not api.may_enter(uid, team) or not _viewer_too(uid, team):
                     continue
                 page = deps.session_store().get_team_messages_page(team["session_id"], 1,
                                                                    since_ts=person["joined_at"])

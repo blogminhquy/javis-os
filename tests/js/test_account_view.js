@@ -128,12 +128,12 @@ test("a page drawn for someone else than the browser now shows loads again, unse
 });
 
 test("the bar: whose screen, the group, one way out, and the chat box says whose chat is tried", async () => {
-  const p = page({ session: [["javis.view.back", '{"back":"/#p=ext:pack&at=person%3Dan","test":""}']] });
+  const p = page({ view: Object.assign({}, VIEW, { name: "An Trần" }), session: [["javis.view.back", '{"back":"/#p=ext:pack&at=person%3Dan","test":"","short":"An"}']] });
   p.chatInput.attrs.placeholder = "Bạn muốn tôi làm điều gì?";
   await p.ready();
   const bar = p.nodes[0];
   assert.equal(bar.className, "view-bar");
-  assert.ok(bar.innerHTML.includes("Đang xem như <b>An</b>") && bar.innerHTML.includes("<span>Staff</span>") && bar.innerHTML.includes("Về màn hình của tôi") && bar.innerHTML.includes("Thoát"));
+  assert.ok(bar.innerHTML.includes("Đang xem như <b>An Trần</b>") && bar.innerHTML.includes("<span>Staff</span>") && bar.innerHTML.includes("Về màn hình của tôi") && bar.innerHTML.includes("Thoát"));
   assert.equal(p.chatInput.attrs.placeholder, "Chat thử như An");
   p.chatInput.setAttribute("placeholder", "Hỏi Javis"); p.chatInput.seen();
   assert.equal(p.chatInput.attrs.placeholder, "Hỏi Javis", "a page's own words for another box stay");
@@ -162,6 +162,9 @@ test("a press that is held back opens the sheet; a request the page sent by itse
   assert.ok(sheet.innerHTML.includes("Chưa có gì thay đổi") && sheet.innerHTML.includes("Bạn đang xem như An") && sheet.innerHTML.includes("Bấm thật bằng Người thử"));
   assert.ok(p.classes.has("view-held"), "the page's own notice is not drawn under it");
   sheet.querySelector(".view-ok").onclick();
+  p.ctx.JavisAccount.answered({ blocked: "view", why: "shared" }, true); await wait(20);
+  assert.equal(p.nodes.length, 2, "a plugin's page says itself that somebody pressed");
+  p.nodes[1].querySelector(".view-ok").onclick();
   assert.ok(p.nodes.length === 1 && !p.classes.has("view-held"));
   p.press();
   await p.ctx.fetch("/me/prefs", { method: "POST" }); await wait(20);
@@ -188,7 +191,7 @@ test("the way in keeps where to come back to, and only an address of this Javis"
   await p.ctx.JavisAccount.viewAs("an", { label: "Staff", back: "/#p=ext:pack", test: "//evil.example" });
   const sent = p.sent.at(-1);
   assert.deepEqual([sent.url, sent.method, JSON.parse(sent.body)], ["/view/start", "POST", { user_id: "an", label: "Staff" }]);
-  assert.deepEqual(JSON.parse(p.session.get("javis.view.back")), { back: "/#p=ext:pack", test: "" });
+  assert.deepEqual(JSON.parse(p.session.get("javis.view.back")), { back: "/#p=ext:pack", test: "", short: "" });
   assert.deepEqual(p.went, ["/", "reload"]);
   const no = page({ view: null, answers: { "/view/start": [404, { error: "no such person" }] } });
   await no.ready();

@@ -287,6 +287,8 @@ check("4. nothing but the viewer's own test chat was written", not changed, chan
 for slug in ("/ext/some-pack/page", "/ext/some-pack"):
     r = owner.post(slug, json={}, headers=seen(vid))
     check(f"4. writing on a plugin's page is held: {slug}", r.status_code == 403 and r.json().get("blocked") == "view", r.text[:200])
+    r = owner.post(slug, json={}, headers=H)            # a plugin's own page sends by itself and names no view
+    check(f"4. ... also when its page names none: {slug}", r.status_code == 403 and r.json().get("blocked") == "view", r.text[:200])
 owner.post("/view/stop", headers=H)
 
 # ---------------------------------------------------------------- 5. two tabs, one cookie
@@ -539,6 +541,30 @@ check("8b. ... with the chats in it", lan.get("/me/sessions/vyown", headers=seen
 lan.post("/view/stop", headers=H)
 check("8b. and nothing of it once the view is over", lan.get("/me/sessions/vyown", headers=H).status_code == 404
       and OWN not in [b["name"] for b in lan.get("/me/brains", headers=H).json()["brains"]])
+
+# A team chat holds other people's words: an administrator reads there only what it is in itself.
+(_BRAINS / "Shop" / "agents").mkdir(parents=True, exist_ok=True)
+(_BRAINS / "Shop" / "agents" / "tro-ly.md").write_text("---\nname: Trợ lý\ndescription: x\n---\nTrả lời ngắn.\n", encoding="utf-8")
+r = owner.post("/teams", params={"brain": str(_BRAINS / "Shop")}, headers=H, json={"name": "Ca sáng", "members": ["tro-ly"],
+                                                                                    "leader_slug": "tro-ly"})
+tid = (r.json().get("team") or {}).get("team_id") or ""
+owner.post(f"/teams/{tid}/people", params={"brain": str(_BRAINS / "Shop")}, headers=H, json={"user_id": "vy"})
+
+
+def teams_seen(cl):
+    return ([t["team_id"] for t in cl.get("/me/teams", headers=H).json().get("teams", [])],
+            cl.get(f"/me/teams/{tid}/messages", headers=H).status_code)
+
+
+check("8c. the person has a team", bool(tid) and teams_seen(vy) == ([tid], 200), (r.text[:300], teams_seen(vy)))
+r, lv = begin(lan, "vy")
+check("8c. an administrator outside it does not read it", teams_seen(lan) == ([], 404), teams_seen(lan))
+owner.post(f"/teams/{tid}/people", params={"brain": str(_BRAINS / "Shop")}, headers=H, json={"user_id": "lan"})
+check("8c. one who is in it does", teams_seen(lan) == ([tid], 200), teams_seen(lan))
+lan.post("/view/stop", headers=H)
+begin(owner, "vy")
+check("8c. and the owner does", teams_seen(owner) == ([tid], 200), teams_seen(owner))
+owner.post("/view/stop", headers=H)
 
 # ---------------------------------------------------------------- 9. a test account
 check("9. it is marked, and only it", accounts.get("thu")["test"] is True and "test" not in accounts.get("vy"))

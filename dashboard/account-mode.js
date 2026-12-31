@@ -131,10 +131,11 @@
   function viewUi() {
     return Promise.resolve(root.JavisNapCham && root.JavisNapCham.cho("accountview")).then(function () { return root.JavisAccountView || null; });
   }
-  // What the server said to a page of a view: `body` is the JSON of a 403 or 409.
-  function answered(body) {
+  // What the server said to a page of a view: `body` is the JSON of a 403 or 409. `pressed`: a plugin's page, whose
+  // presses this page does not see, says that somebody pressed.
+  function answered(body, pressed) {
     if (body && body.blocked === "view_changed") reloadOnce(true);
-    else if (body && body.blocked === "view") viewUi().then(function (ui) { if (ui) ui.held(body); });
+    else if (body && body.blocked === "view") viewUi().then(function (ui) { if (ui) ui.held(body, pressed); });
   }
   function named(input, init) {
     var h = new Headers((init && init.headers) || (input && typeof input === "object" && input.headers) || {});
