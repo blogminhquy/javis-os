@@ -5,7 +5,9 @@
 Whether the real library hears real speech is checked on every system by .github/workflows/tinyasr-native.yml
 (tools/tiny_ear_check.py), because that needs a 40 MB download. Locked here:
   - what ships: one library per system, each with the sha256 the manifest promises, and it loads;
-  - nothing changes until the owner installs it; then it hears dictation first, every other ear stays behind it;
+  - nothing changes until it is installed; then it hears dictation first, every other ear stays behind it;
+  - it downloads itself where the interface is Vietnamese, never again after Remove, and fetches what a Javis update
+    changed while the old version keeps hearing;
   - an install that stopped half way is not installed; Remove brings the old order back; a machine without a build keeps
     the offline Whisper;
   - a sentence it does not hear, or not in time, goes to the next ear, and no process stays behind;
@@ -139,33 +141,51 @@ check("the worker sits alone in its folder (no server module can shadow a librar
 # ============================================================
 
 
-def ready(*names, **other):
-    """What a finished install leaves behind."""
-    tiny_ear.READY.write_text(json.dumps(dict({n: m["files"][n]["sha256"] for n in names}, **other)), encoding="utf-8")
+def ready(*names, commit=m["commit"], **other):
+    """What a finished install leaves behind: its files and, last, the note that names them. `other`: files of another
+    version, {name: sha256}."""
+    files = dict({n: m["files"][n]["sha256"] for n in names}, **other)
+    tiny_ear.MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    for n, sha256 in files.items():
+        (tiny_ear.MODEL_DIR / tiny_ear._file_name(n, sha256)).write_bytes(b"x")
+    tiny_ear.READY.write_text(json.dumps({"commit": commit, "files": files}), encoding="utf-8")
 
 
 ALL = (tiny_ear.VAD, tiny_ear.LID, "vi.tzf")
-tiny_ear.MODEL_DIR.mkdir(parents=True, exist_ok=True)
-for name in ALL:
-    (tiny_ear.MODEL_DIR / name).write_bytes(b"x")
+OLD = "0" * 40      # the commit of an older version
+ready(*ALL)
+tiny_ear.READY.unlink()
 check("CANARY: every file is there but the install never finished: not installed, not first",
       not tiny_ear.installed({}) and voice_ear.order(KEYS, "groq") == ["groq", "openai"])
 card = ot.trang_thai("tiny_ear")
 check("its card offers Install again, and Remove", card["trang_thai"] == "chua_cai" and card.get("go_duoc"), card)
 ready(tiny_ear.VAD, tiny_ear.LID)
 check("without a language model it is not installed", not tiny_ear.installed({}))
-ready(tiny_ear.VAD, tiny_ear.LID, **{"vi.tzf": "0" * 64})
-check("CANARY: a Javis update pins a newer model: the old file no longer counts", not tiny_ear.installed({}))
+older = dict(commit=OLD, **{"vi.tzf": "0" * 64})
+ready(tiny_ear.VAD, tiny_ear.LID, **older)
+check("an older version whose library is gone does not count", not tiny_ear.installed({}))
+old_lib = tiny_ear._library(OLD)
+old_lib.parent.mkdir(parents=True)
+old_lib.write_bytes(b"x")
+check("CANARY: a Javis update brought a newer version: until it is downloaded the old one keeps hearing",
+      tiny_ear.installed({}) and not tiny_ear.up_to_date({})
+      and tiny_ear.languages({}) == {"vi": str(tiny_ear.MODEL_DIR / ("0" * 12 + "-vi.tzf"))}, tiny_ear.languages({}))
+argv = tiny_ear.hear_command(tiny_ear.languages({}), 1, "", Path("a.webm"))
+check("CANARY: and the old models are heard with the library they came with", argv[argv.index("--lib") + 1] == str(old_lib), argv)
 card = ot.trang_thai("tiny_ear")
-check("and the card says there is a newer one to install", card["trang_thai"] == "chua_cai" and len(card["ly_do"]) > 15, card)
+check("the card says so", card["trang_thai"] == "san_sang" and "bản mới" in card["ly_do"], card)
+ready(*ALL, commit=OLD)
+check("a new version with the same models is still a new version", tiny_ear.installed({}) and not tiny_ear.up_to_date({}))
+worker.shutil.rmtree(old_lib.parent)
 ready(*ALL)
-check("a finished install is installed", tiny_ear.installed({}))
+check("a finished install is installed", tiny_ear.installed({}) and tiny_ear.up_to_date({}))
 card = ot.trang_thai("tiny_ear")
 check("the card: ready, can be removed", card["trang_thai"] == "san_sang" and card.get("go_duoc"), card)
 _settings, tiny_ear._settings = tiny_ear._settings, lambda: {"locale": {"ui_lang": "en"}}
 card = ot.trang_thai("tiny_ear")
-check("CANARY: the interface turned to English later: still ready, still removable, and it says how to add English",
-      card["trang_thai"] == "san_sang" and card.get("go_duoc") and "English" in card["ly_do"], card)
+check("CANARY: the interface turned to English later: still ready, still removable, and English is on its way",
+      card["trang_thai"] == "san_sang" and card.get("go_duoc") and "English" in card["ly_do"]
+      and not tiny_ear.up_to_date(), card)
 tiny_ear._settings = _settings
 check("CANARY: installed, it hears dictation first, before the main brain's own vendor",
       voice_ear.order(KEYS, "groq") == ["tinyasr", "groq", "openai"], voice_ear.order(KEYS, "groq"))
@@ -368,8 +388,7 @@ r = run(GOT["local"](b"x", "voice.ogg", "vi"))
 check("and that last resort is this ear", r.get("model") == "tinyasr" and r.get("text") == "alo shop", r)
 fake_worker("a = sys.argv\nprint(json.dumps({'ok': True, 'text': ' '.join(json.loads(a[a.index('--languages') + 1]))}))\n")
 both = {"locale": {"ui_lang": "en"}}
-ready(*ALL, **{"en-ru-uk.tzf": m["files"]["en-ru-uk.tzf"]["sha256"]})
-(tiny_ear.MODEL_DIR / "en-ru-uk.tzf").write_bytes(b"x")
+ready(*ALL, "en-ru-uk.tzf")
 r = run(voice_ear.offline_ear(both)(b"x", "voice.ogg", "en"))
 check("CANARY: English interface, a Vietnamese voice message: both languages are open, not only the interface's",
       sorted(r.get("text", "").split()) == ["en", "vi"], r)
@@ -507,13 +526,13 @@ sums = {"gz_sha256": hashlib.sha256(BODY["/good.gz"]).hexdigest(), "sha256": has
 folder = tmp / "models"
 for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
     os.environ.pop(var, None)
-worker.fetch(dict(sums, name="m.tzf", url=base + "/good.gz"), str(folder))
-check("a model is downloaded, checked and unpacked", (folder / "m.tzf").read_bytes() == b"model bytes")
-worker.fetch(dict(sums, name="m.tzf", url=base + "/good.gz"), str(folder))
+worker.fetch(dict(sums, name="m.tzf", file="1-m.tzf", url=base + "/good.gz"), str(folder))
+check("a model is downloaded, checked and unpacked", (folder / "1-m.tzf").read_bytes() == b"model bytes")
+worker.fetch(dict(sums, name="m.tzf", file="1-m.tzf", url=base + "/good.gz"), str(folder))
 check("a file that is already right is not downloaded again", Store.hits == ["/good.gz"], Store.hits)
-why = refuses(worker.fetch, dict(sums, name="n.tzf", url=base + "/bad.gz"), str(folder))
-check("CANARY: a file with the wrong checksum is thrown away", "checksum" in why and sorted(p.name for p in folder.iterdir()) == ["m.tzf"], why)
-check("a missing file is an error, not an empty model", bool(refuses(worker.fetch, dict(sums, name="o.tzf", url=base + "/no.gz"), str(folder))))
+why = refuses(worker.fetch, dict(sums, name="n.tzf", file="1-n.tzf", url=base + "/bad.gz"), str(folder))
+check("CANARY: a file with the wrong checksum is thrown away", "checksum" in why and sorted(p.name for p in folder.iterdir()) == ["1-m.tzf"], why)
+check("a missing file is an error, not an empty model", bool(refuses(worker.fetch, dict(sums, name="o.tzf", file="1-o.tzf", url=base + "/no.gz"), str(folder))))
 store.shutdown()
 
 # The marker is the last thing an install writes, after every model loaded.
@@ -521,8 +540,12 @@ fake = types.SimpleNamespace(tinyasr_free=lambda models: None)
 _parts = (worker.fetch, worker.bind, worker.load_model, worker.shutil.which)
 worker.fetch, worker.bind, worker.shutil.which = lambda item, folder: None, lambda path: fake, lambda name: "/usr/bin/ffmpeg"
 mark = tmp / "ready.json"
-args = types.SimpleNamespace(files=json.dumps([dict(sums, name="vi.tzf", url="")]), model_dir=str(folder), lib="", vad="",
-                             pylib=str(tmp / "pylib"), ready=str(mark))
+new_lib = tmp / "libs" / "new" / "tinyasr.so"
+args = types.SimpleNamespace(files=json.dumps([dict(sums, name="vi.tzf", file="2-vi.tzf", url="")]), model_dir=str(folder),
+                             lib=str(new_lib), vad="", pylib=str(tmp / "pylib"), ready=str(mark), commit="c1")
+for p in (new_lib, tmp / "libs" / "old" / "tinyasr.so", folder / "1-vi.tzf", folder / "2-vi.tzf"):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"x")
 
 
 def broken(*a):
@@ -532,9 +555,12 @@ def broken(*a):
 worker.load_model = broken
 why = refuses(worker.install, args)
 check("CANARY: a model that does not load here: no marker, so the ear is not used", "bad processor" in why and not mark.exists(), why)
+check("CANARY: and the version that worked is all still there", (folder / "1-vi.tzf").exists() and (tmp / "libs" / "old").exists())
 worker.load_model = lambda *a: 1
 check("a good install writes what it installed", worker.install(args) == 0
-      and json.loads(mark.read_text(encoding="utf-8")) == {"vi.tzf": sums["sha256"]})
+      and json.loads(mark.read_text(encoding="utf-8")) == {"commit": "c1", "files": {"vi.tzf": sums["sha256"]}})
+check("and clears away the version before it", sorted(p.name for p in folder.iterdir()) == ["2-vi.tzf"]
+      and [p.name for p in (tmp / "libs").iterdir()] == ["new"] and new_lib.exists())
 mark.unlink()
 worker.shutil.which = lambda name: None
 _call, worker.subprocess.call = worker.subprocess.call, lambda *a, **k: 1
@@ -553,12 +579,110 @@ why = refuses(worker.unpack, str(tiny_ear.HOME / "native" / entry["file"]), str(
 check("CANARY: a library with the wrong checksum is never put in place", "checksum" in why and not (tmp / "x.so").exists(), why)
 
 # ============================================================
-# 7. Remove
+# 7. It downloads itself, and Remove ends that
 # ============================================================
+import config  # noqa: E402
+
+check("tests never download the real models", ot._env_on(ot.ENV_SKIP_EAR) and ot.ENV_SKIP_EAR in ot.auto_ear_skip_reason())
+os.environ.pop(ot.ENV_SKIP_EAR)
+_read, SET = config.read_settings, {"locale": {"ui_lang": "vi"}}
+config.read_settings = lambda *a, **k: SET
+ready(*ALL)
+check("nothing to download when everything is there", ot.auto_ear_skip_reason() == "up to date", ot.auto_ear_skip_reason())
+ready(*ALL, commit=OLD)
+old_lib.parent.mkdir(parents=True)
+old_lib.write_bytes(b"x")
+check("CANARY: a Javis update with a newer version is downloaded by itself", ot.auto_ear_skip_reason() == "", ot.auto_ear_skip_reason())
+SET = {"locale": {"ui_lang": "en"}}
+check("also with an English interface, for an owner who pressed Install there", ot.auto_ear_skip_reason() == "")
+tiny_ear.READY.unlink()
+check("CANARY: but there it never starts unasked", ot.auto_ear_skip_reason() == "not a Vietnamese interface", ot.auto_ear_skip_reason())
+_owner, config.owner_known = config.owner_known, lambda cfg=None: False
+SET = {}
+check("CANARY: a new machine whose owner has not chosen a language yet waits", ot.auto_ear_skip_reason() != "")
+config.owner_known = lambda cfg=None: True
+check("a machine from before that question existed reads Vietnamese", ot.auto_ear_skip_reason() == "", ot.auto_ear_skip_reason())
+config.owner_known = _owner
+SET = {"locale": {"ui_lang": "vi"}}
+check("CANARY: a new machine with a Vietnamese interface downloads it", ot.auto_ear_skip_reason() == "", ot.auto_ear_skip_reason())
+_usage, ot.shutil.disk_usage = ot.shutil.disk_usage, lambda p: types.SimpleNamespace(free=100 * 1024 * 1024)
+check("an almost full disk is left alone", "disk" in ot.auto_ear_skip_reason())
+ot.shutil.disk_usage = _usage
+tiny_ear._native = lambda: {}
+check("no build for this machine: nothing to download", ot.auto_ear_skip_reason() == "no build for this machine")
+tiny_ear._native = _native
+
+RUNS = []
+
+
+async def fake_download(tool):
+    RUNS.append(tool)
+    if len(RUNS) == 1:
+        ot._viec[tool] = {"dang_chay": False, "loi": "no network"}
+    else:
+        ready(*ALL)
+        ot._viec[tool] = {"dang_chay": False, "loi": ""}
+
+_download, ot._chay_tai = ot._chay_tai, fake_download
+said = [asyncio.run(ot.auto_install_ear()) for _ in range(3)]
+check("CANARY: a failed download is tried again, a finished one is not", said == ["failed: no network", "installed", "skipped: up to date"]
+      and RUNS == ["tiny_ear"] * 2, (said, RUNS))
+
 r = ot.go("tiny_ear")
 check("CANARY: Remove deletes it and brings the old order back", r.get("ok") and not tiny_ear.ROOT.exists()
       and voice_ear.order(KEYS, "groq") == ["groq", "openai"], r)
+check("CANARY: after Remove it is never downloaded unasked again", ot.auto_ear_skip_reason() == "the user removed the ear"
+      and asyncio.run(ot.auto_install_ear()).startswith("skipped") and len(RUNS) == 2, ot.auto_ear_skip_reason())
 check("removing it twice says so", not ot.go("tiny_ear")["ok"])
+
+
+async def press_install():
+    ot.bat_dau_cai("tiny_ear")
+    await asyncio.sleep(0.05)
+
+asyncio.run(press_install())
+check("pressing Install again undoes the Remove", len(RUNS) == 3 and not tiny_ear.REMOVED.exists() and tiny_ear.installed({}), RUNS)
+ot._chay_tai, config.read_settings = _download, _read
+os.environ[ot.ENV_SKIP_EAR] = "1"
+
+# The loop that keeps it up to date, started with the server.
+import routes.tools as rt  # noqa: E402
+STARTED, SAID = [], iter(["failed: no network", "installed", "skipped: up to date"])
+
+
+class App:
+    def on_event(self, name):
+        return lambda fn: STARTED.append(fn) or fn
+
+    def include_router(self, r):
+        pass
+
+
+SLEPT = []
+
+
+async def looks():
+    async def outcome():
+        try:
+            return next(SAID)
+        except StopIteration:
+            raise asyncio.CancelledError from None
+
+    async def quick(seconds):
+        SLEPT.append(seconds)
+        await _sleep(0)
+    _auto, _sleep = ot.auto_install_ear, asyncio.sleep
+    ot.auto_install_ear, asyncio.sleep = outcome, quick
+    try:
+        await next(f for f in STARTED if "ear" in f.__name__)()
+        await asyncio.gather(*rt._TASKS, return_exceptions=True)
+    finally:
+        ot.auto_install_ear, asyncio.sleep = _auto, _sleep
+
+rt.register(App(), types.SimpleNamespace(co_phien=None, lam_moi_hub=None))
+asyncio.run(looks())
+check("CANARY: the server looks after start, waits longer after a failure, and keeps looking",
+      SLEPT == [rt.EAR_FIRST_LOOK, rt.EAR_LOOK_AFTER_FAIL, rt.EAR_LOOK_EVERY, rt.EAR_LOOK_EVERY], SLEPT)
 
 print()
 if _fails:

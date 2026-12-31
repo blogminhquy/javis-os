@@ -131,7 +131,7 @@ Bấm giữ nút micro trong Telegram, nói, rồi thả tay. Javis nghe câu đ
 
 - **Gói ChatGPT** đã nối ở trang **Models**: đăng nhập là xong, không cần key.
 - **API key** của Groq (lấy ở [console.groq.com](https://console.groq.com), có gói miễn phí), OpenAI hoặc Google Gemini, dán ở trang **Models**.
-- **Bộ nghe offline**: vào trang **Công cụ**, mục **Phần mềm trên máy**, bấm **Cài** (khoảng 40 MB), nghe ngay trên máy, không cần key. Có gói hoặc key thì chúng nghe tin thoại trước.
+- **Bộ nghe offline**: Javis tự tải về (khoảng 40 MB), nghe ngay trên máy, không cần key. Chưa thấy thì vào trang **Công cụ**, mục **Phần mềm trên máy**, bấm **Cài**. Có gói hoặc key thì chúng nghe tin thoại trước.
 
 Chưa có bộ nào thì gửi tin thoại Javis sẽ trả lời là cần một bộ nghe, kèm chỉ dẫn, chứ không im lặng. Có rồi thì tin thoại tiếp theo nghe được ngay, **không cần tắt bật lại bot**.
 

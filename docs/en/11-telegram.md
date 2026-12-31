@@ -131,7 +131,7 @@ Hold the microphone button in Telegram, speak, and release. Javis transcribes it
 
 - A **ChatGPT plan** connected on the **Models** page: signing in is all it takes, no key.
 - An **API key** from Groq (from [console.groq.com](https://console.groq.com), with a free tier), OpenAI or Google Gemini, pasted on the **Models** page.
-- The **offline ear**: on the **Plugins** page, under **Software on this machine**, press **Install** (about 40 MB) to transcribe on the machine itself, no key. A plan or key you have hears voice messages first.
+- The **offline ear** (about 40 MB) transcribes on the machine itself, no key. With a Vietnamese interface Javis downloads it by itself; otherwise press **Install** on the **Plugins** page, under **Software on this machine**. A plan or key you have hears voice messages first.
 
 With none of them, a voice message makes Javis reply that an ear is needed, with instructions, rather than staying silent. Once one is there, the next voice message is understood immediately, with **no bot restart**.
 

@@ -5,8 +5,7 @@ name: tinyasr native
 # each one write down a real recording. The last step hears with the committed copy, so a file that does not run on its system
 # turns the pull request red.
 #
-# Run by hand on a branch (Run workflow), the job `save` also commits the five libraries and their sha256 to that branch: what
-# Javis ships is then exactly what this run built and heard with. Steps for a newer tinyasr: third_party/tinyasr/PROVENANCE.md.
+# tinyasr-update.yml calls it with the manifest of a newer tinyasr, and proposes the libraries this run built.
 on:
   pull_request:
     paths:
@@ -15,7 +14,12 @@ on:
       - "server/tiny_ear_worker/**"
       - "tools/tiny_ear_check.py"
       - ".github/workflows/tinyasr-native.yml"
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      manifest:
+        description: "Artifact with the manifest.json to build instead of the committed one"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -53,6 +57,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        if: inputs.manifest
+        with:
+          name: ${{ inputs.manifest }}
+          path: third_party/tinyasr
 
       - name: tinyasr source at the pinned commit (without its models)
         run: |
@@ -99,7 +109,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tinyasr-${{ matrix.key }}
+          name: tinyasr-lib-${{ matrix.key }}
           path: built/${{ matrix.key }}.${{ matrix.ext }}.gz
 
       - name: Hear a recording with the library just built
@@ -108,44 +118,5 @@ jobs:
           python tools/tiny_ear_check.py --lib "built/${{ matrix.key }}.${{ matrix.ext }}"
 
       - name: Hear it with the committed library
-        if: github.event_name == 'pull_request'
+        if: ${{ !inputs.manifest }}
         run: python tools/tiny_ear_check.py
-
-  save:
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: built
-          merge-multiple: true
-
-      - name: Commit the libraries to this branch
-        run: |
-          python3 - <<'PY'
-          import gzip, hashlib, json, pathlib, shutil
-          home = pathlib.Path("third_party/tinyasr")
-          files = sorted(pathlib.Path("built").glob("*.gz"))
-          assert len(files) == 5, files
-          native = {}
-          for f in files:
-              shutil.copy(f, home / "native" / f.name)
-              native[f.name.split(".")[0]] = {"file": f.name, "sha256": hashlib.sha256(gzip.decompress(f.read_bytes())).hexdigest()}
-          path = home / "manifest.json"
-          manifest = json.loads(path.read_text(encoding="utf-8"))
-          manifest["native"] = native
-          path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-          print(json.dumps(native, indent=1))
-          PY
-          rm -rf built
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add third_party/tinyasr
-          git diff --cached --quiet || git commit -q -m "tinyasr: native libraries built by run $GITHUB_RUN_ID"
-          git push origin "HEAD:$GITHUB_REF"

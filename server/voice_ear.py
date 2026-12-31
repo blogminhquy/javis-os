@@ -33,7 +33,7 @@ DEFAULT = "auto"
 # Các tai Javis biết chạy. `kind`:
 #   upload - trình duyệt ghi âm cả câu, hết câu mới gửi lên /stt.
 # `key_field`: the API key on the Models page this ear needs. `plan`: the signed-in plan it runs on instead.
-# `on_device`: runs on this machine once the owner installed it (tiny_ear), with neither.
+# `on_device`: runs on this machine (tiny_ear, which downloads itself), with neither.
 EARS = {
     # 2026-12-31: the offline ear. Fast enough to go first (about 15 times faster than speech on one core), no key, no
     # quota, and no network between the browser and the words.

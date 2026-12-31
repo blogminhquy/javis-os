@@ -249,7 +249,7 @@ def transcribe(a):
 def download(url, target, sha256):
     """`url` to `target` with a progress line every 10%. `sha256` is of the downloaded file."""
     import httpx     # not urllib: the python.org build for macOS has no certificates of its own, httpx carries certifi
-    name = os.path.basename(target).removesuffix(".gz.part")
+    name = os.path.basename(target).removesuffix(".gz.part").split("-", 1)[-1]
     h, done, shown = hashlib.sha256(), 0, -1
     with httpx.stream("GET", url, follow_redirects=True, timeout=60) as r:
         r.raise_for_status()
@@ -268,8 +268,8 @@ def download(url, target, sha256):
 
 
 def fetch(item, folder):
-    """One entry of --files: {"name", "url", "gz_sha256", "sha256"}. Kept when the right file is already there."""
-    target = os.path.join(folder, item["name"])
+    """One entry of --files: {"name", "file", "url", "gz_sha256", "sha256"}. Kept when the right file is already there."""
+    target = os.path.join(folder, item["file"])
     if os.path.exists(target) and sha256_of(target) == item["sha256"]:
         return target
     os.makedirs(folder, exist_ok=True)
@@ -283,7 +283,24 @@ def fetch(item, folder):
     return target
 
 
+def sweep(a, files):
+    """What an older version left behind. Only after --ready names the new one; a file in use on Windows stays until next
+    time."""
+    keep = {item["file"] for item in files}
+    for name in os.listdir(a.model_dir):
+        if name not in keep:
+            try:
+                os.unlink(os.path.join(a.model_dir, name))
+            except OSError:
+                pass
+    mine = os.path.dirname(os.path.abspath(a.lib))
+    for name in os.listdir(os.path.dirname(mine)):
+        if name != os.path.basename(mine):
+            shutil.rmtree(os.path.join(os.path.dirname(mine), name), ignore_errors=True)
+
+
 def install(a):
+    be_nice()
     files = json.loads(a.files)
     for item in files:
         fetch(item, a.model_dir)
@@ -301,10 +318,11 @@ def install(a):
     lib = bind(a.lib)
     for item in files:
         if item["name"].endswith(".tzf"):
-            lib.tinyasr_free(load_model(lib, os.path.join(a.model_dir, item["name"]), a.vad, 1))
+            lib.tinyasr_free(load_model(lib, os.path.join(a.model_dir, item["file"]), a.vad, 1))
     with open(a.ready + ".part", "w", encoding="utf-8") as f:
-        json.dump({item["name"]: item["sha256"] for item in files}, f)
+        json.dump({"commit": a.commit, "files": {item["name"]: item["sha256"] for item in files}}, f)
     os.replace(a.ready + ".part", a.ready)
+    sweep(a, files)
     say(ok=True)
     return 0
 
@@ -321,6 +339,7 @@ def main(argv=None):
     p.add_argument("--files", default="[]")
     p.add_argument("--model-dir", default="")
     p.add_argument("--ready", default="", help="file written when everything above worked")
+    p.add_argument("--commit", default="", help="tinyasr commit the files come from, noted in --ready")
     p.add_argument("--languages", default="{}", help="JSON: language code -> model file on this machine")
     p.add_argument("--known", default="", help="every language code tinyasr has a model for, comma separated")
     p.add_argument("--hotwords", default="")

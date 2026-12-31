@@ -57,8 +57,7 @@ def main():
     known = tiny_ear.languages(tiny_ear._settings(), "")
     want = words(WORDS.read_text(encoding="utf-8"))
     for threads in (1, tiny_ear._threads()):
-        got = run(tiny_ear._worker_args() + ["--languages", json.dumps(known), "--known", tiny_ear._all_codes(),
-                                             "--threads", str(threads), str(CLIP)], tiny_ear._env(), cwd)
+        got = run(tiny_ear.hear_command(known, threads, "", CLIP), tiny_ear._env(), cwd)
         heard = words(got.get("text") or "")
         speed = got["seconds"] / max(0.01, got["took"]) if got.get("ok") else 0
         print(f"{key}, {threads} thread(s): {got.get('seconds')} s of speech in {got.get('took')} s ({speed:.0f}x):", got)

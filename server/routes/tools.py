@@ -21,6 +21,10 @@ import optional_tools
 
 router = APIRouter()
 
+EAR_FIRST_LOOK = 90             # seconds after start: not together with the rest of startup
+EAR_LOOK_EVERY = 10 * 60        # a look costs a few small file reads
+EAR_LOOK_AFTER_FAIL = 6 * 3600
+
 
 @dataclass
 class ToolsDeps:
@@ -59,6 +63,27 @@ def register(app, deps: ToolsDeps):
             except Exception as e:  # noqa: BLE001 - the Tools button remains the fallback
                 outcome = f"error: {type(e).__name__}: {e}"
             print(f"[cong-cu] automatic browser download: {outcome}", file=sys.stderr)
+        _TASKS.add(t := asyncio.create_task(_run()))
+        t.add_done_callback(_TASKS.discard)
+
+    @app.on_event("startup")
+    async def _keep_ear_on_start():
+        """The light offline ear downloads itself, and again when a Javis update brings a newer one (2026-12-31).
+
+        It keeps looking, unlike the browser: on a new machine the owner picks the language in the first minutes, and a
+        failed download must not wait for the next restart."""
+        async def _run():
+            await asyncio.sleep(EAR_FIRST_LOOK)
+            said = ""
+            while True:
+                try:
+                    outcome = await optional_tools.auto_install_ear()
+                except Exception as e:  # noqa: BLE001 - the Install button remains
+                    outcome = f"error: {type(e).__name__}: {e}"
+                if outcome != said:
+                    print(f"[cong-cu] offline ear: {outcome}", file=sys.stderr)
+                said = outcome
+                await asyncio.sleep(EAR_LOOK_AFTER_FAIL if outcome.startswith(("failed", "error")) else EAR_LOOK_EVERY)
         _TASKS.add(t := asyncio.create_task(_run()))
         t.add_done_callback(_TASKS.discard)
 

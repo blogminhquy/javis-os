@@ -32,6 +32,9 @@ version the MCP runs: since 16/11/2026 Javis hands the MCP the exact file (`exec
 because the two drifted apart and broke every Playwright call. It skips when a system Chrome/Edge exists, when the user pressed Remove
 (marker file), when JAVIS_SKIP_BROWSER is set, and when the image was built without the system
 libraries (JAVIS_BROWSER_DEPS=0), since the download could not run there anyway.
+
+The light offline ear comes the same way (`auto_install_ear`, 2026-12-31, the owner's decision: dictation works on a new
+machine without a key), and there the background job also fetches what a Javis update changed.
 """
 from __future__ import annotations
 
@@ -579,6 +582,9 @@ def bat_dau_cai(cong_cu: str = "browser") -> dict:
     # A manual install undoes an earlier Remove, so the automatic download may run again later.
     if cong_cu == "browser":
         REMOVED_MARKER.unlink(missing_ok=True)
+    if cong_cu == "tiny_ear":
+        import tiny_ear
+        tiny_ear.REMOVED.unlink(missing_ok=True)
     t = asyncio.get_event_loop().create_task(_chay_tai(cong_cu))
     _TASKS.add(t)
     t.add_done_callback(_TASKS.discard)
@@ -678,6 +684,45 @@ async def auto_install_browser(on_ready=None) -> str:
             print(f"[cong-cu] hub refresh after browser download failed: {type(e).__name__}: {e}",
                   file=sys.stderr)
     return "installed"
+
+
+ENV_SKIP_EAR = "JAVIS_SKIP_EAR"
+EAR_FREE_BYTES = 500 * 1024 * 1024      # an almost full disk hurts the brain more than a missing ear hurts dictation
+
+
+def auto_ear_skip_reason() -> str:
+    """Why `auto_install_ear` should not download now, empty when it should."""
+    import config
+    import tiny_ear
+    if _env_on(ENV_SKIP_EAR):
+        return f"{ENV_SKIP_EAR} is set"
+    if tiny_ear.REMOVED.exists():
+        return "the user removed the ear"
+    if not tiny_ear.supported():
+        return "no build for this machine"
+    if (_viec.get("tiny_ear") or {}).get("dang_chay"):
+        return "already downloading"
+    cfg = config.read_settings()
+    if tiny_ear.up_to_date(cfg):
+        return "up to date"
+    # An install the owner made with another interface language is kept up to date too, it is only never started unasked.
+    # Before the first setup there is no language yet; a machine from before that question existed reads Vietnamese.
+    ui = (cfg.get("locale") or {}).get("ui_lang") or ("vi" if config.owner_known(cfg) else "")
+    if ui != "vi" and not tiny_ear.installed(cfg):
+        return "not a Vietnamese interface"
+    if shutil.disk_usage(STATE_DIR).free < EAR_FREE_BYTES:
+        return "not enough free disk"
+    return ""
+
+
+async def auto_install_ear() -> str:
+    """Download the light offline ear, or what is new of it, in the background. Shows on its card like a pressed Install.
+    Returns what happened, for the log."""
+    if (reason := await asyncio.to_thread(auto_ear_skip_reason)):
+        return f"skipped: {reason}"
+    await _chay_tai("tiny_ear")
+    err = (_viec.get("tiny_ear") or {}).get("loi")
+    return f"failed: {err}" if err else "installed"
 
 
 def env_cho_connector() -> dict:

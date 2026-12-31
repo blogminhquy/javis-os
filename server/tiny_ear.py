@@ -4,8 +4,14 @@ What it changes for dictation: the recording a browser sends to POST /stt is wri
 and no quota. Until now that needed a Groq, OpenAI or Gemini key or a ChatGPT plan, and the only offline road was
 Whisper (`local_stt`, about 1 GB, slow on a small VPS, so a last resort).
 
-- OPTIONAL (`optional_tools`, card "Offline ear" in the list of software on this machine): about 40 MB for Vietnamese.
-  Nothing is downloaded until the owner presses Install, and Remove puts everything back as it was.
+- Part of the basic experience since 2026-12-31: `optional_tools.auto_install_ear` downloads it in the background (about
+  40 MB for Vietnamese) where the interface is Vietnamese, and Remove on its card is an opt-out that stays. With another
+  interface it waits for the Install button: its reader may speak a language this ear has no model for, and the detector
+  names a short sentence of one too rarely (German, Japanese and Indonesian under a third of the time) to be put first
+  unasked.
+- It follows tinyasr: `.github/workflows/tinyasr-update.yml` builds and scores every new version and proposes it, a Javis
+  update brings the new manifest, and the background download fetches what changed. Until that download is complete the
+  machine keeps hearing with the version it has.
 - Once installed it goes FIRST for dictation (`voice_ear.order`); every other ear stays behind it, so a sentence it
   cannot hear still gets written down. Voice messages (Telegram, Zalo) use it where they used the offline Whisper: last.
 - The engine is a small native library, one per system, packed in `third_party/tinyasr/native` (how it is built, licence:
@@ -42,7 +48,8 @@ ROOT = STATE_DIR / "tiny-ear"
 MODEL_DIR = ROOT / "models"
 PYLIB = ROOT / "pylib"          # PyAV, only on a machine without ffmpeg
 TMP_DIR = ROOT / "tmp"
-READY = ROOT / "ready.json"     # {file name: sha256} written by the worker at the end of an install
+READY = ROOT / "ready.json"     # the install in use: {"commit", "files": {name: sha256}}, written last by the worker
+REMOVED = STATE_DIR / "tiny-ear-removed"    # outside ROOT, which Remove deletes: no automatic download after it
 HOME = Path(__file__).resolve().parent.parent / "third_party" / "tinyasr"
 WORKER = Path(__file__).resolve().parent / "tiny_ear_worker" / "worker.py"
 VAD = "silero_vad.onnx"
@@ -116,26 +123,50 @@ def _settings() -> dict:
     return config.read_settings()
 
 
-def _ready_files() -> dict:
+def _file_name(name: str, sha256: str) -> str:
+    """Files of two versions lie side by side, so an update downloads while the old version keeps hearing."""
+    return f"{sha256[:12]}-{name}"
+
+
+def _in_use() -> dict:
+    """The finished install: {"commit", "files"}; {"commit": "", "files": {}} when there is none."""
     try:
         found = json.loads(READY.read_text(encoding="utf-8"))
-        return found if isinstance(found, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        return {"commit": str(found["commit"]), "files": dict(found["files"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"commit": "", "files": {}}
 
 
-def _usable(name: str) -> bool:
-    """Installed to the end, and still the file the manifest wants (a Javis update may pin a newer model)."""
-    want = (manifest()["files"].get(name) or {}).get("sha256")
-    return bool(want) and _ready_files().get(name) == want and (MODEL_DIR / name).is_file()
+def _path(name: str) -> Optional[Path]:
+    """Where `name` of the install in use lies, None when it has no such file."""
+    sha256 = _in_use()["files"].get(name)
+    path = MODEL_DIR / _file_name(name, str(sha256)) if sha256 else None
+    return path if path and path.is_file() else None
+
+
+def _current(name: str) -> bool:
+    """Installed, and the very file the manifest of this Javis version wants."""
+    return bool(_path(name)) and _in_use()["files"][name] == (manifest()["files"].get(name) or {}).get("sha256")
+
+
+def _library(commit: str) -> Path:
+    """Where the native library of one tinyasr version lies. Models are only ever heard with the library they came with."""
+    return ROOT / "lib" / commit[:12] / _native()["file"].removesuffix(".gz")
+
+
+def up_to_date(cfg: Optional[dict] = None) -> bool:
+    """Nothing left to do: the install in use is of the version this Javis ships, with every language of the owner."""
+    cfg = _settings() if cfg is None else cfg
+    return installed(cfg) and _in_use()["commit"] == manifest()["commit"] and all(
+        _current(f["name"]) for f in needed_files(cfg))
 
 
 def languages(cfg: dict, hint: Optional[str] = "") -> dict:
     """{tinyasr language code: model path} the worker may choose from. `hint`: the language the caller is sure of; ignored
     when its model is not here."""
     def usable(codes):
-        entries = [e for e in map(_entry, codes) if e and _usable(e["model"])]
-        return {e["code"]: str(MODEL_DIR / e["model"]) for e in entries}
+        entries = [e for e in map(_entry, codes) if e and _path(e["model"])]
+        return {e["code"]: str(_path(e["model"])) for e in entries}
     return (usable([hint]) if hint else {}) or usable(owner_languages(cfg))
 
 
@@ -148,13 +179,17 @@ def needed_files(cfg: dict) -> list:
             models.append(name)
     names = [VAD, LID] + models
     m = manifest()
-    return [dict(m["files"][n], name=n, url=m["base_url"] + n + ".gz") for n in names]
+    return [dict(m["files"][n], name=n, url=m["base_url"] + n + ".gz", file=_file_name(n, m["files"][n]["sha256"]))
+            for n in names]
 
 
 def installed(cfg: Optional[dict] = None) -> bool:
     """At least one of the owner's languages can be heard now."""
-    if not supported() or not _usable(VAD) or not _usable(LID):
+    if not supported() or not _path(VAD) or not _path(LID):
         return False
+    commit = _in_use()["commit"]
+    if commit != manifest()["commit"] and not _library(commit).is_file():
+        return False        # the worker can unpack only the library this Javis ships, not the one of an older version
     return bool(languages(_settings() if cfg is None else cfg))
 
 
@@ -170,7 +205,7 @@ def describe() -> dict:
         "ten": localefmt.chu("Bộ nghe offline (tinyasr)", "Offline ear (tinyasr)"),
         "mo_ta": localefmt.chu(
             "Chép lời ngay trên máy này khi bạn bấm mic trong ô chat, không cần API key và không tốn hạn mức gói nào. "
-            "Cài xong là Javis dùng bộ này trước, các bộ nghe khác đứng sau dự phòng. Nghe tiếng Việt tốt, từ tiếng "
+            "Javis tự tải về và dùng bộ này trước, các bộ nghe khác đứng sau dự phòng. Nghe tiếng Việt tốt, từ tiếng "
             "Anh nói xen vào đôi khi viết sai. Tin thoại và video khách gửi vẫn do gói hoặc key đang có nghe trước.",
             "Writes down what you say on this machine when you press the mic in a chat box, with no API key and no plan "
             "quota. Once installed Javis uses it first and keeps the other ears as a fallback. It hears Vietnamese "
@@ -209,15 +244,14 @@ def status(d: dict, job: dict) -> dict:
         def names(codes):
             return ", ".join(lang_registry.reply_info(c).native for c in codes)
         mine = owner_languages(cfg)
-        ready = [c for c in mine if _usable(_entry(c)["model"])]
+        ready = [c for c in mine if _path(_entry(c)["model"])]
         state, why = "san_sang", localefmt.chu(f"Đang chép lời cho ô chat: {names(ready)}.",
                                                f"Writing down dictation: {names(ready)}.")
         rest = names(c for c in mine if c not in ready)
         if rest:
-            why += " " + localefmt.chu(f"Muốn thêm {rest} thì gỡ rồi cài lại.", f"To add {rest}, remove it and install again.")
-    elif READY.exists():
-        why = localefmt.chu("Có bản mới. Bấm Cài để tải về, trong lúc chờ các bộ nghe khác làm thay.",
-                            "There is a newer version. Press Install to download it, the other ears work until then.")
+            why += " " + localefmt.chu(f"Javis sẽ tự tải thêm {rest}.", f"Javis will add {rest} by itself.")
+        elif not up_to_date(cfg):
+            why += " " + localefmt.chu("Có bản mới, Javis sẽ tự tải.", "There is a newer version, Javis will fetch it by itself.")
     d.update({"trang_thai": state, "ly_do": why, "go_duoc": here,
               "duong_dan": str(ROOT) if here else "", "dung_luong": _mb(_size(ROOT)) if here and state == "san_sang" else ""})
     return d
@@ -234,14 +268,18 @@ def _threads() -> int:
     return n if n > 0 else max(1, min(MAX_THREADS, (os.cpu_count() or 2) - 1))
 
 
-def _worker_args() -> list:
-    """Interpreter, worker, and the library. The library sits in a folder named after the pinned commit, so a Javis
-    update that brings a newer tinyasr unpacks its own copy by itself."""
+def _worker_args(lib: Path, vad: Path, lid: Path) -> list:
+    """Interpreter, worker, and the library, which the worker unpacks into its folder when it is not there yet."""
     entry = _native()
-    lib = ROOT / "lib" / manifest()["commit"][:12] / entry["file"].removesuffix(".gz")
     return [sys.executable, "-s", str(WORKER), "--lib", str(lib), "--lib-gz", str(HOME / "native" / entry["file"]),
-            "--lib-sha256", entry["sha256"], "--vad", str(MODEL_DIR / VAD), "--lid", str(MODEL_DIR / LID),
-            "--pylib", str(PYLIB)]
+            "--lib-sha256", entry["sha256"], "--vad", str(vad), "--lid", str(lid), "--pylib", str(PYLIB)]
+
+
+def hear_command(known: dict, threads: int, hotwords: str, audio: Path) -> list:
+    """One recording through the install in use."""
+    return _worker_args(_library(_in_use()["commit"]), _path(VAD), _path(LID)) + [
+        "--languages", json.dumps(known), "--known", _all_codes(), "--threads", str(threads), "--hotwords", hotwords,
+        str(audio)]
 
 
 def _env() -> dict:
@@ -251,13 +289,17 @@ def _env() -> dict:
 def install_command() -> tuple:
     """(argv, cwd, env, timeout, error when Python cannot run) for `optional_tools._chay_tai`."""
     ROOT.mkdir(parents=True, exist_ok=True)
-    return (_worker_args() + ["--install", "--model-dir", str(MODEL_DIR), "--ready", str(READY),
-                              "--files", json.dumps(needed_files(_settings()))],
+    files, commit = needed_files(_settings()), manifest()["commit"]
+    path = {f["name"]: MODEL_DIR / f["file"] for f in files}
+    return (_worker_args(_library(commit), path[VAD], path[LID]) + [
+                "--install", "--model-dir", str(MODEL_DIR), "--ready", str(READY), "--commit", commit,
+                "--files", json.dumps(files)],
             str(ROOT), _env(), INSTALL_TIMEOUT,
             localefmt.chu("Không chạy được Python để cài bộ nghe.", "Python could not be run to install the ear."))
 
 
 def remove() -> dict:
+    REMOVED.write_text("Remove was pressed\n", encoding="utf-8")
     if not ROOT.exists():
         return {"ok": False, "error": localefmt.chu("Bộ nghe này chưa được cài.", "This ear is not installed.")}
     READY.unlink(missing_ok=True)       # first, so no sentence starts on it while the folder goes
@@ -327,10 +369,8 @@ async def transcribe(data: bytes, file_name: str = "audio", lang: Optional[str] 
     try:
         TMP_DIR.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(src.write_bytes, data)
-        argv = _worker_args() + ["--languages", json.dumps(known), "--known", _all_codes(), "--threads", str(_threads()),
-                                 "--hotwords", str(hotwords or ""), str(src)]
         try:
-            code, out, err = await _in_turn(argv, limit)
+            code, out, err = await _in_turn(hear_command(known, _threads(), str(hotwords or ""), src), limit)
         except asyncio.TimeoutError:
             print(f"[stt tinyasr] stopped after {limit or TIMEOUT:.0f}s", file=sys.stderr)
             return dict(failed("loi", "bộ nghe trên máy chạy quá lâu"), ly_do="late" if limit else "loi")
