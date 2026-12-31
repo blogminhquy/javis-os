@@ -105,6 +105,8 @@ def _trung(url: str, command: str, args: list):
     u = _chuan_url(url)
     cmd = _chuoi(command)
     for c in mcp_store.list_connections():
+        if "brains" in c:
+            continue        # made for some brains only (mcp_store.brains_of): the owner may still add a shared one
         if u and _chuan_url(c.get("url")) == u:
             return c
         if cmd and _chuoi(c.get("command")) == cmd and list(c.get("args") or []) == list(args):
@@ -165,7 +167,7 @@ def _xem_o_dau(cid: str) -> str:
 def _tim(args, ctx) -> str:
     q = _chuoi((args or {}).get("name")) or _chuoi((args or {}).get("url"))
     kho = _tu_kho(q)
-    dang_co = mcp_store.list_connections()
+    dang_co = [c for c in mcp_store.list_connections() if "brains" not in c]
     dong = []
     if kho:
         dong.append(f"Kho kết nối có sẵn {len(kho)} dịch vụ khớp '{q}':")

@@ -30,6 +30,7 @@ import channels
 import chatbot_store
 import conversations
 import localefmt
+import made_by
 
 router = APIRouter()
 
@@ -110,7 +111,8 @@ def _tai_khoan_thong_nhat(brain: str = "") -> list:
         nl = dict(s.nang_luc)
         if s.kind == "bot":
             for a in channel_accounts.list_accounts(s.id):
-                if br and not channel_accounts.in_brain(owners.get(f"{s.id}:{a['id']}", a.get("brain")), br):
+                own = "" if br and made_by.homeless(a) else owners.get(f"{s.id}:{a['id']}", a.get("brain"))
+                if br and not channel_accounts.in_brain(own, br):
                     continue
                 b = bot_cua.get(a["id"])
                 st = {}
@@ -154,6 +156,8 @@ def _tai_khoan_thong_nhat(brain: str = "") -> list:
                     "so_hoi_thoai": int(tk.get("so_hoi_thoai") or 0),
                     "chua_doc": int(tk.get("chua_doc") or 0),
                     "nang_luc": nl, "xoa_duoc": not b, "sua_duoc": True,
+                    # One an account added in the brain it runs (made_by.py): who, and why it sleeps.
+                    **(made_by.shown(a, made_by.account_asleep(a)) if made_by.of(a) is not None else {}),
                 })
         elif s.kind == "account" and m and callable(getattr(m, "tai_khoan", None)):
             for a in m.tai_khoan():
@@ -334,8 +338,12 @@ def register(app, deps: ChannelsDeps):
         ok, loi = channel_accounts.update_account(account_id, patch)
         if not ok:
             return _404(loi) if loi == channel_accounts.LOI_KHONG_CO else _400(loi)
+        # The owner saved it: one an account added is the owner's from now on (made_by.py).
+        slept = bool(made_by.account_asleep(cur))
+        if made_by.of(cur) is not None or made_by.past(cur):
+            made_by.take_over("account", account_id)
         # Token đổi thì poller đang chạy phải khởi động lại mới ăn.
-        if token.strip():
+        if token.strip() or slept:
             for b in chatbot_store.bots_using_account(account_id):
                 _reload_bot(b)
         return {"ok": True, "account": channel_accounts.get_account(account_id)}
@@ -427,6 +435,8 @@ def register(app, deps: ChannelsDeps):
             ok, loi = chatbot_store.update_bot(bot_id, {"account_ids": chatbot_store.account_ids_of(moi) + [account_id]})
             if not ok:
                 return _400(loi)
+            if made_by.to_settle(chatbot_store.get_bot(bot_id)):
+                made_by.take_over("bot", bot_id)      # the owner chose this bot for this account (made_by.py)
             _reload_bot(moi)
             conversations.set_account_bot(key, bot_id)
             conversations.set_no_bot(key, False)

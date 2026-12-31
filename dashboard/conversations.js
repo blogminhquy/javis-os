@@ -3667,6 +3667,7 @@
           '<span class="cb-dot ' + tt[1] + '" title="' + esc(a.loi || window.t(tt[0])) + '"></span>' +
           '<span class="cb-state">' + esc(window.t(tt[0])) + '</span>' +
         '</div>' +
+        (window.JavisMakerLine ? window.JavisMakerLine(a) : "") +
         '<div class="ht-acc-meta">' + botDong + '</div>' +
         '<div class="ht-acc-meta">' + so + lanCuoi + '</div>' +
         (chips.length ? '<div class="ht-acc-nl">' + chips.map(function (x) { return '<span>' + x + '</span>'; }).join("") + '</div>' : "") +

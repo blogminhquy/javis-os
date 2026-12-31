@@ -93,7 +93,7 @@
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
   <link rel="stylesheet" href="/static/style.css?v=202">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=158">
+  <link rel="stylesheet" href="/static/console.css?v=159">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -1139,7 +1139,7 @@
   <script src="/static/fetch-gop.js?v=2"></script>
   <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
        file that calls the server: a member's page never sends an owner route (2026-12-17). -->
-  <script src="/static/account-mode.js?v=5"></script>
+  <script src="/static/account-mode.js?v=6"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
@@ -1209,7 +1209,7 @@
  ],
  "packs": [
   "/static/mcp-form-parse.js?v=1",
-  "/static/connect-accounts.js?v=1",
+  "/static/connect-accounts.js?v=2",
   "/static/messenger-connect.js?v=6",
   "/static/api-map-menu.js?v=1",
   "/static/gate-brain.js?v=2",
@@ -1222,7 +1222,7 @@
   "/static/date-range.css?v=1",
   "/static/chatbots-reply-policy.js?v=2",
   "/static/chatbots-try.js?v=1",
-  "/static/chatbots.js?v=25",
+  "/static/chatbots.js?v=26",
   "/static/conversations-filters.js?v=10",
   "/static/date-range.js?v=1",
   "/static/inbox-v5.js?v=4",
@@ -1232,7 +1232,7 @@
   "/static/inbox-agent-chat.js?v=9",
   "/static/ht-media.js?v=6",
   "/static/zalo-style.js?v=1",
-  "/static/conversations.js?v=49"
+  "/static/conversations.js?v=50"
  ],
  "usage": [
   "/static/usage.js?v=4"
@@ -1255,9 +1255,9 @@
  "memberinbox": [
   "/static/inbox-v5.css?v=22",
   "/static/inbox-compact.css?v=14",
-  "/static/member-inbox.css?v=1",
+  "/static/member-inbox.css?v=2",
   "/static/zalo-style.js?v=1",
-  "/static/member-inbox.js?v=4"
+  "/static/member-inbox.js?v=5"
  ],
  "account": [
   "/static/member-account.css?v=7",
@@ -1268,6 +1268,11 @@
   "/static/member-background.js?v=3",
   "/static/member-agents.js?v=5",
   "/static/member-account.js?v=8"
+ ],
+ "memberbrain": [
+  "/static/member-account.css?v=7",
+  "/static/member-brain.css?v=1",
+  "/static/member-brain.js?v=1"
  ],
  "membermodels": [
   "/static/ai-share-slot.css?v=2",
@@ -1333,14 +1338,14 @@
   "/static/console-settings.js?v=3"
  ],
  "apps": [
-  "/static/console-apps.js?v=3"
+  "/static/console-apps.js?v=4"
  ]
 }</script>
   <script src="/static/nap-cham.js?v=1"></script>
   <script src="/static/auto-domain.js?v=1"></script>
   <script src="/static/i18n/index.js?v=3"></script>
   <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
-  <script src="/static/rail-layout.js?v=7"></script>
+  <script src="/static/rail-layout.js?v=8"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>
   <script src="/static/vendor/lucide-icons.js?v=23"></script>
@@ -1507,7 +1512,7 @@
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=234"></script>
+  <script src="/static/console.js?v=235"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=6"></script>

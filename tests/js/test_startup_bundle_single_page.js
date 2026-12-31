@@ -201,7 +201,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    and the colours of a Zalo reply (zalo-style.js) load with the two inbox pages.
 //    2889 (2026-12-28, +1.0 KB): a page left open asks for the call path again while ChatGPT Live rests (app.js), so
 //    the mic opens Live without a reload. The path is asked at load and kept by app.js, so this is start-up code by nature.
-const CEILING = 2889 * 1024;
+//    2891 (2026-12-30, +1.2 KB): the 20 member routes of an account that runs a brain (account-mode.js, whose fetch net
+//    needs every name before the page draws) and its Settings page in the menu (console.js, rail-layout.js). The page
+//    itself is the lazy group "memberbrain".
+const CEILING = 2891 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

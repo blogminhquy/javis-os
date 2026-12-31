@@ -42,6 +42,13 @@
     "GET /me/ai-accounts", "GET /me/models", "POST /me/models", "GET /plan-accounts/login-poll", "POST /plan-accounts/login-cancel",
     "POST /plan-accounts/login-code", "POST /plan-accounts/login-start",
     "GET /me/agents", "POST /me/agents/delete", "GET /me/channel-bots", "POST /me/channel-bots/{bot_id}",
+    "GET /me/brain/managed", "GET /me/brain/bots", "POST /me/brain/bots/new", "POST /me/brain/bots/{bot_id}/update",
+    "POST /me/brain/bots/{bot_id}/enable", "POST /me/brain/bots/{bot_id}/delete", "POST /me/brain/bots/{bot_id}/try",
+    "GET /me/brain/bots/{bot_id}/log", "GET /me/brain/bots/{bot_id}/chats", "GET /me/brain/channels",
+    "POST /me/brain/channels/new", "POST /me/brain/channels/{account_id}/update", "POST /me/brain/channels/{account_id}/delete",
+    "GET /me/brain/connections", "POST /me/brain/connections/new", "POST /me/brain/connections/{conn_id}/update",
+    "POST /me/brain/connections/{conn_id}/test", "POST /me/brain/connections/{conn_id}/delete",
+    "GET /me/brain/settings", "POST /me/brain/settings",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",

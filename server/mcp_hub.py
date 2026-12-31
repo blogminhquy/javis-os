@@ -44,6 +44,7 @@ import job_recipes
 import kept
 import key_box
 import localefmt
+import made_by
 import mcp_catalog
 import mcp_client
 import mcp_store
@@ -631,6 +632,8 @@ def _guard(ent, fn, mode):
             return "ERROR: " + localefmt.chu(
                 f"Kết nối '{conn.get('label')}' tạo từ khoá riêng của chủ, lượt này không dùng được.",
                 f"Connection '{conn.get('label')}' was made from the owner's private key; this turn may not use it.")
+        if _not_ours(conn):
+            return "ERROR: " + _not_ours(conn)
         who = _hub_account()
         # `strict` is passed on only for such an account, so the owner's calls are made exactly as before.
         perm, strict, whose = conn.get("perm"), (), {}
@@ -1201,7 +1204,37 @@ def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
     return trong_vault                  # trong vault nhưng không tồn tại: để chỗ gọi báo
 
 
-def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_chat=False):
+def _vault_brain(vault_root) -> str:
+    """The name of the brain a tool list is built for (its entry in the brain list, the default brain's own name when it
+    is kept elsewhere), "" for work that names no brain. What a connection made for some brains is matched with."""
+    if not vault_root:
+        return ""
+    import account_background
+    return str(account_background._brain_facts(vault_root)[2] or "")
+
+
+def _not_ours(conn) -> str:
+    """Why this turn does not use a connection an account made for the brain it runs (made_by.py), "" when it does and
+    for every other connection. The owner's side (its chats, jobs, workflows and chatbots) starts using one when the
+    owner takes it over on the Apps page; people of the brain use it while its maker still runs the brain."""
+    if made_by.of(conn) is None:
+        return ""
+    if not _hub_account():
+        return localefmt.chu(f"Kết nối này do {made_by.name(conn)} nối riêng cho brain này, chủ máy chưa nhận nên lượt của "
+                             "chủ không dùng. Muốn dùng thì bấm Nhận dùng ở trang Ứng dụng.",
+                             f"{made_by.name(conn)} connected this for this brain only and the owner has not taken it "
+                             "over, so the owner's turns do not use it. Press Use it too on the Apps page to use it.")
+    return localefmt.chu("Kết nối này đang nghỉ vì người nối không còn quản trị brain này.",
+                         "This connection is asleep: whoever connected it no longer runs this brain."
+                         ) if made_by.connection_asleep(conn) else ""
+
+
+def _used_in(conns, vault_root) -> list:
+    """The connections of `conns` that this turn uses in the brain at `vault_root`."""
+    return [c for c in mcp_store.for_brain(conns, lambda: _vault_brain(vault_root)) if not _not_ours(c)]
+
+
+def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_chat=False, vault_root=None):
     hidden = hidden or {}
     bo_qua = set(bo_qua or ())
     # Sức khoẻ từng nguồn (vòng check định kỳ). Import trong hàm: connect_health import
@@ -1221,7 +1254,8 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                         "trang Ứng dụng) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
                         "trang Ứng dụng). Sai ở nguồn, không phải ở brain.")}]
     who = _hub_account()
-    for c in mcp_store.list_connections():
+    # One an account made for the brain it runs is told of in that brain only (mcp_store.brains_of, 2026-12-30).
+    for c in mcp_store.for_brain(mcp_store.list_connections(), lambda: _vault_brain(vault_root)):
         con = mcp_catalog.get(c.get("connector_id")) or {}
         level = _account_level(who, c) if who else ""
         if who and not level:
@@ -1234,8 +1268,15 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                "is_default": c.get("is_default"), "transport": c.get("transport"),
                "source": "javis_hub"}
         sk = suc_khoe.get(c.get("id")) or {}
-        if not c.get("enabled"):
-            rec["trang_thai"] = "ĐANG TẮT - bật lại ở trang Ứng dụng là mọi brain dùng được ngay."
+        if "brains" in c:
+            rec["pham_vi"] = "Kết nối riêng của brain này (quản trị viên của brain đấu), brain khác không dùng."
+        if made_by.of(c) is not None:
+            rec["nguoi_dau"] = made_by.name(c)
+        if _not_ours(c):
+            rec["trang_thai"] = _not_ours(c)
+        elif not c.get("enabled"):
+            rec["trang_thai"] = ("ĐANG TẮT - bật lại ở trang Ứng dụng là mọi brain dùng được ngay." if "brains" not in c
+                                 else "ĐANG TẮT - bật lại ở trang Ứng dụng là brain này dùng được ngay.")
         elif c.get("id") in bo_qua:
             rec["trang_thai"] = ("KHÔNG DÒ ĐƯỢC lúc này nên tool của nguồn này đang vắng. Nói "
                                  "thẳng là nguồn đang hỏng/không nối được, bảo người dùng bấm "
@@ -1696,7 +1737,8 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         "vào TÀI KHOẢN Claude (Drive/Gmail/lịch...) - loại source='claude_account' gọi THẲNG qua "
         "tool native mcp__<tên>__*, KHÔNG qua javis_run_tool. Dùng khi cần biết đang có nguồn nào / "
         "tài khoản nào là mặc định, hoặc khi không tìm thấy tool tưởng phải có.",
-        {}, [], lambda args: _async_const(_connections_json(include_ambient, hidden, bo_qua, owner_chat=staging)))
+        {}, [], lambda args: _async_const(_connections_json(include_ambient, hidden, bo_qua, owner_chat=staging,
+                                                             vault_root=vault_root)))
 
     if not vault_root:
         return tools, route
@@ -2971,6 +3013,12 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # thường xuyên, và mỗi lần trượt trên loop là mọi request khác của dashboard phải chờ
     # (chủ repo 23/09: đổi trợ lý giữa lúc Gemini đang chạy thì màn hình đứng yên).
     conns = await asyncio.to_thread(mcp_store.resolved, enabled_only=True)
+    # A connection made for some brains is dialled and listed in those only (mcp_store.for_brain, 2026-12-30), and one an
+    # account made not on the owner's side (`_not_ours`); the list is cached per brain and account, so it never reaches
+    # another one. Shared connections, all of them until then, are untouched.
+    conns = await asyncio.to_thread(mcp_store.for_brain, conns, lambda: _vault_brain(vault_root))
+    if any(made_by.of(c) is not None for c in conns):
+        conns = await asyncio.to_thread(lambda ds: [c for c in ds if not _not_ours(c)], conns)
     bo_qua = set()
     raw_tools, raw_route = await mcp_client.discover_resolved(conns, bo_qua=bo_qua)
 
@@ -2999,6 +3047,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                                                       {"url": (raw.get("spec") or {}).get("url") or conn.get("url")})
         # A gated Team step (0.207.0) lists like full: an outside action must be callable so the gate can stop it and
         # turn it into an approval request, and run it once approved. The call itself is still capped (`_guard`).
+        if made_by.of(conn) is not None:      # whose it is, also for the model that only meets it through the tool search
+            t = {**t, "description": f"[Connected by {made_by.name(conn)} for this brain, not by the owner] "
+                                     + str(t.get("description") or "")}
         eff = mcp_catalog.effective_perm(conn.get("perm"), "full" if mode == team_gate.HUB_MODE else mode)
         if who:
             eff = mcp_catalog.stricter(eff, levels[conn["id"]])
@@ -3907,8 +3958,18 @@ async def tra_loi_jsonrpc(request, mode, include_plugins=True, include_ambient=F
 # Config cho Claude Code / Codex - MỘT entry trỏ về hub
 # ============================================================
 def _has_connections():
+    """Is a shared connection switched on. One made for some brains counts only in those (`_has_own_connection`)."""
     try:
-        return any(c.get("enabled") for c in mcp_store.list_connections())
+        return any(c.get("enabled") and "brains" not in c for c in mcp_store.list_connections())
+    except Exception:
+        return False
+
+
+def _has_own_connection(vault_root) -> bool:
+    """Is a connection made for some brains switched on that this work uses in its brain."""
+    try:
+        own = [c for c in mcp_store.list_connections() if c.get("enabled") and "brains" in c]
+        return bool(own and _used_in(own, vault_root))
     except Exception:
         return False
 
@@ -3940,7 +4001,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False, bearer=None):
     """
     mode = (mode or "full").strip().lower()
     # The "read_docs" bot level needs no connection at all: its tools come from the bot's own brain.
-    if not bearer and not _has_connections() and mode != chatbot_doc_tools.MODE:
+    if not bearer and mode != chatbot_doc_tools.MODE and not _has_connections() and not _has_own_connection(vault_root):
         return None
     headers = {"Authorization": f"Bearer {bearer or hub_token()}", "X-Javis-Mode": mode,
                "X-Javis-Engine": "claude"}
@@ -4377,6 +4438,18 @@ def _friendly_tool_error(err, conn_id=""):
         + (err or "").strip()[:200])
 
 
+def _said_of_key(conn, text) -> str:
+    """What a service said while its key was tried, before anything cuts it short: whoever runs a brain reads this for a
+    connection of that brain, whose key may be the owner's, and half a key is no longer found by looking for the whole
+    one. Every other connection only the owner tries: its text stays as it was."""
+    out = key_box.clean(conn, str(text))
+    if mcp_store.brains_of(conn) is not None:
+        for v in mcp_store.connection_secrets(conn["id"]).values():
+            if len(str(v)) >= 6:
+                out = out.replace(str(v), "***")
+    return out
+
+
 async def validate_connection(conn_id, *, api_test_path=None):
     """Gọi thử connection: đếm tool + (nếu catalog khai validate) lấy label tên shop.
     Trả {ok, label, tools, error}."""
@@ -4434,7 +4507,7 @@ async def validate_connection(conn_id, *, api_test_path=None):
         # Giữ ĐUÔI chứ không giữ đầu: traceback Python để nguyên nhân ở dòng CUỐI, mà một
         # dòng "File .../.cache/uv/..." đã ~135 ký tự nên cắt [:160] từ đầu là NUỐT đúng
         # dòng "ModuleNotFoundError: ..." với mọi lỗi import của gói chạy qua uvx.
-        chi_tiet = key_box.clean(conn, str(e))
+        chi_tiet = _said_of_key(conn, e)
         if len(chi_tiet) > 400:
             chi_tiet = "..." + chi_tiet[-400:]
         # Crash vì phụ thuộc của gói MCP thì bảo đi kiểm key là dẫn user đi sai hướng
@@ -4478,6 +4551,6 @@ async def validate_connection(conn_id, *, api_test_path=None):
             # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
             # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.
             return {"ok": False, "label": "", "tools": len(tools), "stage": "validate",
-                    "error": _friendly_tool_error(key_box.clean(conn, str(res))[7:], conn_id)}
+                    "error": _friendly_tool_error(_said_of_key(conn, res)[7:], conn_id)}
         label = _extract_label(str(res), val.get("label_paths"))
     return {"ok": True, "label": label, "tools": len(tools), "error": ""}

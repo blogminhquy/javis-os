@@ -243,6 +243,7 @@ Unchanged from before: ask directly in chat ("how much did we sell today, compar
 - Leave POS on Read only if you only want reports; then Javis cannot create an order by accident.
 - The first message after a restart can be slow for locally running connections (Zalo, Webcake) because the tool has to boot; later turns are fast because Javis keeps the connection alive.
 - The tool call log is the first place to look when you suspect Javis "did something odd".
+- A connection with the line "Used in ... only" was made by someone you let run a brain, for that brain. Other brains neither see nor use it. The line "Made by ..." says who. Your own work does not use it until you press **Use it too**; from then on it is yours. When its maker no longer runs the brain, or the brain is deleted, the connection goes to sleep and a line says why; switch it on again and it is yours. You can still change it, switch it off or delete it like any other connection.
 
 ## Common problems
 

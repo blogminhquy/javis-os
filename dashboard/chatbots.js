@@ -248,6 +248,15 @@
     ds.forEach(function (b) { box.appendChild(the(b)); });
   }
 
+  // What an account that runs a brain made (server/made_by.py): who, and why it sleeps. "" for the owner's own.
+  function makerLine(rec) {
+    var m = rec && rec.maker;
+    if (!m) return "";
+    return '<div class="mk-line">' + ic("user-round") + '<span>' + esc(window.t("mk.by", { ten: m.name })) + '</span></div>' +
+      (m.asleep ? '<div class="mk-line mk-asleep">' + ic("moon") + '<span>' +
+        esc(window.t(m.asleep === "gone" ? "mk.gone" : "mk.left", { ten: m.name }) + " " + window.t("mk.take")) + '</span></div>' : "");
+  }
+
   function the(b) {
     var st = b.status || {};
     var tt = TRANG_THAI[st.state] || TRANG_THAI.off;
@@ -341,6 +350,7 @@
           '<span class="cb-dot ' + tt.mau + '" title="' + esc(st.last_error || window.t(tt.nhan)) + '"></span>' +
           '<span class="cb-state">' + esc(window.t(tt.nhan)) + '</span>' +
         '</div>' +
+        makerLine(b) +
         // Không hiện brain trên thẻ nữa: mọi bot ở đây đều thuộc brain đang mở, nên nhắc lại
         // trên từng thẻ chỉ là nhiễu. Brain nói một lần ở đầu trang là đủ.
         // Tài khoản kênh bot đang trực (0.61.0: một bot trực được nhiều tài khoản). Chưa có
@@ -2023,4 +2033,5 @@
   }
 
   window.JavisChatbots = { render: render };
+  window.JavisMakerLine = makerLine;      // the bot account cards of conversations.js draw the same lines
 })();

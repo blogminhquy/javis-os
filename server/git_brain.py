@@ -1124,8 +1124,8 @@ def _apply_tombstones(brains_dir: str, mirror_dir: str, trash_dir: str,
             rep["superseded"].append(name)
             continue
         # Xóa dứt khoát
-        ok = True
-        if bp.is_dir():
+        ok, was_there, folder = True, bp.is_dir(), str(bp.resolve())
+        if was_there:
             try:
                 move_to_trash(str(bp), trash_dir, name)
             except Exception as e:
@@ -1137,8 +1137,10 @@ def _apply_tombstones(brains_dir: str, mirror_dir: str, trash_dir: str,
             try:
                 import brain_wall
                 import own_sub_brain
+                import made_by
                 brain_wall.forget(name)          # its open switch too: one made later under this name starts closed
                 own_sub_brain.forget_folder(bp)
+                made_by.brain_deleted(name, folder, tell=was_there)      # what accounts made for it (2026-12-30)
             except Exception as e:  # noqa: BLE001 - never stop a sync for it
                 print(f"[tombstone] record of {name}: {type(e).__name__}: {e}", file=__import__('sys').stderr)
         if ok and mp.exists():

@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 import brain_ident
 import channels
 import localefmt
+import made_by
 import secrets_store
 from config import STATE_DIR
 
@@ -210,10 +211,32 @@ def keys_of_other_brains(brain: str) -> List[str]:
 
 
 def keys_of_brain(brain: str) -> List[str]:
-    """Conversation account keys that DO belong to `brain`, by the same rule. Empty `brain` = none, never all."""
+    """Conversation account keys that DO belong to `brain`, by the same rule. Empty `brain` = none, never all. What is
+    left from a deleted brain of that name (made_by.py) is the owner's alone, so it is not in the list."""
     br = _clean_brain(brain)
     mine = _brain_matcher(br)
-    return sorted(k for k, owner in brain_owners().items() if mine(owner)) if br else []
+    if not br:
+        return []
+    left = _left_keys()
+    return sorted(k for k, owner in brain_owners().items() if mine(owner) and k not in left)
+
+
+def _left_keys() -> set:
+    """The keys of accounts left from a deleted brain (made_by.py), and of accounts that belong to no brain by themselves
+    (a personal Zalo connection, a deleted account) and are served, or were last answered, by a bot that is."""
+    import chatbot_store
+    import conversations
+    with _lock:
+        rows = {f"{a.get('channel')}:{a.get('id')}": made_by.past(a) for a in _load()["accounts"]}
+        homes = {f"{a.get('channel')}:{a.get('id')}" for a in _load()["accounts"] if _clean_brain(a.get("brain"))}
+    old = [b for b in chatbot_store.list_bots() if made_by.past(b)]
+    bots = {b["id"] for b in old}
+    try:
+        last = conversations.account_bots() if bots else {}
+    except Exception:       # noqa: BLE001 - an unreadable inbox has no chats to place
+        last = {}
+    served = {f"{a.get('channel')}:{a.get('id')}" for b in old for a in b.get("accounts") or []}
+    return {k for k, left in rows.items() if left} | (served - homes) | {k for k, b in last.items() if b in bots and k not in rows}
 
 
 def _ao_cua(conn_id: str, label: str = "") -> dict:
@@ -329,6 +352,8 @@ def create_account(data: dict, account_id: str = "") -> tuple[Optional[str], str
             "meta": meta,
             "created_at": _now(), "updated_at": _now(),
         }
+        if isinstance(data.get(made_by.KEY), dict):
+            a[made_by.KEY] = dict(data[made_by.KEY])
         d["accounts"].append(a)
         _save(d)
         return aid, ""

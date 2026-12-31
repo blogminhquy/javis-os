@@ -225,6 +225,11 @@ A few things to remember while writing:
 - `ctx` provides `ctx.slug`, `ctx.vault_root` (the working brain) and `ctx.data_dir` (a private folder for the plugin's state, which is **not** inside the brain so it does not pollute your notes).
 - Call another Javis tool (Javis's own, a connection's, another plugin's) with `await ctx.call_tool("inbox_reply", {"conversation_id": 1, "text": "..."})` in an `async` handler; a plain (sync) webhook event handler uses `ctx.call_tool_sync(...)`. The call goes through the same permission gate as an AI's call, at the running turn's level but never above the `min_mode` of the tool or handler that is running: a tool declared `readonly` cannot send a message through another tool. An unknown tool name is refused; the result is text, an error starts with `ERROR:`.
 - To make a tool refuse itself when prerequisites are missing (not signed in, no key), pass `check_fn=`, a function returning `None` when ready or an explanatory sentence when not.
+- A plugin that keeps something per brain (such as who may open it) hears of a deleted brain with `ctx.on_brain_deleted(fn)`
+  (since 2026-12-30): `fn(name)` gets the brain's folder name once the brain is gone, whether it was deleted here or on
+  another machine of the owner. A brain made later under the same name is a new one, so drop everything kept for the old
+  name. The function may run in a worker thread, and an error in it is only printed. One function per plugin, removed when
+  the plugin is uninstalled or loaded again. Only a bundled plugin or a plugin of an installed pack may call it.
 - A broken plugin **does not bring Javis down**: every load step, tool call and hook is wrapped, and the error appears only on that plugin's card.
 
 ### Step 4: Enable the plugin

@@ -101,6 +101,13 @@
       olderMore: false, err: "", sendErr: "", sending: false, timer: 0, gen: 0 };
   }
 
+  // An account that runs a brain (member-brain.js) sets its chatbots up on its Settings page: a way there from here.
+  function setupTab() {
+    var L = root.JavisRailLayout;
+    return L && L.memberPage("settings") ? '<button type="button" class="ht-tab mi-setup" title="' + esc(t("mbr.setup")) + '">' +
+      ic("headset") + ' <span class="ht-tab-t">' + esc(t("mbr.setup")) + '</span></button>' : "";
+  }
+
   function render(host) {
     stop();
     S = fresh(host);
@@ -109,7 +116,7 @@
         '<div class="ht-top">' +
           '<div class="ht-title">' + ic("messages-square") + ' <span>' + esc(t("page.conversations.label")) + '</span></div>' +
           '<div class="ht-tabs"><button type="button" class="ht-tab on" aria-current="page" title="' + esc(t("mi.tab")) + '">' +
-            ic("messages-square") + ' <span class="ht-tab-t">' + esc(t("mi.tab")) + '</span></button></div>' +
+            ic("messages-square") + ' <span class="ht-tab-t">' + esc(t("mi.tab")) + '</span></button>' + setupTab() + '</div>' +
         '</div>' +
         '<div class="ht-tab-body">' +
           '<div class="ht-wrap ib-v5">' +
@@ -126,6 +133,8 @@
           '</div>' +
         '</div>' +
       '</div>';
+    var setup = host.querySelector(".mi-setup");
+    if (setup) setup.onclick = function () { try { root.JavisNav.go("settings"); } catch (e) {} };
     var s = host.querySelector(".ht-search"), typing = 0;
     s.oninput = function () {
       clearTimeout(typing);

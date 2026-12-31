@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 import key_box
+import made_by
 import mcp_client
 import mcp_store
 
@@ -324,6 +325,8 @@ async def sweep(pool=None) -> int:
     """Quét mọi connection đang bật. Trả số connection đã check."""
     n = 0
     for conn in await asyncio.to_thread(mcp_store.resolved, True):
+        if made_by.of(conn) is not None and await asyncio.to_thread(made_by.connection_asleep, conn):
+            continue            # its maker no longer runs its brain: not used, so its key is not tried either
         try:
             await check_one(conn, pool)
             n += 1
@@ -853,7 +856,7 @@ async def startup_smoke(version: str = "", pool=None, retry_after: float | None 
     global _smoke
     wait = _SMOKE_RETRY_AFTER if retry_after is None else retry_after
     conns = [c for c in await asyncio.to_thread(mcp_store.resolved, True)
-             if mcp_client.co_server_de_dial(c)]
+             if mcp_client.co_server_de_dial(c) and not made_by.connection_asleep(c)]
     results = {}
     for conn in conns:
         try:
