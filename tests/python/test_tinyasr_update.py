@@ -133,11 +133,15 @@ def fake_run(argv, **kw):
 
 
 commit(models__vi_dot_tzf_dot_gz=packed(b"vi 3"))
+version = tu.look()[1]["version"]
+commit(README_dot_md=b"a typo less")
+check("CANARY: a commit that changes nothing Javis ships is still the same version, so a no still counts",
+      tu.look()[1]["version"] == version and re.fullmatch("[0-9a-f]{12}", version), version)
 tu.subprocess.run = fake_run
 out = TMP / "out"
 code = tu.main(["look", "--out", str(out)])
 check("CANARY: a version proposed before, merged, open or closed, is not proposed again", code == 0 and not out.exists()
-      and "state=all" in asked[0] and "head=owner:tinyasr/" in asked[0], asked)
+      and "state=all" in asked[0] and f"head=owner:tinyasr/{version}" in asked[0], asked)
 tu.subprocess.run = _run
 del os.environ["GITHUB_REPOSITORY"]
 code = tu.main(["look", "--out", str(out)])
@@ -205,8 +209,8 @@ check("CANARY: a library that is not the scored one stops it", "scored" in stops
 # ============================================================
 check("the same version is not worse than itself", tu.judge(side(), side()) == "")
 check("a little noise in the measure is allowed", tu.judge(side(0.070), side(0.074)) == "")
-for name, new in (("more wrong words", side(0.080)), ("fewer English words", side(terms=17)), ("no answer to one recording",
-                  side(real=dict(side()["real"], answered=299))), ("words out of noise", side(made_up="cảm ơn")), ("slower", side(seconds=1.2))):
+for name, new in (("more wrong words", side(0.080)), ("fewer English words", side(terms=17)), ("no answer to ten recordings",
+                  side(real=dict(side()["real"], answered=290))), ("words out of noise", side(made_up="cảm ơn")), ("slower", side(seconds=1.2))):
     check(f"CANARY: {name}: not proposed", tu.judge(side(), new) != "")
 check("without the mixed sentences the rest still decides", tu.judge(side(), side(mixed=False)) == ""
       and tu.judge(side(mixed=False), side(0.09, mixed=False)) != "")
@@ -234,6 +238,13 @@ w.shutil.which = lambda name: "ffmpeg"
 
 
 def fetch(item, folder):
+    if "gone" in item["url"]:
+        raise RuntimeError("Client error '404 Not Found'")
+    if "hiccup" in item["url"] and not w.os.path.exists({str(TMP / "hiccup")!r}):
+        open({str(TMP / "hiccup")!r}, "w").close()
+        raise RuntimeError("ReadTimeout")
+    if "down" in item["url"]:
+        raise RuntimeError("ReadTimeout")
     w.os.makedirs(folder, exist_ok=True)
     open(w.os.path.join(folder, item["file"]), "w").close()
 
@@ -245,7 +256,7 @@ sys.exit(w.main())
 tiny_ear.WORKER = STAND_IN
 
 
-def version(name, says):
+def copy_of(name, says, url="ok"):
     """A copy of third_party/tinyasr whose library hears every recording as `says`."""
     folder = TMP / name
     (folder / "native").mkdir(parents=True)
@@ -254,6 +265,7 @@ def version(name, says):
     for entry in m["native"].values():
         (folder / "native" / entry["file"]).write_bytes(packed(data))
         entry["sha256"] = hashlib.sha256(data).hexdigest()
+    m["base_url"] = f"https://example.com/{url}/"
     tu.save(folder / "manifest.json", m)
     return folder
 
@@ -270,7 +282,8 @@ def loud(folder, count):
     return out
 
 
-good, bad = version("good", "mở lịch hôm nay"), version("bad", "mở lạch hôm qua")
+good, bad = copy_of("good", "mở lịch hôm nay"), copy_of("bad", "mở lạch hôm qua")
+copy_of("hiccup-once", "mở lạch hôm qua", "hiccup"), copy_of("gone", "x", "gone"), copy_of("down", "x", "down")
 tu.ROOT = Path(ROOT)
 _clips, tu.real_clips, tu.mixed_clips = (tu.real_clips, tu.mixed_clips), loud, lambda folder: []
 here = os.getcwd()
@@ -289,13 +302,12 @@ check("CANARY: each version is heard with its own library, and the worse one is 
 check("what was scored is noted, for the check before the pull request", scores["after"]["native"] == tu.load(bad / "manifest.json")["native"])
 scores = exam("bad", good)
 check("a better one is taken", scores["why_not"] == "" and scores["after"]["real"]["wer"] == 0.0, scores)
-(TMP / "gone" / "native").mkdir(parents=True)
-shutil.copy(bad / "manifest.json", TMP / "gone")
-for entry in tu.load(bad / "manifest.json")["native"].values():
-    (TMP / "gone" / "native" / entry["file"]).write_bytes(b"not a library")
 scores = exam("gone", good)
 check("CANARY: the version in use cannot be installed any more: the new one is judged by itself", scores["before"] is None
       and scores["why_not"] == "", scores)
+check("CANARY: a network that is down is not a version that is gone: no proposal without a comparison",
+      "ReadTimeout" in stops(exam, "down", good))
+check("one hiccup is tried again", exam("hiccup-once", good)["before"]["real"]["wer"] == 0.5)
 check("a new version that does not install stops the run", "does not install" in stops(exam, "good", TMP / "gone"))
 os.chdir(here)
 

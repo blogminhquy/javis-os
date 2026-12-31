@@ -146,6 +146,7 @@ def ready(*codes, **other):
     parts of the note that an older version had."""
     note = dict(tiny_ear._wanted({"locale": {"reply_lang": codes[0], "ui_lang": codes[-1]}}), **other)
     tiny_ear.MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    (tiny_ear.PYLIB / "av").mkdir(parents=True, exist_ok=True)      # a test machine may have no ffmpeg
     for file in (note["vad"], note["lid"], *(e["file"] for e in note["languages"].values())):
         (tiny_ear.MODEL_DIR / file).write_bytes(b"x")
     tiny_ear.READY.write_text(json.dumps(note), encoding="utf-8")
@@ -182,6 +183,16 @@ def part(argv, name):
     return argv[argv.index(name) + 1]
 
 
+ready("vi", "en")
+check("a language more than the owner still asks for is not a reason to download", tiny_ear.up_to_date({}))
+(tiny_ear.MODEL_DIR / tiny_ear._wanted({"locale": {"ui_lang": "en"}})["languages"]["en"]["file"]).unlink()
+check("CANARY: a model that got lost is fetched again", not tiny_ear.up_to_date({"locale": {"ui_lang": "en"}}) and tiny_ear.up_to_date({}))
+worker.shutil.rmtree(tiny_ear.PYLIB)
+_which, tiny_ear.shutil.which = tiny_ear.shutil.which, lambda name: None
+check("CANARY: ffmpeg went away after the install: not installed, so what is missing is fetched", not tiny_ear.installed({}))
+tiny_ear.shutil.which = _which
+
+ready("vi", **OLD)
 old_library()
 check("CANARY: a Javis update brought a newer version: until it is downloaded the old one keeps hearing",
       tiny_ear.installed({}) and not tiny_ear.up_to_date({}), tiny_ear.languages({}))
@@ -583,7 +594,7 @@ for p in (new_lib, tmp / "libs" / "old" / "tinyasr.so", folder / "1-vi.tzf", fol
           folder / "4.77.gz.part"):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(b"x")
-os.utime(folder / "4.77.gz.part", (time.time() - 90000,) * 2)
+os.utime(folder / "4.77.gz.part", (time.time() - 4000,) * 2)
 
 
 def broken(*a):
@@ -594,6 +605,8 @@ worker.load_model = broken
 why = refuses(worker.install, args)
 check("CANARY: a model that does not load here: no marker, so the ear is not used", "bad processor" in why and not mark.exists(), why)
 check("CANARY: and the version that worked is all still there", (folder / "1-vi.tzf").exists() and (tmp / "libs" / "old").exists())
+check("CANARY: what a killed download left is gone at the next try, whatever becomes of that one", not (folder / "4.77.gz.part").exists()
+      and (folder / "3.77.gz.part").exists())
 worker.load_model = lambda *a: 1
 args.ready = str(tmp / "no such folder" / "ready.json")
 check("CANARY: nor does anything go when the note cannot be written", bool(refuses(worker.install, args))
@@ -673,6 +686,10 @@ async def fake_download(tool):
         ready("vi")
         ot._viec[tool] = {"dang_chay": False, "loi": ""}
 
+_command, tiny_ear.install_command = tiny_ear.install_command, lambda: (_ for _ in ()).throw(PermissionError("read-only folder"))
+check("CANARY: an install that cannot even start is a failure, not a download that never ends",
+      "read-only" in asyncio.run(ot.auto_install_ear()) and not ot._viec["tiny_ear"]["dang_chay"], ot._viec)
+tiny_ear.install_command = _command
 _download, ot._chay_tai = ot._chay_tai, fake_download
 said = [asyncio.run(ot.auto_install_ear()) for _ in range(3)]
 check("CANARY: a failed download is tried again, a finished one is not", said == ["failed: no network", "installed", "skipped: up to date"]

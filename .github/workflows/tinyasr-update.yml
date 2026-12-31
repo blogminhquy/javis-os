@@ -37,7 +37,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      commit: ${{ steps.look.outputs.commit }}
+      version: ${{ steps.look.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,14 +48,14 @@ jobs:
         run: python3 tools/tinyasr_update.py look --out new ${{ (github.event_name == 'pull_request' || inputs.force) && '--force' || '' }}
 
       - uses: actions/upload-artifact@v4
-        if: steps.look.outputs.commit != ''
+        if: steps.look.outputs.version != ''
         with:
           name: tinyasr-new
           path: new
 
   build:
     needs: look
-    if: needs.look.outputs.commit != ''
+    if: needs.look.outputs.version != ''
     uses: ./.github/workflows/tinyasr-native.yml
     with:
       manifest: tinyasr-new
@@ -107,7 +107,7 @@ jobs:
       pull-requests: write
     env:
       DRY_RUN: ${{ github.event_name == 'pull_request' }}
-      BRANCH: tinyasr/${{ needs.look.outputs.commit }}
+      BRANCH: tinyasr/${{ needs.look.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,16 +141,16 @@ jobs:
           cat "$RUNNER_TEMP/pr/title.txt" "$RUNNER_TEMP/pr/body.md" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$DRY_RUN" = true ]; then echo "Dry run: no pull request."; exit 0; fi
           if [ -z "$GH_TOKEN" ]; then echo "::error::The secret RELEASE_TOKEN is missing (docs/quy-uoc-dev.md)."; exit 1; fi
-          branch="${BRANCH:0:20}"     # "tinyasr/" and 12 characters of the commit
+          if git diff --quiet -- third_party/tinyasr; then echo "Exactly what is here already: no pull request."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q -b "$branch"
+          git checkout -q -b "$BRANCH"
           git add third_party/tinyasr changelog.d
           git commit -q -F "$RUNNER_TEMP/pr/title.txt"
-          git push -q -f origin "$branch"      # -f: a run that stopped after this line left the branch behind
-          url="$(gh pr create --base main --head "$branch" --title "$(cat "$RUNNER_TEMP/pr/title.txt")" --body-file "$RUNNER_TEMP/pr/body.md")"
+          git push -q -f origin "$BRANCH"      # -f: a run that stopped after this line left the branch behind
+          url="$(gh pr create --base main --head "$BRANCH" --title "$(cat "$RUNNER_TEMP/pr/title.txt")" --body-file "$RUNNER_TEMP/pr/body.md")"
           echo "$url"
           GH_TOKEN="$COMMENT_TOKEN" gh pr comment "$url" --body "@$GITHUB_REPOSITORY_OWNER tinyasr có bản mới, đã dựng và chấm điểm xong, kết quả ở trên. Chờ bạn quyết định merge hay đóng."
           gh pr list --state open --limit 100 --json number,headRefName \
-            --jq ".[] | select((.headRefName | startswith(\"tinyasr/\")) and .headRefName != \"$branch\") | .number" \
+            --jq ".[] | select((.headRefName | startswith(\"tinyasr/\")) and .headRefName != \"$BRANCH\") | .number" \
             | while read -r older; do gh pr close "$older" --comment "Replaced by $url"; done

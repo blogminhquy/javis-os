@@ -282,17 +282,23 @@ def fetch(item, folder):
     return target
 
 
-def sweep(a, files):
-    """What an older version left behind. Only after --ready names the new one; a file in use on Windows stays until next
-    time."""
-    keep, yesterday = {item["file"] for item in files}, time.time() - 86400
-    for name in os.listdir(a.model_dir):
-        path = os.path.join(a.model_dir, name)
+def drop(folder, keep):
+    """Delete the files of `folder` that are not in `keep`, except a download another Javis is writing right now."""
+    if not os.path.isdir(folder):
+        return
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
         try:
-            if name not in keep and not (name.endswith(".part") and os.path.getmtime(path) > yesterday):
+            if name not in keep and not (name.endswith(".part") and os.path.getmtime(path) > time.time() - 3600):
                 os.unlink(path)
         except OSError:
             pass
+
+
+def sweep(a, files):
+    """What an older version left behind. Only after --ready names the new one; a file in use on Windows stays until next
+    time."""
+    drop(a.model_dir, {item["file"] for item in files})
     mine = os.path.dirname(os.path.abspath(a.lib))
     for name in os.listdir(os.path.dirname(mine)):
         if name != os.path.basename(mine):
@@ -302,6 +308,8 @@ def sweep(a, files):
 def install(a):
     be_nice()
     files = json.loads(a.files)
+    # A download that was killed (time limit, server stopped) left its half file: without this they pile up.
+    drop(a.model_dir, {n for n in os.listdir(a.model_dir) if not n.endswith(".part")} if os.path.isdir(a.model_dir) else ())
     for item in files:
         fetch(item, a.model_dir)
     if not shutil.which("ffmpeg"):

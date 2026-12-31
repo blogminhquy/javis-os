@@ -55,7 +55,7 @@ WORKER = Path(__file__).resolve().parent / "tiny_ear_worker" / "worker.py"
 VAD = "silero_vad.onnx"
 LID = "tinylid.bin"
 TIMEOUT = 180.0
-INSTALL_TIMEOUT = 1200.0
+INSTALL_TIMEOUT = 3600.0        # a slow line of 12 KB/s still gets the 40 MB
 MAX_THREADS = 4                 # more threads do not make one sentence faster
 DECODER_BYTES = 35 * 1024 * 1024    # about what PyAV adds to the download on a machine without ffmpeg
 # One recording at a time each: two at once would starve a small VPS, but a customer's long video must not keep the owner's
@@ -151,7 +151,8 @@ def _in_use() -> dict:
         needed = [_library(note["library"]), MODEL_DIR / note["vad"], MODEL_DIR / note["lid"]]
         if note["library"] == _native().get("sha256"):
             needed.pop(0)       # the worker unpacks this one again, only the library of an older version cannot come back
-        return note if note["languages"] and note["known"] and all(p.is_file() for p in needed) else {}
+        decoder = shutil.which("ffmpeg") or (PYLIB / "av").is_dir()     # ffmpeg may have gone after the install
+        return note if decoder and note["languages"] and note["known"] and all(p.is_file() for p in needed) else {}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
 
@@ -183,9 +184,14 @@ def installed(cfg: Optional[dict] = None) -> bool:
 
 
 def up_to_date(cfg: Optional[dict] = None) -> bool:
-    """Nothing left to do: the install in use is what this Javis version and the owner's languages ask for."""
+    """Nothing left to do: the install in use has all that this Javis version and the owner's languages ask for. A language
+    it has on top of that does not matter."""
     cfg = _settings() if cfg is None else cfg
-    return installed(cfg) and _in_use() == _wanted(cfg)
+    if not installed(cfg):
+        return False
+    note, want = _in_use(), _wanted(cfg)
+    return all(note[k] == want[k] for k in ("library", "vad", "lid", "known")) and all(
+        note["languages"].get(c) == e and (MODEL_DIR / e["file"]).is_file() for c, e in want["languages"].items())
 
 
 def _mb(n: int) -> str:
@@ -318,8 +324,8 @@ def remove() -> dict:
     shutil.rmtree(ROOT, ignore_errors=True)
     noted or _opt_out()
     if ROOT.exists():                   # Windows keeps a file that is in use
-        return {"ok": False, "error": localefmt.chu("Còn vài tệp đang được dùng, chờ một chút rồi bấm Cài và Gỡ lại.",
-                                                    "Some files are in use. Wait a moment, then press Install and Remove again.")}
+        return {"ok": False, "error": localefmt.chu("Còn vài tệp đang được dùng, chờ một chút rồi bấm Gỡ lần nữa.",
+                                                    "Some files are in use. Wait a moment, then press Remove again.")}
     return {"ok": True}
 
 

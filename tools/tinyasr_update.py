@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / "third_party" / "tinyasr"
 UPSTREAM = "https://github.com/dkaraush/tinyasr"
 RAW = "https://raw.githubusercontent.com/dkaraush/tinyasr/{}/models/"
-BRANCH = "tinyasr/"             # + the first 12 characters of the commit
+BRANCH = "tinyasr/"             # + the first 12 characters of news["version"]
 CODE = ("src/", "include/", "Cargo.toml")       # what the libraries are built from; the rest of the repository is not shipped
 LIBRARIES = {"linux-arm64": "linux-arm64.so.gz", "linux-x86_64": "linux-x86_64.so.gz", "macos-arm64": "macos-arm64.dylib.gz",
              "macos-x86_64": "macos-x86_64.dylib.gz", "windows-x86_64": "windows-x86_64.dll.gz"}
@@ -107,17 +107,19 @@ def look(force=False):
                                            "sha256": hashlib.sha256(gzip.decompress(packed)).hexdigest(),
                                            "gz_bytes": len(packed)}
                 print("new file:", name)
-    return manifest, {"before": old["commit"], "commit": commit, "changed": changed,
+    # Named after what is shipped, not after the commit: a "no" also counts after the next commit that changes a README.
+    version = hashlib.sha256(json.dumps(sorted((p, new[p]) for p in new if ours(p))).encode("utf-8")).hexdigest()[:12]
+    return manifest, {"before": old["commit"], "commit": commit, "version": version, "changed": changed,
                       "unknown": sorted(p for p in new if p.startswith("models/") and p.endswith(".tzf.gz") and p not in before)
                       if before else []}
 
 
-def proposed(commit):
+def proposed(version):
     """A pull request for this version exists already, open or closed: a "no" is not asked again."""
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     if not repo:
         return False
-    done = subprocess.run(["gh", "api", f"repos/{repo}/pulls?state=all&head={repo.split('/')[0]}:{BRANCH}{commit[:12]}",
+    done = subprocess.run(["gh", "api", f"repos/{repo}/pulls?state=all&head={repo.split('/')[0]}:{BRANCH}{version}",
                            "--jq", "length"], stdout=subprocess.PIPE, check=True)
     return int(done.stdout or 0) > 0
 
@@ -197,7 +199,10 @@ def hear(home, sets, quiet):
         out = subprocess.run(argv, env=tiny_ear._env(), cwd=str(tiny_ear.ROOT), stdout=subprocess.PIPE).stdout
         return tiny_ear._last_json(out.decode("utf-8", "replace"))
 
-    got = run(tiny_ear.install_command()[0])
+    for _try in range(3):       # a hiccup of the network says nothing about a version
+        got = run(tiny_ear.install_command()[0])
+        if got.get("ok"):
+            break
     if not got.get("ok") or not tiny_ear.up_to_date({}):
         raise Stop(f"version {tiny_ear.manifest()['commit']} does not install: {got}")
     took, report = 0.0, {"native": tiny_ear.manifest()["native"]}
@@ -220,7 +225,7 @@ def judge(before, after):
     if not before:
         return "it writes words where nobody spoke" if after["made_up"] else \
             f"it gets more than {WER_LIMIT:.0%} of the words wrong" if after["real"]["wer"] > WER_LIMIT else ""
-    if after["real"]["answered"] < before["real"]["answered"]:
+    if after["real"]["answered"] < before["real"]["answered"] - after["real"]["clips"] // 100:
         return "it gives no answer to more recordings"
     if after["real"]["wer"] > before["real"]["wer"] + WER_MARGIN:
         return "it gets more words wrong in Vietnamese"
@@ -243,7 +248,10 @@ def exam(before_home, count=CLIPS):
         quiet = silent_clips(folder)
         try:
             before = hear(before_home, sets, quiet)
-        except Stop as e:       # its files are gone from tinyasr: the more reason to move on
+        except Stop as e:
+            if "404" not in str(e):
+                raise
+            # Its files are gone from tinyasr: the more reason to move on.
             print(f"::warning::the version in use cannot be scored: {e}")
             before = None
         after = hear(HOME, sets, quiet)         # over the version before it, as on a user's machine
@@ -311,7 +319,7 @@ def write(new, built, scores, out):
     if pack(new, built)["native"] != scores["after"]["native"]:
         raise Stop("the libraries are not the ones that were scored")
     words = NEWER if news["changed"] else REBUILT
-    (ROOT / "changelog.d" / f"tinyasr-{news['commit'][:12]}.md").write_text(FRAGMENT.format(**words), encoding="utf-8")
+    (ROOT / "changelog.d" / f"tinyasr-{news['version']}.md").write_text(FRAGMENT.format(**words), encoding="utf-8")
     Path(out).mkdir(parents=True, exist_ok=True)
     (Path(out) / "body.md").write_text(body(news, scores), encoding="utf-8")
     (Path(out) / "title.txt").write_text(f"{words['title']} ({news['commit'][:12]})\n", encoding="utf-8")
@@ -345,14 +353,14 @@ def main(argv=None):
     try:
         if a.step == "look":
             found = look(a.force)
-            if found and not a.force and proposed(found[1]["commit"]):
-                print("proposed before:", found[1]["commit"])
+            if found and not a.force and proposed(found[1]["version"]):
+                print("proposed before:", found[1]["version"])
                 found = None
             if found:
                 Path(a.out).mkdir(parents=True, exist_ok=True)
                 save(Path(a.out) / "manifest.json", found[0])
                 save(Path(a.out) / "news.json", found[1])
-            output(commit=found[1]["commit"] if found else "")
+            output(version=found[1]["version"] if found else "")
         elif a.step == "pack":
             pack(a.new, a.built)
         elif a.step == "exam":

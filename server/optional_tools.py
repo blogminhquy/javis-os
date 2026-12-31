@@ -508,13 +508,14 @@ async def _chay_tai(cong_cu: str) -> None:
     v = _viec.setdefault(cong_cu, {})
     v.update({"dang_chay": True, "loi": "", "log": "", "tien_do": localefmt.chu("Đang chuẩn bị...", "Preparing..."),
               "bat_dau": time.time()})
-    lenh, thu_muc, moi_truong, tran_gio, loi_thieu = _lenh_cai(cong_cu)
+    loi_thieu = ""
     try:
+        lenh, thu_muc, moi_truong, tran_gio, loi_thieu = _lenh_cai(cong_cu)
         tt = await asyncio.create_subprocess_exec(
             *lenh, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             env=moi_truong, cwd=thu_muc, **winproc.kwargs_no_window())
-    except FileNotFoundError:
-        v.update({"dang_chay": False, "loi": loi_thieu})
+    except FileNotFoundError as e:
+        v.update({"dang_chay": False, "loi": loi_thieu or str(e)})
         return
     except Exception as e:
         v.update({"dang_chay": False, "loi": f"{type(e).__name__}: {e}"})
