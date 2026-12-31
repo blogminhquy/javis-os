@@ -8,6 +8,16 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.820.0] - 2026-12-31
+### Added
+- **The mic writes down what you say without any API key.** With a Vietnamese interface Javis downloads a light ear of about 40 MB by itself and writes down what you say in a chat box on the machine it runs on, with no plan quota. A sentence takes about a second. This ear is now asked first.
+- **The other ears stay behind it.** What the new ear cannot hear goes to your ChatGPT plan or your Groq, OpenAI or Gemini key. With many English words in a Vietnamese sentence a few may come out less exact than before: press **Remove** on the Plugins page, under Software on this machine, to go back, and Javis does not download it again.
+- **The ear keeps itself up to date.** A better version comes with a Javis update; the machine downloads what changed and keeps hearing with the old version meanwhile.
+### Improved
+- **It takes the place of the Whisper ear of about 1 GB.** A machine that already has Whisper keeps it. With an English interface Javis does not download the new ear by itself, and you can install either one.
+### Fixed
+- **The list of software on this machine reads well on a phone.** Install and Remove sit under the text instead of squeezing it into a narrow column.
+
 ## [0.819.0] - 2026-12-31
 ### Added
 - **A "Team" tab on the Tasks page.** One card per member: what they are doing, where they are stuck, what is overdue, how much is done today. Press a person to see all their tasks, answer, change the due date or hand the task to someone else. The tab shows only when a plugin grants rights to staff accounts (Javis Business, for example); every other install keeps the Tasks page as it was.
