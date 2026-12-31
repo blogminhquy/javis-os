@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.821.1] - 2026-12-31
+### Security
+- **A new staff member starts on a new, empty chat.** Opening an invite link or signing in inside a browser the owner was still using used to show the owner's last chat. Each account now sees only its own.
+- **Switching accounts signs the previous person out for good.** Their open tabs reload, and their notifications no longer show on that device.
+- **Nothing to do on your side.** After the update, when a staff member opens Javis again, what the owner left in that browser is cleared. That first time they start on a new chat; their earlier chats are still in the list.
+
 ## [0.821.0] - 2026-12-31
 ### Added
 - **One Team page for the whole company.** With a plugin that adds staff (Javis Business), staff have Team in their menu: the same page and the same chat as the owner. Without such a plugin the Team page stays as it was.

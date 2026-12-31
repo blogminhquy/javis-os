@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.821.1] - 2026-12-31
+### Bảo mật
+- **Nhân viên mới vào là thấy đoạn chat mới, trống.** Trước đây, mở link mời hay đăng nhập ngay trong trình duyệt mà chủ còn đang dùng thì trang hiện luôn đoạn chat gần nhất của chủ. Giờ mỗi tài khoản chỉ thấy phần của chính mình.
+- **Đổi tài khoản thì người trước ra hẳn.** Tab còn mở của người trước tự tải lại, và thông báo của họ không còn hiện trên máy đó.
+- **Bạn không phải làm gì.** Cập nhật xong, nhân viên mở lại Javis là phần cũ của chủ trong trình duyệt đó được dọn. Riêng lần đầu đó, nhân viên bắt đầu ở một đoạn chat mới, đoạn cũ của họ vẫn còn trong danh sách.
+
 ## [0.821.0] - 2026-12-31
 ### Thêm mới
 - **Trang Team dùng chung cho cả công ty.** Máy có gói thêm nhân viên (Javis Business) thì nhân viên có mục Team trong menu, cùng trang, cùng khung chat với chủ. Máy không có gói như vậy thì trang Team giữ nguyên.
