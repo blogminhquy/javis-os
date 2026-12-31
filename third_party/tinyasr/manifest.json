@@ -4,9 +4,25 @@
  "license": "Apache-2.0",
  "base_url": "https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/",
  "native": {
+  "linux-arm64": {
+   "file": "linux-arm64.so.gz",
+   "sha256": "ca751ac882c1130480189f4a075fb85050934d19921e8617fb5c474437485d59"
+  },
   "linux-x86_64": {
    "file": "linux-x86_64.so.gz",
-   "sha256": "e60eee1294cd03444e6fd82e49f730599d32621a69e46ab2fd27ec68d692059c"
+   "sha256": "17861107c73e4bcdd86d3f7e3fa4344063c7e59f7e026b2b1d3be2a2b7b30017"
+  },
+  "macos-arm64": {
+   "file": "macos-arm64.dylib.gz",
+   "sha256": "f3f2c4e0a967091b0bff6cd262cb6d05871d681010b432ab4474e060dc88abff"
+  },
+  "macos-x86_64": {
+   "file": "macos-x86_64.dylib.gz",
+   "sha256": "6be9500523c6aa7f089ee16495b77b61050cb5af0849d46d10495d898fa29236"
+  },
+  "windows-x86_64": {
+   "file": "windows-x86_64.dll.gz",
+   "sha256": "b1d8e64dcedb3b3fbb2c755a508041a439874135a4393a5c438dc61be7bb306e"
   }
  },
  "files": {
