@@ -28,7 +28,7 @@ function functionSource(src, name) {
     SESSION_KEY: "javis.session.v1", convo: [], savedSessionId: null, _tinCu: null,
     graphSource: { value: "brain", addEventListener: (name, fn) => { if (name === "change") onChange = fn; } },
     currentBrainPath: () => selected,
-    window: { JavisResume: null },
+    window: { JavisResume: null, JavisChatCache: { mine: () => true } },
     datMoiTinCu() {}, notifySessions() {}, syncActiveUI() {},
     resetChatView() { resets++; }, openStoredSession() { opened++; }, capNhatManChinh() {}, tatRanhTay() {},
     _trangGiuKhungChat: () => false,
