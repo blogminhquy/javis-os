@@ -92,14 +92,14 @@ function bootApp(store) {
 }
 
 // Loads brains-ui.js on `sel` with `fetchBrains` answering GET /brains. Retries run at once (no real 2-30 s waits).
-function bootBrainsUi(sel, store, fetchBrains) {
+function bootBrainsUi(sel, store, fetchBrains, page) {
   global.document = {
     getElementById: (id) => (id === "graphSource" ? sel : { addEventListener() {} }),
     createElement: () => new Opt(),
     createDocumentFragment: () => new Frag(),
   };
   global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
-  global.window = {};
+  global.window = page || {};
   global.Event = class { constructor(t) { this.type = t; } };
   global.setTimeout = (fn) => realTimeout(fn, 1);
   global.clearTimeout = (t) => clearTimeout(t);
@@ -167,6 +167,17 @@ const badGateway = () => ({ ok: false, status: 502, json: async () => { throw ne
   check("brains-ui: every page is told (one change event)", sel.changes.length === 1 && sel.changes[0] === "brain");
   check("brains-ui: the stale choice is forgotten", store["javis.graphSource"] === "brain");
   check("brains-ui: no provisional option is left", !sel.options.some((o) => o.dataset.pending));
+}
+
+// ---- 3b. A second tab left on the sign-in screen, whose cookie becomes valid when the owner signs in elsewhere ----
+{
+  const store = { "javis.graphSource": "path:/srv/outside" };
+  const { sel } = bootApp(store);
+  let asked = 0;
+  bootBrainsUi(sel, store, async () => { asked += 1; return ok(REAL); }, { JavisChatCache: { held: () => true } });
+  await settle(40);
+  check("brains-ui: a page nobody is signed in to never decides that the chosen brain is gone",
+    asked === 0 && store["javis.graphSource"] === "path:/srv/outside" && sel.changes.length === 0);
 }
 
 // ---- 4. A later redraw of the list (rename, reload) is not a brain switch ----

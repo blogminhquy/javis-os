@@ -59,9 +59,16 @@ KENH_BOT = ("bot:",)
 # Nhóm chat team: phiên chung của nhóm (`team:<id>`) và mạch engine riêng của từng thành viên (`teammate:<id>:<mã>`).
 # Chúng thuộc trang Nhóm, không hiện ở lịch sử trang Trò chuyện.
 KENH_TEAM = ("team:", "teammate:")
-# Chats that belong to no single account, so they are never stored in the name of whoever happened to be acting: a bot
-# an account switches on starts its poller inside that request, and every customer who then wrote became that account's.
+# Chats that are never an account's own, so they are not stored in the name of whoever happened to be acting: a bot an
+# account switches on starts its poller inside that request, and every customer who then wrote became that account's.
+# A brain's Javis Core chat (javis_core.CHANNEL) is the owner's: accounts chat with partners on `member-agent:`.
 NOBODYS_CHAT = KENH_BOT + KENH_TEAM
+CORE_CHAT = "agent:javis-core"
+
+
+def _not_an_accounts(channel: Optional[str]) -> bool:
+    ch = str(channel or "")
+    return ch.startswith(NOBODYS_CHAT) or ch == CORE_CHAT
 # The owner's talk with a bot's agent about one customer (`inbox@<slug>`, 2026-11-30): it lives in the side panel of the
 # Conversations page and in that agent's history, not in the Chat page's list.
 INBOX_AGENT_CHANNELS = ("inbox@",)
@@ -878,12 +885,12 @@ class SessionStore:
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_read'").fetchone()
             self._conn.executescript(_READ_SQL)
             self._conn.executescript(_USERS_SQL)
-            # Before 2026-12-31 a customer's chat with a chatbot that an account had just switched on was stored in that
-            # account's name (NOBODYS_CHAT), which would now hide it from the owner.
-            for prefix in NOBODYS_CHAT:
+            # Before 2026-12-31 such a chat could be stored in an account's name (NOBODYS_CHAT, CORE_CHAT), which would
+            # now hide it from the owner.
+            for like in [p + "%" for p in NOBODYS_CHAT] + [CORE_CHAT]:
                 self._conn.execute("DELETE FROM session_users WHERE session_id IN (SELECT su.session_id "
                                    "FROM session_users su JOIN sessions s ON s.id = su.session_id "
-                                   "WHERE s.channel LIKE ?)", (prefix + "%",))
+                                   "WHERE s.channel LIKE ?)", (like,))
             self._conn.executescript(_PREFS_SQL)
             import cloud_store
             self._conn.executescript(cloud_store.SCHEMA)
@@ -1032,10 +1039,10 @@ class SessionStore:
                         codex_thread_id: Optional[str] = None,
                         channel: str = "web", user_id: Optional[str] = None) -> str:
         """`user_id` is the account the chat belongs to; left out, it is whoever is acting now (identity.py), except a
-        chatbot's chat with a customer and a team chat (NOBODYS_CHAT), which belong to no single account."""
+        chatbot's chat with a customer, a team chat and a Javis Core chat (_not_an_accounts)."""
         sid = session_id or uuid.uuid4().hex
         now = time.time()
-        if user_id is None and str(channel or "").startswith(NOBODYS_CHAT):
+        if user_id is None and _not_an_accounts(channel):
             user_id = identity.OWNER_ID
         owner_of_chat = identity.creator(user_id)
 

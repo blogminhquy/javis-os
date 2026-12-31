@@ -6,6 +6,23 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.821.1] - 2026-12-31
+### Bảo mật
+- **Nhân viên mới vào là thấy đoạn chat mới, trống.** Trước đây, mở link mời hay đăng nhập ngay trong trình duyệt mà chủ còn đang dùng thì trang hiện luôn đoạn chat gần nhất của chủ. Giờ mỗi tài khoản chỉ thấy phần của chính mình.
+- **Đổi tài khoản thì người trước ra hẳn.** Tab còn mở của người trước tự tải lại, và thông báo của họ không còn hiện trên máy đó.
+- **Bạn không phải làm gì.** Cập nhật xong, nhân viên mở lại Javis là phần cũ của chủ trong trình duyệt đó được dọn. Riêng lần đầu đó, nhân viên bắt đầu ở một đoạn chat mới, đoạn cũ của họ vẫn còn trong danh sách.
+
+## [0.821.0] - 2026-12-31
+### Thêm mới
+- **Trang Team dùng chung cho cả công ty.** Máy có gói thêm nhân viên (Javis Business) thì nhân viên có mục Team trong menu, cùng trang, cùng khung chat với chủ. Máy không có gói như vậy thì trang Team giữ nguyên.
+- **Thêm người vào team ngay trên trang Team.** Tab Team có danh sách người, nút Thêm người, đặt trưởng nhóm, cho ra khỏi team. Team chỉ có người, không có cộng sự AI, cũng tạo được.
+- **Nhắn tin có tệp, trả lời, nhắc tên, tìm kiếm, tắt báo và gỡ tin cho mọi người trong team.** Ai làm được gì do quyền trong team quyết định, người mới vào chỉ đọc được tin từ lúc vào.
+- **Nhân viên giao việc cho nhau ngay trong khung chat team.** Nút cộng cạnh ô nhắn, chọn Giao cho thành viên; việc hiện thành thẻ trong chat và nằm ở trang Nhiệm vụ của người nhận.
+- **Cộng sự AI trả lời nhân viên khi được gọi bằng @.** Câu trả lời chạy theo quyền và AI của chính người hỏi, có ghi rõ dưới tin. Cộng sự chỉ tra cứu và trả lời, không tự làm việc ra ngoài.
+- **Plugin phân quyền giữ được người của team.** Thêm loại câu hỏi `team`, `ctx.teams()`, `ctx.register_team_people()` và chỗ vẽ `team.settings` trong cài đặt team.
+### Cải thiện
+- **Phần tạo team chỉ tải khi mở trang Team**, trang chính nhẹ hơn một chút lúc khởi động.
+
 ## [0.820.0] - 2026-12-31
 ### Thêm mới
 - **Bấm mic là chép lời được ngay, không cần API key.** Javis tự tải về một bộ nghe nhẹ khoảng 40 MB rồi chép lời bạn nói trong ô chat ngay trên máy, không tốn hạn mức gói nào. Mỗi câu mất chừng một giây. Bộ này được dùng trước các bộ khác.

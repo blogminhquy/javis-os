@@ -39,7 +39,15 @@ let savedSessionId = null; // session_id của Claude để resume sau khi F5
 // background still sends them after it reloads. See _trackUnacked.
 const UNACKED_KEY = "javis.unacked.v1";
 let _unacked = [];
-try { const a = JSON.parse(localStorage.getItem(UNACKED_KEY) || "[]"); if (Array.isArray(a)) _unacked = a; } catch (e) {}
+// A copy kept in this browser belongs to the account that made it (chat-cache.js, "Whose copies"): no other account's
+// page draws it or sends it. _copyOwner() is stored with each copy as `who`.
+function _copyOwner() {
+  return (typeof window !== "undefined" && window.JavisChatCache?.who?.()) || "";
+}
+function _ownCopy(rec) {
+  return typeof window !== "undefined" && !!window.JavisChatCache?.mine?.(rec);
+}
+try { const a = JSON.parse(localStorage.getItem(UNACKED_KEY) || "[]"); if (Array.isArray(a)) _unacked = a.filter(_ownCopy); } catch (e) {}
 const stopBtn = document.getElementById("stopBtn");
 let stopTag = null;        // tag phiên chat server phát qua message hello → Stop chỉ ngắt phiên MÌNH
 
@@ -1274,6 +1282,7 @@ function handleMessage(data) {
   // Server chào khi kết nối: đồng bộ các job vẫn đang chạy. Job thuộc server,
   // không thuộc WebSocket nên đóng/F5 tab rồi mở lại vẫn xem và Stop được.
   if (data.type === "hello") {
+    if (window.JavisChatCache?.strange?.(data.account)) return;   // signed in over by somebody else: this page reloads
     // Socket NỐI LẠI (không phải lần chào đầu): tin tới trong lúc đứt có thể đã rơi mất, ví dụ
     // câu trả lời của một lượt chạy xong khi điện thoại đang tắt màn hình. Đồng bộ nhẹ.
     // Customer report, 17/11/2026: the FIRST hello checks too. A home-screen app that iOS closed in the background starts
@@ -1935,7 +1944,7 @@ function _saveUnacked() {
   } catch (e) {}
 }
 function _trackUnacked(sid, msg, atts, payload) {
-  _unacked.push({ id: payload.client_msg_id, sid, msg, atts, payload, at: Date.now(), sentAt: 0 });
+  _unacked.push({ id: payload.client_msg_id, sid, msg, atts, payload, at: Date.now(), sentAt: 0, who: _copyOwner() });
   if (_unacked.length > 10) _unacked.shift();
   _saveUnacked();
 }
@@ -2010,9 +2019,9 @@ function _onChatAck(d) {
   if (d.rejected && d.code === "other_account") {
     // Typed into another account's chat (a tab from before 2026-12-31): the words and files go back to the input box,
     // in front of anything typed since. When another chat is on screen by now, a line says why they are here.
-    if (d.session_id === savedSessionId) _leaveOthersChat(d.session_id, d.account);
+    if (d.session_id === savedSessionId) { _leaveOthersChat(d.session_id, d.account); runActions(turn.turnDone()); }
     else ghiChuThoang(_othersChatText(d.account));
-    if (waiting) {
+    if (waiting && !turns[d.session_id]?.executionRejected) {   // else restoreExecution has put them back already
       chatInput.value = [waiting.msg, chatInput.value.trim()].filter(Boolean).join("\n");
       pendingAttachments = (waiting.atts || []).concat(pendingAttachments);
       renderChips();
@@ -2415,7 +2424,9 @@ function sendMessage(text, opts) {
     // during the POST must not start this turn with the default model.
     if (!adaptiveMeta) {
       payload.client_msg_id = newSid();
-      _trackUnacked(sid, msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })), payload);
+      // With its path: a refused message hands its files back to the input box, and a file without one cannot be sent.
+      _trackUnacked(sid, msg, atts.map(({ name, kind, path, url, size, sources, attachments }) =>
+        ({ name, kind, path, url: url || "", size, sources, attachments })), payload);
       _sendUnacked(_unacked[_unacked.length - 1]);
       return;
     }
@@ -2512,6 +2523,7 @@ function persistSession() {
       // tải sau sẽ chừa ra một lỗ hổng giữa cuộc mà không ai thấy.
       tinCu: (_tinCu && convo.length <= 200) ? _tinCu : null,
       savedAt: Date.now(),
+      who: _copyOwner(),
     }));
   } catch (e) {}
 }
@@ -2601,7 +2613,8 @@ function recordTurn(role, text, atts, ask, buoc) {
 function restoreSession() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) {}
-  if (!s) return;
+  // Another account's last chat, or a page nobody is signed in to: this page starts on a new chat (2026-12-31).
+  if (!s || !_ownCopy(s)) return;
   convo = Array.isArray(s.convo) ? s.convo : [];
   savedSessionId = s.sessionId || null;
   // Reload during a model save: offer the unsent message for editing, never replay it.
@@ -4485,7 +4498,9 @@ window.addEventListener("resize", () => {
 // <optgroup> - cách gốc của HTML, hiển thị đúng trên mọi máy và vẫn giữ trọn
 // thông tin mà trước đây icon thư mục đang mang.
 function loadCustomBrains() {
-  const brains = JSON.parse(localStorage.getItem("javis.brains") || "[]");
+  // The owner's own folders, picked in this browser: another account's page never lists them (2026-12-31).
+  const own = !window.JavisAccount?.member?.() && !window.JavisChatCache?.held?.();
+  const brains = own ? JSON.parse(localStorage.getItem("javis.brains") || "[]") : [];
   // Xóa nhóm + option cũ
   const oldGrp = graphSource.querySelector('optgroup[data-custom-group]');
   if (oldGrp) oldGrp.remove();
@@ -4974,7 +4989,7 @@ const PIN_KEY = "javis.pinnedNote";
 
 function _pinSave() {
   try {
-    if (pinnedNote) localStorage.setItem(PIN_KEY, JSON.stringify(pinnedNote));
+    if (pinnedNote) localStorage.setItem(PIN_KEY, JSON.stringify({ ...pinnedNote, who: _copyOwner() }));
     else localStorage.removeItem(PIN_KEY);
   } catch (e) {}
 }
@@ -4983,7 +4998,7 @@ function _pinRestore() {
     const raw = localStorage.getItem(PIN_KEY);
     const p = raw ? JSON.parse(raw) : null;
     // Ghim của brain khác là ghim lạc - file không nằm trong brain đang mở nữa.
-    if (p && p.abs && p.brain === currentBrainPath()) pinnedNote = p;
+    if (p && p.abs && p.brain === currentBrainPath() && _ownCopy(p)) pinnedNote = p;
   } catch (e) {}
 }
 
@@ -5837,6 +5852,7 @@ async function initAuthGate() {
   // gọi API thật sự (chat, file...) tự lộ ra nếu phiên đã hết hạn thật.
   if (!s) return;
   if (s.authed) { _authedThisPage = true;
+    window.JavisChatCache?.signedIn?.(s.account);   // served to nobody, signed in since: it keeps chats from now on
     if (s.setup_step || (s.needs_setup && !s.setup_done)) await openSetup(s);
     return;
   }
@@ -5873,6 +5889,7 @@ document.getElementById("authSubmit").addEventListener("click", async () => {
   try {
     const r = await fetch("/auth/login", { method: "POST", body: fd });
     const d = await r.json();
+    if (d.ok) await window.JavisChatCache?.enter?.(d.account);   // another account than before: its open tabs let go now
     if (d.ok && d.must_change_password) {
       // Temporary password (2026-12-20): the "setpw" screen, given the one just typed.
       if (!(await window.JavisNapCham.cho("setpw"))) { location.reload(); return; }
