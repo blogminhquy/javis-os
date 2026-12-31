@@ -105,10 +105,12 @@ check("chưa có điều phối: nói rõ", TM.headLine(Object.assign({}, team, 
 const mh = TM.membersHtml(team, [], null);
 check("ngăn Nhóm: dòng Bạn (tên đăng nhập do server cấp) · Người tạo nhóm/quản lý, đứng đầu", mh.indexOf("Bạn (minhquy)") >= 0 &&
   mh.indexOf("Bạn (minhquy)") < mh.indexOf("Lan") && mh.includes(vi["teams.pick.you_role"]), mh.slice(0, 300));
-check("vai trong nhóm: cộng sự dẫn nhóm là 'phó nhóm', không còn chữ 'điều phối'; 'trưởng nhóm' chỉ để gọi bạn",
+check("vai trong nhóm: cộng sự dẫn nhóm là 'phó nhóm', không còn chữ 'điều phối'; 'trưởng nhóm' chỉ để gọi người",
   Object.keys(vi).filter((k) => k.indexOf("teams.") === 0 && /điều phối/i.test(vi[k])).length === 0 &&
   Object.keys(en).filter((k) => k.indexOf("teams.") === 0 && /coordinat/i.test(en[k])).length === 0 &&
-  Object.keys(vi).filter((k) => k.indexOf("teams.") === 0 && /trưởng nhóm/i.test(vi[k])).sort().join() === "teams.lead_badge,teams.pick.owner_badge");
+  Object.keys(vi).filter((k) => k.indexOf("teams.") === 0 && /trưởng nhóm/i.test(vi[k])).sort().join() ===
+    // 2026-12-31: with more people on the install, a person of the team may be its "trưởng nhóm" too; a coworker never is.
+    "teams.lead_badge,teams.people.lead,teams.people.make_lead,teams.people.unlead,teams.pick.owner_badge");
 
 // ───────────── hộp chọn kiểu Zalo ─────────────
 const roster = [

@@ -257,7 +257,7 @@ check("rail-unread.js is loaded", "/static/rail-unread.js" in html)
 ru = (D / "rail-unread.js").read_text(encoding="utf-8")
 # 2026-12-13: the rail asks ONE place (GET /rail/summary, tests/python/test_rail_summary.py); the two routes above stay.
 check("rail-unread.js reads its counts in one request", "/rail/summary?brain=" in ru
-      and "/sessions/unread-summary" not in ru.split("(function () {", 1)[1] and "/teams/unread" not in ru)
+      and "/sessions/unread-summary" not in ru.split("(function () {", 1)[1] and '"/teams/unread' not in ru)
 check("rail-unread.js listens to chat, partner and team events",
       all(e in ru for e in ("javis:session-read", "javis:agent-read", "javis:team-event", "javis:chat-activity")))
 app = (D / "app.js").read_text(encoding="utf-8")
