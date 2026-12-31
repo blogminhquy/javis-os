@@ -12,7 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { w: tiny, s: 0 }
           - { w: large-v3, s: 0 }
           - { w: large-v3, s: 1 }
           - { w: large-v3, s: 2 }
@@ -23,5 +22,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q "httpx>=0.27,<1" "edge-tts>=7.0.0,<8" faster-whisper
+      - run: pip install -q "httpx>=0.27,<1" "edge-tts>=7.0.0,<8" faster-whisper "av>=12,<16"
       - run: python measure.py ${{ matrix.w }} ${{ matrix.s }}
