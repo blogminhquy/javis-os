@@ -234,7 +234,8 @@
    "channel_account",
    "ai_account",
    "brain_admin",
-   "member_task"
+   "member_task",
+   "view_as"
   ],
   "inbox_question_keys": [
    "channel_account",
@@ -300,7 +301,8 @@
  "principal_fields": [
   "user_id",
   "via",
-  "acting_as"
+  "acting_as",
+  "viewer"
  ],
  "accounts": {
   "listed": [],
@@ -311,7 +313,8 @@
    "user_id",
    "name=",
    "password=",
-   "must_change="
+   "must_change=",
+   "test="
   ],
   "rename": [
    "user_id",

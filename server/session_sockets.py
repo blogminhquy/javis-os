@@ -20,6 +20,9 @@ untouched.
 No exception for the device that ends its own session and gets a new one in the same answer (a password change):
 the server cannot tell that device's tabs from someone else holding a copy of the same cookie, and putting that
 someone out is what a password change is for. Its pages reconnect by themselves with the new cookie.
+
+`close_key(key)` (2026-12-31) closes the open connections of a session that lives on: whose screen that browser shows
+just changed (account_view.py), and a socket keeps the account it was opened with.
 """
 import asyncio
 import threading
@@ -33,7 +36,7 @@ _open = {}                  # id(entry) -> entry, every watched connection of th
 
 
 class _Entry:
-    __slots__ = ("key", "loop", "wake", "over", "ended", "pending", "watcher", "receiving")
+    __slots__ = ("key", "loop", "wake", "over", "ended", "pending", "watcher", "receiving", "dropped")
 
     def __init__(self, key, loop):
         self.key = key
@@ -41,6 +44,7 @@ class _Entry:
         self.wake = asyncio.Event()
         self.over = loop.create_future()     # done once the session is over: wakes a `receive` in progress
         self.ended = False
+        self.dropped = False                 # close_key: over although the session lives
         self.pending = None                  # the route's `receive` still waiting below, kept across calls
         self.watcher = None
         self.receiving = asyncio.Lock()      # one `receive` at a time, so two callers never share a message
@@ -55,6 +59,19 @@ def poke():
             entry.loop.call_soon_threadsafe(entry.wake.set)
         except RuntimeError:     # that loop is closed: its connections are gone with it
             pass
+
+
+def close_key(key) -> int:
+    """Close every connection opened under this session so far. How many. Safe from any thread."""
+    with _lock:
+        entries = [e for e in _open.values() if key and e.key == key]
+    for entry in entries:
+        entry.dropped = True
+        try:
+            entry.loop.call_soon_threadsafe(entry.wake.set)
+        except RuntimeError:
+            pass
+    return len(entries)
 
 
 def watched() -> int:
@@ -140,7 +157,7 @@ class SessionSockets:
         while True:
             entry.wake.clear()           # before the look: a change reported during it is not missed
             try:
-                ok = bool(self.alive(entry.key))
+                ok = not entry.dropped and bool(self.alive(entry.key))
             except Exception:            # noqa: BLE001 - cannot tell whether the session lives: it does not
                 ok = False
             if not ok:

@@ -615,6 +615,11 @@ _NOT_GRANTED = ("Tài khoản của bạn chưa được cấp kết nối này.
                 "This connection is not granted to your account. Ask the owner to grant it in user management.")
 
 
+def _test_account(who) -> bool:
+    import accounts
+    return accounts.is_test(who)
+
+
 def _guard(ent, fn, mode):
     """Bọc 1 route entry MCP thành async call có kiểm quyền + audit."""
     conn = ent["conn"]
@@ -650,6 +655,11 @@ def _guard(ent, fn, mode):
             perm, strict = mcp_catalog.stricter(perm, granted), ("write",)
         cls = mcp_catalog.classify(connector, tool, args, *strict)
         ok, why = mcp_catalog.allowed(connector, perm, mode, tool, args, *strict)
+        if ok and cls != "read" and who and send_receipt.is_send_tool(tool) and _test_account(who):
+            # 2026-12-31: a test account's level already stops what sends (access.connection_level), but a connection
+            # nobody described calls it a plain write. Customers never hear from a try-out.
+            ok, why = False, localefmt.chu("Đây là người thử nên Javis không gửi tin ra ngoài.",
+                                           "This is a test account, so Javis sends nothing outside.")
         gated_ask = False
         if mode == team_gate.HUB_MODE and cls != "read":
             # 0.207.0: a gated Team step. Anything that is not a read is an outside action (review: a custom

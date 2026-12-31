@@ -7,8 +7,11 @@ store only has to hand out other ids.
 
 Rules this module holds:
 - An unknown caller is NOBODY, never the owner. Code that forgets to set a principal fails closed.
-- `acting_as` is for a supervised view (the owner looking at the app as someone else). The real
-  actor stays in `user_id`; permission checks must use `user_id`, display may use `acting_as`.
+- A view (2026-12-31, account_view.py: the owner, or someone the permission provider lets, uses Javis as another
+  account sees it) runs as that account: `user_id` is the account looked at, so every check, picture, file and socket
+  answers with its rights and never with the viewer's. `viewer` is who is really there. access.py gives a viewer that is
+  not the owner the narrower of the two, and account_view.ROUTES says what a view may do at all.
+- `acting_as` is part of the plugin API and always empty: no view was ever built that way round.
 - The turn dict of `turn_context` is not changed here. `stamp_turn` adds extra keys at the call
   site, the same way the assistant and lane keys are added, and `turn_context._copy` keeps them.
 """
@@ -39,6 +42,7 @@ class Principal:
     user_id: str = ""
     via: str = ""
     acting_as: str = ""
+    viewer: str = ""        # who is really there while `user_id` is only looked at (a view), "" as a rule
 
     @property
     def known(self) -> bool:
@@ -49,7 +53,8 @@ class Principal:
         return self.user_id == OWNER_ID
 
     def as_dict(self) -> dict:
-        return {"user_id": self.user_id, "via": self.via, "acting_as": self.acting_as}
+        return {"user_id": self.user_id, "via": self.via, "acting_as": self.acting_as,
+                **({"viewer": self.viewer} if self.viewer else {})}
 
 
 NOBODY = Principal()
@@ -63,6 +68,15 @@ def user(user_id, via: str = "") -> Principal:
     """The principal of a stored user id. An id that is not valid gives NOBODY."""
     uid = clean_user_id(user_id)
     return Principal(uid, via if via in VIA else "") if uid else NOBODY
+
+
+def view(user_id, viewer, via: str = "") -> Principal:
+    """The principal of a view: `viewer` using Javis as `user_id` sees it. NOBODY unless both are ids, two different
+    ones, and the account looked at is not the owner's: a view never gives anyone the owner's rights."""
+    uid, by = clean_user_id(user_id), clean_user_id(viewer)
+    if not uid or not by or uid == by or uid == OWNER_ID:
+        return NOBODY
+    return Principal(uid, via if via in VIA else "", viewer=by)
 
 
 def of(request) -> Principal:
@@ -109,6 +123,25 @@ def acting_user() -> str:
     return p.user_id if p is not None else ""
 
 
+def viewer_of(user_id) -> str:
+    """Who is really there when the code running now runs in a view of the account `user_id` (the turn in progress, else
+    the request or connection being served), "" otherwise. Asked about any other account it is "" too: only the account
+    looked at has its rights narrowed (access.py)."""
+    uid = clean_user_id(user_id)
+    turn = turn_context.current()
+    if isinstance(turn, dict):
+        return clean_user_id(turn.get("viewer")) if uid and turn_user(turn) == uid else ""
+    p = connection()
+    return p.viewer if p is not None and uid and p.user_id == uid else ""
+
+
+def held_viewer(user_id) -> str:
+    """`viewer_of`, but "" for the owner: the viewer who may see less than the account it looks at, so what is listed for
+    that account is narrowed to what both may see."""
+    by = viewer_of(user_id)
+    return "" if by == OWNER_ID else by
+
+
 def creator(user_id=None) -> str:
     """What a store keeps as the creator of a new row: "" for the owner, the id for anyone else. `None` asks who is
     acting now. A row with no creator is the owner's, so a single-user install stores nothing new and every row made
@@ -132,6 +165,8 @@ def stamp_turn(turn: dict, principal: Principal, brain: str = "") -> dict:
         turn["la_chu"] = False
     turn["user_id"] = p.user_id
     turn["acting_as"] = p.acting_as
+    if p.viewer:
+        turn["viewer"] = p.viewer
     if brain:
         turn["brain"] = str(brain)
     return turn

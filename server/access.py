@@ -15,11 +15,16 @@ Three parts:
    the provider's own data.
 4. Declared kinds (2026-12-20, Javis Business v4). The question kinds added from then on (DECLARED_KINDS: "inbox",
    "background", "share", "spend", since 2026-12-22 "agent", "channel_account" and "ai_account", since 2026-12-30
-   "brain_admin" and since 2026-12-31 "member_task") are put to a provider only when it declared that kind
+   "brain_admin" and since 2026-12-31 "member_task" and "view_as") are put to a provider only when it declared that kind
    (`set_provider(fn, name, kinds=...)`). For a kind it did not declare the core answers a fixed fallback without
    asking (FALLBACKS): a provider written before the kind existed, which answers no to anything it does not know,
    must not suddenly block what worked before it. Every older kind ("route", "connection", "brain", "channel",
    "model", "engine"...) is asked exactly as before, declared or not.
+
+5. A view (2026-12-31, account_view.py) runs as the account looked at. While the viewer is not the owner, every
+   question about that account is answered with the narrower of the two answers (`_in_view`), in this one place, so no
+   caller has to know. A chat turn in a view of a person only reads, and a test account's turns never reach a customer
+   (`_CAPS`), whoever is looking and also in work that runs later.
 
 The classes:
 - owner   only the owner.
@@ -30,6 +35,7 @@ The classes:
 - public  no sign-in needed. Must agree with the paths the auth guard lets through.
 """
 import decimal
+import functools
 import json
 import math
 import numbers
@@ -39,6 +45,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 import identity
+import turn_context
 
 # The shape of the question handed to a provider. Raised when a key is removed or changes meaning.
 QUESTION_VERSION = 1
@@ -71,10 +78,11 @@ SHARE_WHATS = ("link", "export")
 #                           and nobody but the owner signs one in
 #   brain_admin      False  nobody sets up a brain but the owner (2026-12-30, brain_admin.py)
 #   member_task      False  no task list for people, nobody sees or gives them tasks (2026-12-31, member_tasks.py)
+#   view_as          False  nobody but the owner uses Javis as someone else sees it (2026-12-31, account_view.py)
 DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account", "brain_admin",
-                  "member_task")
+                  "member_task", "view_as")
 FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False,
-             "ai_account": False, "brain_admin": False, "member_task": False}
+             "ai_account": False, "brain_admin": False, "member_task": False, "view_as": False}
 # The agent question (2026-12-22): what an account does with an agent or a workflow of a brain. "use" is chatting with
 # an agent or handing it a task, and running a workflow or reading its runs; "edit" creates or changes one; "delete"
 # removes one; "share" puts one of the account's own into a team.
@@ -269,6 +277,77 @@ def account_open(user_id) -> bool:
         return False
 
 
+# ---- a view: the narrower of the account looked at and its viewer (2026-12-31, account_view.py) ----
+
+def _lower(levels):
+    """The lighter of two answers out of `levels`, "" being none."""
+    def join(a, b):
+        return min((a, b), key=lambda v: levels.index(v) if v in levels else -1)
+    return join
+
+
+def _both(a, b) -> bool:
+    return a is True and b is True
+
+
+def _least(a, b):
+    """The lower of two spend limits, None being no limit."""
+    return b if a is None else a if b is None else min(a, b)
+
+
+def _account_of(who) -> str:
+    return who.user_id if isinstance(who, identity.Principal) else identity.clean_user_id(who)
+
+
+def _held_turn(uid, viewer) -> str:
+    """How a turn running for `uid` is held besides its rights: "person" for a turn in a view of a real person, "test"
+    for any turn of a test account, "" for every other turn and outside one (a request: account_view.ROUTES decides
+    there what may be changed, and the page shows what the account itself would see)."""
+    if not uid or not isinstance(turn_context.current(), dict) or identity.acting_user() != uid:
+        return ""
+    import accounts
+    if accounts.is_test(uid):
+        return "test"
+    return "person" if viewer else ""
+
+
+def _in_view(none, join, caps=None):
+    """Wrap a question about one account so that it also holds for a view of that account. `none`: the answer when
+    something fails. `join(theirs, viewers)`: the narrower of two answers. `caps`: {"person": fn, "test": fn}, what is
+    left of an answer in a turn held that way (`_held_turn`), called with (answer, *the arguments of the question)."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def asked(who, /, *args, **about):
+            answer = fn(who, *args, **about)
+            uid = _account_of(who)
+            if uid == identity.OWNER_ID:
+                return answer
+            try:
+                viewer = who.viewer if isinstance(who, identity.Principal) and who.viewer else identity.viewer_of(uid)
+                cap = (caps or {}).get(_held_turn(uid, viewer)) if caps else None
+                if cap is not None:
+                    answer = cap(answer, *args)
+                if viewer and viewer != identity.OWNER_ID:
+                    theirs = identity.user(viewer, who.via) if isinstance(who, identity.Principal) else viewer
+                    answer = join(answer, fn(theirs, *args, **about))
+                return answer
+            except Exception as e:  # noqa: BLE001 - in doubt, nothing
+                print(f"[access] cannot tell what a view may do, answering none: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+                return none() if callable(none) else none
+        return asked
+    return wrap
+
+
+def _no(*_a):
+    return False
+
+
+def _nothing(*_a):
+    return ""
+
+
+@_in_view(False, _both)
 def allowed(principal, need: str, /, **about) -> bool:
     """May `principal` do something of class `need`. `about` describes it for the provider: kind ("route",
     "socket"...), method, path, template, brain.
@@ -294,6 +373,8 @@ def allowed(principal, need: str, /, **about) -> bool:
         return False
 
 
+@_in_view("", _lower(LEVELS), {"person": lambda a, *_: _lower(LEVELS)(a, "readonly"),
+                               "test": lambda a, *_: _lower(LEVELS)(a, "safe")})
 def connection_level(user_id, connection_id, /, **about) -> str:
     """The most an account may do through one connection: one of LEVELS, or "" when the connection is not there for
     it at all.
@@ -363,6 +444,7 @@ def _ask_brain(principal, brain, kind, about) -> bool:
     return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
 
 
+@_in_view(False, _both)
 def brain_allowed(user_id, brain, /, **about) -> bool:
     """May an account open this brain in its chat (and so read it: every read path of an account asks this).
 
@@ -393,6 +475,7 @@ def brain_allowed(user_id, brain, /, **about) -> bool:
         return False
 
 
+@_in_view(False, _both, {"person": _no})
 def brain_writable(user_id, brain, /, **about) -> bool:
     """May an account WRITE into this brain from its chat (2026-12-15, D11). Opening a brain (`brain_allowed`) gives
     reading only: writing is a question of its own, so a provider that only knows which brains a person may open never
@@ -426,6 +509,7 @@ def brain_writable(user_id, brain, /, **about) -> bool:
         return False
 
 
+@_in_view(False, _both)
 def channel_allowed(user_id, channel, /, **about) -> bool:
     """May an account talk to Javis through the owner's bot on this channel ("telegram", "zalo") from its own linked
     chat (2026-12-16, D6). Yes means its messages there run exactly as its dashboard chat does, with its own brains,
@@ -456,6 +540,7 @@ def channel_allowed(user_id, channel, /, **about) -> bool:
         return False
 
 
+@_in_view(False, _both)
 def model_allowed(user_id, provider, model, /, **about) -> bool:
     """May an account pick this engine and model as its own main model (2026-12-15, D7). A turn on it spends the
     owner's key or personal plan, so the owner grants it: without a yes the account runs on the install's choice.
@@ -488,7 +573,16 @@ def model_allowed(user_id, provider, model, /, **about) -> bool:
 def models_allowed(user_id, provider, models, /):
     """`model_allowed` for a list of one engine's models: yields the ones the account may pick, in their order. The
     provider and the account are looked up once and each model is still asked by itself, so a catalog of hundreds
-    (OpenRouter) does not cost hundreds of look-ups. Never raises."""
+    (OpenRouter) does not cost hundreds of look-ups. In a view, only what the viewer may pick too. Never raises."""
+    viewer = identity.viewer_of(user_id)
+    if viewer and viewer != identity.OWNER_ID:
+        models = list(models)
+        both = set(_models_allowed(viewer, provider, models))
+        models = [m for m in models if m in both]
+    yield from _models_allowed(user_id, provider, models)
+
+
+def _models_allowed(user_id, provider, models):
     try:
         principal, provider = identity.user(user_id), str(provider or "")
         if principal.is_owner:
@@ -511,6 +605,7 @@ def models_allowed(user_id, provider, models, /):
         print(f"[access] cannot tell which models are granted, answering no: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+@_in_view(False, _both, {"person": _no})
 def engine_allowed(user_id, engine, /, **about) -> bool:
     """May an account's turns use Grok Build's or Antigravity's own tools (2026-12-17, D8; engine_grants.py). Without
     a yes the engine still answers that account, held as before: Grok with no tools, Antigravity tripped at its first
@@ -580,6 +675,8 @@ def _ask_levels(principal, ask, kind, levels, fields, about) -> str:
     return ""
 
 
+@_in_view("", _lower(INBOX_LEVELS), {"person": lambda a, *_: _lower(INBOX_LEVELS)(a, "view"),
+                                     "test": lambda a, *_: _lower(INBOX_LEVELS)(a, "view")})
 def inbox_level(who, channel_account_id, /, **about) -> str:
     """What an account may do with the customer chats of one channel account (a bot account on the Chatbot page):
     "reply" (read and answer), "view" (read only), or "" (not there for it at all).
@@ -613,6 +710,15 @@ def inbox_level(who, channel_account_id, /, **about) -> str:
         return ""
 
 
+def _views_only(got, *_a) -> dict:
+    return {cid: "view" for cid in got}
+
+
+def _lower_each(a, b) -> dict:
+    return {cid: _lower(INBOX_LEVELS)(level, b[cid]) for cid, level in a.items() if cid in b}
+
+
+@_in_view(dict, _lower_each, {"person": _views_only, "test": _views_only})
 def inbox_levels(who, channel_account_ids, /, **about) -> dict:
     """`inbox_level` for many channel accounts at once: {channel_account_id: "reply" | "view"} for those that have a
     level, the others left out. The checks about the account (owner, open, provider installed, "inbox" declared) are
@@ -648,6 +754,7 @@ def inbox_levels(who, channel_account_ids, /, **about) -> dict:
         return {}
 
 
+@_in_view("", _lower(BACKGROUND_LEVELS), {"person": _nothing})
 def background_level(who, /, **about) -> str:
     """What background work an account may create: "loop" (loops and reminders), "reminder" (reminders only), or ""
     (none).
@@ -677,6 +784,7 @@ def background_level(who, /, **about) -> str:
         return ""
 
 
+@_in_view(False, _both, {"person": _no})
 def share_allowed(who, what, /, **about) -> bool:
     """May an account hand something outside the install: `what` is "link" (a share link) or "export" (a file it takes
     away). One kind, "share", with the field `what`, so a provider declares sharing once.
@@ -732,6 +840,7 @@ def _spend_answer(value) -> Optional[float]:
     return v
 
 
+@_in_view(0.0, _least)
 def spend_limit(who, /, **about) -> Optional[float]:
     """How many USD a day an account's turns may spend of the owner's keys, or None for no limit. Only the protocol:
     the spend is counted elsewhere (v4 task C3), which then compares it with spend_state.
@@ -796,6 +905,17 @@ def spend_state(who, spent_today, /, **about) -> str:
 
 
 def ai_account_allowed(who, action, /, **fields) -> bool:
+    """`_ai_account_allowed`, and in a view never an AI account the person looked at signed in themselves, nor a sign-in
+    in their name: those are theirs alone (2026-12-31)."""
+    uid = _account_of(who)
+    viewer = who.viewer if isinstance(who, identity.Principal) and who.viewer else identity.viewer_of(uid)
+    if viewer and (str(action or "") != "use" or identity.clean_user_id(fields.get("holder")) in ("", uid)):
+        return False
+    return _ai_account_allowed(who, action, **fields)
+
+
+@_in_view(False, _both)
+def _ai_account_allowed(who, action, /, **fields) -> bool:
     """May an account use one AI account of the Models page (`action` "use"), or sign in one of its own ("add")
     (2026-12-22, ai_accounts.py). One kind, "ai_account", with the field `action`.
 
@@ -848,6 +968,7 @@ def ai_account_allowed(who, action, /, **fields) -> bool:
         return False
 
 
+@_in_view(False, _both, {"person": lambda a, what, action, *_: a if action == "use" else False})
 def agent_allowed(who, what, action, brain, item="", /, **about) -> bool:
     """May an account do `action` ("use", "edit", "delete", "share") with an agent or a workflow (`what` "agent" or
     "workflow") of the brain named `brain` (its entry in the brain list), the item being `item` (its slug, "" for any
@@ -896,6 +1017,7 @@ def agent_allowed(who, what, action, brain, item="", /, **about) -> bool:
         return False
 
 
+@_in_view(False, _both, {"person": _no, "test": _no})
 def channel_account_allowed(who, channel_account_id, action="manage", /, **about) -> bool:
     """May an account edit the bot that answers on one channel account (its settings and the partner that answers,
     from the Chatbot page or a tool). `channel_account_id` is the inbox's id, "<channel>:<external_account_id>", as
@@ -930,6 +1052,7 @@ def channel_account_allowed(who, channel_account_id, action="manage", /, **about
         return False
 
 
+@_in_view(False, _both, {"person": _no, "test": _no})
 def brain_admin(user_id, brain, /, **about) -> bool:
     """May an account set up this brain: its chatbots, the bot accounts and the connections made for it, its own
     settings (2026-12-30). What that opens is one closed list, brain_admin.ROUTES; everything else of the owner's
@@ -961,6 +1084,7 @@ def brain_admin(user_id, brain, /, **about) -> bool:
         return False
 
 
+@_in_view(False, _both, {"person": lambda a, action, *_: a if action != "give" else False})
 def member_task_allowed(who, action, /, person="", team="", **about) -> bool:
     """May an account keep tasks of its own ("own"), or see ("view") or give ("give") the tasks of someone else, on the
     Tasks page and in a team chat (2026-12-31, member_tasks.py).
@@ -999,6 +1123,36 @@ def member_task_allowed(who, action, /, person="", team="", **about) -> bool:
         return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
     except Exception as e:  # noqa: BLE001
         print(f"[access] cannot tell whether a task right is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def view_allowed(who, person, /, **about) -> bool:
+    """May an account use Javis as `person` (an account id) sees it: their pages, chats and coworkers, with the narrower
+    of both rights (2026-12-31, account_view.py).
+
+    Never oneself, and never the owner's screen. The owner: yes, for every other account. Another open account: only when
+    the provider declared "view_as" and says yes to {"need": "member", "kind": "view_as", "person": <id>}; no when it did
+    not declare it (FALLBACKS). NOBODY, a closed account, no provider, a provider that raises: no. Never raises. Asked
+    again on every request of the view."""
+    try:
+        principal, person = _principal(who), identity.clean_user_id(person)
+        if not person or person in (identity.OWNER_ID, principal.user_id):
+            return False
+        if principal.is_owner:
+            return True
+        if not principal.known:
+            return False
+        ask, declared = _declared_provider(principal, "view_as")
+        if ask is None:
+            return False
+        if not declared:
+            return FALLBACKS["view_as"]
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "view_as", "person": person}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a screen may be looked at, answering no: {type(e).__name__}: {e}",
               file=sys.stderr)
         return False
 

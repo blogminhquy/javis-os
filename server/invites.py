@@ -151,7 +151,7 @@ def check(user_id, reset) -> str:
     if not cfgmod.auth_enabled():
         raise InviteError("owner_has_no_password", user=uid)
     rec = accounts.get(uid) if uid and uid != identity.OWNER_ID else None
-    if not rec:
+    if not rec or rec.get("test"):      # nobody ever signs in as a test account (accounts.py)
         raise InviteError("unknown", user=uid)
     if rec["status"] != accounts.ACTIVE:
         raise InviteError("locked", user=uid)

@@ -1,4 +1,11 @@
-"""The owner's read-only view of a person's chats (T9, Javis Business v4, 2026-12-20). Rules in view_as.py.
+"""The owner's read-only view of a person's chats (T9, Javis Business v4, 2026-12-20; rules in view_as.py), and the way
+in and out of a person's whole screen (2026-12-31; rules in account_view.py).
+
+- `POST /view/start` {"user_id", "label"}: this browser now shows Javis as that account sees it. For the owner, and for an
+  account the permission provider lets (access.view_allowed). `label` is a few words the bar shows beside the name.
+  Answers {"ok", "view"}; the page then loads "/" again. 409 while a view is open already.
+- `POST /view/stop`: back to one's own screen. Public like /auth/logout: it only ever gives the browser back to whoever
+  is signed in on it, so it must work whatever became of the account looked at.
 
 - `GET /accounts/{user_id}/sessions`: the account's chats, newest first, one page at a time (`next` is the cursor of
   the following page), with the account's name and status.
@@ -7,10 +14,11 @@
 - `GET /view-as`: the small viewer page (dashboard/view-as.html), opened as `/view-as?id=<account id>`; the plugin
   that manages people links to it.
 
-All three are class `owner` (route_access.json) and check the owner again here. An account that does not exist, the
+The last three are class `owner` (route_access.json) and check the owner again here. An account that does not exist, the
 owner's own id and a chat that is not that account's answer 404. Every read of the two data routes writes a
 `viewed_as` line in the security log and may leave a notice in the account's bell (at most one an hour). There is no
-route to send, edit, rename, delete or mark read for someone else.
+route to send, edit, rename, delete or mark read for someone else. A removed account's chats open under the id they were
+left under (view_as.target), with nobody to tell.
 
 A read has side effects (the log line, the notice), and the session cookie is SameSite=lax, so a link on another site
 could make the owner's browser open the page and fake a view. All three routes therefore refuse a request another page
@@ -27,6 +35,8 @@ from typing import Awaitable, Callable
 from fastapi import Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+import access
+import account_view
 import identity
 import localefmt
 import view_as
@@ -39,6 +49,7 @@ class ViewAsDeps:
     brain_name: Callable[[str], str]                  # a chat's stored brain key -> its name in the brain list
     member_send: Callable[[str, dict], Awaitable]     # main._member_send: refresh the account's open bell
     page: Callable[[], object]                        # the viewer page response
+    read_body: Callable[[Request], Awaitable]         # main._small_json: the JSON object of a small body, else None
 
 
 def _refused(request: Request):
@@ -90,10 +101,10 @@ def _no_chat() -> JSONResponse:
 
 
 def register(app, deps: ViewAsDeps) -> None:
-    async def _seen(request: Request, user_id: str, what: str) -> None:
+    async def _seen(request: Request, user_id: str, what: str, by: str = identity.OWNER_ID, screen=False) -> None:
         """Log this read, and tell the account (once an hour) in its bell, refreshing its open page."""
-        await asyncio.to_thread(view_as.record, user_id, what, request)
-        item = await asyncio.to_thread(view_as.notify, user_id)
+        await asyncio.to_thread(view_as.record, user_id, what, request, by)
+        item = await asyncio.to_thread(view_as.notify, user_id, None, by, screen)
         if item:
             try:
                 await deps.member_send(user_id, {"type": "inbox", "session_id": ""})
@@ -105,6 +116,36 @@ def register(app, deps: ViewAsDeps) -> None:
             return deps.brain_name(str(key or "")) if key else ""
         except Exception:  # noqa: BLE001
             return ""
+
+    @app.post("/view/start")
+    async def view_start(request: Request):
+        who = identity.of(request)
+        if not who.known or who.viewer or not (who.is_owner or await asyncio.to_thread(access.account_open, who.user_id)):
+            return JSONResponse({"ok": False, "error": localefmt.chu("Bạn không mở được màn hình của người khác.",
+                                                                     "You cannot open someone else's screen.")},
+                                status_code=403)
+        body = await deps.read_body(request)
+        if body is None:
+            return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+        try:
+            view = await asyncio.to_thread(account_view.start, request.cookies.get("javis_session", ""),
+                                           body.get("user_id"), body.get("label"))
+        except account_view.Refused as e:
+            text, status = {
+                "session": (("Mở từ trình duyệt đã đăng nhập.", "Open this from a signed-in browser."), 400),
+                "viewing": (("Trình duyệt này đang xem như một người khác. Thoát ra trước đã.",
+                             "This browser is already viewing as someone. Leave that first."), 409),
+            }.get(e.code, (("Không mở được màn hình của người này.", "This person's screen cannot be opened."), 404))
+            return JSONResponse({"ok": False, "code": e.code, "error": localefmt.chu(*text)}, status_code=status)
+        await _seen(request, view.user_id, "screen", who.user_id, screen=True)
+        return {"ok": True, "view": account_view.page_info(view)}
+
+    @app.post("/view/stop")
+    async def view_stop(request: Request):
+        view = await asyncio.to_thread(account_view.stop, request.cookies.get("javis_session", ""))
+        if view is not None:
+            await asyncio.to_thread(view_as.record, view.user_id, "screen closed", request, view.viewer)
+        return {"ok": True, "was": view.user_id if view is not None else ""}
 
     @app.get("/accounts/{user_id}/sessions")
     async def account_sessions(user_id: str, request: Request, limit: int = Query(30),
