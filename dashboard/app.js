@@ -1263,6 +1263,7 @@ async function _dongBoNeuLech(isRetry) {
   const seq = sessionOpenSeq;
   try {
     const s = await (await fetch(`${(typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.member() ? "/me" : "")}/sessions/${encodeURIComponent(sid)}?limit=1`)).json();
+    if (sid === savedSessionId && seq === sessionOpenSeq && s && s.code === "other_account") { _leaveOthersChat(sid, s.account); return; }
     if (sid !== savedSessionId || seq !== sessionOpenSeq || !s || s.error || (turns[sid] && turns[sid].running)) return;
     const m = (s.messages || []).slice(-1)[0];
     if (!m) return;
@@ -2018,6 +2019,18 @@ function _onChatAck(d) {
     } else if (turns[d.session_id]) delete turns[d.session_id].restoreExecution;
   }
   _dropUnacked(d.client_msg_id);
+  if (d.rejected && d.code === "other_account") {
+    // Typed into another account's chat (a tab from before 2026-12-31): the words and files go back to the input box,
+    // in front of anything typed since. When another chat is on screen by now, a line says why they are here.
+    if (d.session_id === savedSessionId) _leaveOthersChat(d.session_id, d.account);
+    else ghiChuThoang(_othersChatText(d.account));
+    if (waiting) {
+      chatInput.value = [waiting.msg, chatInput.value.trim()].filter(Boolean).join("\n");
+      pendingAttachments = (waiting.atts || []).concat(pendingAttachments);
+      renderChips();
+    }
+    return;
+  }
   if (!d.dup || d.running) return;
   // The server already had this message and its turn ended while the socket was down: close the turn here and load
   // the stored answer.
@@ -3005,6 +3018,7 @@ async function openStoredSession(id, stillCurrent, opts) {
     const sess = await fresh;
     if (!conHieuLuc()) return;
     if (!sess || sess.error) {
+      if (sess && sess.code === "other_account") { _leaveOthersChat(id, sess.account); return; }
       if (sess && sess.error === "not found") {
         _phienCache.delete(id);
         try { if (window.JavisChatCache) window.JavisChatCache.del(id); } catch (e) {}
@@ -3054,6 +3068,36 @@ function _showOpenNotice(id, kind) {
   chatAppend(el);
   scrollBottom();
   _openNoticeEl = el;
+}
+
+function _othersChatText(account) {
+  const who = account || {};
+  return who.id ? window.t("app.open_others", { name: who.name || who.id }) : window.t("app.open_others_gone");
+}
+// The server says this chat is another account's (server/chat_owner.py, 2026-12-31): it is no longer in the owner's
+// history, but this tab or its kept copy still pointed at it. Empty the view, forget the copy, and say whose chat it is
+// with the way to the read-only viewer. `account.id` is empty for a removed account.
+function _leaveOthersChat(id, account) {
+  _phienCache.delete(id);
+  try { if (window.JavisChatCache) window.JavisChatCache.del(id); } catch (e) {}
+  sessionOpenSeq++;
+  resetChatView();
+  const el = document.createElement("div");
+  el.className = "msg msg-ghichu msg-open-notice";
+  el.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = _othersChatText(account);
+  el.appendChild(text);
+  if (account && account.id) {
+    const link = document.createElement("a");
+    link.className = "older-btn";
+    link.href = "/view-as?id=" + encodeURIComponent(account.id);
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = window.t("app.open_viewer");
+    el.appendChild(link);
+  }
+  chatAppend(el);
 }
 
 // `capNhat`: lượt vẽ LẠI cùng một cuộc vì bản mới khác bản trong bộ nhớ. Các phần ăn theo việc ĐỔI cuộc (báo danh

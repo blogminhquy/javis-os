@@ -742,8 +742,17 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
   cũng bỏ qua cuộc trò chuyện của tài khoản khác: không thì chữ của họ vào lượt của chủ với nhãn "chat cũ của chính
   người dùng này". Tên file có dấu `:` cũng bị từ chối với tài khoản (luồng NTFS `CLAUDE.local.md::$DATA`).
-- Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
-  lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
+- Khung chat của chủ chỉ có chat của chủ (2026-12-31). Chat của tài khoản khác nằm chung kênh, thường chung brain, nên mọi
+  danh sách, số đếm và ô tìm của `SessionStore` lọc bằng một luật: chat có dòng trong `session_users` thì không phải của
+  chủ (`OWNERS_CHAT_SQL`, đọc qua `_owners_only()`; không tài khoản nào có chat thì câu truy vấn y như cũ). Hàm mới liệt kê
+  hay đếm chat cho chủ thì thêm luật đó; chat của một tài khoản đọc qua `user_sessions_page`.
+  - Id cũ vẫn tới được từ tab đang mở, bản lưu trong trình duyệt hay một link, nên `server/chat_owner.py` chặn ở bốn lối vào:
+    mọi route dưới `/sessions/{id}` (một chỗ trong `_auth_guard`, route thêm sau cũng được chặn), socket chat của chủ, cuộc
+    gọi Live và link chia sẻ chat. Trả 404 với `code: "other_account"` kèm tên tài khoản; trang rời cuộc đó, trả chữ vừa gõ
+    về ô nhập và chỉ sang trang xem `/view-as`, nơi việc đọc được ghi lại và người đó được báo.
+  - Chat của tài khoản đã xoá (`removed-...`) cũng không nằm trong danh sách của chủ.
+  - Chat Javis Core của một brain luôn là của chủ, kể cả khi được tạo lúc một tài khoản đang thao tác
+    (`javis_core.default_session`). Test: `tests/python/test_owner_chats_only.py`.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
   (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>, "brain_kind": ...,
   "sub_brain_of": ...}`), kể cả brain mặc

@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import re
 
+import identity
 import localefmt
 import notice_names
 import turn_context
@@ -66,7 +67,7 @@ def destination(address: str, root: str, current_key, brain_keys, sessions, goal
         raise ValueError("Assistant unavailable or replaced.")
     sid = agent_jobs.report_session(key, slug, brain_keys(root), sessions, goals)
     if not sid:
-        sid = sessions.create_session(brain=root, channel=f"agent:{slug}", title=slug)
+        sid = sessions.create_session(brain=root, channel=f"agent:{slug}", title=slug, user_id=identity.OWNER_ID)
     if not sid:
         raise ValueError("Assistant chat unavailable.")
     return f"web:{sid}"
