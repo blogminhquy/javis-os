@@ -1,0 +1,100 @@
+name: tinyasr native
+
+# The offline ear (server/tiny_ear.py) loads one small native library per system. This workflow builds those libraries from
+# tinyasr's source at the commit pinned in third_party/tinyasr/manifest.json, on a machine of that very system, then lets
+# each one write down a real recording. It publishes nothing: the libraries are run artifacts, and whoever updates tinyasr
+# copies them into third_party/tinyasr/native (steps in PROVENANCE.md there). The last step hears with the committed copy,
+# so a file that does not run on its system turns the pull request red.
+on:
+  pull_request:
+    paths:
+      - "third_party/tinyasr/**"
+      - "server/tiny_ear.py"
+      - "server/tiny_ear_worker/**"
+      - "tools/tiny_ear_check.py"
+      - ".github/workflows/tinyasr-native.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tinyasr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.key }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # glibc 2.17 through zig, so the file also loads on old Linux servers.
+          - { key: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, zig: ".2.17", out: libtinyasr_javis.so, ext: so }
+          - { key: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, zig: ".2.17", out: libtinyasr_javis.so, ext: so }
+          - { key: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, out: libtinyasr_javis.dylib, ext: dylib }
+          - { key: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin, out: libtinyasr_javis.dylib, ext: dylib }
+          # Static C runtime: a Windows machine without the Visual C++ package can load it.
+          - { key: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, flags: "-C target-feature=+crt-static", out: tinyasr_javis.dll, ext: dll }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: tinyasr source at the pinned commit (without its models)
+        run: |
+          commit=$(python -c "import json; print(json.load(open('third_party/tinyasr/manifest.json', encoding='utf-8'))['commit'])")
+          mkdir -p third_party/tinyasr/build/upstream
+          cd third_party/tinyasr/build/upstream
+          git init -q
+          git sparse-checkout set --no-cone '/src/' '/include/' '/Cargo.toml' '/README.md' '/LICENSE'
+          git fetch -q --depth 1 --filter=blob:none https://github.com/dkaraush/tinyasr "$commit"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %ad'
+
+      - name: Build
+        working-directory: third_party/tinyasr/build
+        env:
+          RUSTFLAGS: ${{ matrix.flags }}
+        run: |
+          rustup target add ${{ matrix.target }}
+          rustc --version
+          if [ -n "${{ matrix.zig }}" ]; then
+            python -m pip install -q ziglang cargo-zigbuild
+            cargo zigbuild --release --target ${{ matrix.target }}${{ matrix.zig }}
+          else
+            cargo build --release --target ${{ matrix.target }}
+          fi
+          mkdir -p ../../../built
+          python - <<'PY'
+          import gzip, hashlib
+          raw = open("target/${{ matrix.target }}/release/${{ matrix.out }}", "rb").read()
+          name = "../../../built/${{ matrix.key }}.${{ matrix.ext }}"
+          open(name, "wb").write(raw)
+          with open(name + ".gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, 0) as z:
+              z.write(raw)
+          print(len(raw), "bytes, sha256", hashlib.sha256(raw).hexdigest())
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyasr-${{ matrix.key }}
+          path: built/${{ matrix.key }}.${{ matrix.ext }}.gz
+
+      - name: Hear a recording with the library just built
+        run: |
+          python -m pip install -q "httpx>=0.27,<1"
+          python tools/tiny_ear_check.py --lib "built/${{ matrix.key }}.${{ matrix.ext }}"
+
+      - name: Hear it with the committed library
+        run: python tools/tiny_ear_check.py

@@ -100,11 +100,30 @@ def _mo_ta_tai_offline() -> dict:
     return local_stt.describe()
 
 
+def _describe_tiny_ear() -> dict:
+    import tiny_ear
+    return tiny_ear.describe()
+
+
 # 0.435.0: the offline ear (`local_stt`) is the second optional tool. Its own module says how it is checked, installed
 # and removed; the branches below only route to it.
 # `browser_full`: the whole Chromium, for extensions on the Browser page. It sits next to the headless shell of `browser`
 # in BROWSERS_DIR; removing it leaves the shell alone.
-CONG_CU = {"browser": _mo_ta_trinh_duyet, "browser_full": _describe_full_browser, "local_ear": _mo_ta_tai_offline}
+# `tiny_ear` (2026-12-31): the light offline ear that took the place of `local_ear` (Whisper). `_listed` shows Whisper only
+# where it is already installed or where the light one has no build.
+CONG_CU = {"browser": _mo_ta_trinh_duyet, "browser_full": _describe_full_browser, "tiny_ear": _describe_tiny_ear,
+           "local_ear": _mo_ta_tai_offline}
+
+
+def _listed(tool: str) -> bool:
+    """Whether the page offers this tool on this machine."""
+    if tool not in ("tiny_ear", "local_ear"):
+        return True
+    import local_stt
+    import tiny_ear
+    if tool == "tiny_ear":
+        return tiny_ear.supported()
+    return local_stt.ROOT.exists() or not tiny_ear.supported()
 
 
 # ─────────────────────────── dò xem đã có gì chưa ───────────────────────────
@@ -419,6 +438,9 @@ def trang_thai(cong_cu: str = "browser") -> dict:
     if cong_cu == "local_ear":
         import local_stt
         d = local_stt.status(d, viec)
+    elif cong_cu == "tiny_ear":
+        import tiny_ear
+        d = tiny_ear.status(d, viec)
     elif cong_cu == "browser_full":
         d = _status_full_browser(d, viec)
     else:
@@ -432,7 +454,7 @@ def trang_thai(cong_cu: str = "browser") -> dict:
 
 
 def danh_sach() -> list:
-    return [trang_thai(k) for k in CONG_CU]
+    return [trang_thai(k) for k in CONG_CU if _listed(k)]
 
 
 # ─────────────────────────── cài và gỡ ───────────────────────────
@@ -457,6 +479,9 @@ def _lenh_cai(cong_cu: str) -> tuple:
     if cong_cu == "local_ear":
         import local_stt
         return local_stt.install_command()
+    if cong_cu == "tiny_ear":
+        import tiny_ear
+        return tiny_ear.install_command()
     BROWSERS_DIR.mkdir(parents=True, exist_ok=True)
     moi_truong = dict(os.environ)
     moi_truong[ENV_BROWSERS_PATH] = str(BROWSERS_DIR)
@@ -537,6 +562,9 @@ def _cai_xong(cong_cu: str) -> bool:
     if cong_cu == "local_ear":
         import local_stt
         return local_stt.installed()
+    if cong_cu == "tiny_ear":
+        import tiny_ear
+        return tiny_ear.installed()
     return bool(full_browser() if cong_cu == "browser_full" else duong_dan_chrome())
 
 
@@ -559,12 +587,13 @@ def go(cong_cu: str = "browser") -> dict:
     """Xoá bản Javis tự tải. KHÔNG bao giờ đụng tới trình duyệt có sẵn của máy."""
     if cong_cu not in CONG_CU:
         return {"ok": False, "error": localefmt.chu(f"không có công cụ tên {cong_cu!r}", f"no tool named {cong_cu!r}")}
-    if cong_cu == "local_ear":
+    if cong_cu in ("local_ear", "tiny_ear"):
         if (_viec.get(cong_cu) or {}).get("dang_chay"):
             return {"ok": False, "error": localefmt.chu("Đang cài, chờ xong rồi gỡ.", "Installing, wait until it finishes.")}
         import local_stt
+        import tiny_ear
         _viec.pop(cong_cu, None)
-        return local_stt.remove()
+        return (local_stt if cong_cu == "local_ear" else tiny_ear).remove()
     if cong_cu == "browser_full":
         return _remove_full_browser()
     goc = BROWSERS_DIR

@@ -27,3 +27,5 @@ javis.service text eol=lf
 *.ico binary
 *.bmp binary
 *.icns binary
+*.gz binary
+*.ogg binary

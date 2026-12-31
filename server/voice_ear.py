@@ -26,13 +26,17 @@ import stt
 
 # Giá trị hợp lệ của `voice.ear`. "auto" là mặc định: chủ dự án chốt 01/10/2026 "tự chọn, bật
 # sẵn", vì máy suy ra được tai nào dùng được thì không bắt người dùng phải chọn.
-CHOICES = ("auto", "chatgpt", "groq", "openai", "off")
+CHOICES = ("auto", "tinyasr", "chatgpt", "groq", "openai", "off")
 DEFAULT = "auto"
 
 # Các tai Javis biết chạy. `kind`:
 #   upload - trình duyệt ghi âm cả câu, hết câu mới gửi lên /stt.
 # `key_field`: the API key on the Models page this ear needs. `plan`: the signed-in plan it runs on instead.
+# `on_device`: runs on this machine once the owner installed it (tiny_ear), with neither.
 EARS = {
+    # 2026-12-31: the offline ear. Fast enough to go first (about 15 times faster than speech on one core), no key, no
+    # quota, and no network between the browser and the words.
+    "tinyasr": {"label": "tinyasr", "kind": "upload", "on_device": True},
     # 2026-11-08: the ChatGPT plan's own dictation ear (stt.chatgpt_nghe), on the login Javis already holds. No key.
     "chatgpt": {"label": "ChatGPT plan", "kind": "upload", "plan": "openai-oauth"},
     "groq": {"label": "Groq Whisper", "kind": "upload", "key_field": "groq_api_key"},
@@ -65,17 +69,22 @@ BRAIN_EAR = {
     "gemini": "gemini",
 }
 
+# Installing the on-device ear is the choice to use it (its card says so), so it goes before every other ear on
+# `auto`, the main brain's own vendor included. Removing it on the same card brings the order below back.
+ON_DEVICE = "tinyasr"
+
 # Mã lý do, trang Cài đặt dịch qua khoá i18n `settings.ear_reason_<mã>`.
 REASON_OFF = "off"
 REASON_CHOSEN = "chosen"
 REASON_CHOSEN_UNAVAILABLE = "chosen_unavailable"
 REASON_SAME_VENDOR = "same_vendor"
 REASON_BEST = "best"
+REASON_ON_DEVICE = "on_device"
 REASON_NONE = "none"
 
 
 def setting(cfg: dict) -> str:
-    """Lựa chọn hiệu lực của người dùng: auto | chatgpt | groq | openai | off.
+    """Lựa chọn hiệu lực của người dùng: auto | tinyasr | chatgpt | groq | openai | off.
 
     Khoá cũ `voice.stt_provider` (trước 0.65.15): "groq" là người dùng đã CHỌN thật nên vẫn tôn
     trọng; "browser" bị bỏ qua vì nút Lưu của trang Cài đặt luôn gửi kèm mặc định đó, nó không
@@ -98,13 +107,23 @@ def _plan_paused(provider: str) -> bool:
         return False
 
 
+def _on_device_ready(cfg: dict) -> bool:
+    try:
+        import tiny_ear
+        return tiny_ear.installed(cfg)
+    except Exception:   # noqa: BLE001 - an unreadable install is one ear less, never a dead mic
+        return False
+
+
 def availability(cfg: dict) -> dict:
     """{tên tai: True/False}: tai nào chạy được NGAY bây giờ với cấu hình này."""
     m = (cfg or {}).get("model") or {}
     out = {}
     for name, ear in EARS.items():
         key_field = ear.get("key_field")
-        if ear.get("plan") == "openai-oauth":
+        if ear.get("on_device"):
+            out[name] = _on_device_ready(cfg)
+        elif ear.get("plan") == "openai-oauth":
             o = m.get("openai_oauth") or {}
             # Paused after a lock (plan_ban): every upload would be refused here, so the mic must not count on it.
             out[name] = bool(o.get("access_token") or o.get("refresh_token")) and not _plan_paused(ear["plan"])
@@ -116,14 +135,14 @@ def availability(cfg: dict) -> dict:
 def order(cfg: dict, brain_provider: str = "", choice: str = "") -> list:
     """Every ear that can run now, best first: what one sentence tries, one after another, until an ear hears it.
 
-    auto: the main brain's own vendor first (BRAIN_EAR), then RANKING. A chosen ear goes first and the others stay
+    auto: the on-device ear when installed, then the main brain's own vendor (BRAIN_EAR), then RANKING. A chosen ear goes first and the others stay
     behind it, so a vendor that is down still does not cost the sentence. off: none. `choice` overrides the setting
     (voice messages pass "auto": `voice.ear` = off silences the dashboard mic's re-listen, not Telegram or Zalo)."""
     choice = choice if choice in CHOICES else setting(cfg)
     if choice == "off":
         return []
     avail = availability(cfg)
-    first = [choice] if choice != "auto" else [BRAIN_EAR.get(brain_provider or "", "")]
+    first = [choice] if choice != "auto" else [ON_DEVICE, BRAIN_EAR.get(brain_provider or "", "")]
     out = []
     for name in first + list(RANKING):
         if name and avail.get(name) and name not in out:
@@ -134,7 +153,7 @@ def order(cfg: dict, brain_provider: str = "", choice: str = "") -> list:
 def select_ear(cfg: dict, brain_provider: str = "") -> dict:
     """Chọn tai cho lượt nói. Trả:
 
-        {"provider": "chatgpt" | "groq" | "openai" | "", "kind": "upload" | "", "label": "...",
+        {"provider": "tinyasr" | "chatgpt" | "groq" | "openai" | "", "kind": "upload" | "", "label": "...",
          "setting": "auto|...|off", "reason": "<mã lý do>", "fallbacks": [tai dự phòng]}
 
     provider rỗng nghĩa là không có tai: dùng chữ của trình duyệt như trước.
@@ -154,6 +173,8 @@ def select_ear(cfg: dict, brain_provider: str = "") -> dict:
     name = ears[0]
     if choice != "auto":
         reason = REASON_CHOSEN
+    elif name == ON_DEVICE:
+        reason = REASON_ON_DEVICE
     elif name == BRAIN_EAR.get(brain_provider or ""):
         reason = REASON_SAME_VENDOR
     else:
@@ -358,6 +379,9 @@ async def _hear(cfg: dict, name: str, data: bytes, filename: str, lang, hotwords
     if name == "local":
         import local_stt
         return await local_stt.transcribe(data, filename, lang)
+    if name == ON_DEVICE:
+        import tiny_ear
+        return await tiny_ear.transcribe(data, filename, lang, hotwords, cfg)
     m = (cfg or {}).get("model") or {}
     v = (cfg or {}).get("voice") or {}
     if name == "chatgpt":

@@ -2285,7 +2285,7 @@
     // ---------- software on this machine ----------
     function drawMachine(host) {
       const ST = { san_sang: ["ok", "cs.ct_san_sang"], dang_cai: ["busy", "cs.ct_dang_cai"], chua_cai: ["none", "cs.ct_chua_cai"] };
-      const ICON = { browser: "globe", browser_full: "puzzle", local_ear: "mic" };
+      const ICON = { browser: "globe", browser_full: "puzzle", tiny_ear: "mic", local_ear: "mic" };
       host.innerHTML = `<p class="pl-intro">${esc(tt("cs.ct_intro"))}</p><div class="pl-list">` + ui.tools.map(ct => {
         const s = ST[ct.trang_thai] || ST.chua_cai;
         const size = ct.dung_luong || (ct.trang_thai === "chua_cai" ? ct.dung_luong_uoc : "") || "";

@@ -1,0 +1,21 @@
+# The shared library Javis loads (server/tiny_ear_worker/worker.py): tinyasr's own C API, nothing added.
+# Built by .github/workflows/tinyasr-native.yml from the commit pinned in ../manifest.json, checked out next to this file.
+[package]
+name = "tinyasr-javis"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "tinyasr_javis"
+crate-type = ["cdylib"]
+
+[dependencies]
+tinyasr = { path = "upstream", features = ["c-api"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

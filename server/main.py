@@ -38010,6 +38010,11 @@ async def _stt_nghe(data, ten="", agent=None):
     # the dashboard mic (voice_ear.order): on ChatGPT the plan hears the voice message, no key needed.
     _m = _cfg.get("model") or {}
     import local_stt
+    import tiny_ear
+    _hot = nghe_sua.goi_y_whisper(_tv)
+    # 2026-12-31: the last ear in the chain is the light offline one where it is installed, else the offline Whisper.
+    _offline = ((lambda d, n, l: tiny_ear.transcribe(d, n, l, _hot, _cfg)) if tiny_ear.installed(_cfg)
+                else local_stt.transcribe if local_stt.installed() else None)
     _ear = voice_ear.setting(_cfg)
     _order = voice_ear.order(_cfg, _ear_brain_provider(_cfg, agent=agent), "auto" if _ear == "off" else _ear)
     _gpt = await voice_ear.chatgpt_creds() if "chatgpt" in _order else {}
@@ -38019,9 +38024,8 @@ async def _stt_nghe(data, ten="", agent=None):
     res = await stt.listen_any(data, ten, {"groq": _keys["groq"], "openai": _keys["openai"],
                                            "gemini": _keys["gemini"], "chatgpt": _gpt},
                                ngon_ngu=(lang_registry.get(_ma).stt if _ma else ""),
-                               hotwords=nghe_sua.goi_y_whisper(_tv),
-                               local=local_stt.transcribe if local_stt.installed() else None,
-                               order=_order)
+                               hotwords=_hot, local=_offline,
+                               order=[e for e in _order if e != voice_ear.ON_DEVICE])
     if res.get("ok") and res.get("text"):
         res["text"] = nghe_sua.sua(res["text"], _tv)
     return res
