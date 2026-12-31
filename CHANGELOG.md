@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.820.0] - 2026-12-31
+### Thêm mới
+- **Bấm mic là chép lời được ngay, không cần API key.** Javis tự tải về một bộ nghe nhẹ khoảng 40 MB rồi chép lời bạn nói trong ô chat ngay trên máy, không tốn hạn mức gói nào. Mỗi câu mất chừng một giây. Bộ này được dùng trước các bộ khác.
+- **Các bộ nghe khác vẫn đứng sau dự phòng.** Bộ mới không nghe được câu nào thì gói ChatGPT hoặc key Groq, OpenAI, Gemini nghe thay. Ai hay nói xen nhiều từ tiếng Anh có thể thấy vài từ kém chính xác hơn trước: bấm **Gỡ** ở trang Công cụ, mục Phần mềm trên máy, là về như cũ và Javis không tự tải lại.
+- **Bộ nghe tự lên bản mới.** Có bản tốt hơn thì nó đến cùng bản cập nhật Javis, máy tự tải phần thay đổi và vẫn nghe bằng bản cũ trong lúc tải.
+### Cải thiện
+- **Thay cho bộ nghe Whisper nặng khoảng 1 GB.** Máy đã cài Whisper vẫn dùng tiếp được. Giao diện để tiếng Anh thì Javis không tự tải bộ mới, bạn chọn cài bộ nào cũng được.
+### Sửa lỗi
+- **Danh sách phần mềm trên máy dễ đọc hơn trên điện thoại.** Nút Cài và Gỡ nằm dưới phần chữ, không còn ép chữ vào một cột hẹp.
+
 ## [0.819.0] - 2026-12-31
 ### Thêm mới
 - **Tab "Của team" trên trang Nhiệm vụ.** Mỗi thành viên một thẻ: đang làm việc gì, đang kẹt ở đâu, việc nào quá hạn, hôm nay xong mấy việc. Bấm vào một người để xem hết việc của họ, trả lời, đổi hạn hay đổi người. Tab chỉ hiện khi máy có plugin cấp quyền cho nhân viên (ví dụ Javis Business); máy khác giữ nguyên trang Nhiệm vụ như cũ.
