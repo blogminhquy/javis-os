@@ -233,7 +233,8 @@
    "agent",
    "channel_account",
    "ai_account",
-   "brain_admin"
+   "brain_admin",
+   "member_task"
   ],
   "inbox_question_keys": [
    "channel_account",

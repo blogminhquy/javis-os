@@ -1505,6 +1505,10 @@ function handleMessage(data) {
     try { window.dispatchEvent(new CustomEvent("javis:team-event", { detail: data })); } catch (e) {}
     return;
   }
+  if (data.type === "team_task") {   // a person's task given in a team chat changed (task-cards.js)
+    try { window.dispatchEvent(new CustomEvent("javis:team-task", { detail: data })); } catch (e) {}
+    return;
+  }
   if (data.type === "resonance_agents") {
     // T0 nhóm chat team: trợ lý vừa được bật, tắt Cộng hưởng (tab này hay tab khác). Trang Cộng sự, bảng bên phải và trang Cài đặt tự tải lại trạng thái thật.
     try { window.dispatchEvent(new CustomEvent("javis:resonance-agents-changed")); } catch (e) {}

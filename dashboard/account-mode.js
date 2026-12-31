@@ -49,6 +49,7 @@
     "GET /me/brain/connections", "POST /me/brain/connections/new", "POST /me/brain/connections/{conn_id}/update",
     "POST /me/brain/connections/{conn_id}/test", "POST /me/brain/connections/{conn_id}/delete",
     "GET /me/brain/settings", "POST /me/brain/settings",
+    "GET /me/tasks", "POST /me/tasks/{op}", "GET /team-tasks", "GET /team-tasks/cards", "POST /team-tasks/{op}",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",

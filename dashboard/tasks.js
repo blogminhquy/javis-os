@@ -7,6 +7,10 @@
  *
  * Desktop: a sticky left column (smart lists, assistants) and the list on the right, a drawer for details.
  * Phone: TickTick style drill-down (home with the lists, a list screen, a detail screen), only the tab row sticks.
+ *
+ * 2026-12-31: a third tab "Of the team" (tasks-team.js, server/member_tasks.py), for the owner and whoever is in charge
+ * of people. The same page serves an account that is not the owner (`S.mem`): its own list ("Mine", GET /me/tasks), its
+ * own background work (member-background.js) instead of the owner's Javis tab, and the third tab when it sees people.
  */
 (function () {
   "use strict";
@@ -535,33 +539,57 @@
     try { return asResult(await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); }
     catch (e) { return { ok: false, error: String(e) }; }
   }
-  function mine(body) { return postJSON(body.__url, Object.assign({ brain: brain() }, body, { __url: undefined })); }
+  // The same changes on an account's own list (server/routes/member_tasks.py).
+  var OWN = { "/my-tasks": "new", "/my-tasks/update": "update", "/my-tasks/check": "check", "/my-tasks/uncheck": "uncheck", "/my-tasks/delete": "delete",
+    "/my-tasks/restore": "restore", "/my-tasks/project": "tag", "/my-tasks/project/delete": "tag_delete", "/my-tasks/mark": "over_clear" };
+  function mine(body) {
+    var u = body.__url;
+    if (S && S.mem && OWN[u]) {
+      // Undo of a delete: the server kept the task, the page only names it.
+      return postJSON("/me/tasks/" + OWN[u], u === "/my-tasks/restore" ? { id: (body.task || {}).id } : Object.assign({}, body, { __url: undefined }));
+    }
+    return postJSON(u, Object.assign({ brain: brain() }, body, { __url: undefined }));
+  }
+  // The parts about people (tasks-team.js), made once with what they need of this page.
+  var TM = null;
+  function crew() {
+    if (!TM && window.JavisTasksTeam) TM = window.JavisTasksTeam.create({ S: function () { return S; }, esc: esc, tw: tw, ic: ic, isoOf: isoOf, hmOf: hmOf, today: today, isPhone: isPhone,
+      shortDate: shortDate, dayLabel: dayLabel, whenIso: whenIso, repHuman: repHuman, find: function (id) { return find(id); }, sheetFrame: sheetFrame, menuButtons: menuButtons, subsHtml: subsHtml,
+      noteLinks: noteLinks, postJSON: postJSON, mine: mine, act: act, later: later, render: render, renderLayer: renderLayer, keepFormText: keepFormText });
+    return TM;
+  }
+  function buildTeam() { S.tm = S.board && window.JavisTasksTeam ? window.JavisTasksTeam._model.build(S.board, today(), hmOf(new Date()), mineModel, S.hidden) : null; }
+  function hasTeam() { return !!(S.tm && S.tm.show); }
+  function canGive() { return !!(S.tm && S.tm.give.length); }
 
   // 2026-11-05: what the page last showed, kept when the page closes, so coming back draws it at once and refreshes behind
   // it (before, every visit was a blank "Loading" until nine requests had all answered). Same brain and fresh only.
   var LAST = null;
   var LAST_MAX_MS = 10 * 60 * 1000;
   function keepLast() {
-    if (!S || !S.ai) return;
+    if (!S || !S.ai || S.only) return;
     LAST = { brain: brain(), at: Date.now(), day: isoOf(new Date()), agents: S.agents, bots: S.bots, brains: S.brains, notify: S.notify,
-      ai: S.ai, my: S.my, me: S.me, gcal: S.gcal, calAt: S.calAt };
+      ai: S.ai, my: S.my, me: S.me, gcal: S.gcal, calAt: S.calAt, board: S.board, bg: S.bg };
   }
   function useLast() {
     if (!LAST || LAST.brain !== brain() || Date.now() - LAST.at > LAST_MAX_MS || LAST.day !== isoOf(new Date())) return false;
-    ["agents", "bots", "brains", "notify", "ai", "my", "me", "gcal", "calAt"].forEach(function (k) { S[k] = LAST[k]; });
+    ["agents", "bots", "brains", "notify", "ai", "my", "me", "gcal", "calAt", "board", "bg"].forEach(function (k) { S[k] = LAST[k]; });
     applyHidden();
     S.loaded = true;
     return true;
   }
 
   async function load() {
+    if (S.only) return;
+    if (S.mem) return loadMem();
     var b = brain(), enc = encodeURIComponent(b);
     var st = S;
     var res = await Promise.all([
       getJSON("/kanban?brain=" + enc + "&history=40"), getJSON("/viec/all"), getJSON("/reminders?brain=" + enc),
       getJSON("/watch?brain=" + enc), getJSON("/incidents?limit=50"), getJSON("/loops/log?brain=" + enc + "&limit=60"),
       S.agents ? Promise.resolve(null) : getJSON("/agents?brain=" + enc + "&prompt=0&system=1"),
-      getJSON("/my-tasks?brain=" + enc), getJSON("/tasks/bots?brain=" + enc), getJSON("/schedules/this-machine")
+      getJSON("/my-tasks?brain=" + enc), getJSON("/tasks/bots?brain=" + enc), getJSON("/schedules/this-machine"),
+      getJSON("/team-tasks")
     ]);
     if (!S || S !== st) return;   // the page closed (or opened again) while these were on their way
     if (res[6]) S.agents = (res[6].agents || res[6] || []).filter(function (a) { return a && a.slug; });
@@ -576,6 +604,21 @@
     if (res[7] && res[7].ok) S.ovAdd = 0;   // the server's over_clears now includes the ones marked since
     S.me = mineModel(Object.assign({}, S.my, { gcal: S.gcal || [] }), S.ai.today, hmOf(new Date()));
     if (!S.calAt || Date.now() - S.calAt > 300000) { S.calAt = Date.now(); loadCal(); }
+    if (res[10] && res[10].ok) S.board = res[10];
+    applyHidden();
+    S.loaded = true;
+    keepLast();
+  }
+  // An account that is not the owner: its own list, its background work (only whether there is any) and who it may see.
+  async function loadMem() {
+    var st = S, res = await Promise.all([getJSON("/me/tasks"), getJSON("/team-tasks"), S.bg == null ? getJSON("/me/background") : Promise.resolve(null)]);
+    if (!S || S !== st) return;
+    if (res[2]) S.bg = !!(res[2].level || (res[2].reminders || []).length || (res[2].loops || []).length || (res[2].tasks || []).length);
+    S.ai = model({ kanban: {}, viec: {}, rems: {}, watch: {}, incidents: {}, loopLog: {}, brain: "", bots: {}, agents: [] });
+    S.my = res[0] && res[0].ok ? res[0] : (S.my || { tasks: [], projects: [] });
+    if (res[0] && res[0].ok) S.ovAdd = 0;
+    S.me = mineModel(S.my, S.ai.today, hmOf(new Date()));
+    if (res[1] && res[1].ok) S.board = res[1];
     applyHidden();
     S.loaded = true;
     keepLast();
@@ -600,6 +643,7 @@
       m.items = m.items.filter(function (i) { return !h[i.id] && !h[i.id.split(":").slice(0, 2).join(":")]; });
       m.recurring = m.recurring.filter(function (r) { return !h[r.id]; });
     });
+    if (S.ai) buildTeam();
   }
 
   function schedulePoll() {
@@ -607,7 +651,8 @@
     clearTimeout(S.poll);
     var busy = S.ai && (S.ai.items.some(function (i) { return i.st === "run"; }) || S.ai.recurring.some(function (r) { return r.running; }));
     S.poll = setTimeout(async function () {
-      if (!S || !document.body.contains(S.root)) return;
+      if (!S) return;
+      if (!document.body.contains(S.root)) { unmount(); return; }
       if (document.hidden || S.sheet || S.layer || S.sel || (window.JavisTaskStats && window.JavisTaskStats.isEditing())) { schedulePoll(); return; }
       await load(); if (!S) return; render(); schedulePoll();
     }, busy ? 5000 : 30000);
@@ -723,7 +768,7 @@
     if (it.took) parts.push(esc(tw("nv.took", { n: Math.max(1, Math.round(it.took / 60)) })));
     // "Moved n times" sits with the tags on one line (owner, 2026-11-04: chips in one compact row).
     var mv = it.src === "mine" && !FIN[it.st] && it.raw && (it.raw.moves || 0) >= 2 ? '<span class="nv-tagc nv-movc">' + esc(tw("nv.pu.moved_n", { n: it.raw.moves })) + "</span>" : "";
-    var extra = it.src === "mine" ? subBadge(it) + tagChips(it.tags) + mv : "";
+    var extra = it.src === "mine" ? subBadge(it) + (S.mem && !FIN[it.st] ? crew().mineTags(it) : "") + tagChips(it.tags) + mv : "";
     // Phone (owner, 2026-11-04: one left edge): the time / due date leaves its own column and leads the meta line.
     var tm = phoneWhen(it);
     if (it.src === "mine" && it.raw && habitOn(it.raw) && it.id === "m:" + it.raw.id) {
@@ -784,7 +829,13 @@
   function tagRow(t, target) {
     return '<div class="nv-tagrow">' + tagsOf(t).map(tagChip).join("") + '<button type="button" class="nv-tagadd" data-act="tagpick" data-id="' + esc(target) + '">' + ic("plus") + esc(tw("nv.t.add")) + "</button></div>";
   }
+  function notesPh() { return tw(S.mem ? "nv.tm.my_notes_ph" : "nv.notes_ph"); }
   function noteLinks(t) {
+    // An account has no Files page: web links only, nothing to attach.
+    if (S.mem) {
+      var W = linksIn(t.notes).filter(function (l) { return !l.wiki; });
+      return W.length ? '<div class="nv-links">' + W.map(function (l) { return '<a class="nv-lnk" href="' + esc(l.url) + '" target="_blank" rel="noopener" title="' + esc(l.url) + '">' + ic("link") + esc(l.label) + "</a>"; }).join("") + "</div>" : "";
+    }
     return '<div class="nv-links">' + linksIn(t.notes).map(function (l) {
       if (l.wiki) return '<a href="#open=' + esc(encodeURIComponent(l.target)) + '" class="jv-wikilink nv-lnk" data-vault-path="' + esc(l.target) + '" title="' + esc(tw("nv.ln.open", { t: l.target })) + '">' + ic(linkIcon(l.target)) + esc(l.label) + "</a>";
       return '<a class="nv-lnk" href="' + esc(l.url) + '" target="_blank" rel="noopener" title="' + esc(l.url) + '">' + ic("link") + esc(l.label) + "</a>";
@@ -806,7 +857,7 @@
   // 0.463.0: files uploaded from a task's notes go to task-files/<year-month>/ in the brain, kept for good (attachments/
   // is a cache the server clears after 30 days), and the notes get a [[path]] link to each one.
   async function uploadToNotes(tid, files) {
-    var t = mineTask(tid); if (!t || !files || !files.length || S.upBusy) return;
+    var t = mineTask(tid); if (!t || !files || !files.length || S.upBusy || S.mem) return;
     var home = await brainHome(), dir = "task-files/" + today().slice(0, 7), added = [], err = "";
     S.upBusy = tid; renderLayer(); renderPhone();
     for (var i = 0; i < files.length; i++) {
@@ -848,7 +899,13 @@
     var imp = !FIN[it.st] && (starOn(it) || it.over || it.st === "ask");
     // Icons sit flush right on every row (owner, 2026-11-04): no empty slot where a row has no star.
     var sb = task ? starBtn(it) : "";
-    return '<div class="nv-item' + (imp ? " imp" : "") + (FIN[it.st] ? " done" : "") + '"><div class="nv-rw' + (it.src === "mine" ? ' mine" style="--n:' + ((task ? triN(it) : hOver ? 2 : 0) + (sb ? 1 : 0)) : "") + '"><button type="button" class="nv-row' + (FIN[it.st] ? " done" : "") + (imp ? " imp" : "") + (S.sel === it.id ? " sel" : "") + '" data-open="' + esc(it.id) + '">'
+    var icons = task ? triIcons(it) : hOver ? habitOverIcons(it) : "", nIcons = (task ? triN(it) : hOver ? 2 : 0) + (sb ? 1 : 0), mst = "";
+    if (S.mem && it.src === "mine") {
+      // A person's own row carries one button, Start; what is being done or stuck shows its two buttons under it.
+      mst = FIN[it.st] ? "" : crew().stateOf(it);
+      sb = ""; icons = !FIN[it.st] && !mst && it.id === "m:" + it.raw.id && !habitOn(it.raw) && (!it.raw.repeat || it.date === today()) ? startBtn(it) : ""; nIcons = icons ? 1 : 0;
+    }
+    return '<div class="nv-item' + (imp ? " imp" : "") + (FIN[it.st] ? " done" : "") + (mst === "doing" ? " run" : mst ? " stk" : "") + '"><div class="nv-rw' + (it.src === "mine" ? " mine" + (S.mem && icons ? " go" : "") + '" style="--n:' + nIcons : "") + '"><button type="button" class="nv-row' + (FIN[it.st] ? " done" : "") + (imp ? " imp" : "") + (S.sel === it.id ? " sel" : "") + '" data-open="' + esc(it.id) + '">'
       + '<span class="nv-tm">' + time + '</span><span class="nv-st">' + lead + "</span>"
       + '<span class="nv-body"><span class="nv-ti">' + esc(it.title) + "</span>" + meta(it)
       + (it.st === "ask" && it.reason ? '<span class="nv-note c-ask">' + esc(it.reason) + "</span>" : "")
@@ -856,9 +913,12 @@
       + (it.st === "calm" && it.reason ? '<span class="nv-note">' + esc(it.reason) + "</span>" : "")
       + (it.held ? '<span class="nv-note">' + esc(it.held) + "</span>" : "") + "</span>"
       + (chips ? '<span class="nv-chipcol">' + chips + "</span>" : "") + "</button>"
-      + (it.src === "mine" ? '<span class="nv-ra">' + (task ? triIcons(it) : hOver ? habitOverIcons(it) : "") + sb + "</span>"
+      + (it.src === "mine" ? '<span class="nv-ra">' + icons + sb + "</span>"
         : runBtn(it) + '<button type="button" class="nv-dots" data-act="menu" data-id="' + esc(it.id) + '" aria-label="' + esc(tw("nv.a.more")) + '">' + ic("ellipsis") + "</button>") + "</div>"
-      + subFold(it) + "</div>";
+      + subFold(it) + (mst ? crew().mineBtns(it, mst) : "") + "</div>";
+  }
+  function startBtn(it) {
+    return '<button type="button" class="nv-go nv-start" data-act="my-start" data-id="' + esc(it.id) + '" aria-label="' + esc(tw("nv.tm.start") + ": " + it.title) + '" title="' + esc(tw("nv.tm.start")) + '">' + ic("play") + "</button>";
   }
   // "Nhịp hôm nay": the star of a priority task (at most STAR_MAX on its day) and the three ways out of an overdue one.
   // A star shows on today's and later tasks; a past day's star is spent (an overdue task starts over unstarred).
@@ -944,6 +1004,7 @@
     return '<div class="nv-day over-h">' + esc(tw("nv.l.over")) + " <span>" + L.length + "</span></div>" + L.sort(byTime).map(row).join("");
   }
   function viewTitle(v) {
+    if (S.tab === "team") return crew().title(v);
     if (v === "stats") return tw(S.tab === "me" ? "nv.sta.title_me" : "nv.sta.title_ai");
     if (v.indexOf("who:") === 0) return agentName(v.slice(4));
     if (v.indexOf("proj:") === 0) { var p = proj(v.slice(5)); return p ? p.name : ""; }
@@ -961,7 +1022,24 @@
     return '<div class="nv-ask" role="status">' + ic(on ? "play" : "pause", "c-ask") + '<span class="nv-ask-t">' + esc(tw(on ? "nv.here.on" : "nv.here.off"))
       + '</span><button type="button" class="nv-btn sm" data-act="here" data-v="' + (on ? "0" : "1") + '">' + esc(tw(on ? "nv.here.stop" : "nv.here.start")) + "</button></div>";
   }
+  // What is being done comes first on a person's own today: the one task, with its buttons, then the rest.
+  function memToday() {
+    var T = items("today"), open = T.filter(function (i) { return !FIN[i.st]; }), done = T.filter(function (i) { return FIN[i.st]; }), over = items("over");
+    var now = open.concat(over).filter(function (i) { return crew().stateOf(i); }), rest = open.filter(function (i) { return now.indexOf(i) < 0; }).sort(byTime);
+    over = over.filter(function (i) { return now.indexOf(i) < 0; });
+    // One with no date that was started belongs here too.
+    items("nodate").forEach(function (i) { if (crew().stateOf(i)) now.push(i); });
+    var h = "";
+    if (now.length) h += '<div class="nv-day">' + esc(tw("nv.tm.doing")) + "</div>" + now.map(row).join("");
+    if (over.length) { S.inOver = true; h += '<div class="nv-day over-h">' + ic("clock-alert") + esc(tw("nv.l.over")) + " <span>" + over.length + "</span></div>" + over.sort(byTime).map(row).join(""); S.inOver = false; }
+    if (rest.length) h += '<div class="nv-day">' + esc(tw("nv.tm.todo")) + " <span>" + rest.length + "</span></div>" + rest.map(row).join("");
+    if (!now.length && !over.length && !rest.length) h += T.some(isTaskItem) ? cleanCard() : emptyMine("today");
+    if (done.length) h += '<button type="button" class="nv-fold" data-act="fold" aria-expanded="' + !!S.showDone + '">' + ic("chevron-right") + esc(tw("nv.done_n", { n: done.length })) + "</button>" + (S.showDone ? done.sort(byTime).map(row).join("") : "");
+    return h;
+  }
   function viewHtml(v) {
+    if (S.tab === "team") return crew().view(v);
+    if (S.mem && S.tab === "ai") return '<div class="nv-mbg"></div>';
     var h = '<div class="nv-vh"><h2>' + esc(viewTitle(v)) + "</h2>" + (v === "over" ? overBtn() : "") + "</div>";
     var me = S.tab === "me";
     if (me && v !== "habit" && v !== "stats") h += pulseHtml(v);
@@ -973,6 +1051,7 @@
     }
     if (v === "habit") return h + habitView();
     if (v === "stats") return h + (window.JavisTaskStats ? window.JavisTaskStats.html(statsCtx()) : "");
+    if (S.mem && v === "today") return h + memToday();
     if (v === "err") return h + failsHtml();
     if (v === "log") return h + logHtml();
     if (v === "today") {
@@ -1041,7 +1120,7 @@
     }).join("");
   }
   function askBar() {
-    if (S.tab === "me") return "";
+    if (S.tab !== "ai" || S.mem) return "";
     var A = S.ai.ask, h = "";
     if (A.length) {
       var a = A[0];
@@ -1108,24 +1187,33 @@
     return h;
   }
   function sideHtml() {
-    var c = counts();
     var h = '<div class="nv-title">' + esc(tw("nv.title")) + "</div>";
+    if (S.tab === "team") return h + crew().side(function (mark, name, n, view, warn) {
+      return '<button type="button" class="nv-li' + (S.view === view ? " on" : "") + '" data-view="' + esc(view) + '">' + mark + '<span class="nv-lbl">' + esc(name) + '</span><span class="nv-n' + (warn ? " warn" : "") + '">' + (n || "") + "</span></button>";
+    });
+    if (S.mem && S.tab === "ai") return h;
+    var c = counts();
     h += lists().map(function (L) {
       var n = c[L[0]];
       return '<button type="button" class="nv-li' + (S.view === L[0] ? " on" : "") + '" data-view="' + L[0] + '">' + ic(L[1], L[3]) + '<span class="nv-lbl">' + esc(tw(L[2])) + '</span><span class="nv-n' + ((L[0] === "over" || L[0] === "err") && n ? " warn" : "") + '">' + (n || "") + "</span></button>";
     }).join("");
     // 0.428.0: Stats closes the lists of both tabs.
-    h += '<div class="nv-sep"></div><button type="button" class="nv-li' + (S.view === "stats" ? " on" : "") + '" data-view="stats">' + ic("chart-column", S.tab === "me" ? "c-stme" : "c-stai") + '<span class="nv-lbl">' + esc(tw("nv.sta.menu")) + "</span></button>";
+    if (!S.mem) h += '<div class="nv-sep"></div><button type="button" class="nv-li' + (S.view === "stats" ? " on" : "") + '" data-view="stats">' + ic("chart-column", S.tab === "me" ? "c-stme" : "c-stai") + '<span class="nv-lbl">' + esc(tw("nv.sta.menu")) + "</span></button>";
     return h + groupHtml(false);
   }
   function tabsHtml() {
     var nMe = S.me.items.filter(function (i) { return !FIN[i.st] && !i.over && (i.date === today() || !i.date); }).length;
-    var nAi = S.ai.items.filter(function (i) { return !FIN[i.st]; }).length;
-    return '<div class="nv-tabs" role="tablist">'
-      // 2026-11-04 (owner): short labels "Của Javis" / "Của tôi"; mine has no icon, only its count.
-      // 0.428.0: Javis's tasks first (owner: opening the page shows what Javis is doing), then mine.
-      + '<button type="button" role="tab" data-act="tab" data-v="ai" aria-selected="' + (S.tab === "ai") + '" class="' + (S.tab === "ai" ? "on" : "") + '">' + avatar(CORE, 18) + "<span>" + esc(tw("nv.tab.ai_s")) + '</span><span class="nv-n">' + nAi + "</span></button>"
-      + '<button type="button" role="tab" data-act="tab" data-v="me" aria-selected="' + (S.tab === "me") + '" class="' + (S.tab === "me" ? "on" : "") + '">' + "<span>" + esc(tw("nv.tab.me_s")) + '</span><span class="nv-n">' + nMe + "</span></button></div>";
+    var nAi = S.ai.items.filter(function (i) { return !FIN[i.st]; }).length, team = hasTeam(), T = [];
+    var tab = function (id, lead, key, n, cls) {
+      return '<button type="button" role="tab" data-act="tab" data-v="' + id + '" aria-selected="' + (S.tab === id) + '" class="' + (S.tab === id ? "on" : "") + '">' + lead + "<span>" + esc(tw(key)) + "</span>" + (n === "" ? "" : '<span class="nv-n' + (cls || "") + '">' + n + "</span>") + "</button>";
+    };
+    // 2026-11-04 (owner): short labels "Của Javis" / "Của tôi"; mine has no icon, only its count.
+    // 0.428.0: Javis's tasks first (owner: opening the page shows what Javis is doing), then mine.
+    if (!S.mem || S.bg) T.push(tab("ai", team && isPhone() ? "" : S.mem ? jmini() : avatar(CORE, 18), "nv.tab.ai_s", S.mem ? "" : nAi));
+    T.push(tab("me", "", "nv.tab.me_s", nMe));
+    // 2026-12-31: the red number is how many tasks need someone: stuck, handed back or late.
+    if (team) T.push(tab("team", "", "nv.tab.team_s", S.tm.need || "", " nv-need"));
+    return T.length < 2 ? "" : '<div class="nv-tabs' + (T.length > 2 ? " three" : "") + '" role="tablist">' + T.join("") + "</div>";
   }
   // ---------- draw only what changed, and only the layout on screen (2026-11-13) ----------
   // Measured on a phone-speed CPU with 170 tasks: one draw of the page writes 340 KB of HTML and blocks the page for
@@ -1191,9 +1279,17 @@
     put(D.querySelector(".nv-side"), sideHtml());
     put(D.querySelector(".nv-top"), tabsHtml());
     put(D.querySelector(".nv-askbox"), askBar());
-    D.querySelector(".nv-search").hidden = S.view === "stats";   // 0.429.0: nothing to search on Stats
+    D.querySelector(".nv-search").hidden = S.view === "stats" || !!(S.mem && S.tab === "ai");   // 0.429.0: nothing to search on Stats
+    var ph = tw(S.tab === "team" ? "nv.tm.search_ph" : "nv.search_ph"), qi = D.querySelector("#nvQ");
+    if (qi.placeholder !== ph) { qi.placeholder = ph; qi.setAttribute("aria-label", ph); }
     put(D.querySelector(".nv-view"), viewHtml(S.view), true);
+    fillBg(D);
     fitSide();
+  }
+  // An account's background work is drawn by its own small module into the tab (member-background.js).
+  function fillBg(box) {
+    var h = box.querySelector(".nv-mbg");
+    if (h && !h.firstChild && window.JavisMemberBackground) window.JavisMemberBackground.inside(h);
   }
   // The layout that is not on screen holds nothing: no hidden copy of the list to build, parse and keep in memory.
   function clearDesk() {
@@ -1212,31 +1308,36 @@
   function phoneHtml() {
     var P = S.phone;
     var bar = function (title, more) { return '<div class="nv-pbar"><button type="button" class="nv-back" data-pback="1" aria-label="' + esc(tw("nv.back")) + '">' + ic("chevron-left") + '</button><span class="nv-ptitle">' + esc(title) + "</span>" + (more || "<span></span>") + "</div>"; };
+    if (S.mem && S.tab === "ai") return '<div class="nv-ppad"><div class="nv-mbg"></div></div>';
     if (P.screen === "detail") {
       var it = find(P.id);
-      var more = it ? '<button type="button" class="nv-back" data-act="menu" data-id="' + esc(it.id) + '" aria-label="' + esc(tw("nv.a.more")) + '">' + ic("ellipsis") + "</button>" : "";
+      if (it && it.src === "team") return bar(crew().nameOf(it.pid), menuDefs(it).length ? '<button type="button" class="nv-back" data-act="menu" data-id="' + esc(it.id) + '" aria-label="' + esc(tw("nv.a.more")) + '">' + ic("ellipsis") + "</button>" : "") + '<div class="nv-ppad">' + detailHtml(it, true) + "</div>";
+      var more = it && menuDefs(it).length ? '<button type="button" class="nv-back" data-act="menu" data-id="' + esc(it.id) + '" aria-label="' + esc(tw("nv.a.more")) + '">' + ic("ellipsis") + "</button>" : "";
       return bar(it ? (it.src === "gcal" ? tw("nv.g.src") : it.src === "mine" ? (proj(it.proj) || {}).name || tw("nv.tab.me") : agentName(it.who)) : "", more) + '<div class="nv-ppad">' + (it ? detailHtml(it, true) : "") + "</div>";
     }
     if (P.screen === "list") {
       var body = viewHtml(P.list).replace(/^<div class="nv-vh">[\s\S]*?<\/div>/, "");
       return bar(viewTitle(P.list)) + '<div class="nv-ppad">' + (P.list === "over" ? overBtn() : "") + body + "</div>";
     }
+    if (S.tab === "team") return '<div class="nv-ppad">' + crew().home() + "</div>";
     var c = counts();
     var h = '<div class="nv-ppad">' + askBar() + (S.tab === "me" ? pulseHtml("home") : "") + '<div class="nv-pcards">';
     h += lists().map(function (L) { return '<button type="button" class="nv-pl" data-pl="' + L[0] + '">' + ic(L[1], L[3]) + '<span class="nv-lbl">' + esc(tw(L[2])) + '</span><span class="nv-n">' + (c[L[0]] || "") + "</span>" + ic("chevron-right", "nv-chev") + "</button>"; }).join("")
-      + '<button type="button" class="nv-pl" data-pl="stats">' + ic("chart-column", S.tab === "me" ? "c-stme" : "c-stai") + '<span class="nv-lbl">' + esc(tw("nv.sta.menu")) + '</span><span class="nv-n"></span>' + ic("chevron-right", "nv-chev") + "</button>";
+      + (S.mem ? "" : '<button type="button" class="nv-pl" data-pl="stats">' + ic("chart-column", S.tab === "me" ? "c-stme" : "c-stai") + '<span class="nv-lbl">' + esc(tw("nv.sta.menu")) + '</span><span class="nv-n"></span>' + ic("chevron-right", "nv-chev") + "</button>");
     return h + "</div>" + groupHtml(true) + "</div>";
   }
   function renderPhone() {
     var el = S.root.querySelector(".nv-phone");
     put(el.querySelector(".nv-ptabs"), tabsHtml());
     put(el.querySelector(".nv-pbody"), phoneHtml(), true);
+    fillBg(el);
     var te = el.querySelector(".nv-titleed"); if (te) fitTA(te);
   }
 
   // ---------- detail ----------
   function find(id) {
     if (!S.ai || !id) return null;
+    if (id.indexOf("t:") === 0) return (S.tm && S.tm.byId[id]) || null;
     var pools = id.indexOf("m") === 0 || id.indexOf("g:") === 0 ? [S.me] : [S.ai];
     for (var i = 0; i < pools.length; i++) {
       var m = pools[i];
@@ -1277,15 +1378,16 @@
       + '<label class="nv-kv"><span>' + ic("map-pin") + esc(tw("nv.ap.where")) + '</span><input class="nv-psel" data-aloc="' + esc(t.id) + '" value="' + esc(t.location || "") + '" placeholder="' + esc(tw("nv.ap.where_ph")) + '"></label>'
       + '<button type="button" class="nv-kv nv-kvb" data-act="pick-rep" data-id="' + esc(it.id) + '"><span>' + ic("repeat") + esc(tw("nv.k.repeat")) + "</span><span>" + esc(t.repeat ? repHuman(t.repeat) : tw("nv.f.rep_none")) + "</span></button></div>";
     if (t.prep) h += '<div class="nv-sec2"><div class="nv-from">' + avatar(CORE, 16) + esc(tw("nv.ap.prep_set")) + '</div><div class="nv-res">' + esc(t.prep) + "</div></div>";
-    h += '<div class="nv-sec2"><textarea class="nv-ta" data-mnotes="' + esc(t.id) + '" placeholder="' + esc(tw("nv.notes_ph")) + '" aria-label="' + esc(tw("nv.notes_ph")) + '">' + esc(t.notes || "") + "</textarea>" + noteLinks(t) + "</div>";
+    h += '<div class="nv-sec2"><textarea class="nv-ta" data-mnotes="' + esc(t.id) + '" placeholder="' + esc(notesPh()) + '" aria-label="' + esc(notesPh()) + '">' + esc(t.notes || "") + "</textarea>" + noteLinks(t) + "</div>";
     if (!phone) h += '<div class="nv-sec2"><div class="nv-acts">' + menuButtons(it) + "</div></div>";
     return h;
   }
   function mineDetail(it, phone) {
-    if (it.appt) return apptDetail(it, phone);
+    if (it.appt && !(S.mem && it.raw.given)) return apptDetail(it, phone);
+    if (S.mem && it.raw.given) return crew().mine(it, phone, "");
     var t = it.raw, rep = !!t.repeat, occ = it.occ || null, done = it.sc ? it.doneToday : it.st === "done";
     var h = '<div class="nv-dhead nv-mhead">' + (habitOn(t) ? habitCk(t, "big") : it.sc ? (done ? '<span class="nv-ck on big" data-act="uncheck" data-id="' + esc(it.id) + '" role="checkbox" aria-checked="true" tabindex="0" aria-label="' + esc(tw("nv.a.uncheck")) + '">' + ic("check") + "</span>" : '<span class="nv-ck big" data-act="check" data-id="' + esc(it.id) + '" role="checkbox" aria-checked="false" tabindex="0" aria-label="' + esc(tw("nv.a.check", { t: it.title })) + '"></span>') : ck(it).replace('class="nv-ck', 'class="nv-ck big'))
-      + '<textarea class="nv-titleed" data-mtitle="' + esc(t.id) + '" rows="1" aria-label="' + esc(tw("nv.f.what")) + '">' + esc(t.title) + "</textarea></div>" + tagRow(t, t.id);
+      + '<textarea class="nv-titleed" data-mtitle="' + esc(t.id) + '" rows="1" aria-label="' + esc(tw("nv.f.what")) + '">' + esc(t.title) + "</textarea></div>" + tagRow(t, t.id) + (S.mem ? "<!--state-->" : "");
     if (t.from_javis) h += '<div class="nv-from">' + avatar(CORE, 16) + esc(tw("nv.from_javis_long")) + "</div>";
     h += '<div class="nv-sec2">'
       + '<button type="button" class="nv-kv nv-kvb" data-act="pick-date" data-id="' + esc(it.id) + '"><span>' + ic("clock") + esc(tw("nv.k.when")) + "</span><span>" + esc(whenIso(occ && rep ? occ : t.date, t.time)) + "</span></button>"
@@ -1293,12 +1395,18 @@
       + (rep && t.kind !== "appt" ? '<div class="nv-kv"><span>' + ic("flame", "c-habit") + esc(tw("nv.h.is_habit")) + '</span><button type="button" class="nv-sw" role="switch" aria-checked="' + habitOn(t) + '" aria-label="' + esc(tw("nv.h.is_habit")) + '" data-act="htog" data-id="m:' + esc(t.id) + '"><span></span></button></div>' : "") + "</div>";
     var acts = (done ? "" : '<button type="button" class="nv-btn pri" data-act="check" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.done")) + "</button>")
       + '<button type="button" class="nv-btn" data-act="tojavis" data-id="' + esc(it.id) + '">' + avatar(CORE, 16) + esc(tw("nv.a.tojavis")) + "</button>";
+    if (S.mem) {
+      // Of its own list: nobody but the person sees a private task, not even as a number.
+      var sw = function (icon, key, on, act_) { return '<div class="nv-kv"><span>' + ic(icon) + esc(tw(key)) + '</span><button type="button" class="nv-sw" role="switch" aria-checked="' + on + '" aria-label="' + esc(tw(key)) + '" data-act="' + act_ + '" data-id="' + esc(it.id) + '"><span></span></button></div>'; };
+      h = h.replace(/<\/div>$/, (habitOn(t) ? "" : sw("lock", "nv.tm.private_l", !!t.private, "my-priv")) + (rep || done ? "" : sw("star", "nv.tm.star_l", starOn(it), "star")) + "</div>");
+      acts = "";
+    }
     h += subsHtml(t);
-    h += '<div class="nv-sec2"><div class="nv-acts">' + acts + "</div></div>";
-    h += '<div class="nv-sec2"><textarea class="nv-ta" data-mnotes="' + esc(t.id) + '" placeholder="' + esc(tw("nv.notes_ph")) + '" aria-label="' + esc(tw("nv.notes_ph")) + '">' + esc(t.notes || "") + "</textarea>" + noteLinks(t) + "</div>";
+    if (acts) h += '<div class="nv-sec2"><div class="nv-acts">' + acts + "</div></div>";
+    h += '<div class="nv-sec2"><textarea class="nv-ta" data-mnotes="' + esc(t.id) + '" placeholder="' + esc(notesPh()) + '" aria-label="' + esc(notesPh()) + '">' + esc(t.notes || "") + "</textarea>" + noteLinks(t) + "</div>";
     if (habitOn(t)) h += '<div class="nv-sec2">' + streakCard(t) + "</div>";
     if (!phone) h += '<div class="nv-sec2"><div class="nv-acts">' + menuButtons(it) + "</div></div>";
-    return h;
+    return S.mem ? crew().mine(it, phone, h) : h;
   }
   // A Google Calendar event: read-only here, edited in Google.
   function gcalDetail(it, phone) {
@@ -1314,6 +1422,7 @@
   }
   function detailHtml(it, phone) {
     if (it.src === "gcal") return gcalDetail(it, phone);
+    if (it.src === "team") return crew().detail(it, phone);
     if (it.src === "mine") return mineDetail(it, phone);
     var isRep = !!it.sc;
     var r = isRep ? it : S.ai.recurring.find(function (x) { return x.id === it.id; });
@@ -1366,13 +1475,15 @@
   }
   function drawerHtml(it) {
     return '<div class="nv-scrim" data-act="close"></div><aside class="nv-drawer" role="dialog" aria-modal="true" aria-label="' + esc(tw("nv.detail")) + '">'
-      + '<div class="nv-dh"><span>' + (it.src === "mine" || it.src === "gcal" ? ic("circle-user") + esc(tw("nv.tab.me")) : esc(tw("nv.detail"))) + '</span><button type="button" class="nv-x" data-act="close" aria-label="' + esc(tw("nv.close")) + '">' + ic("x") + "</button></div>" + detailHtml(it) + "</aside>";
+      + '<div class="nv-dh"><span>' + (it.src === "team" ? crew().face(it.pid, 26) + esc(crew().nameOf(it.pid)) : it.src === "mine" || it.src === "gcal" ? ic("circle-user") + esc(tw("nv.tab.me")) : esc(tw("nv.detail"))) + '</span><button type="button" class="nv-x" data-act="close" aria-label="' + esc(tw("nv.close")) + '">' + ic("x") + "</button></div>" + detailHtml(it) + "</aside>";
   }
 
   // ---------- menu ⋯ ----------
   function menuDefs(it) {
     var isRep = !!it.sc, src = it.src, out = [];
     if (src === "gcal") return it.raw && it.raw.link ? [["gopen", "external-link", "nv.g.open"]] : [];
+    if (src === "team") return crew().menu(it);
+    if (S.mem) return it.raw.given ? [] : [["edit", "pencil", "nv.a.edit"], ["del", "trash-2", "nv.a.del"]];
     if (src === "mine") {
       if (it.id.indexOf("mo:") === 0 || it.id.indexOf("md:") === 0) return [["open", "pencil", "nv.a.edit"]];
       out.push(["edit", "pencil", "nv.a.edit"]);
@@ -1421,6 +1532,8 @@
       }).join("") : '<div class="nv-empty">' + esc(tw("nv.t.none")) + "</div>")
         + '<form class="nv-subadd nv-tagnew" data-tagnew="' + esc(sh.id) + '">' + ic("plus") + '<input placeholder="' + esc(tw("nv.t.new_ph")) + '" aria-label="' + esc(tw("nv.t.new_ph")) + '" enterkeyhint="done"></form></div>');
     }
+    if (sh.kind === "people") return crew().peopleSheet(sh);
+    if (sh.kind === "why") return crew().whySheet(sh);
     if (sh.kind === "clean") return sheetFrame(tw("nv.pu.cs_title"), cleanSheetHtml());
     if (sh.kind === "morning") return sheetFrame(tw("nv.pu.m_title"), morningHtml());
     if (sh.kind === "cel") return celHtml(sh);
@@ -1652,11 +1765,19 @@
 
   // ---------- add form ----------
   function formHtml() {
-    var f = S.form, me = f.who === "me";
+    var f = S.form, me = f.who === "me", staff = f.who === "staff";
+    // 2026-12-31: "Someone else" beside me and Javis, once there is somebody to give a task to. In a team chat only that.
+    var whoSeg = function () {
+      var L = [["me", "nv.me", ic("circle-user")]];
+      if (!S.mem && f.kind !== "appt") L.push(["ai", "nv.javis", jmini()]);
+      if (canGive()) L.push(["staff", S.mem ? "nv.tm.other" : "nv.tm.staff", ic("users")]);
+      return (f.team || L.length < 2 ? "" : '<div class="nv-fld"><span>' + esc(tw("nv.f.who")) + "</span>" + seg("who", L) + "</div>") + (staff ? '<div class="nv-fld">' + (f.team ? "<span>" + esc(tw("nv.f.who")) + "</span>" : "") + crew().picked(f) + "</div>" : "");
+    };
+    var privBox = S.mem && me ? '<label class="nv-prep"><input type="checkbox" data-act="fset" data-k="priv" data-v="' + (f.priv ? "" : "1") + '"' + (f.priv ? " checked" : "") + "><span>" + esc(tw("nv.tm.private_long")) + "</span></label>" : "";
     var seg = function (key, opts) { return '<div class="nv-seg" role="group">' + opts.map(function (o) { return '<button type="button" data-act="fset" data-k="' + key + '" data-v="' + o[0] + '" aria-pressed="' + (f[key] === o[0]) + '">' + (o[2] || "") + esc(tw(o[1])) + "</button>"; }).join("") + "</div>"; };
     var repTxt = f.rule ? (f.rule.unit === "min" || f.rule.unit === "hour" ? tw(f.rule.unit === "min" ? "nv.rep.every_min" : "nv.rep.every_hours", { n: f.rule.n || 1 }) : repHuman(f.rule)) : tw("nv.f.rep_none");
     var head = '<div class="nv-scrim" data-act="close"></div><div class="nv-modal" role="dialog" aria-modal="true" aria-labelledby="nvFormT"><form data-form="1">'
-      + '<div class="nv-mh"><h3 id="nvFormT">' + esc(f.loop ? tw("nv.lp.edit") : f.edit ? tw("nv.f.edit") : f.kind === "appt" ? tw("nv.ap.new") : me ? tw("nv.f.new_me") : tw("nv.f.new")) + '</h3><button type="button" class="nv-x" data-act="close" aria-label="' + esc(tw("nv.close")) + '">' + ic("x") + "</button></div>"
+      + '<div class="nv-mh"><h3 id="nvFormT">' + esc(f.loop ? tw("nv.lp.edit") : f.edit ? tw("nv.f.edit") : staff ? tw("nv.tm.give") : f.kind === "appt" ? tw("nv.ap.new") : me ? tw("nv.f.new_me") : tw("nv.f.new")) + '</h3><button type="button" class="nv-x" data-act="close" aria-label="' + esc(tw("nv.close")) + '">' + ic("x") + "</button></div>"
       + (f.edit || f.loop ? "" : '<div class="nv-seg nv-kindseg" role="group">' + [["task", "circle-check", "nv.ap.k_task"], ["appt", "calendar", "nv.ap.k_appt"]].map(function (o) { return '<button type="button" data-act="fset" data-k="kind" data-v="' + o[0] + '" aria-pressed="' + ((f.kind || "task") === o[0]) + '">' + ic(o[1]) + esc(tw(o[2])) + "</button>"; }).join("") + "</div>");
     if (f.loop) {
       // 0.426.0: a loop's own fields, the ones the old Scheduled page let the owner edit by hand.
@@ -1670,26 +1791,26 @@
     }
     if (f.kind === "appt") {
       var dur = Number(f.dur || 60);
-      return head + '<label class="nv-fld"><span>' + esc(tw("nv.ap.what")) + '</span><input class="nv-inp" id="nvW" required placeholder="' + esc(tw("nv.ap.what_ph")) + '" value="' + esc(f.text || "") + '"></label>'
+      return head + '<label class="nv-fld"><span>' + esc(tw("nv.ap.what")) + '</span><input class="nv-inp" id="nvW" required placeholder="' + esc(tw("nv.ap.what_ph")) + '" value="' + esc(f.text || "") + '"></label>' + (canGive() ? whoSeg() : "")
         + '<div class="nv-fld"><span>' + esc(tw("nv.ap.start")) + '</span><button type="button" class="nv-pick" data-act="pick-date" data-id="new">' + ic("clock") + '<span class="nv-lbl">' + esc(whenIso(f.date, f.time)) + "</span>" + ic("chevron-right") + "</button></div>"
         + '<div class="nv-row2"><label class="nv-fld"><span>' + esc(tw("nv.ap.dur")) + "</span>" + durSelect(dur, 'id="nvDur"').replace('class="nv-psel"', 'class="nv-inp"') + "</label>"
         + '<label class="nv-fld"><span>' + esc(tw("nv.ap.remind")) + "</span>" + remSelect(f.remind || "15", 'id="nvRem"').replace('class="nv-psel"', 'class="nv-inp"') + "</label></div>"
         + '<div class="nv-row2"><div class="nv-fld"><span>' + esc(tw("nv.k.repeat")) + '</span><button type="button" class="nv-pick" data-act="pick-rep" data-id="new">' + ic("repeat") + '<span class="nv-lbl">' + esc(repTxt) + "</span>" + ic("chevron-right") + "</button></div>"
-        + "</div>" + formTags(f)
+        + "</div>" + (staff ? "" : formTags(f)) + privBox
         + '<details class="nv-more2"' + (f.loc ? " open" : "") + "><summary>" + ic("map-pin") + esc(tw("nv.ap.where")) + '</summary><input class="nv-inp" id="nvLoc" placeholder="' + esc(tw("nv.ap.where_ph")) + '" value="' + esc(f.loc || "") + '"></details>'
-        + '<label class="nv-prep"><input type="checkbox" id="nvPrep"' + (f.prep ? " checked" : "") + ' data-act="fset" data-k="prep" data-v="' + (f.prep ? "" : "1") + '">' + avatar(CORE, 18) + "<span>" + esc(tw("nv.ap.prep")) + "</span></label>"
-        + (f.prep ? '<input class="nv-inp" id="nvPrepT" placeholder="' + esc(tw("nv.ap.prep_ph")) + '" value="' + esc(f.prepT || "") + '">' : "")
+        + (S.mem || staff ? "" : '<label class="nv-prep"><input type="checkbox" id="nvPrep"' + (f.prep ? " checked" : "") + ' data-act="fset" data-k="prep" data-v="' + (f.prep ? "" : "1") + '">' + avatar(CORE, 18) + "<span>" + esc(tw("nv.ap.prep")) + "</span></label>")
+        + (f.prep && !S.mem && !staff ? '<input class="nv-inp" id="nvPrepT" placeholder="' + esc(tw("nv.ap.prep_ph")) + '" value="' + esc(f.prepT || "") + '">' : "")
         + (f.err ? '<div class="nv-ferr" role="alert">' + esc(f.err) + "</div>" : "")
-        + '<div class="nv-acts end"><button type="button" class="nv-btn ghost" data-act="close">' + esc(tw("nv.cancel")) + '</button><button type="submit" class="nv-btn pri">' + esc(tw("nv.ap.add")) + "</button></div></form></div>";
+        + '<div class="nv-acts end"><button type="button" class="nv-btn ghost" data-act="close">' + esc(tw("nv.cancel")) + '</button><button type="submit" class="nv-btn pri">' + esc(tw(staff ? "nv.f.give" : "nv.ap.add")) + "</button></div></form></div>";
     }
     return head
-      + '<label class="nv-fld"><span>' + esc(tw("nv.f.what")) + '</span><textarea class="nv-ta" id="nvW" required placeholder="' + esc(me ? tw("nv.f.what_ph_me") : tw("nv.f.what_ph")) + '">' + esc(f.text || "") + "</textarea></label>"
-      + (f.edit ? "" : '<div class="nv-fld"><span>' + esc(tw("nv.f.who")) + "</span>" + seg("who", [["me", "nv.me", ic("circle-user")], ["ai", "nv.javis", jmini()]]) + "</div>")
-      + (me || f.script ? "" : '<div class="nv-fld"><span>' + esc(tw("nv.k.how")) + "</span>" + seg("mode", [["do", "nv.mode.do"], ["remind", "nv.mode.remind"]]) + "</div>")
-      + '<div class="nv-row2"><div class="nv-fld"><span>' + esc(tw("nv.k.when")) + '</span><button type="button" class="nv-pick" data-act="pick-date" data-id="new">' + ic("clock") + '<span class="nv-lbl">' + esc(f.date ? whenIso(f.date, f.time) : me ? tw("nv.d.none") : tw("nv.f.asap")) + "</span>" + ic("chevron-right") + "</button></div>"
+      + '<label class="nv-fld"><span>' + esc(tw("nv.f.what")) + '</span><textarea class="nv-ta" id="nvW" required placeholder="' + esc(me ? tw("nv.f.what_ph_me") : staff ? tw("nv.tm.what_ph") : tw("nv.f.what_ph")) + '">' + esc(f.text || "") + "</textarea></label>"
+      + (f.edit ? "" : whoSeg())
+      + (me || staff || f.script ? "" : '<div class="nv-fld"><span>' + esc(tw("nv.k.how")) + "</span>" + seg("mode", [["do", "nv.mode.do"], ["remind", "nv.mode.remind"]]) + "</div>")
+      + '<div class="nv-row2"><div class="nv-fld"><span>' + esc(tw(staff ? "nv.tm.due_f" : "nv.k.when")) + '</span><button type="button" class="nv-pick" data-act="pick-date" data-id="new">' + ic("clock") + '<span class="nv-lbl">' + esc(f.date ? whenIso(f.date, f.time) : me || staff ? tw("nv.d.none") : tw("nv.f.asap")) + "</span>" + ic("chevron-right") + "</button></div>"
       + '<div class="nv-fld"><span>' + esc(tw("nv.k.repeat")) + '</span><button type="button" class="nv-pick" data-act="pick-rep" data-id="new"' + (f.edit && f.cronLocked ? " disabled" : "") + ">" + ic("repeat") + '<span class="nv-lbl">' + esc(repTxt) + "</span>" + ic("chevron-right") + "</button></div></div>"
       + (me && f.rule && f.rule.unit !== "min" && f.rule.unit !== "hour" ? '<div class="nv-fld"><span>' + esc(tw("nv.h.kind")) + "</span>" + seg("habit", [["", "nv.l.rep", ic("repeat")], ["1", "nv.l.habit", ic("flame", "c-habit")]]) + "</div>" : "")
-      + (me ? formTags(f) : remOpts(f) + jobOpts(f))
+      + (me ? formTags(f) + privBox : staff ? "" : remOpts(f) + jobOpts(f))
       + (f.err ? '<div class="nv-ferr" role="alert">' + esc(f.err) + "</div>" : "")
       + '<div class="nv-acts end"><button type="button" class="nv-btn ghost" data-act="close">' + esc(tw("nv.cancel")) + '</button><button type="submit" class="nv-btn pri">' + esc(f.edit ? tw("nv.save") : me ? tw("nv.f.add") : tw("nv.f.give")) + "</button></div></form></div>";
   }
@@ -1703,12 +1824,16 @@
         mq: raw.muc_quyen || "full", call: raw.call ? "1" : "", speak: raw.speak ? "1" : "", last: raw.remember_last ? "1" : "", script: raw.mode === "script" };
     } else {
       var inHabit = S.tab === "me" && (S.view === "habit" || (S.phone.screen === "list" && S.phone.list === "habit"));
-      S.form = { who: S.tab === "me" ? "me" : "ai", text: "", mode: "do", date: null, time: "", rule: inHabit ? { unit: "day", n: 1 } : null, habit: inHabit ? "1" : "",
+      // On the team's tab the form gives a task to someone; opened from a person's page, to that person.
+      var at = S.phone.screen === "list" ? String(S.phone.list) : S.view, to = S.tab === "team" && canGive();
+      S.form = { who: to ? "staff" : S.tab !== "ai" || S.mem ? "me" : "ai", people: to && at.indexOf("p:") === 0 && crew().givable().indexOf(at.slice(2)) >= 0 ? [at.slice(2)] : [], cid: cid(),
+        text: "", mode: "do", date: to ? today() : null, time: "", rule: inHabit ? { unit: "day", n: 1 } : null, habit: inHabit ? "1" : "",
         tags: S.view.indexOf("proj:") === 0 ? [S.view.slice(5)] : (S.phone.screen === "list" && String(S.phone.list).indexOf("proj:") === 0 ? [S.phone.list.slice(5)] : []) };
     }
     S.layer = "form"; renderLayer();
     var w = S.root.querySelector("#nvW"); if (w) w.focus();
   }
+  function cid() { return "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
   function keepFormText() {
     if (!S.form) return;
     var g = function (sel) { return S.root.querySelector(sel); };
@@ -1724,8 +1849,15 @@
     keepFormText();
     var f = S.form, txt = (f.text || "").trim();
     if (!txt) return;
-    var b = brain(), r;
-    if (f.loop) {
+    var b = brain(), r, rule = f.rule && f.rule.unit !== "min" && f.rule.unit !== "hour" ? f.rule : null, given = f.who === "staff";
+    if (given) {
+      if (!(f.people || []).length) { f.err = tw("nv.tm.need_person"); renderLayer(); return; }
+      if (f.kind === "appt" && (!f.date || !f.time)) { f.err = tw("nv.ap.need_time"); renderLayer(); return; }
+      var names = f.people.map(crew().nameOf);
+      r = await postJSON("/team-tasks/give", Object.assign({ people: f.people, title: txt, date: f.date || null, time: f.date ? f.time || "" : "", repeat: rule, client_id: f.cid },
+        f.kind === "appt" ? { kind: "appt", end: fromMin(toMin(f.time) + Number(f.dur || 60)), remind: String(f.remind || "15"), location: f.loc || "" } : {}, f.team ? { team: f.team, say: true } : {}));
+      f.done = names.length > 1 ? tw("nv.tm.ok_given_n", { n: names.length }) : tw("nv.tm.ok_given", { n: names[0] });
+    } else if (f.loop) {
       r = await postForm("/loops", { brain: b, slug: f.loop, name: (f.name || "").trim() || f.loop, body: txt, mode: f.lmode || "full",
         interval_min: String(Math.max(5, Number(f.iv) || 60)) });
     } else if (f.edit) {
@@ -1736,17 +1868,17 @@
     } else if (f.kind === "appt") {
       if (!f.date || !f.time) { f.err = tw("nv.ap.need_time"); renderLayer(); return; }
       var end = fromMin(toMin(f.time) + Number(f.dur || 60));
-      r = await postJSON("/my-tasks", { brain: b, kind: "appt", title: txt, date: f.date, time: f.time, end: end, remind: String(f.remind || "15"),
+      r = await mine({ __url: "/my-tasks", private: S.mem && f.priv ? true : undefined, kind: "appt", title: txt, date: f.date, time: f.time, end: end, remind: String(f.remind || "15"),
         location: f.loc || "", repeat: f.rule && f.rule.unit !== "min" && f.rule.unit !== "hour" ? f.rule : null, tags: f.tags || [],
-        prep: f.prep ? (f.prepT || tw("nv.ap.prep_default")) : "" });
-      if (r && r.ok !== false && f.prep) {
+        prep: f.prep && !S.mem ? (f.prepT || tw("nv.ap.prep_default")) : "" });
+      if (r && r.ok !== false && f.prep && !S.mem) {
         // "Ask Javis to prepare": a reminder that does the job 30 minutes before the start.
         var at = fromMin(toMin(f.time) - 30);
         await createReminder((f.prepT || tw("nv.ap.prep_default")) + " (" + txt + ", " + f.date + " " + f.time + ")", "do", f.date, at, null);
       }
     } else if (f.who === "me") {
       var myRule = f.rule && f.rule.unit !== "min" && f.rule.unit !== "hour" ? f.rule : null;
-      r = await postJSON("/my-tasks", { brain: b, title: txt, date: f.date || (myRule && f.habit ? today() : null), time: f.date ? f.time : "", repeat: myRule, tags: f.tags || [],
+      r = await mine({ __url: "/my-tasks", private: S.mem && f.priv ? true : undefined, title: txt, date: f.date || (myRule && f.habit ? today() : null), time: f.date ? f.time : "", repeat: myRule, tags: f.tags || [],
         habit: myRule && f.habit ? { start: today(), remind: "auto" } : null });
     } else if (!f.date && !f.rule && f.mode === "do") {
       r = await postForm("/kanban/task", { brain: b, title: txt.slice(0, 120), intent: txt, priority: 2, needs_approval: f.appr ? "1" : "0" });
@@ -1754,9 +1886,11 @@
       r = await createReminder(txt, f.mode, f.date, f.time, f.rule, { muc_quyen: f.mq || "full", call: !!f.call, speak: !!f.speak, remember_last: f.mode === "do" && !!f.last });
       if (r === null) return;
     }
+    if (!S) return;
     if (r && r.ok === false) { f.err = r.error || tw("nv.err.generic"); renderLayer(); return; }
+    if (S.only) { closeGive(r); toast(f.done); return; }
     S.layer = null; S.form = null; renderLayer();
-    toast(f.edit || f.loop ? tw("nv.saved") : f.kind === "appt" ? tw("nv.ap.added") : f.who === "me" ? (f.habit && f.rule ? tw("nv.h.added") : tw("nv.f.added")) : tw("nv.f.given"));
+    toast(given ? f.done : f.edit || f.loop ? tw("nv.saved") : f.kind === "appt" ? tw("nv.ap.added") : f.who === "me" ? (f.habit && f.rule ? tw("nv.h.added") : tw("nv.f.added")) : tw("nv.f.given"));
     await load(); render(); schedulePoll();
   }
   async function createReminder(txt, mode, date, time, rule, opts) {
@@ -1773,7 +1907,7 @@
 
   // ---------- pickers state ----------
   function pickTarget(id) {
-    if (id === "new") return { date: S.form.date, time: S.form.time, rule: S.form.rule, javis: S.form.who !== "me" };
+    if (id === "new") return { date: S.form.date, time: S.form.time, rule: S.form.rule, javis: S.form.who === "ai" };
     var it = find(id), t = it && it.raw;
     return { date: (it.occ && t.repeat ? it.occ : t.date) || null, time: t.time || "", rule: t.repeat || null, javis: false, task: t };
   }
@@ -1781,6 +1915,7 @@
     if (id === "new") { Object.assign(S.form, patch); S.sheet = null; renderLayer(); return; }
     if (S.sheet && S.sheet.once) return moveMissed(id, patch);
     var it = find(id); if (!it) return;
+    if (it.src === "team") return crew().repick(it, patch);
     var t = it.raw, before = { date: t.date, time: t.time, repeat: t.repeat };
     var body = { __url: "/my-tasks/update", id: t.id };
     if ("date" in patch) { body.date = patch.date; body.time = patch.date ? patch.time || "" : ""; }
@@ -1819,7 +1954,9 @@
   function mineRef(id) { var p = id.split(":"); return { id: p[1], date: p[2] || "" }; }
   async function doAct(a, id, el) {
     var b = brain(), it = id ? find(id) : null;
+    if (/^(m-)?(tm|my)-/.test(a) && a !== "my-priv") return crew().act(a.replace(/^m-/, ""), id, el);
     switch (a) {
+      case "my-priv": return act(mine({ __url: "/my-tasks/update", id: it.raw.id, private: !it.raw.private }), tw(it.raw.private ? "nv.tm.priv_off" : "nv.tm.priv_on"));
       case "check": case "uncheck": {
         var m = mineRef(id), t = it && it.raw, date = m.date || (t && t.repeat ? (it.occ || today()) : "");
         if (t && t.repeat && it.sc) date = today();
@@ -2221,7 +2358,7 @@
   }
   // Morning (first visit of the day to my tab, with tasks and no star yet): pick the 3 that matter most.
   function morning(force) {
-    if (!S || !S.me) return;
+    if (!S || !S.me || S.mem) return;
     var p = pulse();
     if (!force && (lsGet("morning", "") === today() || !(p.todayOpen.length + p.over.length) || p.star.length)) return;
     S.sheet = { kind: "morning" }; renderLayer();
@@ -2368,6 +2505,7 @@
   function fitTA(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
   function render() {
     if (!S || !S.ai) return;
+    if (S.only) return renderLayer();
     var phone = isPhone();
     if (phone) { clearDesk(); renderPhone(); } else { renderDesk(); clearPhone(); }
     renderLayer(); pulseMotion();
@@ -2381,10 +2519,16 @@
   }
   function markTouched() { if (S) S.touched = true; }
   function setView(v) { S.view = v; S.sel = null; lsSet("view." + S.tab, v); render(); }
+  // A remembered list that is gone (a deleted tag, a person who left, a tab without lists): the first one.
+  function fixView() {
+    if (S.tab === "team" && !hasTeam()) { S.tab = S.mem ? "me" : "ai"; S.view = lsGet("view." + S.tab, "today"); S.phone = { screen: "home" }; }
+    if (S.tab === "team") { if (!crew().known(S.view)) S.view = "t-all"; return; }
+    if ((S.view !== "stats" || S.mem) && !lists().some(function (L) { return L[0] === S.view; }) && S.view.indexOf(S.tab === "me" ? "proj:" : "who:") !== 0) S.view = "today";
+  }
   function setTab(tab) {
     S.tab = tab; lsSet("tab", tab);
     S.view = lsGet("view." + tab, "today");
-    if (S.view !== "stats" && !lists().some(function (L) { return L[0] === S.view; }) && S.view.indexOf(tab === "me" ? "proj:" : "who:") !== 0) S.view = "today";
+    fixView();
     S.sel = null; S.phone = { screen: "home" }; render();
     if (tab === "me") morning(false);
   }
@@ -2398,6 +2542,7 @@
     var a = t.closest("[data-act]");
     if (a && S.root.contains(a)) {
       var act_ = a.dataset.act, id = a.dataset.id;
+      if (act_ === "close" && S.only) { closeGive(null); return; }
       if (act_ === "close") { S.sel = null; S.layer = null; S.form = null; renderLayer(); return; }
       if (act_ === "sheetclose") {
         if (S.sheet && S.sheet.kind === "cel" && S.celQ && S.celQ.length) { nextCel(); return; }
@@ -2409,7 +2554,7 @@
       if (act_ === "tab") { setTab(a.dataset.v); return; }
       if (act_ === "morewho" || act_ === "moreproj") { var k = act_ === "morewho" ? "moreWho" : "moreProj"; S[k] = !S[k]; lsSet(k, S[k] ? "1" : ""); render(); return; }
       if (act_ === "fset") { keepFormText(); S.form[a.dataset.k] = a.dataset.v;
-        if (a.dataset.k === "kind" && a.dataset.v === "appt") { S.form.who = "me"; if (!S.form.date) S.form.date = today(); if (!S.form.time) S.form.time = fromMin(Math.ceil((toMin(hmOf(new Date())) + 30) / 30) * 30); } if (a.dataset.k === "who" && a.dataset.v === "me" && S.form.rule && (S.form.rule.unit === "min" || S.form.rule.unit === "hour")) S.form.rule = null; renderLayer(); return; }
+        if (a.dataset.k === "kind" && a.dataset.v === "appt") { if (S.form.who !== "staff") S.form.who = "me"; if (!S.form.date) S.form.date = today(); if (!S.form.time) S.form.time = fromMin(Math.ceil((toMin(hmOf(new Date())) + 30) / 30) * 30); } if (a.dataset.k === "who" && a.dataset.v !== "ai" && S.form.rule && (S.form.rule.unit === "min" || S.form.rule.unit === "hour")) S.form.rule = null; renderLayer(); return; }
       if (act_ === "new") { openForm(null); return; }
       if (act_ === "st-range") { if (window.JavisTaskStats) window.JavisTaskStats.openRange(a, statsCtx()); return; }
       if (act_ === "st-mins") { if (window.JavisTaskStats) window.JavisTaskStats.toggleMinutes(statsCtx()); return; }
@@ -2439,6 +2584,7 @@
     if (el.dataset.dp === "other") { if (el.value) { S.sheet.d.time = el.value; renderLayer(); } return; }
     if (el.dataset.rp === "unit") { S.sheet.r.unit = el.value; if (el.value === "week" && !(S.sheet.r.days || []).length) S.sheet.r.days = [new Date().getDay()]; renderLayer(); return; }
     if (el.dataset.rp === "n") { S.sheet.r.n = Math.max(1, Math.min(365, Number(el.value) || 1)); return; }
+    if (el.dataset.ttitle || el.dataset.tnotes) return crew().change(el);
     if (el.dataset.nfile) { var fl = Array.prototype.slice.call(el.files || []); el.value = ""; return uploadToNotes(el.dataset.nfile, fl); }
     if (el.dataset.subt) {
       var t = mineTask(el.dataset.subt); if (!t) return;
@@ -2456,6 +2602,7 @@
     e.preventDefault();
     var b = brain();
     if (f.dataset.form) return submitForm();
+    if (f.dataset.treply || f.dataset.twhy) return crew().submit(f);
     if (f.dataset.puq) {
       var qi = f.querySelector("input"), qt = qi.value.trim(); if (!qt) { qi.focus(); return; }
       var qv = f.dataset.puq, qd = qv === "nodate" ? null : qv === "week" ? addDays(today(), 1) : today();
@@ -2489,6 +2636,7 @@
   }
   function onKey(e) {
     if (!S) return;
+    if (e.key === "Escape" && S.only) { if (S.sheet) { S.sheet = null; renderLayer(); } else closeGive(null); return; }
     if (e.key === "Escape" && (S.sel || S.layer || S.sheet)) { S.sel = null; S.layer = null; S.sheet = null; renderLayer(); return; }
     var c = e.target.closest && e.target.closest(".nv-root [role=checkbox], .nv-root .nv-subb");
     if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); c.click(); }
@@ -2496,6 +2644,11 @@
   }
   function onInput(e) {
     if (e.target.classList && e.target.classList.contains("nv-titleed")) fitTA(e.target);
+    if (e.target.dataset && e.target.dataset.tpq && S.sheet) {
+      S.sheet.q = e.target.value; renderLayer();
+      var pq = S.root.querySelector("[data-tpq]"); if (pq) { pq.focus(); pq.setSelectionRange(pq.value.length, pq.value.length); }
+      return;
+    }
     if (e.target.dataset && e.target.dataset.nlq != null && S.sheet && S.sheet.kind === "note") {
       var q2 = e.target.value.trim(); S.sheet.q = q2; S.sheet.res = null;
       var box = S.root.querySelector(".nv-nlres"); if (box) box.innerHTML = noteResults(S.sheet);
@@ -2532,6 +2685,9 @@
     var tab = "ai";   // 0.428.0: the page always opens on Javis's tasks; each tab still remembers its list
     S = { root: el, tab: tab, view: lsGet("view." + tab, "today"), q: "", sel: null, layer: null, sheet: null, form: null, hidden: {}, showDone: false,
       hmsgHide: lsGet("hmsgx", "") === isoOf(new Date()), pmsgHide: lsGet("pmsgx", "") === isoOf(new Date()), moreWho: lsGet("moreWho", "") === "1", moreProj: lsGet("moreProj", "") === "1", phone: { screen: "home" }, agents: null, ai: null, me: null, my: null, subOpen: {} };
+    // An account that is not the owner opens on what it has to do today.
+    S.mem = !!(window.JavisAccount && window.JavisAccount.member && window.JavisAccount.member());
+    if (S.mem) { S.tab = "me"; S.view = "today"; S.phone = { screen: "list", list: "today" }; S.pmsgHide = true; }
     var legacy = lsGet("view", "");   // the old Scheduled link sets "rep" for the Javis tab
     if (legacy) { try { localStorage.removeItem(LS + "view"); } catch (e2) { /* ignore */ } if (legacy === "rep") { S.tab = "ai"; S.view = "rep"; } }
     el.classList.add("nv-root");
@@ -2559,9 +2715,6 @@
       clearTimeout(S.qT);
       S.qT = setTimeout(function () { if (S && S.root === el) put(S.root.querySelector(".nv-view"), viewHtml(S.view)); }, SEARCH_WAIT_MS);
     });
-    var fixView = function () {
-      if (S.view !== "stats" && !lists().some(function (L) { return L[0] === S.view; }) && S.view.indexOf(S.tab === "me" ? "proj:" : "who:") !== 0) S.view = "today";
-    };
     // Seen this page a moment ago: draw that at once, then refresh behind it.
     if (useLast()) { try { fixView(); render(); } catch (e) { S.ai = null; } }
     await load();
@@ -2574,6 +2727,7 @@
   function unmount() {
     if (!S) return;
     keepLast();
+    if (S.only) { closeGive(null); return; }
     clearTimeout(S.poll);
     clearTimeout(S.qT);
     document.removeEventListener("keydown", onKey);
@@ -2590,7 +2744,8 @@
   async function openItem(id) {
     if (!S || !S.ai) return false;
     id = String(id || "");
-    var tab = id.indexOf("m:") === 0 ? "me" : "ai";
+    var tab = id.indexOf("m:") === 0 ? "me" : id.indexOf("t:") === 0 ? "team" : "ai";
+    if ((S.mem && tab === "ai") || (tab === "team" && !hasTeam())) return false;
     if (S.tab !== tab) setTab(tab);
     if (!find(id)) { await load(); if (!S) return false; }
     if (!find(id)) return false;
@@ -2604,5 +2759,35 @@
     if (LAST && LAST.brain === b) LAST = null;
     if (S && brain() === b) load().then(render);
   }
-  window.JavisTasks = { mount: mount, unmount: unmount, show: show, ready: function () { return !!(S && S.ai); }, openItem: openItem, invalidateMine: invalidateMine, morning: function (force) { return morning(force); }, _model: model_ };
+  // ---------- giving a task from somewhere else (a team chat): this page's own form, over whatever is on screen ----------
+  // o: {team, text, person, give: [account ids], names, faces, done(answer | null)}. The Tasks page itself is not open then.
+  function openGive(o) {
+    if (S) unmount();
+    var el = document.createElement("div");
+    el.className = "nv-root nv-only";
+    el.innerHTML = '<div class="nv-layer"></div>';
+    document.body.appendChild(el);
+    var none = { items: [], recurring: [], fails: [], ask: [], today: isoOf(new Date()) };
+    S = { root: el, only: o, tab: "team", view: "t-all", q: "", sel: null, sheet: null, hidden: {}, phone: { screen: "home" }, ai: none, me: none, my: { tasks: [], projects: [] },
+      mem: !!(window.JavisAccount && window.JavisAccount.member && window.JavisAccount.member()) };
+    S.tm = { on: true, show: true, me: "", people: [], byId: {}, teams: [], need: 0, give: (o.give || []).map(function (id) { return { id: id, team: o.team }; }), names: o.names || {}, faces: o.faces || {} };
+    S.form = { who: "staff", team: o.team, people: o.person && (o.give || []).indexOf(o.person) >= 0 ? [o.person] : [], text: String(o.text || "").slice(0, 300), mode: "do", date: today(), time: "", rule: null, habit: "", tags: [], cid: cid() };
+    S.layer = "form";
+    el.addEventListener("click", onClick);
+    el.addEventListener("change", onChange);
+    el.addEventListener("submit", onSubmit);
+    el.addEventListener("input", onInput);
+    document.addEventListener("keydown", onKey);
+    renderLayer();
+    var w = el.querySelector("#nvW"); if (w) w.focus();
+  }
+  function closeGive(answer) {
+    var o = S.only, el = S.root;
+    document.removeEventListener("keydown", onKey);
+    S = null;
+    el.remove();
+    if (o.done) o.done(answer);
+  }
+
+  window.JavisTasks = { mount: mount, unmount: unmount, show: show, ready: function () { return !!(S && S.ai && !S.only); }, openGive: openGive, openItem: openItem, invalidateMine: invalidateMine, morning: function (force) { return morning(force); }, _model: model_ };
 })();
