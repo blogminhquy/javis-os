@@ -41,7 +41,7 @@ function page({ member = true, cards = CARDS, sid = null, answer } = {}) {
       calls.push([(init && init.method) || "GET", url, form]);
       const own = answer && await answer(url, form, env);
       if (own) return own;
-      const ok = (v) => ({ ok: true, json: async () => v });
+      const ok = (v) => ({ ok: true, json: async () => JSON.parse(JSON.stringify(v)) });
       if (/\/settings$|\/me\/chat\/models$/.test(url)) {
         return ok({ model: { providers: env.cards, main: { provider: main().id, model: "own/big" }, reasoning: "high", routing: { defaults: {} } } });
       }
