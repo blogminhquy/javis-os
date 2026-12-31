@@ -2798,6 +2798,10 @@
     return '<span class="ci-cloud" role="img" title="' + label + '" aria-label="' + label + '">' + ic("cloud") + '</span>';
   }
 
+  function decorateGithub() {
+    if (!window.JavisAccount?.member?.() && window.JavisGithubRepos?.decorate) window.JavisGithubRepos.decorate(listEl);
+  }
+
   function renderList(items, hasMore) {
     veChanLuuTru();
     if (!items.length) {
@@ -2889,8 +2893,7 @@
       item.setAttribute("data-sid", s.id);
       listEl.appendChild(item);
     });
-    // GitHub status icon per conversation (0.365.0, github-connect.js). Only chats with GitHub work get one.
-    try { if (!(window.JavisAccount && window.JavisAccount.member()) && window.JavisGithubRepos && window.JavisGithubRepos.decorate) window.JavisGithubRepos.decorate(listEl); } catch (e) {}
+    decorateGithub();
     // Endless list (2026-11-09, replaces "Xem thêm"): a loading line at the end; when it scrolls into view the next
     // PAGE loads by itself.
     if (hasMore) {
@@ -2947,6 +2950,7 @@
         item.setAttribute("data-sid", h.session_id);
         listEl.appendChild(item);
       });
+      decorateGithub();
     } catch (e) { listEl.innerHTML = '<div class="cside-empty">' + esc(window.t("sess.search_err")) + '</div>'; }
   }
 

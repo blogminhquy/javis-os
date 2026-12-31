@@ -1,14 +1,5 @@
-/* github-connect.js - GitHub inside chat, phase G1 (0.362.0, docs/dev/2026-10-github-trong-chat-spec.md).
- *
- * Three pieces, one module:
- *   1. The GitHub card on the Apps page. It is built into Javis (owner, 2026-10-27): always shown, connected
- *      or not, no Store pack. Connect with a token, or reuse the brain-backup token after the server checks it.
- *      The card also lists the repos cloned in this brain, each with "Remove from brain" (the clone only; GitHub
- *      is never touched, and the server refuses while work would be lost).
- *   2. "GitHub repo" in the composer's + menu: pick one or more repos for the open conversation. On an empty chat the
- *      choice is held until the first message mints the session id (app.js calls claimPending), like a pinned folder.
- *   3. A chip next to the pinned-folder chip naming the attached repos; it opens the same panel.
- * The server never sends a token back. Pure helpers are exported for node tests. Never use the em dash here.
+/* GitHub account, repo picker, composer chip and conversation status.
+ * The server never sends a token back. app.js calls claimPending when a new chat gets its id.
  */
 (function () {
   "use strict";
@@ -1051,6 +1042,13 @@
     broken: strokeIcon('<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>')
   };
   function iconHtml(ic) {
+    if (ic && ic.github_path) {
+      var state = {running: "working", green: "ready", merged: "merged", red: "broken", cancelled: "broken", stale: "broken"}[ic.ci] || "open";
+      var label = esc((ic.pr ? tw("execution.pullRequest") + ic.pr : ic.branch) + " · " + tw("execution.ci_" + ic.ci));
+      return '<a class="gh-st gh-' + state + '" href="https://github.com/' + esc(ic.github_path) +
+        '" target="_blank" rel="noopener noreferrer" title="' + label + '" aria-label="' + label + '">' +
+        (SVG[state] || SVG.working) + '</a>';
+    }
     var s = iconSpec(ic);
     if (!s) return "";
     var title = tw(s.key) + (s.subKey ? " · " + tw(s.subKey) : "");
@@ -1070,15 +1068,20 @@
       rows.forEach(function (row) {
         var old = row.querySelector(".gh-st");
         if (old) old.remove();
-        var html = iconHtml(icons[row.getAttribute("data-sid")]);
-        row.classList.toggle("has-gh", !!html);
-        if (!html) return;
+        var id = row.getAttribute("data-sid"), title = row.querySelector(".ci-title");
+        var html = iconHtml(icons[id]);
+        if (!html || !title) return;
         var tmp = document.createElement("div");
         tmp.innerHTML = html;
-        var el = tmp.firstChild;
-        el.addEventListener("click", function (e) { e.stopPropagation(); openDetail(row.getAttribute("data-sid")); });
-        el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openDetail(row.getAttribute("data-sid")); } });
-        row.appendChild(el);
+        var el = tmp.firstChild, cloud = title.querySelector(".ci-cloud");
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (!el.href) openDetail(id);
+        });
+        if (!el.href) el.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openDetail(id); }
+        });
+        title.insertBefore(el, cloud ? cloud.nextSibling : title.firstChild);
       });
     });
   }
@@ -1206,7 +1209,7 @@
       api("/github/execution").then(function (info) {
         if (info.picker || info.history) {
           window.JavisExecutionInfo = info;
-          return import("/static/cloud-execution.js?v=21");
+          return import("/static/cloud-execution.js?v=23");
         }
       }).catch(function () { /* Older servers keep the original GitHub menu. */ });
     }

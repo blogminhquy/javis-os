@@ -29,6 +29,30 @@ with tempfile.TemporaryDirectory() as root:
     Path(brain).mkdir(exist_ok=True)
     sid = store.create_session(brain=brain)
     api = TestClient(main.app, base_url="http://127.0.0.1")
+    # The sidebar uses one request for both kinds of chat. A provider's branch alone is not proof of a push.
+    partner = store.create_session(brain=brain, channel="agent:dev")
+    remote = cloud_store.Execution(store, partner, brain)
+    target = dict(full_name="org/app", base_ref="develop", provider="openai-oauth", model_id="fixture",
+                  account_ref="main", env_ref="direct", effective_target="cloud", target_preference="cloud")
+    remote.select(target, 0)
+    rid = remote.accept(target, 1, "start")["run_id"]
+
+    def icons():
+        return api.get("/github/icons", params={"sids": f"{sid},{partner}"}).json()["icons"]
+
+    remote.record(rid, "github", {}, branch="work/ui")
+    assert icons() == {}
+    remote.record(rid, "github", {}, head_sha="a"*40, ci="running")
+    assert icons()[partner]["github_path"] == "org/app/compare/develop...work%2Fui"
+    remote.record(rid, "github", {}, pr=42, ci="merged")
+    with patch("github_store.Store.sessions", return_value={sid: [dict(exec="idle", integ="merged", head_sha="b"*40)]}):
+        statuses = icons()
+        assert statuses[sid]["state"] == "merged"
+        assert statuses[partner] == dict(github_path="org/app/pull/42", branch="work/ui", pr=42, ci="merged")
+    remote.record(rid, "status", {}, status="completed", remote_id="test")
+    next_id = remote.accept(target, 1, "follow")["run_id"]
+    remote.record(next_id, "github", {}, branch="new", head_sha=None, pr=None, ci=None)
+    assert icons() == {}
     info = api.get("/github/execution").json()
     assert info["picker"] and "openai-oauth" in info["providers"] and not info["cloud_defaults"], info
     with patch.dict(os.environ, JAVIS_CLOUD_CODEX="1"):
@@ -54,6 +78,34 @@ with tempfile.TemporaryDirectory() as root:
     assert api.post(report, content=b"{" + b" " * 300000).status_code == 413
     with patch.dict(os.environ, JAVIS_CLOUD_PICKER="0"):
         assert not api.get("/github/execution").json()["picker"]
+    # Progress belongs to the prompt, even when a stopped turn has no answer.
+    for channel in ("web", "agent:dev"):
+        chat = store.create_session(brain=brain, channel=channel)
+        db = cloud_store.Execution(store, chat, brain)
+        target = dict(full_name="org/app", base_ref="develop", provider="openai-oauth", model_id="fixture",
+                      account_ref="main", env_ref="direct", effective_target="cloud", target_preference="cloud")
+        db.select(target, 0)
+        rid = db.accept(target, 1, "first", prompt="check")["run_id"]
+        db.record(rid, "progress", {"content": "Checking files."})
+        endpoint = f"/sessions/{chat}"
+        def history():
+            return api.get(endpoint, params={"limit": 10, "tools": 0}).json()["messages"]
+        assert "cloud_progress" not in history()[0]  # An active turn already has its live steps.
+        for n in range(260):
+            db.record(rid, "tool_call", {"detail": "private log"})
+        db.record(rid, "progress", {"content": "Testing."})
+        db.record(rid, "status", {}, status="completed", remote_id="thread")
+        store.append_message(chat, "assistant", "done")
+        next_run = db.accept(target, 1, "second", prompt="continue")["run_id"]
+        db.record(next_run, "progress", {"content": "Reviewing."})
+        db.record(next_run, "status", {}, status="canceled")
+        page = history()
+        assert [m.get("cloud_progress") for m in page] == [["Checking files.", "Testing."], None, ["Reviewing."]], page
+        older = api.get(endpoint + "/messages", params=dict(limit=1, tools=0, before_id=page[1]["id"],
+                                                           before_ts=page[1]["ts"])).json()
+        assert older["messages"] == page[:1]
+        assert all("cloud_progress" not in m for m in store.get_messages(chat))
+        assert "private log" not in str(page)
     project = store.create_project("Inherited", brain=brain)
     store.set_project_repos(project, ["org/app"])
     inherited = store.create_session(brain=brain)

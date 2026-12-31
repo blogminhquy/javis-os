@@ -189,6 +189,7 @@
           run = {...state.run, detail, stopping: !!state.stopping, recovering, queued};
           const missed = (state.events || []).filter(e => e.seq > last);
           missed.forEach(consume);
+          if (missed.some(e => e.type === "github")) window.JavisGithubRepos?.decorate?.();
           Object.assign(run, {status: state.run.status, error: state.run.error || ""});
           // The steps this page did not see: it was closed, or the phone had switched apps.
           if (inFlight() && !run.stopping) window.JavisCloudSteps?.(sid(), missed.map(e =>
@@ -310,9 +311,8 @@
       a.setAttribute("aria-label", a.title);
     }
     const code = active() ? reason() : "", why = failure || run;
-    const sharing = partner && active() && !binding.locked_at && where() === "cloud";
-    note.textContent = code ? say(code) : sharing ? t("partnerSharing") : "";
-    note.hidden = !code && !sharing;
+    note.textContent = code ? say(code) : "";
+    note.hidden = !code;
     note.classList?.toggle("is-warn", !!code && (code === cap.reason || !!failure || code === run.error));
     if (active() && why.detail && (code === "failed" || ["quota", "hookBlocked"].includes(code) && code === why.error)) note.append(" " + (code === "hookBlocked" ? "“" + why.detail + "”" : why.detail));
     const known = active() && !editing && (failure ? failure.error : where() === "cloud" && (binding.locked_at ? ["failed", "needs_input"].includes(code) || code === run.error ? code : "" : cap.reason));
@@ -337,7 +337,7 @@
           const result = await resp.json();
           if (k !== key() || rid !== run.run_id) return;
           if (!result.ok) { show(result.code || "repo"); return; }
-          Object.assign(run, result); render(); dialog();
+          Object.assign(run, result); window.JavisGithubRepos?.decorate?.(); render(); dialog();
         } catch (_) { if (k === key()) show("network"); }
       });
       if (!run.pr && enabled) act("git-branch", "draftPR", "create");
@@ -710,6 +710,7 @@
     event: frame => {
       if (frame.session_id === sid() && active()) {
         consume(frame.event);
+        if (frame.event?.type === "github") window.JavisGithubRepos?.decorate?.();
         if (status === "network") status = "";
         render();
       }
