@@ -2,12 +2,15 @@
 
 The rewrite (transcript_fix.py) is there for words the ear got wrong, above all English words inside a Vietnamese
 sentence. A model that is asked to correct a sentence also tidies it: it drops a word, picks a synonym, swaps a name it
-knows better. Each of those turns a sentence that was heard right into one that was never said. Two rules, no model:
+knows better. Each of those turns a sentence that was heard right into one that was never said. Three rules, no model:
 
   - `settled`: the ear and the browser wrote the same words, every one spelled like a Vietnamese syllable (or a
     number), and the ear closed the sentence with its mark. Two recognizers built by different people seldom mishear a
     word the same way, so nothing is asked and the sentence lands at once. One English word or name in it, and the model
     is asked: where one is, another may be written down by its sound, and both recognizers do that alike.
+  - `other_helps`: the model only gets to read the other hearing when the ear left words out, or wrote syllables where
+    the browser wrote a foreign word. Given two texts of one sentence, a small model mixes them, and wrong words of the
+    browser come into a sentence the ear wrote right.
   - `keep_heard`: of a rewrite, only the changes that can be a mishearing are taken: the new word sounds or is spelled
     like what was heard, or the other recognizer wrote it in that place. Everything else goes back to the words as heard.
 
@@ -43,8 +46,9 @@ _SAME_NUMBER = {"ngàn": "nghìn", "linh": "lẻ", "tỉ": "tỷ", "bẩy": "b�
 _FILLERS = frozenset("ừ ừm ờ ờm à ơ ạ ừa hừm um uh uhm er".split())
 # How much alike the heard and the new word must sound (or be spelled), 0 to 1.
 ALIKE = 0.5
-# Both recognizers wrote the Vietnamese word that is changed: only for one that sounds nearly the same.
-ALIKE_BOTH_HEARD = 0.75
+# From Vietnamese to Vietnamese it must sound nearly the same when both recognizers wrote the word that is changed, or
+# when the number of words changes: a syllable is heard wrong as one other syllable.
+ALIKE_CLOSE = 0.75
 # A changed stretch longer than this (in characters) is not a mishearing, and comparing it letter by letter is slow.
 _LONGEST_CHANGE = 200
 _END_MARKS = ".!?…"
@@ -117,6 +121,20 @@ def alike(heard: str, new: str) -> float:
                for x, y in (sounds, letters))
 
 
+def other_helps(sentence: str, other: str) -> bool:
+    """The other recognizer has something this one lost: two or more words where this one wrote none, far more words in
+    one place, or a foreign word where this one wrote syllables that sound like it ("Active" for "át tiếp")."""
+    a, b = ([m.group() for m in _tokens(_nfc(t))] for t in (sentence, other))
+    for tag, i1, i2, j1, j2 in _places(a, b):
+        old, new, more = a[i1:i2], b[j1:j2], (j2 - j1) - (i2 - i1)
+        if tag == "insert" and more >= 2 or more >= 4:
+            return True
+        if tag == "replace" and all(map(is_syllable, old)) and not any(is_syllable(w) or _digits(w) for w in new) \
+                and alike(" ".join(old), " ".join(new)) >= ALIKE:
+            return True
+    return False
+
+
 class _OtherHearing:
     """What the other recognizer wrote, by the place in the sentence as heard."""
 
@@ -156,7 +174,8 @@ def _may_change(old: list, new: list, there: list, two_hearings: bool) -> bool:
     if not old:
         return False
     vietnamese = all(map(is_syllable, old)) and all(map(is_syllable, new))
-    return alike(" ".join(old), " ".join(new)) >= (ALIKE_BOTH_HEARD if vietnamese and _says(there, old) else ALIKE)
+    close = vietnamese and (len(old) != len(new) or _says(there, old))
+    return alike(" ".join(old), " ".join(new)) >= (ALIKE_CLOSE if close else ALIKE)
 
 
 def _said_twice(words: list, i1: int, i2: int) -> bool:

@@ -6,6 +6,7 @@
 No network: the model is a fake. Pins:
   - two hearings with the same Vietnamese words: no model is asked, the sentence lands at once;
   - an English word in the sentence, or two hearings that differ: the model is asked;
+  - the model reads the other hearing only when that one has something the ear lost;
   - from the model's answer only what can be a mishearing is taken; a dropped word, a synonym, an added word and a
     swapped name go back to the words as heard;
   - English words put right still come through, that is what the rewrite is for;
@@ -56,7 +57,17 @@ check("a sentence with an English word or a name in it is asked about, even when
       not heard_words.settled("Mở trang Models giúp anh.", "mở trang models giúp anh")
       and not heard_words.settled("Mở Javis OS giúp anh.", "mở javis os giúp anh"))
 
-# ---- 3. What may be changed: (heard, rewritten, the other hearing, what comes out) ----
+# ---- 3. When the model gets to read the other hearing ----
+for sentence, other in (("Gửi báo cáo cho khách.", "gửi báo cáo cho khách trước giờ họp"),
+                        ("Xem tên miền đã át tiếp chưa.", "xem tên miền đã Active chưa"),
+                        ("Nhờ anh.", "nhờ anh xem lại giúp em cái đơn hàng hôm qua")):
+    check(f"the ear lost something: {other}", heard_words.other_helps(sentence, other))
+for sentence, other in ((SAID, LIVE), (SAID, LIVE.replace("khách", "khác")), ("Xem workflow này.", "xem quơ phờ lâu này"),
+                        ("Tăng budget lên.", "thằng Bu ghét lên"), ("Chi 12 triệu.", "chi mười hai triệu"),
+                        ("Chi mười hai triệu.", "chi 12 triệu"), (SAID, "")):
+    check(f"nothing the ear lost: {other}", not heard_words.other_helps(sentence, other))
+
+# ---- 4. What may be changed: (heard, rewritten, the other hearing, what comes out) ----
 KEEP = (
     ("a dropped word comes back", "anh với cái hàm lượng này thì sao", "Anh với hàm lượng này thì sao?", "",
      "Anh với cái hàm lượng này thì sao?"),
@@ -71,6 +82,8 @@ KEEP = (
     ("... when the rewrite starts with a sign", "vậy em gửi báo cáo cho khách", "- Em gửi báo cáo cho khách.", "",
      "- Vậy em gửi báo cáo cho khách."),
     ("a synonym goes back", "em làm xong báo cáo rồi", "Em hoàn thành báo cáo rồi.", "", "Em làm xong báo cáo rồi."),
+    ("... also one that shares some letters", "còn mấy đơn chưa gửi", "Còn một vài đơn chưa gửi.", "",
+     "Còn mấy đơn chưa gửi."),
     ("... also around a number", "em gửi ba khách hàng mới", "Em gửi 3 người mới.", "", "Em gửi ba khách hàng mới."),
     ("another scale goes back", "tốn mấy trăm nghìn thôi", "Tốn mấy trăm triệu thôi.", "", "Tốn mấy trăm nghìn thôi."),
     ("an added word goes", "gửi báo cáo cho khách", "Gửi ngay báo cáo cho khách.", "", "Gửi báo cáo cho khách."),
@@ -118,14 +131,14 @@ for heard, new, other in TAKE:
 check("a rewrite with no words in it gives the words as heard", heard_words.keep_heard("em gửi rồi", "...") == ("em gửi rồi", 1))
 # "bảo" and "bán" are alike enough for one hearing, not when both recognizers wrote the word that is changed. A word
 # that only loses its last sound is the same one to a microphone.
-check("how close is close enough", heard_words.ALIKE <= heard_words.alike("bảo", "bán") < heard_words.ALIKE_BOTH_HEARD
+check("how close is close enough", heard_words.ALIKE <= heard_words.alike("bảo", "bán") < heard_words.ALIKE_CLOSE
       and heard_words.alike("làm", "gửi") < heard_words.ALIKE and heard_words.alike("học", "họp") == 1.0)
 long_a, long_b = " ".join(["xin", "chào"] * 900), " ".join(["quảng", "cáo"] * 900)
 t0 = time.monotonic()
 check("a rewrite that shares no word is not compared letter by letter",
       heard_words.keep_heard(long_a, long_b)[0].lower() == long_a and time.monotonic() - t0 < 1.0, time.monotonic() - t0)
 
-# ---- 4. Inside the rewrite ----
+# ---- 5. Inside the rewrite ----
 asked, says = [], {"text": ""}
 
 
@@ -158,6 +171,9 @@ try:
           asked == [] and res == {"text": SAID, "source": "rules", "ai": False}, res)
     rewrite(SAID, SAID, other=LIVE.replace("khách", "khác"))
     check("they differ: the model is asked", len(asked) == 1)
+    check("... and not shown a second text to mix in", "<transcript_2>\n" not in asked[0])
+    rewrite("Xem tên miền đã át tiếp chưa.", "Xem tên miền đã active chưa?", other="xem tên miền đã Active chưa")
+    check("... but shown the foreign word the ear lost", "<transcript_2>\n" in asked[0])
     rewrite(SAID, SAID)
     check("one hearing only: the model is asked", len(asked) == 1)
     rewrite(LIVE, SAID, other=LIVE, quick=False)
