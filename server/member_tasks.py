@@ -1,7 +1,6 @@
 """The tasks of the people on this Javis, and who sees and gives them (2026-12-31).
 
-The owner, Dec 31, 2026: "anh cần thêm một phần nữa để quản lý nhiệm vụ của các thành viên, để có thể nhìn thấy các thành
-viên các nhiệm vụ đang làm gì", and "có thể giao việc cho nhau qua phía team được". So, on the Tasks page:
+Whoever is in charge sees what each member is working on, and members of a team can give each other tasks. On the Tasks page:
 
 - an account that is not the owner has a list of its own, tab "Mine", which it did not have before;
 - the owner, and whoever is in charge of people, has a third tab "Of the team": one card per person, what they are doing,
@@ -21,7 +20,8 @@ fix here. A new account with a reused id starts with an empty folder. What a rec
     state     "" | "doing" | "stuck" | "back" (handed back to whoever gave it), with `state_at` and `why`
     private   True: nobody but its person ever gets it, not even as a number
     seen_at   when its person first had it on screen (the page says "New" until then)
-    log       [{"at", "what", "by", "text"}], newest last
+    log       [{"at", "what", "by", "since", "text"}], newest last; `since` as in `given`, so words never pass to a later
+              account with the same id
 
 A task handed back leaves the person's list for the store's `back` list, where the engine never looks (no reminder, no late
 mark), until whoever gave it gives it again, passes it on or drops it. `moved` in the store says who a task went to.
@@ -228,13 +228,25 @@ class MemberTasks:
         task["state"], task["state_at"], task["why"] = state, time.time(), str(why or "")[:TEXT_MAX]
 
     def _log(self, task, what, by, text="") -> None:
-        row = {"at": time.time(), "what": what, "by": by}
+        row = {"at": time.time(), "what": what, "by": by, "since": self._since(by)}
         if not self._shared(task):
             row["own"] = True                     # written while nobody else knew of the task: it stays the person's
         if text:
             row["text"] = str(text)[:TEXT_MAX]
         task["log"] = (list(task.get("log") or []) + [row])[-LOG_MAX:]
         task["updated_at"] = row["at"]
+
+    def _signed(self, log) -> list:
+        """The rows of a log for a page. One written by an account that is gone since has no name (`by` ""), also when its
+        id belongs to someone new."""
+        out = []
+        for e in log or []:
+            row = {k: v for k, v in e.items() if k != "since"}
+            by = e.get("by") or ""
+            if by != identity.OWNER_ID and int(e.get("since") or 0) != self._since(by):
+                row["by"] = ""
+            out.append(row)
+        return out
 
     def _when(self, task) -> str:
         """A due date as a notice says it: "17:00 today", "Jan 2"; "" without one."""
@@ -328,6 +340,16 @@ class MemberTasks:
                 return t["id"]
         return None
 
+    def _in_charge(self, viewer, uid, task) -> bool:
+        """Sees this task by its place (the owner, whoever views the person, the lead of its team), not as its giver only."""
+        return viewer == identity.OWNER_ID or access.member_task_allowed(viewer, "view", person=uid) \
+            or self._leads(viewer, (task.get("given") or {}).get("team") or "")
+
+    def _knows(self, viewer, uid) -> bool:
+        """Does this viewer meet that person anyway: in its charge, or in one of its teams. A refusal names nobody else."""
+        return viewer == identity.OWNER_ID or access.member_task_allowed(viewer, "view", person=uid) \
+            or any(uid in t["people"] for t in self._teams(viewer))
+
     def _gives_still(self, viewer, uid, task) -> bool:
         team = (task.get("given") or {}).get("team") or ""
         return self._give_through(viewer, uid, "") is not None or bool(team) and self._give_through(viewer, uid, team) is not None
@@ -364,7 +386,9 @@ class MemberTasks:
             at = seen.get(t["id"]) or t.get("seen_at")
             if t.get("given") and not row["state"] and at and now - at < NEW_S:
                 row["fresh"] = True
-            names.update(e.get("by") for e in t.get("log") or [])
+            if t.get("log"):
+                row["log"] = self._signed(t["log"])
+                names.update(e["by"] for e in row["log"])
             rows.append(row)
         data["tasks"] = rows
         data["names"] = {k: self.name(k) for k in names if k}
@@ -489,7 +513,7 @@ class MemberTasks:
         out.setdefault("title", "")
         out["state"] = self._state(task)
         out["may"] = bool(may)
-        log = [e for e in out.pop("log", []) if not e.get("own")]
+        log = self._signed([e for e in out.pop("log", []) if not e.get("own")])
         if log:
             out["log"] = log
         given = task.get("given") or {}
@@ -620,6 +644,8 @@ class MemberTasks:
         for uid in people:                        # everyone is checked before anything is written
             via = self._give_through(viewer, uid, team)
             if via is None:
+                if not self._knows(viewer, uid):
+                    raise Refused("person", "Bạn chưa giao việc cho người này được.", "You cannot give this person a task.", 403)
                 raise Refused("person", f"Bạn chưa giao việc cho {self.name(uid)} được.",
                               f"You cannot give {self.name(uid)} a task.", 403)
             self._room(uid, self._load(uid))
@@ -674,6 +700,9 @@ class MemberTasks:
         eng, back = self.engine, task.get("state") == BACK
         if op == "reply":
             text = self._text(p)
+            # Whoever only gave it writes to the person as long as it may give that person tasks.
+            if not self._in_charge(viewer, uid, task) and not self._gives_still(viewer, uid, task):
+                raise _no()
             self._log(task, "reply", viewer, text)
             eng.save(uid, data)
             return {"ok": True}, [(uid, task, "reply", viewer, text)]
@@ -745,9 +774,9 @@ class MemberTasks:
                 raise Refused("person", "Bạn chưa giao việc cho người này được.", "You cannot give this person a task.", 403)
             dst = self._load(to)
             self._room(to, dst)
-            # The next person gets the task, not what the one before wrote and did on it.
+            # The next person gets the task, not what the one before wrote and did on it (subtasks are always its own).
             item = json.loads(json.dumps(task))
-            for k in ("log", "done_dates", "skip_dates", "done_at", "moves"):
+            for k in ("log", "subs", "done_dates", "skip_dates", "done_at", "moves"):
                 item.pop(k, None)
             item["status"], item["done_dates"] = "open", {}
             # A card in the team chat keeps showing it only while its new person is in that team.
@@ -786,8 +815,8 @@ class MemberTasks:
         title = str(task.get("title") or "").strip()
         title = title if len(title) <= 120 else title[:117].rstrip() + "..."
         to, ring = "", True
-        if what in ("given", "due", "gone", "closed") or (what == "reply" and by != uid):
-            to, ring = uid, what in ("given", "due", "reply")
+        if what in ("given", "due", "gone", "closed") or (what in ("reply", "reopen") and by != uid):
+            to, ring = uid, what in ("given", "due", "reply", "reopen")
         elif what in ("stuck", "back", "done", "reply") and given:
             to, ring = str(given.get("by") or ""), what != "done"
             if to != identity.OWNER_ID and not (access.account_open(to) and self._gave(to, given)):
@@ -805,6 +834,7 @@ class MemberTasks:
                 "due": (f"Đổi hạn việc: {title}.", f"New due date: {title}."),
                 "gone": (f"Việc này không còn là của bạn: {title}.", f"This task is no longer yours: {title}."),
                 "closed": (f"{who} đã đánh dấu xong: {title}.", f"{who} marked it done: {title}."),
+                "reopen": (f"{who} mở lại việc: {title}.", f"{who} reopened: {title}."),
                 "stuck": (f"{who} đang kẹt việc \"{title}\": {text}", f"{who} is stuck on \"{title}\": {text}"),
                 "back": (f"{who} trả lại việc \"{title}\": {text}", f"{who} handed back \"{title}\": {text}"),
                 "done": (f"{who} đã xong: {title}.", f"{who} finished: {title}."),

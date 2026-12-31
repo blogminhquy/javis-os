@@ -1,5 +1,5 @@
 /* tasks-team.js - the third tab of the Tasks page, "Of the team", and what a person sees of a task given to it
- * (2026-12-31; the owner chose it from pictures, "Làm tab theo hình"). Server: server/member_tasks.py.
+ * (2026-12-31). Server: server/member_tasks.py.
  *
  * tasks.js owns the page: its state, its pickers, its form and its layers. This file draws the parts about people and
  * handles their buttons. It is made once with the helpers of tasks.js (`create(C)`); `C.S()` is the page's state.
@@ -213,7 +213,7 @@
       var L = (raw.log || []).slice().reverse();
       if (!L.length) return "";
       return '<div class="nv-sec2 nv-tlog"><div class="nv-cap">' + esc(tw("nv.tm.log")) + "</div>" + L.map(function (e, i) {
-        var d = LOG[e.what] || LOG.edit, tx = e.text || "", who = e.by === me ? tw("nv.tm.you") : (names || {})[e.by] || "";
+        var d = LOG[e.what] || LOG.edit, tx = e.text || "", who = e.by === me ? tw("nv.tm.you") : (names || {})[e.by] || tw("nv.tm.left");
         var line = e.what === "reply" ? "<b>" + esc(who) + ":</b> " + esc(tx) : esc(tw(d[1])) + (e.what === "due" ? ": " + esc(dueText(tx)) : tx && (i || tx !== raw.why) ? ": " + esc(tx) : "");   // the box above says the last reason
         return '<div class="nv-lg' + (!i && (e.what === "stuck" || e.what === "back") ? " r" : "") + '">' + ic(d[0]) + "<span>" + line + "</span><time>" + esc(at(e.at)) + "</time></div>";
       }).join("") + "</div>";

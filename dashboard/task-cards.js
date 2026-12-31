@@ -1,6 +1,6 @@
-/* task-cards.js - tasks people give each other in a team chat (2026-12-31, the owner: "có thể giao việc cho nhau qua phía
- * team"). The Team page (teams.js) calls these; the task itself lives in the person's own list (server/member_tasks.py) and
- * the form is the one of the Tasks page (tasks.js openGive), so there is one store and one form.
+/* task-cards.js - tasks people give each other in a team chat (2026-12-31). The Team page (teams.js) calls these; the task
+ * itself lives in the person's own list (server/member_tasks.py) and the form is the one of the Tasks page (tasks.js
+ * openGive), so there is one store and one form.
  *
  * - `slot(m, team)`   the card of a task message (`meta.kind` "task"): who gave whom what, when it is due, how far it is.
  *                     The state is read from the server, not kept in the message, so one card stays true and the chat gets

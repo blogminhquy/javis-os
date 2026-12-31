@@ -59,6 +59,7 @@ import localefmt
 
 STORE = "my-tasks.json"
 MAX_TASKS = 2000
+HABIT_DAYS = 1500                        # days a habit's chain is counted over, here and on the page (habitCalc)
 MAX_DONE_DATES = 800            # per repeating task: a bit over two years of daily ticks
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME = re.compile(r"^\d{2}:\d{2}$")
@@ -351,8 +352,9 @@ def habit_state(task: dict, today: str) -> dict:
     start = max(anchor, hb.get("start") or anchor)
     dd = task.get("done_dates") or {}
     cur, miss, prev, days = 0, 0, None, {}
-    d = date.fromisoformat(start)
     end = date.fromisoformat(today)
+    # No more days than the page counts (habitCalc): a start centuries ago would keep the reminder pass walking for seconds.
+    d = max(date.fromisoformat(start), end - timedelta(days=HABIT_DAYS - 1))
     while d <= end:
         iso = d.isoformat()
         if not occurs_on(rep, anchor, iso):
@@ -429,7 +431,7 @@ def remind_minutes(t: dict) -> Optional[int]:
     r = str(t.get("remind") or "").strip()
     if r in ("0", "off"):
         return None
-    if r.isdigit():
+    if re.fullmatch(r"[0-9]+", r):                         # isdigit() also takes digits int() cannot read
         return int(r)
     return APPT_REMIND_DEFAULT if t.get("kind") == "appt" else 0
 
@@ -1054,7 +1056,7 @@ class MyTasks:
                     hb = t.get("habit") or {}
                     if not t.get("repeat") or not hb or hb.get("off") or hb.get("remind") == "off" or hb.get("nudged") == today:
                         continue
-                    st = habit_state(t, today)
+                    st = await asyncio.to_thread(habit_state, t, today)     # a long list of habits never holds up a chat
                     if st["rest"] or st["done_today"] or hm < nudge_time(t, st, tz):
                         continue
                     hb["nudged"] = today

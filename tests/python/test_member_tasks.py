@@ -520,6 +520,57 @@ TOLD.clear()
 asyncio.run(feature.tick())
 check("11. a locked account of that name hears nothing", "brain" not in {t[0] for t in TOLD}, TOLD)
 
+# ---- 12. the review before the merge ----
+# A habit that starts centuries ago does not hold up the reminder pass.
+post("lan", "/me/tasks/new", title="Thoi quen xua", date="0001-01-01", repeat={"unit": "day", "n": 1},
+     habit={"start": "0001-01-01", "remind": "time", "at": "23:59"})
+old = {"date": "0001-01-01", "repeat": {"unit": "day", "n": 1}, "habit": {"start": "0001-01-01"}, "done_dates": {day: {"at": 1}}}
+st_old = my_tasks.habit_state(old, day)
+check("12. a habit is counted over a bounded number of days", len(st_old["days"]) == my_tasks.HABIT_DAYS and st_old["done_today"]
+      and st_old["cur"] == 1, len(st_old["days"]))
+
+# A refusal names only people the caller meets anyway.
+accounts.create("sep", "Tran Giam Doc", "matkhau-sep-1")
+accounts.create("khach", "Khach La", "matkhau-khach-1")
+S["khach"] = session_for("khach", "matkhau-khach-1")
+answers = [post("khach", "/team-tasks/give", people=[u], title="x") for u in ("sep", "owner", "khongco")]
+check("12. nobody learns a name from a refusal", [a[0] for a in answers] == [403] * 3
+      and len({a[1]["error"] for a in answers}) == 1 and "Giam Doc" not in json.dumps(answers, ensure_ascii=False), answers)
+
+# A reminder that is no number stops nobody's reminders.
+check("12. a remind of odd digits is no number of minutes", my_tasks.remind_minutes({"remind": "\u00b2"}) == 0
+      and my_tasks.remind_minutes({"remind": "15"}) == 15)
+
+# Reopening tells the person; its own subtasks stay behind when the task moves on.
+R1 = post("owner", "/team-tasks/give", people=["lan"], title="Dong goi")[1]["refs"][0][1]
+post("lan", "/me/tasks/update", id=R1, subs=[{"t": "Hoi lai me", "done": True}])
+post("lan", "/me/tasks/check", id=R1)
+TOLD.clear()
+post("owner", "/team-tasks/uncheck", person="lan", id=R1)
+check("12. a reopened task is news to its person", [t[0] for t in TOLD] == ["lan"] and "Dong goi" in TOLD[0][1], TOLD)
+post("owner", "/team-tasks/move", person="lan", id=R1, to="minh")
+got = next(t for t in get("minh", "/me/tasks")[1]["tasks"] if t["id"] == R1)
+check("12. passed on without the subtasks of the one before", not got.get("subs"), got)
+
+# Who may no longer give does not write under the old gift either.
+R2 = post("lan", "/team-tasks/give", people=["minh"], team=TID, title="Dem hop")[1]["refs"][0][1]
+check("12. the giver may answer", post("lan", "/team-tasks/reply", person="minh", id=R2, text="Nho nhe")[0] == 200)
+TEAM_GIVE[0] = False
+TOLD.clear()
+check("12. not after losing the right", post("lan", "/team-tasks/reply", person="minh", id=R2, text="Con nua")[0] == 403 and not TOLD, TOLD)
+TEAM_GIVE[0] = True
+
+# Words of a removed account are not signed by a new one with its id.
+data = feature._load("minh")
+row = next(t for t in data["tasks"] if t["id"] == R2)
+row["log"].append({"at": 1, "what": "reply", "by": "lan", "since": 5, "text": "Loi cua Lan cu"})
+feature.engine.save("minh", data)
+for who, page in (("minh", get("minh", "/me/tasks")[1]["tasks"]),
+                  ("owner", [t for p in get("owner", "/team-tasks")[1]["people"] for t in p["tasks"]])):
+    rows = {e.get("text"): e for e in next(t for t in page if t["id"] == R2)["log"]}
+    check(f"12. old words have no name ({who})", rows["Loi cua Lan cu"]["by"] == "" and rows["Nho nhe"]["by"] == "lan"
+          and not any("since" in e for e in rows.values()), rows)
+
 bad = [q for q in ASKED if set(q) != {"version", "user_id", "via", "need", "kind", "action", "person", "team"}]
 check("11. every question has the same shape", not bad and ASKED, bad[:1])
 
