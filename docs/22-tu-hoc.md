@@ -77,7 +77,7 @@ Khi hội thoại cho thấy một skill, agent hay workflow **đang có** làm 
 
 Riêng **skill** có thêm ba rào nữa:
 
-- **Skill hệ thống là cấm.** `javis-builder`, `ingest-source`, `query-wiki`, `lint-wiki`, `notes`, `html-to-webcake`, `security-audit` do app ship và tự cập nhật theo bản mới. Sửa một cái là bản đó thành của bạn và app ngừng cập nhật đè lên, tức bạn mất im lặng một năng lực mặc định.
+- **Skill hệ thống là cấm.** `javis-builder`, `ingest-source`, `query-wiki`, `lint-wiki`, `notes`, `security-audit` do app ship và tự cập nhật theo bản mới. Sửa một cái là bản đó thành của bạn và app ngừng cập nhật đè lên, tức bạn mất im lặng một năng lực mặc định.
 - **Skill bạn đã tắt là cấm.** Sửa nó chẳng khác gì bật lại thứ bạn cố ý tắt.
 - **Không dòng nào đang có bị mất.** Điều mới học được nối vào mục `## Bổ sung (tự học)` ở cuối skill, giữ 20 dòng gần nhất, phần còn lại của skill đứng yên. Nếu vòng học trả về cả một bản viết lại mà thiếu dù chỉ một dòng cũ (đường dẫn script, tham số lệnh, một bước) thì bản đó bị bỏ và Nhật ký học ghi lý do. Muốn gọn lại thì bạn tự gộp các dòng trong mục đó vào thân skill, hoặc bảo Javis làm trong chat.
 

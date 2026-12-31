@@ -70,7 +70,7 @@ The fix: turn off skills you do not use so the 20 router slots go to the ones yo
 
 Javis has 2 kinds of skill:
 
-- **System skills** (cards labelled "system"): default Javis OS features, currently 7:
+- **System skills** (cards labelled "system"): default Javis OS features, currently 6:
 
   | Slug | What it does |
   |---|---|
@@ -79,10 +79,11 @@ Javis has 2 kinds of skill:
   | `query-wiki` | Mine knowledge in the Second Brain, answering with citations |
   | `lint-wiki` | Audit wiki health and return a list of issues |
   | `notes` | Save the current message verbatim into `sources/` (images included), distilling it into the wiki when it deserves it |
-  | `html-to-webcake` | Turn an HTML page into a `.pke` file that opens in the Webcake page builder |
   | `security-audit` | Security review of source code using Cloudflare's workflow: evidence-backed findings, independent verification, a report with fixes |
 
   The originals live in the app installation folder, not in the brain, so they are **present in every brain** and **update themselves when you update Javis OS**. They cannot be deleted from the dashboard (deleting the files by hand only makes them reinstall on the next start); to stop using one, **disable** it like any skill, and that disabled state survives every update.
+
+  The **HTML to Webcake** skill (`html-to-webcake`) no longer ships with the app (since 2026-12-31). A brain that already has it keeps it and it works as before, only now you can delete it. For a new brain, install the **HTML to Webcake** pack from Javis Store.
 - **Your skills**: created with + Skill, through chat, imported from a `.zip`, or proposed by the Self-learning page. These are brain data: switching brains switches the skill set, and app updates never touch them.
 
 You can still **Edit** a system skill. When you do, the copy in the brain becomes yours: Javis keeps your edit and stops updating over it. To go back to the standard version (with automatic updates), delete that skill folder from the brain's `skills/` (through the Files page) and restart; the newest system version is reinstalled clean.

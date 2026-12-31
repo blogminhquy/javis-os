@@ -138,7 +138,7 @@ asyncio.run(oauth_tests())
 
 # ---- 3. Plugin ----
 spec = importlib.util.spec_from_file_location(
-    "meta_ads_graph_test", str(ROOT / "system" / "plugins" / "meta-ads-graph" / "plugin.py"))
+    "meta_ads_graph_test", str(ROOT / "system" / "plugins-moved" / "meta-ads-graph" / "plugin.py"))
 plug = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plug)
 

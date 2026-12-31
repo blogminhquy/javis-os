@@ -1126,8 +1126,11 @@ async def go(pid: str, *, purge_data: bool = False, purge_audit: bool = False) -
             bao["errors"].append(localefmt.chu(f"dọn năng lực trong brain: {e}", f"cleaning capabilities in the brain: {e}"))
 
         so = doc_so()
-        so.pop(pid, None)
+        row = so.pop(pid, None)
         _ghi_so(so)
+        if isinstance(row, dict) and row.get("plugins"):
+            import moved_plugins
+            moved_plugins.pack_removed(pid)
         # E3a: an uninstall is clean, so the kept previous version goes with the pack.
         _drop_previous(pid)
 

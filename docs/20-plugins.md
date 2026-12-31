@@ -100,7 +100,7 @@ Nếu tool bị chặn vì mức quyền, câu trả lời sẽ chứa nguyên v
 
 ## Các plugin có sẵn
 
-Đây là các plugin đi kèm app (nhãn **Có sẵn**). Tất cả bật sẵn trừ `tool-audit`.
+Đây là các plugin đi kèm app (nhãn **Có sẵn**). Tất cả bật sẵn.
 
 | Tên trên thẻ | slug | Tool cung cấp | Quyền tối thiểu | Mặc định |
 |---|---|---|---|---|
@@ -112,9 +112,7 @@ Nếu tool bị chặn vì mức quyền, câu trả lời sẽ chứa nguyên v
 | Khoá để code | `javis-key` | `javis_key` | chỉ đọc; chạy lệnh: toàn quyền; chỉ chủ | Bật |
 | Tạo và xem ảnh (ChatGPT) | `image-chatgpt` | `javis_generate_image`, `javis_describe_image` | ghi (safe); xem ảnh: chỉ đọc | Bật |
 | Đọc video YouTube | `youtube-read` | `javis_youtube_read` | chỉ đọc | Bật |
-| Meta Ads (Graph API) | `meta-ads-graph` | `meta_ads_accounts`, `meta_ads_insights`, `meta_ads_campaigns`, `meta_ads_get` | chỉ đọc | Bật |
 | Facebook Trang (Graph API) | `meta-pages-graph` | `fb_pages_list`, `fb_page_posts`, `fb_page_comments`, `fb_page_scheduled`, `fb_page_post`, `fb_page_photo`, `fb_page_album`, `fb_page_video`, `fb_page_edit`, `fb_page_delete`, `fb_page_reply` | toàn quyền | Bật |
-| Nhật ký dùng tool | `tool-audit` | `javis_tool_stats` + hook `post_tool_call` | chỉ đọc | **Tắt** |
 
 Từng cái làm được gì:
 
@@ -128,10 +126,10 @@ Từng cái làm được gì:
 - **Đọc video YouTube**: dán link video vào chat rồi nhờ tóm tắt. Plugin lấy **phụ đề thật** của video (đường mà trình phát YouTube dùng) nên Javis đọc được lời thoại chứ không đoán theo tiêu đề. Không cần khoá API, không cần đăng nhập YouTube, chạy trên **mọi engine** kể cả engine API vốn không mở được URL. Khi YouTube chặn máy chủ, nó tự đổi lần lượt qua sáu kiểu trình phát rồi mới nhờ tới yt-dlp, nên vượt được phần lớn ca bị nghi là robot. Video không có phụ đề, video riêng tư hoặc bị YouTube chặn thì tool nói thẳng lý do để Javis khỏi bịa. Video dài bị cắt bớt thì nhờ "đọc tiếp" là nó đọc khúc sau. Chi tiết ở [Trò chuyện](02-tro-chuyen-va-giong-noi.md).
 - **Luật cho từng cuộc chat Zalo**: đặt cách ứng xử cho từng nhóm hoặc từng khách trên Zalo bằng lời (im lặng, báo mọi tin, báo theo từ khoá, nhắc khi quên trả lời quá N phút). Luật ghi ra `Javis/zalo/<slug>.md` nên xem và sửa lại được.
 - **Gửi tin Zalo an toàn**: gửi tin Zalo thay cho tool thô. Nó khoá cứng vào tài khoản đang nghe và chỉ gửi được cho cuộc chat trong danh sách đang theo dõi; tên khớp nhiều người thì từ chối và bắt hỏi lại. Hai plugin Zalo dùng chung với [Kênh Zalo](12-zalo.md).
-- **Meta Ads (Graph API)**: đọc số liệu quảng cáo Facebook/Instagram (danh sách tài khoản ads, chiến dịch, hiệu suất). **Chỉ đọc, không tiêu tiền.** Cần đã đấu kết nối "Meta Ads (Facebook & Instagram)" ở trang Ứng dụng.
+- **Meta Ads (Facebook & Instagram)** không còn nằm sẵn trong Javis (từ 31/12/2026): bốn tool đọc số liệu quảng cáo (`meta_ads_accounts`, `meta_ads_insights`, `meta_ads_campaigns`, `meta_ads_get`, **chỉ đọc, không tiêu tiền**) đi cùng thẻ **Meta Ads (Facebook & Instagram)** trên Javis Store. Máy đang nối Meta Ads thì tool vẫn chạy như cũ, và khi thẻ báo có bản mới thì bấm cập nhật là xong.
 - **Facebook Trang (Graph API)**: quản lý Trang/Fanpage. Đọc danh sách Trang, bài và bình luận là chỉ-đọc; đăng bài, đăng ảnh, đăng album, đăng video, sửa chữ, xoá bài, trả lời bình luận là hành động **thật, công khai** và cần mức toàn quyền. Dùng Fanpage đã nối ở thẻ Facebook Messenger trang Ứng dụng (hoặc kết nối "Facebook Trang" trong Kho nếu đã cài từ trước).
 - **Theo dõi Facebook (Apify)** không còn nằm sẵn trong Javis (từ 12/11/2026): tool `fb_monitor` đi cùng gói **Theo dõi Facebook (Apify)** trong Kho cài đặt. Đã cài gói đó từ trước thì bấm cập nhật gói là có lại; chưa cài thì cài gói rồi dán Personal API token của apify.com ở trang Ứng dụng.
-- **Nhật ký dùng tool**: đếm số lần **mỗi** tool được engine gọi (qua hook `post_tool_call`) rồi cho xem thống kê tool hay dùng nhất. Đây là ví dụ minh hoạ cơ chế hook, nên mặc định để tắt; bật ở trang Plugins, chat vài lượt có gọi tool, rồi hỏi Javis "tool nào hay dùng nhất".
+- **Nhật ký dùng tool** cũng ra Javis Store (từ 31/12/2026): gói cùng tên đếm số lần **mỗi** tool được gọi (qua hook `post_tool_call`) rồi cho xem tool hay dùng nhất. Máy từng bật plugin này thì nó vẫn chạy và giữ nguyên số đếm; cài gói trên Store thì số cũ được chép sang.
 
 Lưu ý về cột "Quyền tối thiểu": đó là mức khai báo cho **cả plugin** và là cái hiển thị trên thẻ. Từng tool bên trong vẫn có mức riêng. Ví dụ `meta-pages-graph` ghi "toàn quyền" trên thẻ, nhưng ba tool đọc bài/bình luận của nó chỉ cần mức chỉ-đọc, còn các tool đăng và xoá mới cần toàn quyền.
 
@@ -281,7 +279,7 @@ Ngoài tool, plugin còn đăng ký được hook. Bản hiện tại có hai s�
 
 `turn` cho hook biết **ai đang nói** trong lượt gọi tool đó: `kenh` (kênh), `sender_id` (mã người gửi tin này, trong nhóm vẫn là người gửi chứ không phải nhóm), `chat_type` (`private` hoặc `group`), `chat_id` (cuộc trò chuyện) và `la_chu` (`true` ở dashboard và kênh quản trị của chủ, luôn `false` với bot chuyên trách). Không xác định được (việc nền, engine chưa mang được khoá lượt) thì `turn` là `None`: hook cần danh tính phải coi `None` là "không ai", đừng coi là chủ máy.
 
-Hook bọc **mọi** tool call, kể cả tool của MCP và tool lõi, chứ không riêng tool của plugin đó. Dùng để ghi nhật ký, đếm, cảnh báo. Khi không plugin nào đăng ký hook, Javis không bọc gì nên không mất thêm hiệu năng. Plugin `tool-audit` là ví dụ chạy được: bật nó lên là mỗi lượt gọi tool được đếm vào một file riêng của plugin.
+Hook bọc **mọi** tool call, kể cả tool của MCP và tool lõi, chứ không riêng tool của plugin đó. Dùng để ghi nhật ký, đếm, cảnh báo. Khi không plugin nào đăng ký hook, Javis không bọc gì nên không mất thêm hiệu năng. Gói **Nhật ký dùng tool** (`javis.tool-usage-log`) trên Javis Store là ví dụ chạy được: cài vào là mỗi lượt gọi tool được đếm vào một file riêng của plugin.
 
 ## Hook ngữ cảnh lượt chatbot (`chatbot_turn_context`)
 
@@ -486,7 +484,7 @@ notify khác thì chương trình đó vẫn chạy tiếp. Chỉ cài một bê
 ## Mẹo
 
 - Trước khi định viết plugin, hỏi lại: cái thiếu là **cách làm** hay **hành động**? Thiếu cách làm thì viết skill, rẻ và dễ sửa hơn nhiều.
-- Đọc `system/plugins/datetime-vn/plugin.py` làm mẫu khởi động: nó ngắn, thuần thư viện chuẩn, đủ minh hoạ một tool đọc. Muốn xem mẫu có hook thì đọc `tool-audit`.
+- Đọc `system/plugins/datetime-vn/plugin.py` làm mẫu khởi động: nó ngắn, thuần thư viện chuẩn, đủ minh hoạ một tool đọc. Muốn xem mẫu có hook thì đọc plugin của gói `javis.tool-usage-log` trong kho [javis-store](https://github.com/blogminhquy/javis-store/tree/main/packs/javis.tool-usage-log).
 - Đặt plugin ở **Toàn cục** trừ khi có lý do rõ ràng để buộc vào một brain. Toàn cục không phụ thuộc brain nên bạn đổi brain vẫn dùng được.
 - Không dùng plugin nào thì **tắt** thay vì xoá thư mục, để lần sau bật lại là xong.
 - Tắt bớt plugin không dùng cũng làm gọn danh sách tool đưa cho model, giúp nó chọn tool đúng hơn.

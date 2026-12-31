@@ -46,7 +46,7 @@ def check(name, cond):
 
 # Thư mục mã chạy thật. tests/ cố tình KHÔNG nằm trong này: test hay dùng mẹo scope cho gọn,
 # mà chúng chỉ hỏng chính nó chứ không hỏng máy chủ của người dùng.
-CAY_MA = [SERVER, ROOT / "system" / "plugins", ROOT / "tools"]
+CAY_MA = [SERVER, ROOT / "system" / "plugins", ROOT / "system" / "plugins-moved", ROOT / "tools"]
 
 _TEN_SAN = set(dir(builtins)) | {
     "__file__", "__name__", "__doc__", "__package__", "__spec__",

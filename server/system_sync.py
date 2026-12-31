@@ -146,8 +146,8 @@ def is_system_skill(slug: str) -> bool:
 def _system_items():
     """Danh sách item hệ thống: (key, kind, slug, nội dung ĐÃ RENDER, đường dẫn con trong skill).
 
-    Skill là một PACKAGE, không phải một file: `html-to-webcake` ship kèm `tools/*.js` mà thân
-    skill bảo agent chạy. Trước 0.33.0 hàm này chỉ đọc mỗi `SKILL.md`, nên cây con KHÔNG BAO GIỜ
+    Skill là một PACKAGE, không phải một file: `html-to-webcake` (nay là gói trên Javis Store) ship kèm
+    `tools/*.js` mà thân skill bảo agent chạy. Trước 0.33.0 hàm này chỉ đọc mỗi `SKILL.md`, nên cây con KHÔNG BAO GIỜ
     tới brain nào - skill đó hỏng ở mọi brain từ ngày ship và cuối cùng bị gỡ hẳn ở 0.9.291 thay
     vì được vá. Giờ mọi file trong thư mục skill đều được ship.
 
