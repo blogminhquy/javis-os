@@ -31,6 +31,8 @@ function khoaKhung(req) {
 // "/" differs per account since 2026-12-17 (javis-fresh `member`), and the copy is shared by everyone on this browser,
 // so the owner could be handed a member's dashboard during a restart, or the reverse. Only the owner's page (or a
 // signed-out one) is kept. account-mode.js reloads once if the page it got does not match who is signed in.
+// The copy handed out says so on <html> (2026-12-31): the account written in it is the one it was kept from, so
+// chat-cache.js draws the kept chats only when they are of that account, and removes nobody's.
 function keepable(key, r) {
   if (!r.ok || r.redirected) return false;
   const member = key.slice(-1) === "/" && !!(r.headers && r.headers.get) && r.headers.get("X-Javis-Member") === "1";
@@ -56,15 +58,24 @@ self.addEventListener("fetch", (event) => {
         return r;
       }
       if (r.ok) return r;
-      if (tam(r.status)) { const cu = await caches.match(khoa); if (cu) return cu; }
+      if (tam(r.status)) { const cu = await handOut(khoa); if (cu) return cu; }
       return r;
     } catch (loi) {
-      const cu = await caches.match(khoa);
+      const cu = await handOut(khoa);
       if (cu) return cu;
       throw loi;
     }
   })());
 });
+
+async function handOut(khoa) {
+  const cu = await caches.match(khoa);
+  if (!cu || khoa.slice(-1) !== "/") return cu;
+  const html = (await cu.text()).replace(/<html\b/i, '<html data-kept-page="1"');
+  const headers = new Headers(cu.headers);
+  headers.delete("Content-Encoding"); headers.delete("Content-Length");   // the text above is already unpacked
+  return new Response(html, { status: 200, headers });
+}
 
 // Which chat a tab shows (push.js answers). null = no answer within 600 ms.
 function askSession(client) {

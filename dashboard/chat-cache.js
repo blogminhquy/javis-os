@@ -14,7 +14,11 @@
    quota) degrades to the old behaviour: nothing kept, nothing thrown.
 
    2026-12-21: this file also owns what signing out removes from this browser (see "Leaving" below), because a copy
-   left in localStorage is the same leak as one left here. */
+   left in localStorage is the same leak as one left here.
+
+   2026-12-31: and whose copies these are ("Whose copies" below). A browser can go from one account to another with no
+   sign-out in between (an invite link opened in the owner's browser, a session that ended), so the page asks here,
+   before anything is drawn from what this browser kept. */
 (function () {
   "use strict";
 
@@ -78,7 +82,7 @@
       r.onsuccess = function () { out.v = r.result || []; };
     }).then(function (rows) {
       var now = Date.now();
-      return (rows || []).filter(function (x) { return x && x.id && x.sess && now - (x.at || 0) <= MAX_AGE; })
+      return (rows || []).filter(function (x) { return x && x.id && x.sess && mine(x) && now - (x.at || 0) <= MAX_AGE; })
         .sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
     });
   }
@@ -91,7 +95,8 @@
       tx("readwrite", function (st) {
         var r = st.getAll();
         r.onsuccess = function () {
-          toDrop(r.result, Date.now(), MAX, MAX_AGE).forEach(function (id) { try { st.delete(id); } catch (e) {} });
+          var others = (r.result || []).filter(function (x) { return !mine(x); }).map(function (x) { return x.id; });
+          toDrop(r.result, Date.now(), MAX, MAX_AGE).concat(others).forEach(function (id) { try { st.delete(id); } catch (e) {} });
         };
       });
     }, 2000);
@@ -99,7 +104,7 @@
 
   function put(id, sess, at) {
     if (!id || !sess || sess.error || left()) return Promise.resolve(null);
-    return tx("readwrite", function (st) { st.put({ id: String(id), sess: sess, at: at || Date.now() }); })
+    return tx("readwrite", function (st) { st.put({ id: String(id), sess: sess, at: at || Date.now(), who: account }); })
       .then(function (v) { pruneSoon(); return v; });
   }
 
@@ -133,8 +138,9 @@
   var loadedMark = mark();
   var gone = false;
 
-  // Read from storage each time, so it also holds for a tab that was asleep when the event went out.
-  function left() { return gone || mark() !== loadedMark; }
+  // True: this page keeps nothing. Read from storage each time, so it also holds for a tab that was asleep when the
+  // event went out. A page served to nobody (the sign-in screen) keeps nothing either.
+  function left() { return gone || held || mark() !== loadedMark; }
 
   function wipeLocal() {
     try {
@@ -153,12 +159,158 @@
     return clear().then(wipeLocal, wipeLocal);
   }
 
+  function newMark() {
+    try { localStorage.setItem(MARK_KEY, Date.now() + "." + Math.random().toString(36).slice(2)); } catch (e) {}
+  }
+
   // The one sign-out step, for every sign-out button, once the server ended the session. The caller then reloads.
   function leave() {
     gone = true;
     wipeLocal();   // before the mark: with storage full, this is what makes room for it, and other tabs must hear
-    try { localStorage.setItem(MARK_KEY, Date.now() + "." + Math.random().toString(36).slice(2)); } catch (e) {}
+    newMark();
     return wipe();
+  }
+
+  // ── Whose copies these are: an account sees only what it kept itself (2026-12-31) ──
+  // Somebody can sign in over another account with no sign-out in between (an invite link opened in the owner's
+  // browser): the page then drew the last chat of the account before. The server now names the account of a page in the
+  // page itself (`account` of javis-fresh, main._copies_of), and OF_KEY says whose copies are here.
+  // - Same account: everything stays, a reload comes back to the open chat.
+  // - Another account: every key of ours goes except KEEP, before any module reads one, and a new mark makes the open
+  //   tabs of the account before stop writing and reload.
+  // - Nobody signed in: nothing is drawn, kept or removed; signing back in to the same account finds its chat.
+  // - Copies from before this rule name nobody: the owner's page takes them, any other removes them.
+  // Text carries its account too (`who`, mine()), for a copy another tab stores in the very instant of the change.
+  var OWNER = "owner", OF_KEY = "javis.copies.of";
+  // Settings of the device, which say nothing about who used it. A key not listed goes with its account, so a new one
+  // is safe until somebody decides here that it may stay.
+  var KEEP = [MARK_KEY, OF_KEY,
+    "javis.theme", "javis.theme.schedule", "javis.textSize", "javis.ui_lang", "javis.sound", "javis.mic", "javis.speaker",
+    "javis.voice", "javis.rate", "javis.endpoint", "javis.nenVong", "javis.dictate.ear", "javis.debug.dictate",
+    "javis.rememberLogin", "javis.push.off", "javis.browser.mode", "javis.pet", "javis.stayIp", "jv_local_open_off",
+    "javis.usageCollapsed", "javis.brainOverlaysHidden", "javis.teams.sideClosed", "javis_ib_info",
+    "javis_rail_collapsed", "javis_chatcol_thu", "javis_chatside_thu", "javis_editchat_thu", "javis_vault_thu",
+    "javis_cp_side_w", "javis_ht_list_w", "javis_hud_left_w", "javis_hud_right_w", "javis_tm_list_w", "javis_tm_side_w",
+    "javis_ws_left_w", "javis_ws_right_w",
+    "javis.account.reloaded", "javis.i18n_reload_at",      // reload brakes
+    // Kept because no other copy exists, and shown to their own account only: the owner's folders outside the brains
+    // (app.js loadCustomBrains) and, in the prefixes, unsaved text of a file (editor-autosave.js).
+    "javis.brains"];
+  var KEEP_PREFIXES = ["javis-fresh-", "javis.checked.", "javis.install.", "javis.draft.",
+    "javis.tick."];      // a tick on a checklist: the key is a hash, the value 0 or 1
+
+  // The account this page was made for, "" for nobody and for a page without the block (the set-password page).
+  function pageAccount() {
+    try {
+      var a = JSON.parse(document.getElementById("javis-fresh").textContent).account;
+      return typeof a === "string" ? a : "";
+    } catch (e) { return ""; }
+  }
+  // sw.js handed out its own copy of "/" (the server did not answer): the account in it may not be the one signed in.
+  function keptPage() {
+    try { return document.documentElement.hasAttribute("data-kept-page"); } catch (e) { return false; }
+  }
+  var account = pageAccount();
+  var held = false;
+
+  function area(name) { try { return window[name] || null; } catch (e) { return null; } }
+  function read(store, key) { try { return store ? store.getItem(key) : null; } catch (e) { return null; } }
+  function write(store, key, v) { try { if (store) store.setItem(key, v); } catch (e) {} }
+  function stays(k) {
+    return !/^(javis|jv_)/.test(k) || KEEP.indexOf(k) >= 0 || KEEP_PREFIXES.some(function (p) { return k.indexOf(p) === 0; });
+  }
+  function sweep(store) {
+    if (!store) return;
+    try {
+      var names = [];
+      for (var i = 0; i < store.length; i++) names.push(String(store.key(i)));
+      names.forEach(function (k) { if (!stays(k)) store.removeItem(k); });
+    } catch (e) {}
+  }
+
+  // Notifications of the account before: the subscription of this browser, also when its session outlived the cookie, and
+  // what already stands in the tray. The owner's page subscribes again by itself when it comes back (push.js).
+  function dropNotices() {
+    var none = function () {};
+    try {
+      return navigator.serviceWorker.getRegistration("/").then(function (reg) {
+        if (!reg) return null;
+        return Promise.all([
+          reg.pushManager ? reg.pushManager.getSubscription().then(function (s) { return s && s.unsubscribe(); }).catch(none) : null,
+          reg.getNotifications ? reg.getNotifications().then(function (all) { all.forEach(function (n) { n.close(); }); }).catch(none) : null]);
+      }).catch(none);
+    } catch (e) { return Promise.resolve(null); }
+  }
+  // This browser now belongs to `who`: what the account before left goes, and its other tabs hear.
+  function takeOver(who) {
+    var local = area("localStorage");
+    sweep(local);
+    try { local.removeItem(OF_KEY); } catch (e) {}
+    // Storage may be full of what stays. The mark goes first: the other tabs must hear. If the name then finds no room,
+    // every load comes here again, so a tab that has told them once does not tell them again (no circle of reloads).
+    var told = read(area("sessionStorage"), OF_KEY) === who;
+    if (!told) newMark();
+    write(local, OF_KEY, who);
+    if (told && read(local, OF_KEY) === who) newMark();
+    loadedMark = mark();
+    return Promise.all([clear(), dropNotices()]);
+  }
+  function settle(fromServer) {
+    held = !account;
+    if (held) return;
+    var local = area("localStorage"), tab = area("sessionStorage");
+    var was = read(local, OF_KEY);
+    if (was !== account) {
+      if (!fromServer) { held = true; return; }
+      if (!was && account === OWNER) write(local, OF_KEY, OWNER);
+      else takeOver(account);
+    }
+    // sessionStorage lives and dies with the tab, so it is told apart on its own.
+    was = read(tab, OF_KEY);
+    if (was !== account) {
+      if (was || account !== OWNER) sweep(tab);
+      write(tab, OF_KEY, account);
+    }
+  }
+  settle(!keptPage());
+
+  // The account that made a copy, to store with it ("" on a page that keeps nothing), and whether a copy may be used here.
+  function who() { return held ? "" : account; }
+  function mine(rec) {
+    if (held || !rec) return false;
+    return rec.who ? rec.who === account : account === OWNER;
+  }
+  // Somebody just signed in on this page (an invite link, the sign-in form), which is about to be left: the dashboard of
+  // the account before may be open in the next tab, so the change happens now and not when "/" opens. This page
+  // itself keeps nothing any more, whoever it was made for.
+  function enter(who) {
+    var was = read(area("localStorage"), OF_KEY);
+    if (typeof who !== "string" || !who || was === who || (!was && who === OWNER)) return Promise.resolve(null);
+    gone = true;
+    var done = takeOver(who);
+    return Promise.race([done, new Promise(function (ok) { setTimeout(ok, RELOAD_WAIT_MS); })]);
+  }
+  // A page made for nobody where somebody then signed in without a reload: the first set-up, which keeps chats from now.
+  // Not where an account has copies already (sw.js's kept sign-in screen): this page read none of them, and would
+  // store its empty start over them.
+  function signedIn(who) {
+    if (account || typeof who !== "string" || !who || read(area("localStorage"), OF_KEY)) return;
+    account = who;
+    settle(true);
+  }
+  // The chat socket answered as another account than this page's (its `hello`): somebody signed in over it, and this tab
+  // has not heard. What it still holds must not go out in their name.
+  function strange(who) {
+    if (held || typeof who !== "string" || !who || who === account) return false;
+    gone = true;
+    reload(true);
+    return true;
+  }
+  // Gone for good. Blank first when the browser is somebody else's now: a page with unsaved text asks before it
+  // reloads, and "Cancel" must not leave it on their screen.
+  function reload(others) {
+    try { if (others || read(area("localStorage"), OF_KEY) !== account) document.documentElement.style.visibility = "hidden"; } catch (e) {}
+    try { window.location.reload(); } catch (e) {}
   }
 
   // Another tab signed out: stop writing and reload. The keys are wiped again only for a sign-out that just happened
@@ -169,18 +321,31 @@
     gone = true;
     var age = Date.now() - parseInt(e.newValue, 10);
     var reloaded = false;
-    function reload() {
+    function once() {
       if (reloaded) return;
       reloaded = true;
-      try { window.location.reload(); } catch (err) {}
+      reload();
     }
-    (age >= 0 && age < FRESH_MS ? wipe() : Promise.resolve()).then(reload, reload);
-    setTimeout(reload, RELOAD_WAIT_MS);   // IndexedDB that never answers must not keep the old chat on screen
+    (age >= 0 && age < FRESH_MS ? wipe() : Promise.resolve()).then(once, once);
+    setTimeout(once, RELOAD_WAIT_MS);   // IndexedDB that never answers must not keep the old chat on screen
   }
-  try { if (typeof window !== "undefined") window.addEventListener("storage", onStorage); } catch (e) {}
+  // A page that heard nothing: brought back by the Back button from the browser's memory, or frozen by the phone.
+  function wake() {
+    if (gone || mark() === loadedMark) return;
+    gone = true;
+    reload();
+  }
+  try {
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", onStorage);
+      window.addEventListener("pageshow", function (e) { if (e && e.persisted) wake(); });
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) wake(); });
+    }
+  } catch (e) {}
 
   var api = { all: all, put: put, del: del, clear: clear, toDrop: toDrop, MAX: MAX, MAX_AGE: MAX_AGE,
-    left: left, leave: leave };
+    left: left, leave: leave, who: who, mine: mine, enter: enter, signedIn: signedIn, strange: strange,
+    held: function () { return held; } };
   if (typeof window !== "undefined") window.JavisChatCache = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

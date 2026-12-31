@@ -34,7 +34,7 @@ function worker(net) {
     match: async (k) => store[k],
     keys: async () => [], delete: async () => true,
   };
-  const ctx = vm.createContext({ self, caches, fetch: net, URL, Promise, console });
+  const ctx = vm.createContext({ self, caches, fetch: net, URL, Promise, console, Response, Headers });
   vm.runInContext(sw, ctx);
   async function go(url, mode) {
     let reply = "untouched";
@@ -44,12 +44,12 @@ function worker(net) {
   }
   return { go, store };
 }
-const ok = (body) => ({ ok: true, status: 200, redirected: false, body, clone() { return this; } });
+const ok = (body) => ({ ok: true, status: 200, redirected: false, body, headers: new Headers({ "Content-Length": "9" }), text: async () => body, clone() { return this; } });
 const bad = (status) => ({ ok: false, status, redirected: false, clone() { return this; } });
 
 (async () => {
   let online = true, status = 200;
-  const net = async (req) => { if (!online) throw new TypeError("Failed to fetch"); return status === 200 ? ok("fresh " + req.url) : bad(status); };
+  const net = async (req) => { if (!online) throw new TypeError("Failed to fetch"); return status === 200 ? ok((/\/$/.test(req.url) ? "<html lang=vi>" : "") + "fresh " + req.url) : bad(status); };
   const W = worker(net);
   const O = "https://javis.example";
 
@@ -58,13 +58,16 @@ const bad = (status) => ({ ok: false, status, redirected: false, clone() { retur
   check("another site is not touched", (await W.go("https://cdn.example/x.js")) === "untouched");
 
   const r1 = await W.go(O + "/", "navigate");
-  check("opening / with the server up: the server's page, and a copy is kept", r1.body === "fresh " + O + "/" && !!W.store[O + "/"]);
+  check("opening / with the server up: the server's page, and a copy is kept", r1.body === "<html lang=vi>fresh " + O + "/" && !!W.store[O + "/"]);
   await W.go(O + "/static/i18n/vi.json");
   check("the dictionary is kept too", !!W.store[O + "/static/i18n/vi.json"]);
 
   online = false;
   const r2 = await W.go(O + "/", "navigate");
-  check("server unreachable (network error): the kept page", r2.body === "fresh " + O + "/");
+  const t2 = await r2.text();
+  check("server unreachable (network error): the kept page", t2.endsWith("fresh " + O + "/"));
+  check("the kept page says it is a kept one (chat-cache.js: the account in it may not be the one signed in now)",
+    t2.startsWith('<html data-kept-page="1" lang=vi>') && !r1.body.includes("data-kept-page") && !r2.headers.get("Content-Length"), t2);
   online = true; status = 502;
   const r3 = await W.go(O + "/static/i18n/vi.json");
   check("server answers 502: the kept dictionary", r3 && r3.body === "fresh " + O + "/static/i18n/vi.json");

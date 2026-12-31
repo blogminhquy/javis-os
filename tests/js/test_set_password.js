@@ -66,6 +66,8 @@ function openPage(hash, answers, words) {
   const root = { location: loc, history: { replaceState(a, b, u) { W.url = u; } }, setTimeout() {},
                  addEventListener(tp, f) { W.on[tp] = f; }, t: (k) => (W.words && W.words[k]) || k };
   W.words = words;
+  W.entered = [];
+  root.JavisChatCache = { enter(who) { W.entered.push(who); return Promise.resolve(); } };
   const document = { createElement: el, getElementById: (id) => (id === "spHost" ? host : null), currentScript: null };
   const fetch = (url, o) => { W.posts.push(JSON.parse(o.body)); const a = answers.shift();
                               return Promise.resolve({ status: a[0], json: () => Promise.resolve(a[1]) }); };
@@ -100,6 +102,14 @@ acheck("once the password is set the page shows the sign-in name, then goes in",
   assert.equal(W.replaced, "", "waits for the tap");
   W.host.querySelector(".sp-btn").on.click({ preventDefault() {} });
   assert.equal(W.replaced, "/");
+});
+acheck("the chats this browser kept for whoever was here before go as soon as the link is used (test_copies_per_account.js)", async () => {
+  const W = openPage("#" + TOKEN, [USED, [200, { ok: true, user: "an", account: "a1b2" }]]);
+  await W.send("longenough");
+  assert.deepEqual(W.entered, [], "not for a link that did not work");
+  await W.send("longenough");
+  assert.deepEqual(W.entered, ["a1b2"]);
+  assert.equal(W.replaced, "", "before the person goes on");
 });
 acheck("an older server that names nobody goes straight in", async () => {
   const W = openPage("#" + TOKEN, [[200, { ok: true }]]);
