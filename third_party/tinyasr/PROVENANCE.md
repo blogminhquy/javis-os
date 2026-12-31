@@ -20,6 +20,6 @@ The models are not in this repository: about 40 MB per language group, downloade
 
 1. Set `commit` and `base_url` in `manifest.json`, and the sha256 values of the model files at that commit (`gz_sha256` of the
    `.gz`, `sha256` of the unpacked file).
-2. Open a pull request. The workflow `tinyasr native` builds the five libraries on their own systems and lets each write
-   down a real recording. Its last step stays red until step 3 is done.
-3. Copy the artifacts of that run into `native/` and their sha256 (unpacked, printed by the Build step) into `manifest.json`.
+2. Push a branch and run the workflow `tinyasr native` on it by hand (Actions, Run workflow, that branch). It builds the five
+   libraries on their own systems, lets each write down a real recording, then commits them and their sha256 to the branch.
+3. Open the pull request (or push the next commit): the same workflow then hears again with the committed files.
