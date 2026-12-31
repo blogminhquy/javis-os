@@ -20,7 +20,6 @@ Every answer asks the permission provider again (account_agents.Asker, one quest
 from __future__ import annotations
 
 import datetime
-import unicodedata
 from pathlib import Path
 from typing import Optional
 
@@ -30,7 +29,6 @@ import access
 import account_agents
 import agent_avatar
 import agent_tags
-import fastyaml
 import identity
 import skill_router
 import user_prefs
@@ -131,7 +129,7 @@ def _own_file(uid, root, slug, action=account_agents.EDIT) -> Optional[Path]:
     if not brain or not account_agents.allowed_in(uid, AGENT, action, root, slug):
         return None
     try:
-        if account_agents.author_of(brain, AGENT, slug) != uid:
+        if account_agents.maker_of(root, brain, AGENT, slug) != uid:
             return None
     except account_agents.StoreDamaged:
         return None
@@ -143,14 +141,8 @@ def _read(path: Path) -> tuple:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return {}, ""
-    parts = fastyaml.split_frontmatter(text)
-    if not parts:
-        return {}, text.strip()
-    try:
-        meta = fastyaml.safe_load(parts[0])
-    except Exception:  # noqa: BLE001 - a damaged header reads as empty, as in the list
-        meta = None
-    return (meta if isinstance(meta, dict) else {}), parts[1].strip()
+    meta, body = account_agents.read_header(text) or ({}, "")
+    return meta, body.strip()
 
 
 def _skills(root, lang="") -> list:
@@ -199,11 +191,11 @@ def _text(value, limit, *, lines=False) -> str:
     owner approves what it reads."""
     if not isinstance(value, str):
         raise Refused("bad_request")
-    value = "".join(c for c in value.replace("\r\n", "\n") if not account_agents.hidden_char(c)).strip()
+    if any(ord(c) < 32 and not (lines and c in "\n\t") for c in value.replace("\r\n", "\n").strip()):
+        raise Refused("bad_request")
+    value = account_agents.seen_text(value).strip()
     if len(value) > limit:
         raise Refused("too_long")
-    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") and not (lines and c in "\n\t") for c in value):
-        raise Refused("bad_request")
     return value
 
 
@@ -231,9 +223,11 @@ def save(uid, root, form, slug_of) -> dict:
     if not account_agents.allowed_in(uid, AGENT, account_agents.EDIT, root):
         raise Refused("no_right", 403)
     brain = account_agents.brain_name(root)
+    if creating and any(a["name"].casefold() == name.casefold() for a in account_agents.items(uid, root)[AGENT + "s"]):
+        raise Refused("name_taken", 409)
     with account_agents.items_lock:
         if creating:
-            slug = _free_slug(uid, root, brain, slug, name)
+            slug = _free_slug(root, brain, slug)
         own = None if creating else _own_file(uid, root, slug)
         if own is None and not creating:
             raise Refused("not_found", 404)
@@ -263,13 +257,11 @@ def save(uid, root, form, slug_of) -> dict:
     return {"slug": slug, "pending": True}
 
 
-def _free_slug(uid, root, brain, slug, name) -> str:
+def _free_slug(root, brain, slug) -> str:
     """The file name of a new partner: `slug`, or the next free number after it ("ban-hang-2"). A partner of that very
-    name that this account sees in its list is answered with name_taken instead; one it does not see is never named."""
+    name in the account's own list was refused before (name_taken); one it does not see is never named."""
     import sub_brain
     parent = sub_brain.parent_root(root)
-    if any(a["name"].casefold() == name.casefold() for a in account_agents.items(uid, root)[AGENT + "s"]):
-        raise Refused("name_taken", 409)
     base = slug[:account_agents.SLUG_MAX - 4].rstrip("-. ") or slug
     for n in range(1, NUMBERED_MAX):
         pick = slug if n == 1 else f"{base}-{n}"

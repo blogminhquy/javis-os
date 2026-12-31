@@ -1057,12 +1057,16 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
 - Sub Brain: mục đọc từ brain chính chỉ thấy qua `sub_brain.readable_parent`, và hỏi `use` trên brain chính (cả Sub
   Brain riêng của tài khoản); tạo mục trùng tên mục của brain chính thì bị từ chối.
 - Lượt chat của tài khoản **không mở file** cộng sự hay quy trình nó không tạo (2026-12-31, `account_agents.read_gate`, hub
-  `_account_item_gate`): đọc, liệt kê và tìm đều bỏ qua, cả thư mục cũ `Javis/agents` lẫn brain chính của Sub Brain. "use"
-  là chat với cộng sự, không phải đọc chỉ dẫn của nó.
-- Chủ xoá một mục, hay tạo mục mới trùng tên tệp, thì mục đó là của chủ: `account_agents.owner_took` (main
-  `_owners_item`) bỏ sổ tác giả và đưa bản nháp đang chờ vào thùng rác. Thêm đường tạo hay xoá agent, workflow của chủ
-  thì gọi nó. Mọi thay đổi file của mục (duyệt, xoá, khôi phục, lưu form) đi trong `items_lock`. Chủ chỉ duyệt được bản nháp
-  đọc hết (tối đa `DRAFT_CHARS`); ký tự không nhìn thấy hiện thành `[U+200B]`.
+  `_account_item_gate`): đọc, liệt kê và tìm đều bỏ qua, cả thư mục cũ `Javis/agents`, brain chính của Sub Brain, và thứ chủ
+  dạy riêng cho cộng sự (`memory/agents/`, `Javis/learned/agents/`). "use" là chat với cộng sự, không phải đọc chỉ dẫn của
+  nó; `javis_workflow` cũng không in việc của từng bước cho tài khoản.
+- Mục là của ai thì hỏi `account_agents.maker_of(root, brain, what, slug)`, không hỏi thẳng sổ (`author_of`). File trong
+  brain chỉ là của tài khoản khi chính lần duyệt đặt nó vào (`live` trong sổ); file chủ tự tạo, chép hay tạo lại sau khi xoá
+  là của chủ dù trùng tên: sổ bỏ dòng đó, bản nháp đang chờ vào thùng rác (`owner_took`). Đường tạo, xoá của chủ gọi luôn
+  `_owners_item` (main) cho chắc; xoá, đổi tên ở trang File gọi `settle`; xoá brain gọi `forget_brain`. Mọi thay đổi file của
+  mục đi trong `items_lock`, lấy trước `_authors_lock`.
+- Chủ chỉ duyệt được bản nháp đọc hết (tối đa `DRAFT_CHARS`, đầu file đọc được bằng `read_header`); ký tự không nhìn thấy
+  hiện thành `[U+200B]` (`seen_text`). Đầu file do tài khoản viết thì đọc bằng `read_header`, đừng gọi yaml thẳng.
 - Xoá (`POST /me/agents/delete`, cần `delete` và là mục của nó): bản nháp và bản đã duyệt vào thùng rác
   `STATE_DIR/account-trash/` 30 ngày, chủ bấm Khôi phục (`POST /account-items/restore`).
 - Hỏi nhà cấp quyền: mỗi câu một lần trong một request (`account_agents.Asker`, `channel_holder.may_edit(memo)`);

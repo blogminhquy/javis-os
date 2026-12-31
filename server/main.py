@@ -13569,6 +13569,7 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
     # this name must not be taken for it.
     await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
     await asyncio.to_thread(brain_wall.forget, safe)
+    await asyncio.to_thread(account_agents.forget_brain, safe)
     # What accounts made for that brain (made_by.py, 2026-12-30) must not go on, nor wake up in a later brain.
     if await asyncio.to_thread(made_by.brain_deleted, safe, folder):
         mcp_hub.invalidate_cache()
@@ -14852,6 +14853,7 @@ def _fork_inherited_agent(brain, slug):
     src = _inherited_agent_file(brain, slug)
     if src is None:
         return None
+    _owners_item(brain, f"agent:{slug}")
     return _copy_into(src, _agents_dir(brain) / src.name)
 
 
@@ -15808,6 +15810,7 @@ async def files_delete(brain: str = Form("brain"), path: str = Form(...)):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
     await asyncio.to_thread(_tree_prefs_follow, brain, p, None)
+    await asyncio.to_thread(account_agents.settle, _brain_root(brain))
     return {"ok": True}
 
 
@@ -15833,6 +15836,7 @@ async def files_rename(brain: str = Form("brain"), path: str = Form(...), newnam
     except OSError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     await asyncio.to_thread(_tree_prefs_follow, brain, p, dst)
+    await asyncio.to_thread(account_agents.settle, _brain_root(brain))
     return {"ok": True}
 
 
@@ -17168,6 +17172,7 @@ def _fork_inherited_workflow(brain, slug):
         src = _inherited_workflow_file(brain, slug)
         if src is None:
             return None
+        _owners_item(brain, f"workflow:{slug}")
         return _copy_into(src, _workflows_dir(brain) / src.name)
 
 
@@ -17263,7 +17268,7 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
                         status: str = Form("active"), slug: str = Form(""), brain: str = Form("brain"),
                         group: str = Form(NHOM_MAC_DINH), initial_name: str = Form(None),
                         initial_description: str = Form(None)):
-    slug = slug or _ascii_slug(name)
+    creating, slug = not (slug or "").strip(), slug or _ascii_slug(name)
     try:
         steps_list = json.loads(steps)
     except Exception:
@@ -17272,7 +17277,7 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
     await asyncio.to_thread(_fork_inherited_workflow, brain, slug)   # F1b: edit the sub brain's own copy
     _wf_path = _workflows_dir(brain) / f"{slug}.md"
     meta = dict(_read_md(_wf_path)[0] or {}) if _wf_path.is_file() else {}
-    if not _wf_path.is_file():
+    if creating or not _wf_path.is_file():
         await asyncio.to_thread(_owners_item, brain, f"workflow:{slug}")
     name = _edited_label(meta, "name", name, initial_name)
     description = _edited_label(meta, "description", description, initial_description)
@@ -19821,7 +19826,7 @@ async def studio_seed(brain: str = Form("brain")):
         meta = {"type": "agent", "name": ex["name"], "slug": slug, "role": ex["role"],
                 "skills": ex["skills"], "model": "sonnet", "updated": _today()}
         agent_tags.write_tags(meta, ["Nội dung"])     # agent dùng tag từ 0.100.0 (docs/dev/agent-tags.md)
-        _owners_item(brain, f"agent:{slug}")
+        await asyncio.to_thread(_owners_item, brain, f"agent:{slug}")
         _write_md(a / f"{slug}.md", meta, ex["prompt"])
     wf_meta = {"type": "workflow", "name": "Research → Write (có kiểm chứng)", "slug": "research-and-write",
                "status": "active", "group": "Nội dung",
@@ -19831,7 +19836,7 @@ async def studio_seed(brain: str = Form("brain")):
                    {"agent": "writer", "task": "Viết một bài hoàn chỉnh về '{{input}}' dựa trên nghiên cứu sau:\n{{prev}}",
                     "verify_agent": "kiem-chung-vien", "max_retries": 2},
                ], "updated": _today()}
-    _owners_item(brain, "workflow:research-and-write")
+    await asyncio.to_thread(_owners_item, brain, "workflow:research-and-write")
     _write_md(_workflows_dir(brain) / "research-and-write.md", wf_meta, wf_meta["description"])
     return {"ok": True}
 
@@ -27722,8 +27727,9 @@ async def account_items_approve(request: Request):
     if code:
         text = {"changed": ("Bản nháp vừa đổi. Xem lại rồi duyệt.", "The draft just changed. Read it again, then "
                             "approve."),
-                "too_long": ("Bản nháp này dài quá nên không xem hết được. Nhờ người tạo rút ngắn rồi duyệt.",
-                             "This draft is too long to be read whole here. Ask its maker to shorten it, then approve."),
+                "unreadable": ("Bản nháp này dài quá hoặc bị hỏng nên không xem hết được. Nhờ người tạo viết gọn lại rồi "
+                               "duyệt.", "This draft is too long or damaged, so it cannot be read whole here. Ask its "
+                               "maker to write it shorter, then approve."),
                 "taken": ("Brain đã có một mục cùng tên của bạn.", "The brain already has your own item of this name."),
                 "shadow": ("Brain chính đã có mục cùng tên.", "The main brain already has an item of this name.")
                 }.get(code, ("Không còn bản nháp này.", "This draft is gone."))

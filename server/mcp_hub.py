@@ -1439,12 +1439,15 @@ def _account_item_gate(vault_root, who, roots):
     """closed(p) for one read, list or search of an account: does `p` hold a partner or a workflow it did not make
     (account_agents.read_gate). `roots` as `_account_brain_roots` gives them: the turn's brain first, then the main
     brain it reads, where nothing is the account's."""
-    gate = account_agents.read_gate(who, account_agents.brain_name(vault_root))
+    gate = account_agents.read_gate(who, vault_root)
+    linked = [d for root in roots for d in account_agents.linked_dirs(root)]
 
     def closed(p) -> bool:
         try:
             rp = Path(p).resolve()
         except (OSError, TypeError, RuntimeError):
+            return True
+        if any(d in rp.parents for d in linked):
             return True
         for i, root in enumerate(roots):
             try:
@@ -1463,9 +1466,9 @@ _ACCOUNT_CLOSED = ("ERROR: this account may no longer read this brain (the accou
 _ACCOUNT_PRIVATE = ("ERROR: this path is in one of the owner's private folders of this brain (chat transcripts, "
                     "received files, run logs). This account cannot read, list or search them. Use the rest of the "
                     "brain.")
-_ACCOUNT_ITEM = ("ERROR: this file holds the instructions of a partner or a workflow this account did not make, so it "
-                 "stays closed to it. Tell the person to chat with that partner on the Partners page, or to ask the "
-                 "owner.")
+_ACCOUNT_ITEM = ("ERROR: there is no such file, or it belongs to a partner or a workflow this account did not make: what "
+                 "those are told to do stays closed to it. Tell the person to chat with that partner on the Partners "
+                 "page, or to ask the owner. A new partner or workflow is written under a name of its own.")
 
 
 def _account_read_closed(vault_root) -> str:
@@ -1945,6 +1948,10 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             if chan:
                 return chan
             canh_bao = _moc_truoc(p, f"ghi {(args or {}).get('path')}")
+        if not _hub_account() and not p.exists():      # the owner's own new partner: nobody's old one lives on in it
+            item = account_agents.item_of_rel(_rel_trong_goc(p, vault_root, None) or "")
+            if item[0]:
+                await asyncio.to_thread(account_agents.owner_took, vault_root, *item)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(noi_dung, encoding="utf-8")
         account_agents.wrote(p)          # an account's draft: its author and a log line, after the write only
