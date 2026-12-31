@@ -14,8 +14,8 @@ Three parts:
    that raises or answers anything but True, the answer is no. Javis knows only "owner or not"; roles and grants are
    the provider's own data.
 4. Declared kinds (2026-12-20, Javis Business v4). The question kinds added from then on (DECLARED_KINDS: "inbox",
-   "background", "share", "spend", since 2026-12-22 "agent", "channel_account" and "ai_account", and since 2026-12-30
-   "brain_admin") are put to a provider only when it declared that kind
+   "background", "share", "spend", since 2026-12-22 "agent", "channel_account" and "ai_account", since 2026-12-30
+   "brain_admin" and since 2026-12-31 "member_task") are put to a provider only when it declared that kind
    (`set_provider(fn, name, kinds=...)`). For a kind it did not declare the core answers a fixed fallback without
    asking (FALLBACKS): a provider written before the kind existed, which answers no to anything it does not know,
    must not suddenly block what worked before it. Every older kind ("route", "connection", "brain", "channel",
@@ -70,9 +70,11 @@ SHARE_WHATS = ("link", "export")
 #                           OWNER's AI accounts, as it always could; only an account someone else signed in is refused,
 #                           and nobody but the owner signs one in
 #   brain_admin      False  nobody sets up a brain but the owner (2026-12-30, brain_admin.py)
-DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account", "brain_admin")
+#   member_task      False  no task list for people, nobody sees or gives them tasks (2026-12-31, member_tasks.py)
+DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account", "brain_admin",
+                  "member_task")
 FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False,
-             "ai_account": False, "brain_admin": False}
+             "ai_account": False, "brain_admin": False, "member_task": False}
 # The agent question (2026-12-22): what an account does with an agent or a workflow of a brain. "use" is chatting with
 # an agent or handing it a task, and running a workflow or reading its runs; "edit" creates or changes one; "delete"
 # removes one; "share" puts one of the account's own into a team.
@@ -83,6 +85,9 @@ CHANNEL_ACCOUNT_ACTIONS = ("manage",)
 # What an account may do with an AI account of the Models page (ai_accounts.py): run a turn on it, or sign in one of
 # its own.
 AI_ACCOUNT_ACTIONS = ("use", "add")
+# The task question (2026-12-31, member_tasks.py): "own" is having a task list of one's own; "view" is seeing the tasks of
+# another person, or every task given in a team; "give" is giving a task to another person, or to the people of a team.
+MEMBER_TASK_ACTIONS = ("own", "view", "give")
 # spend_state: a day's spend at or above this share of the limit warns; at or above the limit, stops.
 SPEND_OK, SPEND_WARN, SPEND_STOP = "ok", "warn", "stop"
 SPEND_WARN_RATIO = 0.8
@@ -953,6 +958,58 @@ def brain_admin(user_id, brain, /, **about) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"[access] cannot tell whether a brain is run by an account, answering no: {type(e).__name__}: {e}",
               file=sys.stderr)
+        return False
+
+
+def member_task_allowed(who, action, /, person="", team="", **about) -> bool:
+    """May an account keep tasks of its own ("own"), or see ("view") or give ("give") the tasks of someone else, on the
+    Tasks page and in a team chat (2026-12-31, member_tasks.py).
+
+    "view" and "give" name whom it is about: `person`, an account id, as the one in charge of that person; or `team`, the
+    id of a core team, as someone of that team (then `person`, when given, is the one in the team it is for). Neither: no.
+
+    An action outside MEMBER_TASK_ACTIONS, a `person` that is not an account id: no for everyone, the owner included. The
+    owner: yes. Another open account: only when the provider declared "member_task" and says yes to
+    {"need": "member", "kind": "member_task", "action", "person", "team"}; no when it did not declare it (FALLBACKS).
+    About the owner's own tasks ("person": "owner"): no, never asked. NOBODY, a closed account, no provider, a provider
+    that raises: no. Never raises. The core checks on its own, before it acts, that both people may enter the team."""
+    try:
+        principal = _principal(who)
+        action, team = str(action or ""), str(team or "")
+        if action not in MEMBER_TASK_ACTIONS:
+            return False
+        if person:
+            person = identity.clean_user_id(person)
+            if not person:
+                return False
+        person = person or ""
+        if action != "own" and not person and not team:
+            return False
+        if principal.is_owner:
+            return True
+        if not principal.known or person == identity.OWNER_ID:
+            return False
+        ask, declared = _declared_provider(principal, "member_task")
+        if ask is None:
+            return False
+        if not declared:
+            return FALLBACKS["member_task"]
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "member_task", "action": action, "person": person, "team": team}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a task right is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def kind_answered(kind) -> bool:
+    """Is a provider installed that declared this question kind (plugins loaded first). What shows a part of the app that
+    only exists with such a provider, to the owner too. Never raises."""
+    try:
+        ask, _name, kinds = _current_slot()
+        return ask is not None and kind in kinds
+    except Exception:  # noqa: BLE001
         return False
 
 

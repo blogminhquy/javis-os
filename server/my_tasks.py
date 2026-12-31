@@ -92,6 +92,8 @@ class MyTasksDeps:
     calendar: Optional[Callable[..., Any]] = None
     # Header countdown (2026-11-29): the dashboard's brain-picker value for a brain key, so a click switches to it.
     brain_ui: Optional[Callable[[str], str]] = None
+    # 2026-12-31: False for the stores of member_tasks.py, whose reminders carry no task card (the card ticks the owner's).
+    cards: bool = True
 
 
 def _now() -> float:
@@ -755,6 +757,31 @@ class MyTasks:
         return next((t for t in data.get("tasks", []) if t.get("id") == tid), None)
 
     # ---- operations (sync, call under self._io) ----
+    def page(self, brain: str) -> dict:
+        """What the Tasks page reads of one store (GET /my-tasks, and GET /me/tasks for an account, member_tasks.py)."""
+        tz = self.deps.tz() if self.deps.tz else None
+        today = datetime.now(tz).date().isoformat()
+        d = self.load(brain)
+        c = self.load_coach(brain)
+        # Clean days (2026-11-04): the days since the last visit are judged once, here, and kept.
+        if judge_clean_days(d, today, tz):
+            self.save(brain, d)
+        coach = {"date": c.get("date") or "", "head": c.get("head") or {},
+                 "habits": {k: {"frozen": v.get("frozen", "")} for k, v in (c.get("habits") or {}).items() if v.get("frozen")}}
+        cl = d.get("clean") or {}
+        recent = (date.fromisoformat(today) - timedelta(days=CLEAN_BACK)).isoformat()
+        clean = {"days": {k: v for k, v in (cl.get("days") or {}).items() if k >= recent},
+                 "over_clears": int(cl.get("over_clears") or 0)}
+        return {"ok": True, "tasks": d["tasks"], "projects": d["projects"], "rev": d["rev"], "coach": coach,
+                "clean": clean, "done_total": done_total(d["tasks"])}
+
+    def over_clear(self, brain: str) -> dict:
+        d = self.load(brain)
+        cl = d.setdefault("clean", {})
+        cl["over_clears"] = int(cl.get("over_clears") or 0) + 1
+        self.save(brain, d)
+        return {"ok": True, "over_clears": cl["over_clears"]}
+
     def create(self, brain: str, p: dict) -> dict:
         title = str(p.get("title") or "").strip()
         if not title:
@@ -1057,7 +1084,7 @@ class MyTasks:
                             ui = self.deps.brain_ui(brain) or "brain"
                         except Exception:
                             ui = "brain"
-                    card = chat_card(t, today, ui, kind)
+                    card = chat_card(t, today, ui, kind) if self.deps.cards else ""
                     full = (text + "\n\n" + card) if card else text
                     if st is None:
                         await self.deps.notify("", full, brain=brain, dedup=f"{kind}:{t.get('id')}:{today}", source="mytask",
@@ -1075,22 +1102,8 @@ class MyTasks:
 
         @router.get("/my-tasks")
         async def my_tasks_list(brain: str = Query("brain")):
-            tz = self.deps.tz() if self.deps.tz else None
-            today = datetime.now(tz).date().isoformat()
             async with self._io:
-                d = self.load(brain)
-                c = self.load_coach(brain)
-                # Clean days (2026-11-04): the days since the last visit are judged once, here, and kept.
-                if judge_clean_days(d, today, tz):
-                    self.save(brain, d)
-            coach = {"date": c.get("date") or "", "head": c.get("head") or {},
-                     "habits": {k: {"frozen": v.get("frozen", "")} for k, v in (c.get("habits") or {}).items() if v.get("frozen")}}
-            cl = d.get("clean") or {}
-            recent = (date.fromisoformat(today) - timedelta(days=CLEAN_BACK)).isoformat()
-            clean = {"days": {k: v for k, v in (cl.get("days") or {}).items() if k >= recent},
-                     "over_clears": int(cl.get("over_clears") or 0)}
-            return {"ok": True, "tasks": d["tasks"], "projects": d["projects"], "rev": d["rev"], "coach": coach,
-                    "clean": clean, "done_total": done_total(d["tasks"])}
+                return self.page(brain)
 
         @router.get("/my-tasks/next")
         async def my_tasks_next():
@@ -1107,11 +1120,7 @@ class MyTasks:
                 return _err("không rõ sự kiện", "unknown event")
             brain = str(p.get("brain") or "brain")
             async with self._io:
-                d = self.load(brain)
-                cl = d.setdefault("clean", {})
-                cl["over_clears"] = int(cl.get("over_clears") or 0) + 1
-                self.save(brain, d)
-            return {"ok": True, "over_clears": cl["over_clears"]}
+                return self.over_clear(brain)
 
         @router.get("/my-tasks/calendar")
         async def my_tasks_calendar(brain: str = Query("brain"), days: int = Query(14)):

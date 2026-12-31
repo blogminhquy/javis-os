@@ -65,6 +65,8 @@ server/..accounts.json.*.tmp
 # Invite links of those accounts: token hashes and expiry (invites.py), with its staged copy.
 server/.invites.json
 server/..invites.json.*.tmp
+# Task lists of those accounts (member_tasks.py).
+server/.member-tasks/
 server/.oauth_mcp.json
 server/mcp_audit.jsonl*
 # Thư mục CHỨA CREDENTIAL do kết nối sinh ra lúc chạy. connector-cred là kho token mà một số

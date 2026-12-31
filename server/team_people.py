@@ -34,11 +34,13 @@ PEOPLE_MAX = 20
 CLIENT_ID_MAX = 100
 # Meta keys a person's page may see, all harmless: what kind of system line it is, who a person's message names,
 # whether the leader asked the owner, whether the owner pinned it.
-_SAFE_META = ("kind", "people", "asks_owner", "decision")
+# "task": which tasks a "gave a task" line stands for (member_tasks.py), account and task ids; the card asks for the rest.
+_SAFE_META = ("kind", "people", "asks_owner", "decision", "task")
 # System line kinds whose stored text is safe for a person, each checked against what writes it: job titles, member and
 # assistant names, the owner's switches and their numbers. Nothing here carries an error, a path, a plan or a key.
 SAFE_SYSTEM_KINDS = frozenset({"job_opened", "member_added", "member_removed", "agent_created", "work_mode",
-                               "authority_granted", "authority_revoked", "job_resumed", "caps_changed", "caps_extended"})
+                               "authority_granted", "authority_revoked", "job_resumed", "caps_changed", "caps_extended",
+                               "task"})
 # Kinds that say a job stopped: a person reads that it is paused, not why.
 PAUSED_SYSTEM_KINDS = frozenset({"job_blocked", "job_retry_wait", "job_interrupted"})
 
