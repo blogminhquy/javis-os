@@ -2139,6 +2139,7 @@
       .pl-ds{font-size:15px;-webkit-line-clamp:2}
       .pl-rmain{padding:14px 4px 14px 14px}
       .pl-mrow{flex-wrap:wrap}
+      .pl-mbody{flex-basis:calc(100% - 54px)}
       .pl-mrow > .pl-btn{margin-left:54px}
       .pl-fab{display:grid;place-items:center;position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:20;width:56px;height:56px;border-radius:50%;border:0;background:var(--accent-solid);color:var(--on-accent);cursor:pointer;box-shadow:var(--shadow-2)}
       .pl-fab .ic{width:26px;height:26px}
