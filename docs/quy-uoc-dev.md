@@ -624,6 +624,12 @@ nhanh, nên bản sao phải biết nó của ai.
   hỏi `JavisChatCache.mine(rec)`; trước khi ghi hỏi `JavisChatCache.left()`.
 - **Đăng nhập đè lên phiên của tài khoản khác thì phiên cũ kết thúc luôn** (`main._end_other_account`): cookie cũ đã bị thay
   nên không ai dùng lại được phiên đó, mà để sống thì thông báo có nội dung chat của người trước vẫn kêu trên máy này.
+  Phía trình duyệt cũng huỷ đăng ký thông báo và dọn thông báo còn treo, cho ca cookie đã mất mà phiên còn sống.
+- **Socket chat nói nó của ai ngay ở `hello`** (`account`). Tab cũ nối lại bằng cookie của người mới thì tải lại, không gửi
+  tin nào nó còn giữ (`JavisChatCache.strange`). Câu trả lời của `/auth/login` cũng mang `account`, để các tab cũ buông ra
+  ngay cả khi người mới còn đang đặt mật khẩu của mình.
+- **Mất khi người khác đăng nhập, như khi bấm Đăng xuất**: tin gõ chưa kịp gửi, mục tiêu đang đặt, nhóm Cộng sự còn trống.
+  Bản lưu từ trước quy ước này không ghi của ai: trang của chủ nhận, trang của người khác xoá.
 - `sw.js` đưa ra bản "/" đã giữ (lúc máy chủ không trả lời) thì đánh dấu `data-kept-page` trên thẻ html: tài khoản ghi trong
   bản đó có thể không phải người đang đăng nhập, nên trang chỉ vẽ khi khớp và không xoá của ai.
 - Test: `tests/js/test_copies_per_account.js` (đủ các đường vào, chạy code thật trong mô hình trình duyệt nhiều tab) và

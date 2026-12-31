@@ -11,11 +11,12 @@ Contract:
    any other account, "" for a page or an answer served to nobody. An install with sign-in off is the owner's.
 2. The code is steady for one account, differs between accounts, names nobody, and differs for an id that was removed
    and given out again.
-3. Every way in ends on a page with the new account: an invite link (whose answer carries the code already), the
-   sign-in form, a temporary password once it is replaced.
+3. Every way in ends on a page with the new account: an invite link, the sign-in form, a temporary password once it is
+   replaced. The answer that signs in carries the code already.
 4. Signing in over another account's live session ends that session, with its notifications on this browser. The same
    account signing in again, a session on another device, a refused sign-in and a dead link leave everything alone.
-5. The server gives a member nothing of the owner's chat, whatever id the page asks for.
+5. The first word on a chat socket says whose it is, so an old page that reconnects with the new cookie sends nothing.
+6. The server gives a member nothing of the owner's chat, whatever id the page asks for.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -85,7 +86,8 @@ accounts.create("hoa", "Hoa")
 out = TestClient(main.app)
 check('1. nobody signed in: ""', (page(out), status(out)) == ("", ""), (page(out), status(out)))
 owner = TestClient(main.app)
-check("1. (the owner signs in)", login(owner, "admin", OWNER_PW).json().get("ok") is True)
+r = login(owner, "admin", OWNER_PW).json()
+check("1. the owner signs in, and the answer says whose copies this browser keeps", (r.get("ok"), r.get("account")) == (True, "owner"), r)
 check('1. the owner: "owner"', (page(owner), status(owner)) == ("owner", "owner"))
 lan = TestClient(main.app)
 login(lan, "lan", "rieng-cua-lan-1")
@@ -127,14 +129,15 @@ desk = TestClient(main.app)
 login(desk, "admin", OWNER_PW)
 before = token_of(desk)
 check("4. a wrong password signs nobody out", login(desk, "lan", "sai-mat-khau").status_code >= 400 and c.valid_session(before))
-login(desk, "lan", "rieng-cua-lan-1")
-check("3. the sign-in form: the page is the new account's", page(desk) == code)
+r = login(desk, "lan", "rieng-cua-lan-1").json()
+check("3. the sign-in form: the answer and the page are the new account's", r.get("account") == page(desk) == code, r)
 check("4. ... and the session before is over", not c.valid_session(before))
 before = token_of(desk)
 login(desk, "lan", "rieng-cua-lan-1")
 check("4. the same account signing in again ends nothing", c.valid_session(before) and page(desk) == code)
 before = token_of(desk)
-login(desk, "minh", "tam-thoi-1")
+r = login(desk, "minh", "tam-thoi-1").json()
+check("3. a temporary password says whose it is too", r.get("must_change_password") is True and r.get("account") == main._copies_code("minh"), r)
 check("4. one member over another", not c.valid_session(before) and c.valid_session(token_of(again)))
 check("3. a temporary password: the page to set one's own, which draws no dashboard", page(desk) is None)
 r = desk.post("/me/password", json={"current_password": "tam-thoi-1", "password": "rieng-cua-minh-9"})
@@ -143,13 +146,23 @@ login(desk, "admin", OWNER_PW)
 check("3. the owner after a member", page(desk) == "owner" == status(desk))
 
 # 5.
+def hello(cl):
+    with cl.websocket_connect("/ws", headers={"host": "testserver", "origin": "http://testserver"}) as ws:
+        first = ws.receive_json()
+        return first.get("type"), first.get("account")
+
+
+check("5. the owner's socket", hello(desk) == ("hello", "owner"))
+check("5. a member's socket", hello(lan) == ("hello", code))
+
+# 6.
 store = main.get_store()
 sid = store.create_session(brain="brain", engine="", channel="web", user_id="owner", title="Owner only")
 store.append_message(sid, "user", SECRET)
-check("5. (the owner reads it)", SECRET in desk.get(f"/sessions/{sid}").text)
+check("6. (the owner reads it)", SECRET in desk.get(f"/sessions/{sid}").text)
 asked = [lan.get("/me/sessions"), lan.get(f"/me/sessions/{sid}"), lan.get(f"/me/sessions/{sid}/messages"), lan.get(f"/sessions/{sid}"),
          lan.get("/sessions")]
-check("5. a member gets nothing of the owner's chat", all(SECRET not in r.text and "Owner only" not in r.text for r in asked)
+check("6. a member gets nothing of the owner's chat", all(SECRET not in r.text and "Owner only" not in r.text for r in asked)
       and all(r.status_code >= 400 for r in asked[1:]), [r.status_code for r in asked])
 access.clear_provider()
 

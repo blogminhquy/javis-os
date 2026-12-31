@@ -69,7 +69,8 @@ const MARK = "javis.signout";
 
 // One browser: every tab shares `local` (localStorage) and `kept` (the IndexedDB store). `clock.skew` moves every
 // tab's Date.now(), to let ten seconds pass without waiting for them.
-function browser() {
+function browser(worker) {
+  // `worker`: a stand-in for navigator.serviceWorker, for the test that looks at notifications.
   const local = new Map(), kept = new Map(), tabs = [], clock = { skew: 0 }, room = { quota: Infinity };
   const used = () => { let n = 0; local.forEach((v, k) => { n += k.length + v.length; }); return n; };
   let seenNo = 0;
@@ -120,9 +121,9 @@ function browser() {
     class TabDate extends Date { static now() { return Date.now() + clock.skew; } }
     const ctx = {
       localStorage: storage, sessionStorage, Date: TabDate, Map, JSON, Promise, Math, Response, CustomEvent, Event, URL, TextDecoder,
-      encodeURIComponent, parseInt, clearTimeout, navigator: {}, Object, Number,
+      encodeURIComponent, parseInt, clearTimeout, navigator: worker ? { serviceWorker: worker } : {}, Object, Number,
       // A script added to the page loads the real file (set-password.js fetches chat-cache.js this way).
-      document: { hidden: false, documentElement: { hasAttribute: (n) => n === "data-kept-page" && !!o.fromStore },
+      document: { hidden: false, documentElement: { style: {}, hasAttribute: (n) => n === "data-kept-page" && !!o.fromStore },
         getElementById: (id) => (id === "javis-fresh" && !bare ? { textContent: JSON.stringify({ version: "1", account }) } : null),
         addEventListener: (n, f) => pageEvents.addEventListener(n, f), createElement: () => ({}), head: { appendChild(el) {
         t.net.push("GET " + el.src);

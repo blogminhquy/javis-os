@@ -95,7 +95,8 @@
       tx("readwrite", function (st) {
         var r = st.getAll();
         r.onsuccess = function () {
-          toDrop(r.result, Date.now(), MAX, MAX_AGE).forEach(function (id) { try { st.delete(id); } catch (e) {} });
+          var others = (r.result || []).filter(function (x) { return !mine(x); }).map(function (x) { return x.id; });
+          toDrop(r.result, Date.now(), MAX, MAX_AGE).concat(others).forEach(function (id) { try { st.delete(id); } catch (e) {} });
         };
       });
     }, 2000);
@@ -195,7 +196,8 @@
     // Kept because no other copy exists, and shown to their own account only: the owner's folders outside the brains
     // (app.js loadCustomBrains) and, in the prefixes, unsaved text of a file (editor-autosave.js).
     "javis.brains"];
-  var KEEP_PREFIXES = ["javis-fresh-", "javis.checked.", "javis.install.", "javis.draft."];
+  var KEEP_PREFIXES = ["javis-fresh-", "javis.checked.", "javis.install.", "javis.draft.",
+    "javis.tick."];      // a tick on a checklist: the key is a hash, the value 0 or 1
 
   // The account this page was made for, "" for nobody and for a page without the block (the set-password page).
   function pageAccount() {
@@ -226,13 +228,32 @@
     } catch (e) {}
   }
 
+  // Notifications of the account before: the subscription of this browser, also when its session outlived the cookie, and
+  // what already stands in the tray. The owner's page subscribes again by itself when it comes back (push.js).
+  function dropNotices() {
+    var none = function () {};
+    try {
+      return navigator.serviceWorker.getRegistration("/").then(function (reg) {
+        if (!reg) return null;
+        return Promise.all([
+          reg.pushManager ? reg.pushManager.getSubscription().then(function (s) { return s && s.unsubscribe(); }).catch(none) : null,
+          reg.getNotifications ? reg.getNotifications().then(function (all) { all.forEach(function (n) { n.close(); }); }).catch(none) : null]);
+      }).catch(none);
+    } catch (e) { return Promise.resolve(null); }
+  }
   // This browser now belongs to `who`: what the account before left goes, and its other tabs hear.
   function takeOver(who) {
-    sweep(area("localStorage"));
-    write(area("localStorage"), OF_KEY, who);
-    newMark();
+    var local = area("localStorage");
+    sweep(local);
+    try { local.removeItem(OF_KEY); } catch (e) {}
+    // Storage may be full of what stays. The mark goes first: the other tabs must hear. If the name then finds no room,
+    // every load comes here again, so a tab that has told them once does not tell them again (no circle of reloads).
+    var told = read(area("sessionStorage"), OF_KEY) === who;
+    if (!told) newMark();
+    write(local, OF_KEY, who);
+    if (told && read(local, OF_KEY) === who) newMark();
     loadedMark = mark();
-    return clear();
+    return Promise.all([clear(), dropNotices()]);
   }
   function settle(fromServer) {
     held = !account;
@@ -259,17 +280,37 @@
     if (held || !rec) return false;
     return rec.who ? rec.who === account : account === OWNER;
   }
-  // The set-password page, once an invite link was used: the owner's dashboard may be open in the next tab, so the
-  // change of account happens now and not when "/" opens.
+  // Somebody just signed in on this page (an invite link, the sign-in form), which is about to be left: the dashboard of
+  // the account before may be open in the next tab, so the change happens now and not when "/" opens. This page
+  // itself keeps nothing any more, whoever it was made for.
   function enter(who) {
-    if (typeof who !== "string" || !who || read(area("localStorage"), OF_KEY) === who) return Promise.resolve(null);
-    return takeOver(who);
+    var was = read(area("localStorage"), OF_KEY);
+    if (typeof who !== "string" || !who || was === who || (!was && who === OWNER)) return Promise.resolve(null);
+    gone = true;
+    var done = takeOver(who);
+    return Promise.race([done, new Promise(function (ok) { setTimeout(ok, RELOAD_WAIT_MS); })]);
   }
-  // A page made for nobody where somebody then signed in without a reload (the first set-up): it keeps chats from now.
+  // A page made for nobody where somebody then signed in without a reload: the first set-up, which keeps chats from now.
+  // Not where an account has copies already (sw.js's kept sign-in screen): this page read none of them, and would
+  // store its empty start over them.
   function signedIn(who) {
-    if (account || typeof who !== "string" || !who) return;
+    if (account || typeof who !== "string" || !who || read(area("localStorage"), OF_KEY)) return;
     account = who;
     settle(true);
+  }
+  // The chat socket answered as another account than this page's (its `hello`): somebody signed in over it, and this tab
+  // has not heard. What it still holds must not go out in their name.
+  function strange(who) {
+    if (held || typeof who !== "string" || !who || who === account) return false;
+    gone = true;
+    reload();
+    return true;
+  }
+  // Gone for good. Blank first when the browser is somebody else's now: a page with unsaved text asks before it
+  // reloads, and "Cancel" must not leave it on their screen.
+  function reload() {
+    try { if (read(area("localStorage"), OF_KEY) !== account) document.documentElement.style.visibility = "hidden"; } catch (e) {}
+    try { window.location.reload(); } catch (e) {}
   }
 
   // Another tab signed out: stop writing and reload. The keys are wiped again only for a sign-out that just happened
@@ -280,19 +321,19 @@
     gone = true;
     var age = Date.now() - parseInt(e.newValue, 10);
     var reloaded = false;
-    function reload() {
+    function once() {
       if (reloaded) return;
       reloaded = true;
-      try { window.location.reload(); } catch (err) {}
+      reload();
     }
-    (age >= 0 && age < FRESH_MS ? wipe() : Promise.resolve()).then(reload, reload);
-    setTimeout(reload, RELOAD_WAIT_MS);   // IndexedDB that never answers must not keep the old chat on screen
+    (age >= 0 && age < FRESH_MS ? wipe() : Promise.resolve()).then(once, once);
+    setTimeout(once, RELOAD_WAIT_MS);   // IndexedDB that never answers must not keep the old chat on screen
   }
   // A page that heard nothing: brought back by the Back button from the browser's memory, or frozen by the phone.
   function wake() {
     if (gone || mark() === loadedMark) return;
     gone = true;
-    try { window.location.reload(); } catch (e) {}
+    reload();
   }
   try {
     if (typeof window !== "undefined") {
@@ -303,7 +344,7 @@
   } catch (e) {}
 
   var api = { all: all, put: put, del: del, clear: clear, toDrop: toDrop, MAX: MAX, MAX_AGE: MAX_AGE,
-    left: left, leave: leave, who: who, mine: mine, enter: enter, signedIn: signedIn,
+    left: left, leave: leave, who: who, mine: mine, enter: enter, signedIn: signedIn, strange: strange,
     held: function () { return held; } };
   if (typeof window !== "undefined") window.JavisChatCache = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

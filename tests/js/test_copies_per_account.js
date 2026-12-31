@@ -18,6 +18,9 @@
    - a page nobody is signed in to draws nothing, stores nothing and removes nothing; so does sw.js's kept copy of the
      owner's page in front of a member;
    - what another tab stored in the very instant of the change is not drawn either;
+   - the notifications of the account before stop on this browser, also when its session outlived the cookie;
+   - an old tab whose socket comes back as the new account sends nothing it held, and what it shows is blanked before it
+     reloads (an unsaved form can make the browser ask, and the answer may be to stay);
    - device settings stay; folders and unsaved text of the account before stay but are shown to nobody else.
 
     node tests/js/test_copies_per_account.js
@@ -193,14 +196,86 @@ test("what the owner's tab stored in the very instant of the change is not drawn
   await owner.chat(CHAT_TEXT);
   assert.ok(b.leftovers().includes("javis.session.v1"), "(the model) it does store it");
   const seen = await opens(member);
-  assert.deepEqual([seen.chat, seen.session, seen.resend, seen.kept], [[], null, [], []]);
+  assert.deepEqual({ ...seen, partner: null }, EMPTY, "only the id of a partner's last chat is not told apart; the server refuses it");
+});
+
+test("the sign-in form over the owner's own page (its session ended while it was open): that page lets go too", async () => {
+  const b = browser(), page = await ownerAtWork(b), next = b.tab();
+  await opens(next);
+  await page.ctx.JavisChatCache.enter(AN);                      // app.js, once /auth/login said yes
+  await wait(40);
+  assert.equal(next.reloads, 1, "the other tab at once, also while a temporary password is still being replaced");
+  await page.chat(CHAT_TEXT);
+  assert.deepEqual(b.leftovers(), [], "the page under the form stores nothing more");
+  assert.deepEqual(await opens(b.tab({ account: AN })), EMPTY);
+  const same = browser(), back = await ownerAtWork(same);
+  await back.ctx.JavisChatCache.enter("owner");
+  assert.deepEqual((await opens(same.tab())).chat, [CHAT_TEXT], "the same account keeps its chat");
+  same.local.delete(OF);
+  await same.tab({ account: "" }).ctx.JavisChatCache.enter("owner");
+  assert.deepEqual((await opens(same.tab())).chat, [CHAT_TEXT], "also with copies from before this rule");
+  const login = APP.slice(APP.indexOf('fetch("/auth/login"'), APP.indexOf("err.textContent = d.error || window.t(\"app.login_failed\")"));
+  assert.ok(login.indexOf("await window.JavisChatCache?.enter?.(d.account);") > 0
+    && login.indexOf("enter?.(d.account)") < login.indexOf("must_change_password") && login.indexOf("enter?.(d.account)") < login.indexOf("location.reload()"));
+});
+
+test("a socket that comes back as another account: nothing goes out, the page blanks and reloads", async () => {
+  const b = browser(), owner = await ownerAtWork(b);
+  assert.equal(owner.ctx.JavisChatCache.strange("owner"), false);
+  assert.equal(owner.ctx.JavisChatCache.strange(undefined), false, "a server that does not say");
+  assert.equal(owner.reloads, 0);
+  assert.equal(owner.ctx.JavisChatCache.strange(AN), true);
+  assert.equal(owner.reloads, 1);
+  assert.equal(owner.ctx.JavisChatCache.left(), true);
+  const kept = b.tab({ account: AN, fromStore: true });
+  assert.equal(kept.ctx.JavisChatCache.strange(BINH), false, "a held page has nothing to send; account-mode.js asks for the right one");
+  const hello = APP.slice(APP.indexOf('if (data.type === "hello") {'));
+  assert.match(hello, /^if \(data\.type === "hello"\) \{\s*if \(window\.JavisChatCache\?\.strange\?\.\(data\.account\)\) return;/);
+  const b2 = browser(), old = await ownerAtWork(b2);
+  b2.tab({ account: AN });
+  await wait(40);
+  assert.deepEqual([old.reloads, old.ctx.document.documentElement.style.visibility], [1, "hidden"]);
+  const b3 = browser(), a3 = await ownerAtWork(b3), other3 = b3.tab();
+  await a3.ctx.JavisChatCache.leave();
+  await wait(40);
+  assert.deepEqual([other3.reloads, other3.ctx.document.documentElement.style.visibility], [1, undefined], "an ordinary sign-out is not blanked");
+});
+
+test("notifications of the account before stop on this browser, and what stands in the tray goes", async () => {
+  const w = { subscribed: true, tray: 2 };
+  const worker = { getRegistration: async () => ({
+    pushManager: { getSubscription: async () => (w.subscribed ? { unsubscribe: async () => { w.subscribed = false; } } : null) },
+    getNotifications: async () => Array.from({ length: w.tray }, () => ({ close() { w.tray--; } })) }) };
+  const b = browser(worker);
+  await ownerAtWork(b);
+  b.tab(); b.tab({ account: "" });
+  await wait(20);
+  assert.deepEqual(w, { subscribed: true, tray: 2 }, "not for the same account, nor on the sign-in screen");
+  b.tab({ account: AN });
+  await wait(20);
+  assert.deepEqual(w, { subscribed: false, tray: 0 });
+});
+
+test("storage full of what stays: the other tab is told once, not in a circle", async () => {
+  const b = browser(), one = b.tab();
+  b.local.set("javis.draft.big", "x".repeat(500));
+  b.room.quota = b.used() + 30;                                 // room for the mark, not for the longer name beside it
+  let tabs = [b.tab({ account: AN }), b.tab({ account: AN })], rounds = 0;
+  await wait(20);
+  for (; rounds < 6 && tabs.some((t) => t.reloads); rounds++) {
+    tabs = tabs.map((t) => (t.reloads ? b.tab({ account: AN, session: t.session }) : t));
+    await wait(20);
+  }
+  assert.equal(b.local.has(OF), false, "(the model) the name found no room");
+  assert.ok(rounds < 6, "still reloading after " + rounds + " rounds");
+  assert.equal(one.reloads, 1);
 });
 
 test("settings of the device stay, everything else of ours goes, what is not ours is not touched", async () => {
   const b = browser();
   await ownerAtWork(b);
   const stay = { "javis.theme": "dim", "javis.textSize": "l", "javis.ui_lang": "vi", "javis.voice": "on", "javis_hud_left_w": "300",
-    "javis-fresh-version": "1", "javis.brains": '[{"name":"x","path":"/srv/x"}]', "somebody.else": "1" };
+    "javis-fresh-version": "1", "javis.tick.0a1b": "1", "javis.brains": '[{"name":"x","path":"/srv/x"}]', "somebody.else": "1" };
   const go = { "javis.graphSource": "path:/srv/owner", "javis_last_page": "vault", "javis.inbox.filters": "{}", "javis.a_key_added_later": "1",
     "javis.chat.imageHosts": '["x"]' };
   Object.entries({ ...stay, ...go }).forEach(([k, v]) => b.local.set(k, v));
@@ -247,6 +322,11 @@ test("the first set-up signs in without a reload: that page keeps chats from the
   assert.deepEqual((await opens(b.tab())).chat, ["before", MINE]);
   t.ctx.JavisChatCache.signedIn(AN);
   assert.equal(b.local.get(OF), "owner", "a page that has an account never changes it in place");
+  const kept = b.tab({ account: "", fromStore: true });          // sw.js's kept sign-in screen, in front of somebody signed in
+  await opens(kept);
+  kept.ctx.JavisChatCache.signedIn("owner");
+  await kept.chat("typed while the server restarts");
+  assert.deepEqual((await opens(b.tab())).chat, ["before", MINE], "its empty start is not stored over the copies there are");
 });
 
 test("the page asks for itself again when another account is signed in than the one it was made for", () => {

@@ -2501,7 +2501,8 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
         # A temporary password (2026-12-20): the session is made, held to setting the account's own password
         # (_auth_guard), and the page shows that screen.
         _first = accounts.must_change_password(_account)
-        return _session_cookie(JSONResponse({"ok": True, **({"must_change_password": True} if _first else {})}),
+        return _session_cookie(JSONResponse({"ok": True, "account": _copies_code(_account),
+                                             **({"must_change_password": True} if _first else {})}),
                                _new_login_session(request, username.strip(), "temporary password" if _first
                                                   else "password", keep, account=_account),
                                request, remember=keep)
@@ -2570,7 +2571,8 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
     _LOGIN_FAILS.pop(login_guard.key(ip), None)
     _how = "password+2fa" if (cfgmod.totp_enabled(cfg) or _tfa_hong) else "password"
     keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
-    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip(), _how, keep),
+    return _session_cookie(JSONResponse({"ok": True, "account": identity.OWNER_ID}),
+                           _new_login_session(request, username.strip(), _how, keep),
                            request, remember=keep)
 
 
@@ -28067,7 +28069,9 @@ async def _member_chat_socket(ws, principal) -> None:
 
     _MEMBER_SOCKETS.setdefault(uid, {})[sock_id] = reply
     try:
-        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [],
+        # `account` (2026-12-31): who this socket belongs to (_copies_code). A page of another account, still open when
+        # somebody signed in over it, reloads instead of sending what it holds in their name (chat-cache.js strange()).
+        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [], "account": _copies_code(uid),
                      "running": [{"session_id": sid, "text": e["text"]} for sid, e in list(_MEMBER_RUNNING.items())
                                  if e["user"] == uid],
                      "resumes": []})
@@ -28152,6 +28156,7 @@ async def _chat_socket(ws):
     _CHAT_RUNTIME.add_client(client_id, send_client, _drop_client)
     await send_client({
         "type": "hello",
+        "account": identity.OWNER_ID,      # this lane is the owner's; see the member lane's hello
         "stop_tag": conn_tag,
         "capabilities": ["adaptive_voice_v1"],
         "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),

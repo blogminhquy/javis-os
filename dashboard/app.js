@@ -45,7 +45,7 @@ function _copyOwner() {
   return (typeof window !== "undefined" && window.JavisChatCache?.who?.()) || "";
 }
 function _ownCopy(rec) {
-  return typeof window === "undefined" || !window.JavisChatCache?.mine || window.JavisChatCache.mine(rec);
+  return typeof window !== "undefined" && !!window.JavisChatCache?.mine?.(rec);
 }
 try { const a = JSON.parse(localStorage.getItem(UNACKED_KEY) || "[]"); if (Array.isArray(a)) _unacked = a.filter(_ownCopy); } catch (e) {}
 const stopBtn = document.getElementById("stopBtn");
@@ -1281,6 +1281,7 @@ function handleMessage(data) {
   // Server chào khi kết nối: đồng bộ các job vẫn đang chạy. Job thuộc server,
   // không thuộc WebSocket nên đóng/F5 tab rồi mở lại vẫn xem và Stop được.
   if (data.type === "hello") {
+    if (window.JavisChatCache?.strange?.(data.account)) return;   // signed in over by somebody else: this page reloads
     // Socket NỐI LẠI (không phải lần chào đầu): tin tới trong lúc đứt có thể đã rơi mất, ví dụ
     // câu trả lời của một lượt chạy xong khi điện thoại đang tắt màn hình. Đồng bộ nhẹ.
     // Customer report, 17/11/2026: the FIRST hello checks too. A home-screen app that iOS closed in the background starts
@@ -5842,6 +5843,7 @@ document.getElementById("authSubmit").addEventListener("click", async () => {
   try {
     const r = await fetch("/auth/login", { method: "POST", body: fd });
     const d = await r.json();
+    if (d.ok) await window.JavisChatCache?.enter?.(d.account);   // another account than before: its open tabs let go now
     if (d.ok && d.must_change_password) {
       // Temporary password (2026-12-20): the "setpw" screen, given the one just typed.
       if (!(await window.JavisNapCham.cho("setpw"))) { location.reload(); return; }
