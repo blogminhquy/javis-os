@@ -100,7 +100,7 @@ If a tool is blocked by the permission level, the answer contains the error line
 
 ## The bundled plugins
 
-These ship with the app (the **Bundled** label). All are on by default except `tool-audit`.
+These ship with the app (the **Bundled** label). All are on by default.
 
 | Name on the card | slug | Tools provided | Minimum level | Default |
 |---|---|---|---|---|
@@ -111,9 +111,7 @@ These ship with the app (the **Bundled** label). All are on by default except `t
 | Keys for coding | `javis-key` | `javis_key` | read only; running a command: full; owner only | On |
 | Create and view images (ChatGPT) | `image-chatgpt` | `javis_generate_image`, `javis_describe_image` | write (safe); viewing: read only | On |
 | Read YouTube videos | `youtube-read` | `javis_youtube_read` | read only | On |
-| Meta Ads (Graph API) | `meta-ads-graph` | `meta_ads_accounts`, `meta_ads_insights`, `meta_ads_campaigns`, `meta_ads_get` | read only | On |
 | Facebook Pages (Graph API) | `meta-pages-graph` | `fb_pages_list`, `fb_page_posts`, `fb_page_comments`, `fb_page_scheduled`, `fb_page_post`, `fb_page_photo`, `fb_page_album`, `fb_page_video`, `fb_page_edit`, `fb_page_delete`, `fb_page_reply` | full power | On |
-| Tool usage log | `tool-audit` | `javis_tool_stats` + the `post_tool_call` hook | read only | **Off** |
 
 What each one does:
 
@@ -126,10 +124,10 @@ What each one does:
 - **Read YouTube videos**: paste a video link into chat and ask for a summary. The plugin fetches the video's **real subtitles** (the route the YouTube player uses) so Javis reads the dialogue rather than guessing from the title. No API key, no YouTube sign-in, and it works on **every engine**, including API engines that cannot open a URL. When YouTube blocks the server it cycles through six player variants before falling back to yt-dlp, which gets past most robot-suspicion cases. A video with no subtitles, a private video or one YouTube blocks makes the tool state the reason plainly so Javis does not invent anything. A long video that got truncated continues when you ask it to "keep reading". Details in [Chat](02-chat-and-voice.md).
 - **Per-chat Zalo rules**: set the behaviour for each Zalo group or customer in words (stay silent, report every message, report on keywords, nudge when a reply is over N minutes late). The rules are written to `Javis/zalo/<slug>.md` so they can be read and edited.
 - **Safe Zalo sending**: sends Zalo messages in place of the raw tool. It locks onto the listening account and can only send to chats on the watch list; when a name matches several people it refuses and forces a question back. The two Zalo plugins are shared with [the Zalo channel](12-zalo-agent-mcp.md).
-- **Meta Ads (Graph API)**: reads Facebook/Instagram advertising figures (ad accounts, campaigns, performance). **Read only, spends no money.** Requires the "Meta Ads (Facebook & Instagram)" connection on the Apps page.
+- **Meta Ads (Facebook & Instagram)** no longer ships inside Javis (since 2026-12-31): the four tools that read advertising figures (`meta_ads_accounts`, `meta_ads_insights`, `meta_ads_campaigns`, `meta_ads_get`, **read only, no spending**) come with the **Meta Ads (Facebook & Instagram)** card on Javis Store. A machine already connected to Meta Ads keeps its tools as before; when the card says there is a new version, update it and you are done.
 - **Facebook Pages (Graph API)**: manages Pages. Reading the Page list, posts and comments is read-only; posting, uploading photos, albums and videos, editing text, deleting posts and replying to comments are **real, public** actions and need the full-power level. Uses the Pages connected on the Facebook Messenger card on the Apps page (or the store's Facebook Pages connection if installed earlier).
 - **Facebook monitoring (Apify)** no longer ships inside Javis (since 2026-11-12): the `fb_monitor` tool comes with the **Facebook monitor (Apify)** pack in the Store. If you installed that pack before, update it and the tool is back; otherwise install the pack and paste your apify.com Personal API token on the Apps page.
-- **Tool usage log**: counts how many times **each** tool is called by the engine (through the `post_tool_call` hook) and lets you see the most-used ones. It is a demonstration of the hook mechanism, so it is off by default; enable it on the Plugins page, chat a few turns that call tools, then ask Javis which tool is used most.
+- **Tool usage log** moved to Javis Store too (since 2026-12-31): the pack of the same name counts how many times **each** tool is called (through the `post_tool_call` hook) and shows the most used ones. On a machine that ever switched this plugin on it keeps running with its counts; install the pack from the Store and the old counts are copied over.
 
 A note about the "Minimum level" column: that is the level declared for the **whole plugin** and what the card shows. Each tool inside still has its own level. For example `meta-pages-graph` says "full power" on the card, but its three post/comment reading tools only need read-only, and only the posting and deleting tools need full power.
 
@@ -274,7 +272,7 @@ Besides tools, a plugin can register hooks. The current build has two events:
 
 `turn` tells a hook **who is talking** in that tool call: `kenh` (the channel), `sender_id` (the id of whoever sent this message; in a group it is still the sender, not the group), `chat_type` (`private` or `group`), `chat_id` (the conversation) and `la_chu` (`true` on the dashboard and the owner's admin channels, always `false` for a dedicated bot). When it cannot be known (background work, an engine that cannot carry the turn key yet) `turn` is `None`: a hook that needs an identity must read `None` as "nobody", never as the owner.
 
-A hook wraps **every** tool call, MCP tools and core tools included, not only that plugin's tools. Use it for logging, counting, alerting. When no plugin registers a hook, Javis wraps nothing, so there is no performance cost. The `tool-audit` plugin is a working example: enable it and every tool call is counted into a file private to the plugin.
+A hook wraps **every** tool call, MCP tools and core tools included, not only that plugin's tools. Use it for logging, counting, alerting. When no plugin registers a hook, Javis wraps nothing, so there is no performance cost. The **Tool usage log** pack (`javis.tool-usage-log`) on Javis Store is a working example: install it and every tool call is counted into a file private to the plugin.
 
 ## Chatbot turn context hook (`chatbot_turn_context`)
 
@@ -436,7 +434,7 @@ python3 javis_sync.py install --url https://<your-javis-domain> --token jvs_...
 ## Tips
 
 - Before deciding to write a plugin, ask again: is what is missing the **know-how** or the **action**? Missing know-how means writing a skill, which is far cheaper and easier to change.
-- Read `system/plugins/datetime-vn/plugin.py` as a starting example: it is short, pure standard library, and enough to illustrate a read tool. For a hook example, read `tool-audit`.
+- Read `system/plugins/datetime-vn/plugin.py` as a starting example: it is short, pure standard library, and enough to illustrate a read tool. For a hook example, read the plugin of the pack `javis.tool-usage-log` in the [javis-store](https://github.com/blogminhquy/javis-store/tree/main/packs/javis.tool-usage-log) repo.
 - Put plugins in **Global** unless there is a clear reason to bind one to a brain. Global does not depend on the brain, so switching brains keeps it usable.
 - If you do not use a plugin, **disable** it rather than deleting the folder, so re-enabling later is one click.
 - Disabling unused plugins also shortens the tool list handed to the model, helping it pick the right tool.

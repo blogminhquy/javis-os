@@ -35,7 +35,7 @@ CLAUDE_MD_PATH = Path(__file__).resolve().parent.parent / "CLAUDE.md"
 # sha256 of the CLAUDE.md this contract was checked against. Changing CLAUDE.md fails
 # tests/python/test_background_prompt.py until someone reads the new rule, carries it into CONTRACT when a background
 # job needs it, and updates this hash.
-REVIEWED_CLAUDE_MD_SHA256 = "93c94504803c5bd200bb3c7de9a176f3cf157e9c6bd854d8ef0ceeaffd53e90e"
+REVIEWED_CLAUDE_MD_SHA256 = "4b6b874abdcd9a1616d977e7cc23d013844accba72c8aa7f5a07a79ba4a29308"
 DEFAULT_BASIS_POINTS = 1000   # 10% of background jobs
 SALT = "background-prompt-v1"
 
@@ -123,7 +123,7 @@ back to whoever asked: `owner_chat` on a loop, `chat_id` in `javis_task`, copied
 enable one: it runs real Python in the server. Set `min_mode` to what it really does (`readonly`, `safe` for file \
 writes, `full` for outside actions).
 - Never recreate or clone the SYSTEM skills (`javis-builder`, `ingest-source`, `query-wiki`, `lint-wiki`, `notes`, \
-`html-to-webcake`, `security-audit`) or system plugins (`system/plugins/`).
+`security-audit`) or system plugins (`system/plugins/`).
 - Improve a skill or workflow only during the run that uses it, when a specific flaw just surfaced (add to \
 Pitfalls/Lessons). Agents learn through a `JAVIS_LESSON: ...` line. Never bulk-upgrade skills or agents. A task to \
 improve Javis itself: `javis_improve` (backup and undo), and give the undo id. Never self-update: the owner \

@@ -137,7 +137,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Byte-compile toàn bộ server + plugin
-        run: python -m compileall -q server system/plugins
+        run: python -m compileall -q server system/plugins system/plugins-moved
 
       # Byte-compile KHÔNG chạy code nên không thấy vòng import bị gãy. Server có 3 vòng
       # đang được phá bằng import trong hàm (config<->secrets_store, oauth_mcp<->mcp_store,

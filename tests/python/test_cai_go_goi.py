@@ -246,7 +246,7 @@ with tempfile.TemporaryDirectory() as td:
     try:
         d = {x["slug"]: x for x in plugins_host.describe()}
         check("mọi thẻ plugin đều có trạng thái đã gỡ", all("removed" in x for x in d.values()))
-        mau = "tool-audit"
+        mau = "youtube-read"
         check("plugin mẫu có trong bộ đi kèm app", mau in d)
         plugins_host.set_removed(mau, True)
         d2 = {x["slug"]: x for x in plugins_host.describe()}

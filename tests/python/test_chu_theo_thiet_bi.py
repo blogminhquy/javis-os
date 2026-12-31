@@ -83,7 +83,7 @@ except Exception as e:  # noqa: BLE001
 import glob  # noqa: E402
 import fastyaml  # noqa: E402
 import plugins_host  # noqa: E402
-_thieu = [f for f in glob.glob(str(ROOT / "system" / "plugins" / "*" / "plugin.yaml"))
+_thieu = [f for f in glob.glob(str(ROOT / "system" / "plugins*" / "*" / "plugin.yaml"))
           if not (lambda m: m.get("name_en") and m.get("description_en"))(fastyaml.safe_load(open(f, encoding="utf-8").read()) or {})]
 check("mọi plugin đi kèm app có name_en + description_en", not _thieu, _thieu[:3])
 _m = {"name": "Thời gian & ngày", "name_en": "Date & time"}

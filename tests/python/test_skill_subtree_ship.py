@@ -8,7 +8,7 @@ VÌ SAO CÓ FILE NÀY (lỗi thật đã dẫm phải, mất hẳn một skill):
 `tools/*.js` và thân skill bảo agent chạy chúng, nhưng `_system_items()` chỉ đọc đúng
 `SKILL.md` của mỗi skill - nên cây con CHƯA BAO GIỜ tới brain nào. Skill đó hỏng ở MỌI
 brain từ ngày ship (ghi nhận ở 0.9.71), và tới 0.9.291 thì bị gỡ hẳn khỏi bộ skill hệ
-thống thay vì được vá. Test này khoá lại hành vi đúng để chuyện đó không tái diễn.
+thống thay vì được vá (quay lại ở 0.33.0, rồi ra Javis Store ngày 31/12/2026). Test này khoá lại hành vi đúng để chuyện đó không tái diễn.
 
 Phủ 5 điểm:
   1. `_system_items()` liệt kê file con của skill hệ thống (không chỉ SKILL.md).

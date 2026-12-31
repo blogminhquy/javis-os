@@ -303,6 +303,26 @@ thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 
 - Không thuộc luật này: phần lõi của kênh Zalo (đăng nhập QR, vòng đọc Hộp thư, bot trả lời) vẫn nằm trong
   `server/zalo_*.py` như trước. Luật chỉ nói về tool mới cho model gọi.
 
+## Chuyển một plugin từ lõi sang Javis Store (từ 2026-12-31)
+
+Plugin ít người dùng thì ra gói trên Store, nhưng người đang dùng không được mất nó chỉ vì bấm Cập nhật. Cách làm, theo
+đúng thứ tự:
+
+1. **Gói lên Store trước.** Plugin trong gói mang **slug khác** plugin cũ (trình cài từ chối gói có plugin trùng slug với
+   plugin đi kèm app) và **giữ nguyên tên tool**, nên máy có cả hai vẫn chỉ thấy mỗi tool một lần. Plugin có dữ liệu
+   riêng thì lần nạp đầu **chép** dữ liệu cũ sang (không chuyển, để lùi bản vẫn còn).
+2. **Lõi sau.** `git mv system/plugins/<slug> system/plugins-moved/<slug>` rồi thêm một dòng vào `MOVED` trong
+   `server/moved_plugins.py`: gói nào thay, và máy nào tính là đang dùng (có kết nối của nó, hoặc chủ từng gạt công tắc).
+   Máy đang dùng vẫn nạp bản trong `plugins-moved` cho tới khi cài gói; máy khác không thấy plugin đó nữa.
+3. Thêm ca của plugin mới vào `tests/python/test_moved_plugins.py`: đang dùng, không dùng, đã cài gói, đã gỡ gói, đã gỡ
+   plugin.
+4. Không tự tải hay tự cài gói thay người dùng. Xoá hẳn một thư mục trong `plugins-moved` là lấy plugin đó khỏi những máy
+   chưa cài gói, nên chỉ làm khi chủ repo chốt.
+
+Skill hệ thống thì đơn giản hơn: bỏ khỏi `.claude/skills` là brain mới không nhận nữa, brain đã có thì giữ bản của mình
+(`system_sync` không xoá). Nội dung skill trong gói phải **giống hệt** bản lõi vừa bỏ, để cài gói vào brain đã có thì gói
+nhận luôn bản đó thay vì đẻ thêm `<slug>-2`.
+
 ## Gói Store có chữ ký và bản trước (E3a, từ 2026-12-18)
 
 Luật ở `server/pack_signing.py` (đầu file viết đủ), việc giữ và trả bản ở `pack_install.py`.
