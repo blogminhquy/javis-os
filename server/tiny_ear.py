@@ -191,15 +191,15 @@ def _size(p: Path) -> int:
 def status(d: dict, job: dict) -> dict:
     """Fill the card fields of `optional_tools.trang_thai` for this tool."""
     cfg = _settings()
-    state, why = "chua_cai", localefmt.chu("Chưa cài.", "Not installed.")
+    state, why = "chua_cai", ""         # the card already says "not installed" and "installing" in its own words
     if job.get("dang_chay"):
-        state, why = "dang_cai", localefmt.chu("Đang tải bộ nghe về.", "Downloading the ear.")
+        state = "dang_cai"
     elif installed(cfg) and not _missing(cfg):
         names = ", ".join(lang_registry.reply_info(c).native for c in owner_languages(cfg))
         state, why = "san_sang", localefmt.chu(f"Đang chép lời cho ô chat: {names}.", f"Writing down dictation: {names}.")
     elif ROOT.exists():
-        why = localefmt.chu("Thiếu tệp cho ngôn ngữ đang dùng. Bấm cài lại, chỉ tải phần còn thiếu.",
-                            "A file for your language is missing. Install again, only the missing part is downloaded.")
+        why = localefmt.chu("Thiếu tệp cho ngôn ngữ đang dùng. Bấm Cài, chỉ tải phần còn thiếu.",
+                            "A file for your language is missing. Press Install, only the missing part is downloaded.")
     here = ROOT.exists()
     d.update({"trang_thai": state, "ly_do": why, "go_duoc": state == "san_sang",
               "duong_dan": str(ROOT) if here else "", "dung_luong": _mb(_size(ROOT)) if here else ""})
