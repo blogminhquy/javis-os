@@ -13,12 +13,12 @@ jobs:
       matrix:
         include:
           - { w: tiny, s: 0 }
-          - { w: large-v3-turbo, s: 0 }
-          - { w: large-v3-turbo, s: 1 }
-          - { w: large-v3-turbo, s: 2 }
-          - { w: large-v3-turbo, s: 3 }
-          - { w: large-v3-turbo, s: 4 }
-          - { w: large-v3-turbo, s: 5 }
+          - { w: large-v3, s: 0 }
+          - { w: large-v3, s: 1 }
+          - { w: large-v3, s: 2 }
+          - { w: large-v3, s: 3 }
+          - { w: large-v3, s: 4 }
+          - { w: large-v3, s: 5 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
