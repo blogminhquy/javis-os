@@ -294,6 +294,20 @@ Bạn có thể đóng gói một agent, skill hoặc workflow thành **một fi
 
 Lưu ý: gói xuất chỉ chứa file định nghĩa. **Bộ nhớ riêng và nhật ký chạy của agent không đi theo gói** - bên nhận có được vai trò và kỹ năng, không có ký ức.
 
+## Team có người (từ 0.821.0)
+
+Khi máy có gói thêm nhân viên (Javis Business), trang Team dùng chung cho cả công ty: người và cộng sự AI ở cùng một team, cùng một khung chat. Không có gói đó thì trang Team giữ nguyên như trước.
+
+- **Team "Cả team"** có sẵn ở đầu danh sách. Mọi nhân viên đều ở trong đó, người mới tự vào.
+- **Thêm người:** mở một team, bấm bánh răng, tab **Team**, bấm **Thêm người**. Chạm một người để đặt làm trưởng nhóm hoặc cho ra khỏi team. Người mới vào chỉ đọc được tin từ lúc vào.
+- **Team chỉ có người** cũng được: khi tạo team, đặt tên rồi bấm Tạo team, không cần chọn cộng sự nào.
+- **Nhắc tên:** gõ **@** để gọi một người hoặc một cộng sự. **@all** gọi cả team, chỉ chủ dùng được.
+- **Cộng sự AI trả lời nhân viên** khi được gọi bằng @, theo quyền của chính người hỏi và bằng AI của người đó. Dưới câu trả lời có dòng "Theo quyền của...". Trong team, cộng sự chỉ tra cứu và trả lời nhân viên; việc cần làm thật thì nhân viên nhờ trong khung chat riêng của mình.
+- **Giao việc cho nhau:** bấm nút cộng cạnh ô nhắn, chọn **Giao cho thành viên**. Việc hiện thành thẻ trong khung chat và nằm ở trang Nhiệm vụ của người nhận. Chủ bật tắt được theo từng team.
+- **Gỡ tin:** ai cũng gỡ được tin của mình; người được giao quyền gỡ được tin của người khác. Tệp trong tin mất theo.
+
+Giao việc cho cộng sự, duyệt việc, thư mục làm việc và GitHub của team vẫn chỉ chủ máy dùng, vì việc của cộng sự chạy bằng quyền của chủ.
+
 ## Chia sẻ cả một Team
 
 Ở trang Team, menu **⋯** của một team có **Chia sẻ team**: tải về một file `.team.javis.zip` gồm các cộng sự của team, kỹ năng của họ, trưởng nhóm và các tin đã ghim (thành hướng dẫn chung). File **không** có lịch sử chat, khoá, mật khẩu, model hay công tắc Auto; chữ trông giống khoá API, mã bot hay dòng `password: ...` bị thay bằng `[REDACTED]` trước khi ghi.

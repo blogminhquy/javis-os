@@ -31,9 +31,7 @@
   var MEMBER_ROUTES = [
     // member
     "GET /me/brains", "GET /me/channel-links", "POST /me/channel-link", "POST /me/channel-links/remove",
-    "GET /me/prefs", "POST /me/prefs", "GET /me/teams", "GET /me/teams/{team_id}/messages",
-    "POST /me/teams/{team_id}/messages", "POST /me/teams/{team_id}/mute", "POST /me/teams/{team_id}/read",
-    "GET /ui/plugin-menu", "POST /upload", "GET /upload/raw", "GET /files/raw",
+    "GET /me/prefs", "POST /me/prefs", "GET /ui/plugin-menu", "GET /me/page-slots", "POST /upload", "GET /upload/raw", "GET /files/raw",
     "GET /me/sessions", "POST /me/sessions/new", "GET /me/sessions/{session_id}", "GET /me/sessions/{session_id}/messages",
     "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
@@ -50,6 +48,18 @@
     "GET /me/brain/connections", "POST /me/brain/connections/new", "POST /me/brain/connections/{conn_id}/update",
     "POST /me/brain/connections/{conn_id}/test", "POST /me/brain/connections/{conn_id}/delete",
     "GET /me/brain/settings", "POST /me/brain/settings",
+    // the Team page (server/team_access.py decides what a person needs for each)
+    "DELETE /me/teams/{team_id}", "DELETE /me/teams/{team_id}/members/{agent_key}",
+    "DELETE /me/teams/{team_id}/people/{user_id}", "GET /me/teams", "GET /me/teams/agents", "GET /me/teams/unread",
+    "GET /me/teams/{team_id}", "GET /me/teams/{team_id}/messages", "GET /me/teams/{team_id}/people",
+    "GET /me/teams/{team_id}/picture/{name}", "GET /me/teams/{team_id}/queue", "GET /me/teams/{team_id}/search",
+    "GET /me/teams/{team_id}/shared", "GET /me/teams/{team_id}/shared/{file_id}", "PATCH /me/teams/{team_id}",
+    "POST /me/teams", "POST /me/teams/{team_id}/join", "POST /me/teams/{team_id}/leader",
+    "POST /me/teams/{team_id}/leave", "POST /me/teams/{team_id}/members", "POST /me/teams/{team_id}/messages",
+    "POST /me/teams/{team_id}/messages/{message_id}/takedown", "POST /me/teams/{team_id}/mute",
+    "POST /me/teams/{team_id}/opened", "POST /me/teams/{team_id}/people",
+    "POST /me/teams/{team_id}/people/{user_id}/role", "POST /me/teams/{team_id}/read",
+    "POST /me/teams/{team_id}/uploads",
     "GET /me/tasks", "POST /me/tasks/{op}", "GET /team-tasks", "GET /team-tasks/cards", "POST /team-tasks/{op}",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",

@@ -387,6 +387,23 @@ def read_by_dedup(key: str) -> int:
         return n
 
 
+def forget_refs(keys) -> int:
+    """Drop the notices filed under these keys, whoever they are for: what they quote was taken down. Returns how many
+    went."""
+    keys = {str(k or "").strip()[:200] for k in keys or ()} - {""}
+    if not keys:
+        return 0
+    with _LOCK:
+        d = _load()
+        items = d.get("items") or []
+        keep = [x for x in items if x.get("dedup") not in keys]
+        if len(keep) == len(items):
+            return 0
+        d["items"] = keep
+        _save(d)
+        return len(items) - len(keep)
+
+
 def restate(key: str, *, title: str = "", summary: str = "", closed: bool = False) -> bool:
     """Bring the card filed under `key` up to date instead of adding another one for the same thing (issue #2784: a
     scheduled job that keeps failing). `closed`: it is over, so the card is read and no longer urgent. False when the

@@ -794,17 +794,6 @@ class PluginContext:
         channel_holder.register(self.slug, holder)
         self.on_unload(lambda: channel_holder.unregister(self.slug))
 
-    def register_page_slot(self, slot: str, script: str) -> None:
-        """Draw a part of a core page: the page loads `script` (a .js file under this plugin's own /ext/<slug>/) once
-        and the script registers its drawing function with `window.JavisPageSlots.register(slot, fn)`, called as
-        `fn(element, data)`. Slots: "chatbot.channel_account" (one nick or Page on the Chatbot page's Channels tab,
-        data {channel_account, name, channel}). Removed when the plugin is turned off. Only for a bundled plugin or a
-        plugin of an installed pack."""
-        self._account_manager("draw on a core page")
-        import page_slots
-        page_slots.register(self.slug, slot, script)
-        self.on_unload(lambda: page_slots.unregister(self.slug))
-
     def channel_accounts(self) -> list:
         """Every channel account the core has, with its name: [{"id": "<channel>:<external account id>", "name",
         "channel"}] (bot accounts, personal Zalo accounts, then any account the customer inbox has chats of). Only for
@@ -852,16 +841,41 @@ class PluginContext:
         channel_holder.register(self.slug, holder)
         self.on_unload(lambda: channel_holder.unregister(self.slug))
 
-    def register_page_slot(self, slot: str, script: str) -> None:
+    def register_page_slot(self, slot: str, script: str, people: bool = False) -> None:
         """Draw a part of a core page: the page loads `script` (a .js file under this plugin's own /ext/<slug>/) once
         and the script registers its drawing function with `window.JavisPageSlots.register(slot, fn)`, called as
         `fn(element, data)`. Slots: "chatbot.channel_account" (one nick or Page on the Chatbot page's Channels tab,
-        data {channel_account, name, channel}). Removed when the plugin is turned off. Only for a bundled plugin or a
-        plugin of an installed pack."""
+        data {channel_account, name, channel}), "team.settings" (the settings of one team on the Team page, data
+        {team_id, name, everywhere, may, owner}). `people` True: drawn for accounts other than the owner too, on the
+        pages they have; the script then asks the plugin's own routes, which check who is asking. Removed when the
+        plugin is turned off. Only for a bundled plugin or a plugin of an installed pack."""
         self._account_manager("draw on a core page")
         import page_slots
-        page_slots.register(self.slug, slot, script)
+        page_slots.register(self.slug, slot, script, people=people)
         self.on_unload(lambda: page_slots.unregister(self.slug))
+
+    # ---- the Team page's teams and the people in them (2026-12-31, team_links.py) ----
+
+    def teams(self):
+        """The teams of the Team page, for a plugin that keeps the people of them: a `team_links.Teams` with
+        `listed()`, `get(team_id)`, `ensure(key, name, brain="", everywhere=False)`, `set_people(team_id, {account id:
+        joined at}, told)` and `bring(team_id, messages, marks, muted)`. Every call blocks (use a thread) and raises
+        `team_links.NotReady` while Javis is still starting. Only for a bundled plugin or a plugin of an installed
+        pack."""
+        self._account_manager("keep the people of teams")
+        import team_links
+        return team_links.Teams(self.slug)
+
+    def register_team_people(self, handler: Any) -> None:
+        """Keep who is in each team of the Team page (team_links.py says what `handler` answers: `change(actor, team_id,
+        user_id, op)`, and the optional `addable`, `removable`, `changed`, `deleting`). It counts only while this plugin
+        is the permission provider and declared the kind "team", whose question says what each person may do in a team
+        (access.team_rights); from then on the Team page has people in it. One holder at a time; removed when the plugin
+        is turned off or uninstalled. Only for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("keep the people of teams")
+        import team_links
+        team_links.register(self.slug, handler)
+        self.on_unload(lambda: team_links.unregister(self.slug))
 
     def register_brand(self, folder: str, active: Callable, star: Optional[dict] = None,
                        own: Optional[dict] = None) -> None:

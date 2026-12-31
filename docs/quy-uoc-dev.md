@@ -423,6 +423,9 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - `brain_admin` (2026-12-30): `access.brain_admin(who, brain)` hỏi thêm `brain`, `brain_kind`, `sub_brain_of`, trả có/không.
   Không khai: không. Chỉ hỏi khi tài khoản đang mở được brain đó và ghi được vào đó; Sub Brain riêng của một người thì luôn
   không. Xem mục "Người quản trị một brain".
+- `team` (2026-12-31): `access.team_rights(who, team_id, brain, **about)` hỏi thêm `team`, `brain`, trả một dict các quyền
+  `access.TEAM_ACTIONS` (chỉ `True` mới là được) và `role` (`lead`, `member`) cho nhãn. Trả `None` cho team gói không giữ:
+  lõi áp luật cũ của chính nó. Không khai: không quyền nào. Xem mục "Một trang Team cho mọi người".
 - Mọi câu hỏi mang đủ khoá chung (`version`, `user_id`, `via`, `need: "member"`, `kind`); thêm loại, thêm khoá nên
   `QUESTION_VERSION` giữ nguyên. Cấp bậc hỏi từ trên xuống như `connection_level`; chỉ `True` mới là được.
 - `who` là mã tài khoản hoặc `identity.Principal`. Chủ luôn được tối đa (`"reply"`, `"loop"`, có, `None`). `NOBODY`,
@@ -1223,8 +1226,8 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
   loại); loại khác, kể cả loại mới, thành một câu chung: dòng hệ thống có thể mang lỗi engine, tên gói, đường dẫn. Thêm
   loại dòng hệ thống mới thì mặc định người không thấy chữ gốc. Mọi câu từ chối người đọc đi qua `localefmt.chu`,
   không bao giờ chuyển nguyên lỗi nội bộ.
-- Trang Team của chủ vẽ tin của người là bong bóng có tên và dấu người (`teams.js` `personMessageHtml`), không phải
-  dòng hệ thống.
+- Trang Team của chủ vẽ tin của người là bong bóng có tên và dấu người (`teams.js` `personMessageHtml`, từ 2026-12-31 vẽ
+  trong `team-people.js`), không phải dòng hệ thống.
 - Vào nhóm hỏi `team_people.may_enter` ở MỖI lần gọi route của người và MỖI gói WS gửi cho họ: tài khoản mở
   (`access.account_open`), dòng `team_people` còn `active`, và mở được brain của nhóm (`member_chat.brain_refusal`, qua
   `main._member_brain`). Nhóm không vào được trả 404 như nhóm không có. Chủ chỉ thêm được người đã mở được brain đó.
@@ -1247,7 +1250,45 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
   thì truyền `people=False` (`team_messages_after`, `team_message_count`), lọc theo `team_runner.AGENT_VISIBLE_AUTHORS`.
   `team_decisions` không bao giờ trả tin của người và route ghim từ chối ghim nó. Tin của người không mở lượt agent,
   phán xử, việc hay đính kèm (`TeamRunner.post_member` chỉ lưu, phát và trả danh sách người cần báo).
-- Còn để sau: giao diện cho người, agent trả lời người bằng quyền của chính người gọi, đính kèm file của người.
+- Giao diện cho người, cộng sự trả lời người bằng quyền của chính người gọi, đính kèm file của người: có từ 2026-12-31,
+  mục ngay dưới.
+
+## Một trang Team cho mọi người (từ 2026-12-31)
+
+Trang Team là MỘT trang, của lõi, cho chủ và cho mọi người mà gói đã cài (Javis Business) đưa vào team. Gói không có màn
+hình team, chat hay kho tin riêng: nó giữ ai ở team nào và được làm gì, lõi hỏi nó (`server/team_links.py`, loại câu hỏi
+`team` ở trên). Không có gói như vậy thì trang, route và gói WS của chủ y như cũ.
+
+**Thêm một chức năng vào trang Team thì phải nói nó dành cho ai.** `server/team_access.py` là bảng quyết định: mỗi route của
+Team một dòng, `OWNER` (chỉ chủ) hoặc route anh em dưới `/me/teams` kèm quyền phải có. Thêm route Team mà quên dòng này là
+`tests/python/test_team_access.py` đỏ. Mặc định an toàn là `OWNER`: chưa nghĩ xong thì để vậy, trang của người khác không
+gọi được nó.
+
+- Route của người nằm ở `server/team_member_api.py`, đăng ký bằng `@twin("<METHOD /me/teams/...>")`: lớp bọc tự kiểm tài
+  khoản, team, từng quyền, và mốc giờ người đó vào team TRƯỚC khi chạy thân route. Không tự viết route `/me/teams` ở chỗ khác.
+- Quyền: `enter` đọc, `send` nhắn, `files` gửi tệp, `agents` gọi cộng sự AI, `people` thêm bớt người, `chat` gỡ tin của người
+  khác, `manage` đổi tên, chọn cộng sự và phó nhóm, lưu trữ, xoá. Giao việc, duyệt, thư mục làm việc, GitHub, reaction, đọc
+  chính tả chỉ của chủ, vì một việc của cộng sự chạy bằng quyền của chủ.
+- Người khác chủ không bao giờ thấy `agent_key`, `session_id`, `brain_id`, đường dẫn, prompt, model hay hạn mức: cộng sự được gọi
+  bằng slug. `TeamApi.person_message` và `team_people.clean_message` là chỗ duy nhất làm sạch một tin; thêm khoá vào `meta` mà
+  muốn người khác thấy thì thêm vào `team_people._SAFE_META`.
+- Tệp người gửi trong team nằm ở kho riêng (`server/team_files.py`), mở theo mã, chỉ người trong team; tin bị gỡ thì tệp mất.
+- **Cộng sự AI trả lời người khác chủ** (`server/team_answers.py`): chỉ khi được gọi bằng @, chạy trên luồng nhốt của chính
+  người hỏi (quyền, AI, hạn mức của họ), mức chỉ đọc (`mode="suggest"`). Người hỏi không bao giờ đánh thức cộng sự của chủ, và
+  cộng sự của chủ không đọc tin của người. Câu trả lời lưu `author_kind="member"` của người hỏi, `meta.agent` là cộng sự.
+- `ctx.teams()` cho gói: `listed`, `get`, `ensure(key, name, everywhere=True)` (team mặc định của công ty, tìm lại bằng khoá,
+  đứng đầu ở mọi brain, không lưu trữ hay xoá được), `set_people`, `bring` (chuyển chat cũ sang, giữ giờ, tệp, mốc đã đọc).
+  `ctx.register_team_people(handler)` là phía gói: mọi thay đổi người từ trang Team đi qua `handler.change`, gói từ chối
+  thì trang hiện đúng lời của gói. Chỉ plugin đi kèm và gói đã cài gọi được.
+- Chỗ gói vẽ thêm trong cài đặt một team: slot `team.settings` (`dashboard/page-slots.js`, dữ liệu `{team_id, name, everywhere,
+  may, owner}`). Trang của người khác chủ hỏi `GET /me/page-slots`; gói muốn vẽ cả ở đó thì khai `members=True`.
+
+Giao diện: `dashboard/teams.js` giữ trạng thái và gọi máy chủ, `dashboard/team-people.js` (hàm thuần) vẽ những gì chỉ có khi có
+thêm người. `isMember()` là "không phải chủ", `may(<quyền>)` là một quyền; hàm `call()` tự đổi `/teams` thành `/me/teams`. Một nút
+mới mà người khác chủ chưa dùng được thì ẩn bằng một trong hai hàm đó; máy chủ vẫn là nơi quyết định. `/me/teams` báo người đó
+có team thì menu mới có mục Team (`rail-layout.js` `MEMBER_OPTIONAL`, `console.js` `loadMemberPages`).
+
+Test: `test_team_access.py`, `test_team_page_people.py`, `test_team_people_g1.py`, `tests/js/test_team_page_people_ui.js`.
 
 ## Việc của từng người và giao việc cho nhau (từ 2026-12-31)
 
