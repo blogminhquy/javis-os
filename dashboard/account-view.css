@@ -1,0 +1,82 @@
+/* account-view.css - the page while it shows another account's screen (2026-12-31, account-view.js).
+   The bar takes a strip off the top and stays above everything: whoever looks always sees whose screen it is, and the
+   way out. So every layer that starts at the top of the window starts under it. tests/js/test_account_view.js reads the
+   other stylesheets and goes red for a full-screen layer missing here. */
+html.is-viewing { --view-h: calc(52px + env(safe-area-inset-top, 0px)); --topbar-h: calc(52px + var(--view-h)); }
+
+.view-bar { position: fixed; top: 0; left: 0; right: 0; height: var(--view-h); z-index: 200000; box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: env(safe-area-inset-top, 0px) 20px 0;
+  background: var(--accent-solid); color: var(--on-accent); font-size: 16px; line-height: 1.3; }
+.view-bar > .ic, .view-bar > svg { flex: none; width: 22px; height: 22px; }
+.view-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-who b { font-weight: 700; }
+.view-chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 4px 11px; border-radius: 10px;
+  border: 1px solid currentColor; font-size: 15px; white-space: nowrap; }
+.view-chip svg { width: 18px; height: 18px; flex: none; }
+.view-out { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px;
+  border: 0; border-radius: 12px; background: var(--on-accent); color: var(--accent-solid); font: inherit; font-weight: 600;
+  white-space: nowrap; cursor: pointer; position: relative; }
+.view-out::after { content: ""; position: absolute; inset: -6px -4px; }        /* 52px to press */
+.view-out svg { width: 20px; height: 20px; }
+.view-out:disabled { opacity: .7; }
+.view-out:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 2px; }
+.view-out-s { display: none; }
+
+/* The frame of the dashboard, one strip lower. */
+html.is-viewing body { padding-top: var(--view-h); box-sizing: border-box; }
+html.is-viewing .hud { height: calc(100vh - var(--view-h)); height: calc(100dvh - var(--view-h)); }
+html.is-viewing .rail { top: var(--view-h); }
+html.is-viewing .notification-panel { top: calc(60px + var(--view-h)); max-height: min(620px, calc(100dvh - 90px - var(--view-h))); }
+html.is-viewing .vault-banner { top: calc(62px + var(--view-h)); }
+html.is-viewing #javis-fresh-bar { top: calc(14px + var(--view-h)); }
+
+/* Full-screen layers. */
+html.is-viewing :is(.ord-sheet-back, .mp-overlay, .share-dlg-wrap, .nav-backdrop, .aa-crop, .ht-rsheet-bg, .ht-modal, .cd-undo,
+  .tm-scrim, .tmp-layer, .ws-acc-bg, .sp-layer, #setupWizard.open, .notification-shade, .modal-overlay, .cm-tam-lop, .cp-sheet.is-open,
+  .drop-overlay, .studio, .studio-editor, .jv-lb, .jv-artpanel, .note-editor.ne-full, .eb-scrim, .cb-modal, .inud-wrap, .pd-wrap,
+  .ted-wrap, .info-pop-bg, .mp-layer, .ap-layer, .gh-sheet-scrim, .jv-paste-overlay, .bp-shade, .nv-scrim, .nv-sheet-scrim,
+  .nv-drawer, .wh-modal, .jvfe-modal, .kn-drawer-backdrop, .kn-drawer, .pl-scrim, .pl-drawer, .sk3-scrim, .sk3-detail) { top: var(--view-h); }
+html.is-viewing :is(.kn-drawer, .tmp-dialog) { height: auto; max-height: calc(100dvh - var(--view-h)); bottom: 0; }
+
+@media (max-width: 860px) {
+  html.is-viewing { --topbar-h: calc(46px + env(safe-area-inset-top, 0px) + var(--view-h)); }
+  .view-bar { padding-left: 14px; padding-right: 10px; }
+  .view-chip, .view-out-l { display: none; }
+  .view-out-s { display: inline; }
+  html.is-viewing .hud, html.is-viewing body.has-rail .hud { height: calc(var(--app-h, 100dvh) - var(--view-h)); }
+  html.is-viewing .hud-top { top: var(--view-h); }
+  html.is-viewing .rail { height: calc(100dvh - var(--view-h)); }
+  html.is-viewing .notification-panel { top: calc(52px + env(safe-area-inset-top, 0px) + var(--view-h));
+    max-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px) - var(--view-h))); }
+  html.is-viewing .status-notice { top: calc(env(safe-area-inset-top, 0px) + 4px + var(--view-h)); }
+  html.is-viewing .status-line.has-appt .bg-pop { top: calc(env(safe-area-inset-top, 0px) + 50px + var(--view-h)); }
+  html.is-viewing .tmp-dialog { height: 100%; }
+
+  /* The keyboard is up (mobile-chat.js): the bar goes with the part of the page still in sight. */
+  html.is-viewing body.kb-open .view-bar { top: var(--vv-top, 0px); }
+  html.is-viewing body.kb-open .hud { height: calc(var(--vv-h, 100dvh) - var(--view-h)); }
+  html.is-viewing body.kb-open .hud-top { top: calc(var(--vv-top, 0px) + var(--view-h)); }
+  html.is-viewing body.kb-open :is(.tmp-layer, .cp-sheet.is-open, .note-editor.ne-full, .jvfe-modal.open, .ted-wrap) {
+    top: calc(var(--vv-top, 0px) + var(--view-h)); height: calc(var(--vv-h, 100dvh) - var(--view-h)); }
+}
+
+/* What a refused press shows. The notice the page would add under it says the same. */
+html.view-held #csToast { display: none; }
+.view-sheet { position: fixed; top: var(--view-h); left: 0; right: 0; bottom: 0; z-index: 199999; display: flex; align-items: center;
+  justify-content: center; padding: 16px; background: var(--scrim); }
+.view-card { box-sizing: border-box; width: min(440px, 100%); max-height: 100%; overflow-y: auto; padding: 22px;
+  border-radius: 20px; background: var(--panel-solid); color: var(--text); box-shadow: var(--shadow-3); font-size: 16px; }
+.view-t { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 700; line-height: 1.3; }
+.view-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: 14px;
+  background: var(--accent-wash-2); color: var(--accent-ink); }
+.view-ic svg { width: 24px; height: 24px; }
+.view-card p { margin: 14px 0 20px; font-size: 17px; line-height: 1.55; color: var(--text2); }
+.view-card button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 50px; padding: 0 16px;
+  border-radius: 14px; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+.view-ok { border: 0; background: var(--accent-solid); color: var(--on-accent); }
+.view-try { margin-top: 10px; border: 1px solid var(--border); background: transparent; color: var(--text); }
+.view-try svg { width: 21px; height: 21px; }
+@media (max-width: 860px) {
+  .view-sheet { align-items: flex-end; padding: 0; }
+  .view-card { width: 100%; border-radius: 22px 22px 0 0; padding: 22px 18px max(18px, env(safe-area-inset-bottom, 0px)); }
+}

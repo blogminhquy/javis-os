@@ -207,7 +207,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2903 (2026-12-31, +11.5 KB): whose copies a browser keeps (chat-cache.js, and a line in each reader: app.js,
 //    chat-goal.js, editor-autosave.js, account-mode.js). It must run before the first module reads what is stored, or
 //    the page draws the chat of whoever used the browser before, so it cannot be a lazy group.
-const CEILING = 2903 * 1024;
+//    2909 (2026-12-31, +5.4 KB): a page that shows another account's screen (account_view.py) names that view on every
+//    request and socket from its very first one (account-mode.js, app.js, chat-upload.js), and the viewer's own copies
+//    wait aside before the first module reads any (chat-cache.js). The bar and the sheet are the lazy group "accountview".
+const CEILING = 2909 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

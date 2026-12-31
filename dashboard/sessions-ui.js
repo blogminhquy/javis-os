@@ -2871,6 +2871,7 @@
           (pTag ? ' title="' + esc(window.t("sess.proj_tag_title", { ten: pTag.name || "" })) + '"' : '') + '>' +
           projTagHtml(pid) + '</span>' : '') +
         (tt.meta || "") +
+        (s.tried ? '<span class="ci-badge">' + esc(window.t("view.tried")) + '</span>' : '') +
         (chLabel ? '<span class="ci-badge">' + esc(chLabel) + '</span>' : '') +
         (eng ? '<span class="ci-badge">' + esc(eng) + '</span>' : '') +
         '<span>' + esc(window.t("sess.msgs", { count: s.msg_count || 0 })) + '</span>' +

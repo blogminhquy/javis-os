@@ -24,7 +24,15 @@
    and a real mode that differs reloads once (needsReload). Since 2026-12-31 the same goes for the account itself
    (otherAccount): one member's page in front of another, or a page kept from the sign-in screen, is asked again.
 
-   modeOf, routeOk, needsReload, otherAccount, avatarUrl are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
+   Viewing as somebody (2026-12-31, server/account_view.py): `view` of javis-fresh is there while this browser shows
+   another account's screen, and that page is a member's page like any other. Every request then names the view it was
+   drawn for (X-Javis-View, and ?view= on the chat socket), so the server never takes a page for someone it does not
+   show; an answer the view held back is explained by account-view.js (lazy group "accountview", which also draws the
+   bar), and a page whose view is over loads again.
+   - JavisAccount.view(): {id, user, name, test, label} or null.
+   - JavisAccount.viewAs(userId, {label, back}): open somebody's screen; `back` is the address to return to.
+
+   modeOf, routeOk, needsReload, otherAccount, otherView, avatarUrl are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
 (function (root) {
   "use strict";
 
@@ -50,9 +58,10 @@
     "GET /me/brain/connections", "POST /me/brain/connections/new", "POST /me/brain/connections/{conn_id}/update",
     "POST /me/brain/connections/{conn_id}/test", "POST /me/brain/connections/{conn_id}/delete",
     "GET /me/brain/settings", "POST /me/brain/settings",
+    "POST /view/start",
     "GET /me/tasks", "POST /me/tasks/{op}", "GET /team-tasks", "GET /team-tasks/cards", "POST /team-tasks/{op}",
     // public, used by the page
-    "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
+    "GET /", "GET /auth/status", "POST /auth/logout", "POST /view/stop", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",
   ];
   // Mounted files and plugin pages: the server and the plugin decide those themselves.
@@ -95,12 +104,18 @@
     return typeof page === "string" && !!(status && status.authed && status.account) && status.account !== page;
   }
 
+  // The page shows a view the browser is not in any more, or the reverse: it was drawn for someone else.
+  function otherView(page, status) {
+    var of = function (x) { return String((x && x.view && x.view.id) || ""); };
+    return !!(status && status.authed) && of(page) !== of(status);
+  }
+
   // Own profile picture (2026-12-20): an address of the shape profile_picture.url gives, else "".
   function avatarUrl(u) {
     return typeof u === "string" && /^\/accounts\/[a-z0-9][a-z0-9_-]{0,39}\/avatar\?v=[0-9a-f]{20}$/.test(u) ? u : "";
   }
 
-  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, otherAccount: otherAccount, avatarUrl: avatarUrl, MEMBER_ROUTES: MEMBER_ROUTES,
+  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, otherAccount: otherAccount, otherView: otherView, avatarUrl: avatarUrl, MEMBER_ROUTES: MEMBER_ROUTES,
     OPEN_PREFIXES: OPEN_PREFIXES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
@@ -110,6 +125,22 @@
   avatar = avatarUrl(fresh && fresh.me_avatar);
   var state = { user: "", owner: !hint, member: hint };
   var held = [];
+  var view = fresh && fresh.view && fresh.view.id ? fresh.view : null;
+
+  // account-view.js, loaded when a view is open or about to be.
+  function viewUi() {
+    return Promise.resolve(root.JavisNapCham && root.JavisNapCham.cho("accountview")).then(function () { return root.JavisAccountView || null; });
+  }
+  // What the server said to a page of a view: `body` is the JSON of a 403 or 409.
+  function answered(body) {
+    if (body && body.blocked === "view_changed") reloadOnce(true);
+    else if (body && body.blocked === "view") viewUi().then(function (ui) { if (ui) ui.held(body); });
+  }
+  function named(input, init) {
+    var h = new Headers((init && init.headers) || (input && typeof input === "object" && input.headers) || {});
+    h.set("X-Javis-View", view.id);
+    return Object.assign({}, init, { headers: h });
+  }
 
   function mark() {
     try { document.documentElement.classList.toggle("is-member", state.member); } catch (e) {}
@@ -126,6 +157,12 @@
             if (held.length < 200) held.push(String(method).toUpperCase() + " " + url.pathname);
             return Promise.resolve(new Response(JSON.stringify({ error: "forbidden", blocked: "access", need: "owner" }),
               { status: 403, headers: { "Content-Type": "application/json" } }));
+          }
+          if (view && url.origin === location.origin) {
+            return real.call(this, input, named(input, init)).then(function (r) {
+              if (r && (r.status === 403 || r.status === 409)) r.clone().json().then(answered).catch(function () {});
+              return r;
+            });
           }
         } catch (e) {}
       }
@@ -148,11 +185,12 @@
       .then(function (r) { return r && r.ok ? r.json() : null; })
       .catch(function () { return null; }) : Promise.resolve(null);
   }
-  // At most once a minute (no loop), and never over unsent text in the chat box.
-  function reloadOnce() {
+  // At most once a minute (no loop), and never over unsent text in the chat box, unless `anyway`: a page whose view is
+  // over can do nothing with that text.
+  function reloadOnce(anyway) {
     try {
       var box = document.getElementById("chatInput");
-      if (box && String(box.value || "").trim()) return false;
+      if (!anyway && box && String(box.value || "").trim()) return false;
       var at = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
       if (Date.now() - at < 60000) return false;
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
@@ -164,6 +202,7 @@
   function apply(s) {
     if (!s) return state;
     var kept = root.JavisChatCache;      // held: the copies here are of another account than this kept page (chat-cache.js)
+    if (otherView(fresh, s) && reloadOnce(true)) return state;
     if ((needsReload(hint, s) || otherAccount(fresh && fresh.account, s) || (s.authed && kept && kept.held && kept.held()))
       && reloadOnce()) return state;
     state = modeOf(s);
@@ -180,5 +219,15 @@
     if (!s) retry(0);
     return apply(s);
   });
+  // After a refused chat socket: the page may be of a view that is over (app.js _checkLoginAfterRefusal).
+  api.check = apply;
+  api.view = function () { return view; };
+  api.answered = answered;
+  api.viewAs = function (userId, o) { return viewUi().then(function (ui) { return ui ? ui.start(userId, o) : null; }); };
+  if (view) {
+    document.documentElement.classList.add("is-viewing");
+    var draw = function () { viewUi().then(function (ui) { if (ui) ui.bar(view); else setTimeout(draw, 3000); }); };
+    document.addEventListener("DOMContentLoaded", draw);
+  }
   root.JavisAccount = api;
 })(typeof window !== "undefined" ? window : null);

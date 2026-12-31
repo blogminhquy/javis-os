@@ -121,8 +121,10 @@
   // What the dashboard keeps about chats outside IndexedDB. Text: the main chat's last messages and the typed
   // messages not yet confirmed (app.js), goals (chat-goal.js). Chat ids: the partner view and each partner's last
   // chat (workspace.js), the lists of batched reads (fetch-gop.js), the read marks of each team chat (teams.js).
+  // ASIDE_KEY holds copies of the ones above.
+  var ASIDE_KEY = "javis.aside";
   var LOCAL_KEYS = ["javis.session.v1", "javis.unacked.v1", "javis.goals.v1", "javis_workspace_view",
-    "javis_ws_last_chat", "javis.teams.atSeen"];
+    "javis_ws_last_chat", "javis.teams.atSeen", ASIDE_KEY];
   var LOCAL_PREFIXES = ["javis.batch."];
   // Removing them once is not enough: a page still holds the chat in memory and writes it back at its next message
   // (the tab that signed out, until its document is replaced, and every other tab, whose socket stays open). So a
@@ -181,6 +183,11 @@
   // - Nobody signed in: nothing is drawn, kept or removed; signing back in to the same account finds its chat.
   // - Copies from before this rule name nobody: the owner's page takes them, any other removes them.
   // Text carries its account too (`who`, mine()), for a copy another tab stores in the very instant of the change.
+  // - Viewing as somebody (2026-12-31, account_view.py): the page of a view has an account of its own, so it starts
+  //   empty like any other, and `view.from` names the one that is looking. Their own keys wait in ASIDE_KEY meanwhile
+  //   and are back on their next own page: a look at somebody's screen costs them neither the open chat nor a message
+  //   on its way. Another account's page, and a sign-out, remove them. This browser stays theirs, so its notifications
+  //   are left alone.
   var OWNER = "owner", OF_KEY = "javis.copies.of";
   // Settings of the device, which say nothing about who used it. A key not listed goes with its account, so a new one
   // is safe until somebody decides here that it may stay.
@@ -193,16 +200,19 @@
     "javis_cp_side_w", "javis_ht_list_w", "javis_hud_left_w", "javis_hud_right_w", "javis_tm_list_w", "javis_tm_side_w",
     "javis_ws_left_w", "javis_ws_right_w",
     "javis.account.reloaded", "javis.i18n_reload_at",      // reload brakes
+    "javis.view.back",                                     // where a view was opened from (account-view.js)
     // Kept because no other copy exists, and shown to their own account only: the owner's folders outside the brains
     // (app.js loadCustomBrains) and, in the prefixes, unsaved text of a file (editor-autosave.js).
     "javis.brains"];
   var KEEP_PREFIXES = ["javis-fresh-", "javis.checked.", "javis.install.", "javis.draft.",
     "javis.tick."];      // a tick on a checklist: the key is a hash, the value 0 or 1
 
+  var from = "";      // on the page of a view: the account that is looking
   // The account this page was made for, "" for nobody and for a page without the block (the set-password page).
   function pageAccount() {
     try {
-      var a = JSON.parse(document.getElementById("javis-fresh").textContent).account;
+      var fresh = JSON.parse(document.getElementById("javis-fresh").textContent), a = fresh.account;
+      from = fresh.view && typeof fresh.view.from === "string" ? fresh.view.from : "";
       return typeof a === "string" ? a : "";
     } catch (e) { return ""; }
   }
@@ -228,6 +238,29 @@
     } catch (e) {}
   }
 
+  // The keys that go with their account, for ASIDE_KEY: {of: the account, keys: {...}}, null when there are none.
+  function packed(store, of) {
+    try {
+      var keys = {}, n = 0;
+      for (var i = 0; i < store.length; i++) {
+        var k = String(store.key(i));
+        if (!stays(k) && k !== ASIDE_KEY) { keys[k] = store.getItem(k); n++; }
+      }
+      return n ? JSON.stringify({ of: of, keys: keys }) : null;
+    } catch (e) { return null; }
+  }
+  // What was put aside for `of`, as it is stored, null for nothing or for another account's.
+  function asideOf(store, of) {
+    var raw = read(store, ASIDE_KEY);
+    try { return raw && JSON.parse(raw).of === of ? raw : null; } catch (e) { return null; }
+  }
+  function unpack(store, raw) {
+    try {
+      var keys = JSON.parse(raw).keys || {};
+      Object.keys(keys).forEach(function (k) { if (typeof keys[k] === "string" && !stays(k)) write(store, k, keys[k]); });
+    } catch (e) {}
+  }
+
   // Notifications of the account before: the subscription of this browser, also when its session outlived the cookie, and
   // what already stands in the tray. The owner's page subscribes again by itself when it comes back (push.js).
   function dropNotices() {
@@ -243,7 +276,9 @@
   }
   // This browser now belongs to `who`: what the account before left goes, and its other tabs hear.
   function takeOver(who) {
-    var local = area("localStorage");
+    var local = area("localStorage"), was = read(local, OF_KEY) || "";
+    var aside = from ? (was === from ? packed(local, from) : asideOf(local, from)) : null;
+    var back = from ? null : asideOf(local, who);
     sweep(local);
     try { local.removeItem(OF_KEY); } catch (e) {}
     // Storage may be full of what stays. The mark goes first: the other tabs must hear. If the name then finds no room,
@@ -253,7 +288,9 @@
     write(local, OF_KEY, who);
     if (told && read(local, OF_KEY) === who) newMark();
     loadedMark = mark();
-    return Promise.all([clear(), dropNotices()]);
+    if (aside) write(local, ASIDE_KEY, aside);
+    if (back) unpack(local, back);
+    return Promise.all([clear(), from || back !== null ? null : dropNotices()]);
   }
   function settle(fromServer) {
     held = !account;

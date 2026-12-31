@@ -47,11 +47,17 @@
         if (onProgress && e.lengthComputable) onProgress(e.loaded, e.total);
       };
       xhr.upload.onload = function () { sent = true; mark = clock.now(); if (onProgress) onProgress(-1, -1); };
-      xhr.onload = function () { finish(resolve, { status: xhr.status, text: xhr.responseText }); };
+      // Not a fetch, so account-mode.js neither names the view of this page for it nor reads what a view held back.
+      var acc = typeof window !== "undefined" && window.JavisAccount, view = acc && acc.view ? acc.view() : null;
+      xhr.onload = function () {
+        if (view && (xhr.status === 403 || xhr.status === 409)) { try { acc.answered(JSON.parse(xhr.responseText)); } catch (e) {} }
+        finish(resolve, { status: xhr.status, text: xhr.responseText });
+      };
       xhr.onerror = function () { finish(reject, fail("net")); };
       xhr.onabort = function () { finish(reject, fail(why || "net")); };
       try {
         xhr.open("POST", opt.url || "/upload");
+        if (view) xhr.setRequestHeader("X-Javis-View", view.id);
         xhr.send(fd);
       } catch (e) {
         var err = fail("client");
