@@ -2663,7 +2663,7 @@ label.acc-ck { cursor: pointer; }
    không đụng vào chính nó, y như cách .ws-main.edit-on làm lúc mở file. */
 .ws-main.onboard-on > .ws-slot { display: none; }
 .ws-onboard { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 20px 16px; }
+  align-items: center; justify-content: safe center; text-align: center; gap: 12px; padding: 20px 16px; }
 /* display:flex ở trên thắng thuộc tính hidden, phải nói lại cho rõ. */
 .ws-onboard[hidden] { display: none; }
 .ws-onboard .ws-ob-ic { color: var(--accent); opacity: .85; }

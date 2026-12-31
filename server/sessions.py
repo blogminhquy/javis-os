@@ -2299,6 +2299,14 @@ class SessionStore:
             "ON CONFLICT(session_id) DO UPDATE SET read_at = excluded.read_at WHERE session_read.read_at < excluded.read_at",
             (session_id, when, session_id)).rowcount))
 
+    def mark_user_read(self, session_id: str) -> bool:
+        """`mark_read` for a chat of another account: True when it held a reply that account had not read (the rule of
+        `user_unread`), so its other tabs are told only then."""
+        rows = self._read("SELECT 1 FROM messages m JOIN session_read r ON r.session_id = m.session_id WHERE m.session_id"
+                          " = ? AND m.role = 'assistant' AND m.ts > r.read_at LIMIT 1", (session_id,))
+        self.mark_read(session_id)
+        return bool(rows)
+
     def mark_unread(self, session_id: str) -> bool:
         """"Mark as unread" from the chat's menu (2026-11-09): forget when it was read, so its replies count as new
         again and the dot comes back. Only chats whose channel shows a dot at all (UNREAD_SQL) get one."""

@@ -20,7 +20,7 @@ Every answer asks the permission provider again (account_agents.Asker, one quest
 from __future__ import annotations
 
 import datetime
-import threading
+import unicodedata
 from pathlib import Path
 from typing import Optional
 
@@ -36,11 +36,12 @@ import skill_router
 import user_prefs
 
 AGENT, WORKFLOW = account_agents.AGENT, account_agents.WORKFLOW
-NAME_MAX, ROLE_MAX, PROMPT_MAX = 80, 500, 60000
+# The instructions: as much as an account's turn is given of them (account_agents.persona_block), so none is lost there.
+NAME_MAX, ROLE_MAX, PROMPT_MAX = 80, 500, account_agents.PERSONA_CHARS
 SKILLS_MAX = 100
+NUMBERED_MAX = 200       # file names tried for a new partner ("-2", "-3", ...)
 AVATAR_FIELDS = {"shape": "shape", "palette": "palette", "color": "color", "eye": "eye", "eyeColor": "eye_color",
                  "eyeSize": "eye_size"}
-_save_lock = threading.Lock()
 
 
 class Refused(Exception):
@@ -55,6 +56,19 @@ def channel_of(slug) -> str:
     """The channel of an account's chats with a partner (workflow_chat.MEMBER_AGENT_PREFIX)."""
     import workflow_chat
     return f"{workflow_chat.MEMBER_AGENT_PREFIX}{slug}"
+
+
+def open_channels(uid, root, channels) -> list:
+    """Of the channels of an account's chats, those with a partner of this brain that is still there and that it may
+    still use: these chats are on the Partners page."""
+    import workflow_chat
+    asker, out = account_agents.Asker(uid), []
+    for channel in channels:
+        slug = str(channel)[len(workflow_chat.MEMBER_AGENT_PREFIX):]
+        if (str(channel) == channel_of(slug) and account_agents.agent_file(root, slug, uid) is not None
+                and account_agents.allowed_in(uid, AGENT, account_agents.USE, root, slug, asker)):
+            out.append(channel)
+    return out
 
 
 # ---- pins ----
@@ -181,11 +195,14 @@ def detail(uid, root, slug="", lang="") -> dict:
 
 def _text(value, limit, *, lines=False) -> str:
     """A form text as stored, or Refused: a string, within `limit`, with no control character (line breaks and tabs
-    only where `lines`)."""
-    if not isinstance(value, str) or len(value) > limit:
-        raise Refused("too_long" if isinstance(value, str) else "bad_request")
-    value = value.replace("\r\n", "\n").strip()
-    if any(ord(c) < 32 and not (lines and c in "\n\t") for c in value):
+    only where `lines`). What nobody sees in it (a zero-width mark pasted from a page, half an emoji) is dropped: the
+    owner approves what it reads."""
+    if not isinstance(value, str):
+        raise Refused("bad_request")
+    value = "".join(c for c in value.replace("\r\n", "\n") if not account_agents.hidden_char(c)).strip()
+    if len(value) > limit:
+        raise Refused("too_long")
+    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") and not (lines and c in "\n\t") for c in value):
         raise Refused("bad_request")
     return value
 
@@ -213,24 +230,18 @@ def save(uid, root, form, slug_of) -> dict:
         raise Refused("bad_name" if creating else "not_found", 400 if creating else 404)
     if not account_agents.allowed_in(uid, AGENT, account_agents.EDIT, root):
         raise Refused("no_right", 403)
-    brain, rel = account_agents.brain_name(root), f"{account_agents.FOLDERS[AGENT]}/{slug}.md"
-    gone = Refused("name_taken", 409) if creating else Refused("not_found", 404)
-    with _save_lock:
-        if creating and _taken(root, brain, slug):
-            raise gone
+    brain = account_agents.brain_name(root)
+    with account_agents.items_lock:
+        if creating:
+            slug = _free_slug(uid, root, brain, slug, name)
         own = None if creating else _own_file(uid, root, slug)
         if own is None and not creating:
-            raise gone
+            raise Refused("not_found", 404)
         previous = _read(own)[0] if own is not None else None
         try:
             look = agent_avatar.for_save(previous, slug, **{AVATAR_FIELDS[k]: v for k, v in avatar.items()})
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise Refused("bad_request") from None
-        # The gate of a write from its chat, asked for this very file; the draft is where such a write lands.
-        path = account_agents.draft_for_write(uid, rel, brain, root) \
-            if account_agents.write_refusal(uid, rel, brain, root) == "" else None
-        if path is None:
-            raise gone
         meta = dict(previous or {})
         for key, new in (("name", name), ("role", role)):
             if previous is not None and str(meta.get(key) or "") != new:
@@ -240,26 +251,49 @@ def save(uid, root, form, slug_of) -> dict:
                      "skills": list(dict.fromkeys(skills)), "avatar": look,
                      "updated": datetime.date.today().isoformat()})
         head = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).strip()
-        account_agents._write_atomic(path, f"---\n{head}\n---\n\n{prompt or role}\n".encode("utf-8"))
+        data = f"---\n{head}\n---\n\n{prompt or role}\n".encode("utf-8")
+        # The gate of a write from its chat, asked for this very file; the draft is where such a write lands.
+        rel = f"{account_agents.FOLDERS[AGENT]}/{slug}.md"
+        path = account_agents.draft_for_write(uid, rel, brain, root) \
+            if account_agents.write_refusal(uid, rel, brain, root) == "" else None
+        if path is None:
+            raise Refused("no_right", 403) if creating else Refused("not_found", 404)
+        account_agents._write_atomic(path, data)
         account_agents.wrote(path)
     return {"slug": slug, "pending": True}
 
 
-def _taken(root, brain, slug) -> bool:
-    """Is there a partner of this file name already: in the brain, as a draft of anyone, or in the main brain a Sub
-    Brain reads from."""
+def _free_slug(uid, root, brain, slug, name) -> str:
+    """The file name of a new partner: `slug`, or the next free number after it ("ban-hang-2"). A partner of that very
+    name that this account sees in its list is answered with name_taken instead; one it does not see is never named."""
     import sub_brain
     parent = sub_brain.parent_root(root)
-    return (account_agents.live_file(root, AGENT, slug) is not None
-            or account_agents.draft_file(brain, AGENT, slug) is not None
-            or (parent is not None and account_agents.live_file(parent, AGENT, slug) is not None))
+    if any(a["name"].casefold() == name.casefold() for a in account_agents.items(uid, root)[AGENT + "s"]):
+        raise Refused("name_taken", 409)
+    base = slug[:account_agents.SLUG_MAX - 4].rstrip("-. ") or slug
+    for n in range(1, NUMBERED_MAX):
+        pick = slug if n == 1 else f"{base}-{n}"
+        if not (account_agents.live_file(root, AGENT, pick) is not None
+                or account_agents.draft_file(brain, AGENT, pick) is not None
+                or (parent is not None and account_agents.live_file(parent, AGENT, pick) is not None)):
+            return pick
+    raise Refused("bad_name")
 
 
 # ---- pictures ----
 
 def image_open(uid, roots, name) -> bool:
     """May this account see the uploaded picture `name`: a partner it may use in one of `roots` (the brains it may
-    open) wears it."""
-    asker = account_agents.Asker(identity.clean_user_id(uid))
-    return any(a["avatar"].get("image") == name for root in roots
-               for a in account_agents.items(uid, root, asker=asker)[AGENT + "s"])
+    open) wears it. The files are looked at first, so only the partners wearing it are asked about."""
+    uid = identity.clean_user_id(uid)
+    asker, mark = account_agents.Asker(uid), name.encode("utf-8")
+    for root in roots:
+        for slug, path, _source in account_agents._files(root, AGENT, uid):
+            try:
+                worn = mark in path.read_bytes()
+            except OSError:
+                continue
+            if (worn and agent_avatar.for_agent(account_agents._read_meta(path), slug).get("image") == name
+                    and account_agents.allowed_in(uid, AGENT, account_agents.USE, root, slug, asker)):
+                return True
+    return False

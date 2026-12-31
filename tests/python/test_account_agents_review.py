@@ -17,6 +17,10 @@
 8. The author is recorded after the write only; '|' and format characters are no slug; keys are fields.
 9. Deleting keeps the item in a trash the owner restores; the card says accounts do not run workflows.
 10. One request asks the provider each question once.
+12. (2026-12-31) An account's chat does not open, list or search the file of a partner or workflow it did not make, in any
+    spelling of its folder; its own stays open to it. What the owner deletes, or makes anew under the same name, is the
+    owner's: the account that made the old one can no longer read or change it. The owner approves only what it could
+    read whole, a character nobody sees is written out for it, and a draft written during the approval stays waiting.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -410,6 +414,103 @@ BRAIN.discard(("minh", account_agents.brain_name(DEF)))
 r = minh_cl.get("/me/agents?brain=*", headers=H)
 check("11. a brain taken back: none of its items", not [a for a in r.json()["agents"]
                                                        if a["brain_path"] == main._brain_key(str(DEF))], r.text)
+
+# ---- 12. closed files, the owner's own deletes, what an approval covers ----
+MARK = "CHI-DAN-CUA-CHU"
+(SHOP / "agents" / "kin.md").write_text(f"---\nname: Kin\n---\n{MARK}\n", encoding="utf-8")
+(SHOP / "workflows" / "quy-trinh.md").write_text(f"---\nname: Quy trinh\nsteps:\n- name: A\n  task: {MARK}\n---\n", encoding="utf-8")
+(SHOP / "notes").mkdir(exist_ok=True)
+(SHOP / "notes" / "chung.md").write_text(f"Ghi chu chung {MARK}\n", encoding="utf-8")
+hub_call("minh", SHOP, "javis_write_file", {"path": "agents/cua-minh.md", "content": f"---\nname: Cua Minh\n---\nTu viet {MARK}\n"})
+for rel in ("agents/kin.md", "agents/./kin.md", "workflows/quy-trinh.md", "notes/../agents/kin.md"):
+    out = hub_call("minh", SHOP, "javis_read_file", {"path": rel})
+    check(f"12. {rel} is closed to its chat", out.startswith("ERROR") and MARK not in out, out)
+out = hub_call("minh", OLD, "javis_read_file", {"path": "Javis/agents/cu.md"})
+check("12. ... in the legacy folder too", out.startswith("ERROR"), out)
+out = hub_call("minh", MINHB, "javis_read_file", {"path": str(SHOP / "agents" / "kin.md")})
+check("12. ... and through its Sub Brain", MARK not in out, out)
+check("12. its own is open to it", MARK in hub_call("minh", SHOP, "javis_read_file", {"path": "agents/cua-minh.md"}))
+check("12. the rest of the brain is as before", MARK in hub_call("minh", SHOP, "javis_read_file", {"path": "notes/chung.md"}))
+out = hub_call("minh", SHOP, "javis_list_dir", {"path": "agents"})
+check("12. a list names no closed one, and does name its own", "kin.md" not in out and "ban-hang.md" not in out and "moi.md" in out, out)
+out = hub_call("minh", SHOP, "javis_search_files", {"pattern": MARK})
+check("12. a search does not look into them", "chung.md" in out and "kin.md" not in out and "quy-trinh.md" not in out, out)
+check("12. the owner's turn reads them all", MARK in hub_call("owner", SHOP, "javis_read_file", {"path": "agents/kin.md"}))
+
+
+def waiting(slug, root=SHOP):
+    rows = owner_cl.get("/account-items?brain=" + str(root), headers=H).json().get("pending") or []
+    return next((p for p in rows if p["slug"] == slug), {})
+
+
+def approve(slug, digest, what="agent"):
+    return owner_cl.post("/account-items/approve", json={"brain": str(SHOP), "what": what, "slug": slug, "hash": digest}, headers=H)
+
+
+def makes(slug, text):
+    return hub_call("minh", SHOP, "javis_write_file", {"path": f"agents/{slug}.md", "content": f"---\nname: {slug}\n---\n{text}\n"})
+
+
+makes("chuyen-chu", "cua minh")
+approve("chuyen-chu", waiting("chuyen-chu").get("hash"))
+makes("chuyen-chu", "ban sau cua minh")
+check("12. approved, with a next draft waiting", (SHOP / "agents" / "chuyen-chu.md").is_file() and waiting("chuyen-chu").get("update") is True)
+r = owner_cl.post("/agents/delete", data={"slug": "chuyen-chu", "brain": str(SHOP)}, headers=H)
+check("12. the owner deletes it: its maker's record and draft go too", r.status_code == 200
+      and account_agents.author_of("Shop", "agent", "chuyen-chu") == "" and not waiting("chuyen-chu"), r.text)
+r = owner_cl.post("/agents", data={"name": "Chuyen chu", "role": "x", "prompt": MARK, "model": "sonnet", "brain": str(SHOP)}, headers=H)
+check("12. the owner makes one of that name", r.json().get("slug") == "chuyen-chu", r.text)
+out = hub_call("minh", SHOP, "javis_read_file", {"path": "agents/chuyen-chu.md"})
+check("12. ... closed to the old maker", MARK not in out, out)
+check("12. ... who may not edit or delete it", refusal("minh", "agents/chuyen-chu.md").startswith("ERROR")
+      and not next(a for a in account_agents.items("minh", SHOP)["agents"] if a["slug"] == "chuyen-chu")["delete"])
+gone = [x for x in owner_cl.get("/account-items?brain=" + str(SHOP), headers=H).json()["trash"] if x["slug"] == "chuyen-chu"]
+check("12. the draft is in the owner's trash", len(gone) == 1 and gone[0]["kind"] == "draft", gone)
+r = owner_cl.post("/account-items/restore", json={"brain": str(SHOP), "id": gone[0]["id"] if gone else ""}, headers=H)
+check("12. ... and does not come back beside the owner's own", r.status_code in (404, 409)
+      and account_agents.author_of("Shop", "agent", "chuyen-chu") == "", r.text)
+makes("dat-truoc", "nhap")
+owner_cl.post("/agents", data={"name": "Dat truoc", "role": "x", "prompt": MARK, "model": "sonnet", "brain": str(SHOP)}, headers=H)
+check("12. the owner makes one a draft was waiting under: it is the owner's", refusal("minh", "agents/dat-truoc.md").startswith("ERROR")
+      and MARK not in hub_call("minh", SHOP, "javis_read_file", {"path": "agents/dat-truoc.md"}))
+AGENT.add(("minh", "workflow", "edit", "*"))
+wf = lambda text: hub_call("minh", SHOP, "javis_write_file", {"path": "workflows/chot.md", "content": f"---\nname: Chot\n---\n{text}\n"})  # noqa: E731
+wf("mot")
+approve("chot", waiting("chot").get("hash"), "workflow")
+check("12. a workflow of the account is in the brain", (SHOP / "workflows" / "chot.md").is_file())
+owner_cl.post("/workflows/delete", data={"slug": "chot", "brain": str(SHOP)}, headers=H)
+owner_cl.post("/workflows", data={"name": "Chot", "steps": "[]", "brain": str(SHOP)}, headers=H)
+check("12. a workflow the owner deleted and made again is the owner's", (SHOP / "workflows" / "chot.md").is_file()
+      and account_agents.author_of("Shop", "workflow", "chot") == "" and refusal("minh", "workflows/chot.md").startswith("ERROR"))
+
+makes("dai", "a" * 30000 + " CUOI-BAN-NHAP")
+row = waiting("dai")
+check("12. the owner reads a long draft to its end", "CUOI-BAN-NHAP" in row.get("text", "") and row.get("cut") is False, len(row.get("text", "")))
+makes("qua-dai", "a" * account_agents.DRAFT_CHARS)
+row = waiting("qua-dai")
+r = approve("qua-dai", row.get("hash"))
+check("12. one too long to be read whole is not approved", row.get("cut") is True and r.status_code == 409
+      and r.json().get("code") == "too_long" and not (SHOP / "agents" / "qua-dai.md").exists(), r.text)
+makes("an-chu", "doc\u202eduoc\u200b het \U0001F469\u200d\U0001F4BB")
+check("12. what nobody sees is written out for the owner", "doc[U+202E]duoc[U+200B] het \U0001F469\u200d\U0001F4BB" in waiting("an-chu").get("text", ""),
+      waiting("an-chu").get("text"))
+makes("dang-duyet", "ban mot")
+digest, real = waiting("dang-duyet").get("hash"), account_agents._write_atomic
+
+
+def slow(path, data):
+    real(path, data)
+    if Path(path).parent == SHOP / "agents":      # its chat writes the next draft while the owner approves this one
+        account_agents.draft_path("Shop", "agent", "dang-duyet").write_text("ban hai", encoding="utf-8")
+
+
+account_agents._write_atomic = slow
+try:
+    r = approve("dang-duyet", digest)
+finally:
+    account_agents._write_atomic = real
+check("12. a draft written during an approval is not lost", r.status_code == 200 and waiting("dang-duyet").get("text") == "ban hai"
+      and "ban mot" in (SHOP / "agents" / "dang-duyet.md").read_text("utf-8"), waiting("dang-duyet"))
 
 if _fails:
     print(f"\nFAILED: {_fails}")

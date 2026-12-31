@@ -25,8 +25,8 @@ function check(name, fn) { jobs.push([name, fn]); }
 const cut = (a, b) => { const i = WS.indexOf(a), j = WS.indexOf(b, i); assert.ok(i >= 0 && j > i, "cut " + a); return WS.slice(i, j); };
 
 const ANSWER = { ok: true, brain_path: "/b/Lan", can: { agent: true, workflow: false }, agents: [
-  { slug: "ban-hang", name: "Ban hang", unread: 2, last_chat_at: 50, running: false, inherited: true },
-  { slug: "moi", name: "Moi", unread: 0, last_chat_at: 0, running: true, edit: true, delete: true, pending: true }],
+  { slug: "ban-hang", name: "Ban hang", unread: 2, last_chat_at: 50, running: false, inherited: true, home: "Shop" },
+  { slug: "moi", name: "Moi", unread: 0, last_chat_at: 0, running: true, edit: true, delete: true, pending: true, home: "Lan" }],
   workflows: [{ slug: "chay", name: "Chay", status: "active" }, { slug: "nhap", name: "Nhap", status: "draft" },
     { slug: "cua-minh", name: "Cua minh", status: "draft", mine: true }] };
 
@@ -45,10 +45,11 @@ check("a brain it may not open holds nothing; any other bad answer is an error t
   assert.throws(() => W.rows(null, "b"));
 });
 check("partners of its other brains, the shared one once", () => {
-  const all = { agents: [{ slug: "ban-hang", brain_path: "/b/Shop", brain_ui: "brain" },
-    { slug: "moi", brain_path: "/b/Kho", brain_ui: "path:/b/Kho" }, { slug: "x", brain_path: "/b/Lan", brain_ui: "path:/b/Lan" },
-    { slug: "y", brain_path: "/b/Kho", brain_ui: "" }] };
-  assert.deepEqual(W.elsewhere(all, "/b/Lan", ANSWER.agents).map((x) => x.slug), ["moi"]);
+  const all = { agents: [{ slug: "ban-hang", home: "Shop", brain_path: "/b/Shop", brain_ui: "brain" },
+    { slug: "ban-hang", home: "Kho", brain_path: "/b/Kho", brain_ui: "path:/b/Kho" },      // another one, under the same file name
+    { slug: "moi", home: "Kho", brain_path: "/b/Kho", brain_ui: "path:/b/Kho" }, { slug: "x", home: "Lan", brain_path: "/b/Lan", brain_ui: "path:/b/Lan" },
+    { slug: "y", home: "Kho", brain_path: "/b/Kho", brain_ui: "" }] };
+  assert.deepEqual(W.elsewhere(all, "/b/Lan", ANSWER.agents).map((x) => x.home + "/" + x.slug), ["Kho/ban-hang", "Kho/moi"]);
   assert.deepEqual(W.elsewhere(null, "/b/Lan", []), []);
 });
 check("the card of a partner it may only use: what it is, escaped, nothing else", () => {
@@ -92,7 +93,7 @@ function page(extra) {
     fd: (o) => o, loadResonance: async () => false, loadJobCounts: async () => false, loadUnread: async () => false, loadAcc() {},
     S: { loai: "agent", chon: {}, sessionCuaPhien: {}, agents: [], workflows: [], other: [], can: {}, meBrain: "" } });
   vm.runInContext([cut("  function M() {", "  function avatar("), cut("  function whose() {", "  function danhSach()"), cut("  function kenh(", "  function dangChon()"),
-    cut("  async function taiDanhSach() {", "  // ---------- what accounts made"), cut("  function veMenuGoc(", "  function gioTat("),
+    cut("  var meAsked = 0", "  // ---------- what accounts made"), cut("  function veMenuGoc(", "  function gioTat("),
     cut("  async function pinMine(", "  async function datMeta("), cut("  async function xoaMuc(", "  // The settings form of an account"),
     cut("  function memberForm() {", "  // The default choice, settled"), cut("  async function moPhien(", "  async function chayQuyTrinh()")].join("\n"), ctx);
   return { ctx, asked, sent, opened };
@@ -109,6 +110,28 @@ check("the list, a chat and a delete ask only the account's own routes, with the
   await p.ctx.xoaMuc(p.ctx.S.agents[1]);
   assert.ok(p.asked.every((x) => / \/me\//.test(x)), p.asked.join());
   assert.deepEqual(p.sent.map((x) => [x[0], x[1].brain]), [["/me/sessions/new", "/b/Lan"], ["/me/agents/pin", "/b/Lan"], ["/me/agents/delete", "/b/Lan"]]);
+});
+check("two lists on their way: the older answer never replaces the newer one", async () => {
+  const p = page(), late = [];
+  const M = p.ctx.window.JavisWorkspaceMember;
+  M.load = () => new Promise((go) => late.push(go));
+  const one = p.ctx.taiDanhSach(), two = p.ctx.taiDanhSach(), row = (slug) => ({ brain: "/b/Lan", can: {}, un: {}, jc: {}, agents: [{ slug }], workflows: [] });
+  late[1](row("sau")); await two;
+  late[0](row("truoc")); await one;
+  assert.deepEqual(p.ctx.S.agents.map((a) => a.slug), ["sau"]);
+});
+check("a page drawn again for another brain keeps nothing of the last one, and offers no New before its list", () => {
+  const frame = cut("  function render(el, opts) {", "// Ô tìm KHÔNG mở sẵn"), foot = cut('<div class="ws-left-foot">', "</button>");
+  assert.ok(frame.includes('S.meBrain = ""; S.can = {};') && frame.indexOf("S.meBrain") < frame.indexOf("el.innerHTML"));
+  assert.ok(foot.includes('id="wsNew"\' + (M() ? " hidden" : "") + \'>'), foot);
+});
+check("the owner's empty groups kept in this browser are not an account's", () => {
+  const p = page(), src = cut("  var KHOA_NHOM_TRONG", "  function luuNhomTrong(");
+  p.ctx.localStorage = { getItem: () => JSON.stringify({ "brain|agent": ["Nhom cua chu"] }) };
+  vm.runInContext(src, p.ctx);
+  assert.equal(p.ctx.docNhomTrong().length, 0);
+  p.ctx.window.JavisAccount.member = () => false;
+  assert.equal(p.ctx.docNhomTrong().length, 1);
 });
 check("its newest chat with the partner opens, not a new one", async () => {
   const p = page({ sessions: [{ id: "old1" }] });
@@ -144,7 +167,9 @@ check("the settings form of an account: its own routes, no model, documents or p
   assert.ok(ST.includes("const mem = opts.member;"));
   assert.ok(ST.includes('d = await mem.load(a ? a.slug : "")') && ST.includes("mem ? await mem.save({"));
   assert.ok(ST.includes('${mem ? "" : `<label for="agAssets">') && ST.includes('${mem ? `<div class="dim ag-member-note">'));
+  assert.ok(ST.includes("look.eyeSize = avatar.eyeSize || 1;"), "back to the usual eye size is saved too");
   const css = read("console.css");
+  assert.ok(/\.ws-onboard \{[^}]*justify-content: safe center/.test(css), "a long workflow keeps its top in reach");
   ["#wsImport", "#wsStore", "#wsFiles", "#wsAcc", ".ws-proj-host", '.ws-rtabs [data-rtab="viec"]', ".agent-editor .aa-upload"].forEach((s) =>
     assert.ok(css.includes(".is-member " + s), s));
 });

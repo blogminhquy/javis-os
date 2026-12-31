@@ -966,7 +966,10 @@
         // KHÔNG gửi `group`: form không còn ô nhóm, mà gửi một giá trị đoán ra là ghi đè nhóm
         // người dùng vừa đổi ở cột trái. Server thấy thiếu field là giữ nguyên nhóm đang có.
         const look = {};
-        if (mem && avatar) ["shape", "palette", "color", "eye", "eyeColor", "eyeSize"].forEach(k => { if (avatar[k] != null) look[k] = avatar[k]; });
+        if (mem && avatar) {
+          ["shape", "palette", "color", "eye", "eyeColor"].forEach(k => { if (avatar[k] != null) look[k] = avatar[k]; });
+          look.eyeSize = avatar.eyeSize || 1;      // back to the usual size is a change too
+        }
         const saved = mem ? await mem.save({ slug: a ? a.slug : "", name, role: box.querySelector("#agRole").value,
           prompt: box.querySelector("#agPrompt").value, skills: [...chosen], avatar: look })
           : await api("/agents", { method: "POST", body: fd({ name, role: box.querySelector("#agRole").value,

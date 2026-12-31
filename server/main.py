@@ -13928,6 +13928,12 @@ def _agents_dir(brain):
     return _brain_sub(_brain_root(brain), "agents", "Javis/agents")
 def _workflows_dir(brain):
     return _brain_sub(_brain_root(brain), "workflows", "Javis/workflows")
+def _owners_item(brain, *names):
+    """The owner deleted these partners or workflows ("agent:<slug>", "workflow:<slug>"), or is making new ones under
+    their names: an account that made an older one of that name has no say in them (account_agents.owner_took)."""
+    for x in names:
+        what, _, slug = str(x).partition(":")
+        account_agents.owner_took(_brain_root(brain), what, slug)
 javis_core.AGENTS_DIR = _agents_dir   # Javis Core's own agent file lives where the brain keeps its agents
 
 def _agent_memory(brain, slug):
@@ -14611,6 +14617,8 @@ async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = 
             if auto_model:
                 meta.update(auto_model)
             agent_tags.write_tags(meta, hien)
+            if previous is None:
+                _owners_item(brain, f"agent:{slug}")
             _write_md(path, meta, (prompt.strip() or role))
             out = {"ok": True, "slug": slug, "tags": hien}
             if auto_model:
@@ -14661,6 +14669,7 @@ async def duplicate_agent(slug: str = Form(...), brain: str = Form("brain")):
                 new_name = f"{new_name} {n - 1}"
             path = _agents_dir(brain) / f"{new_slug}.md"
             path.parent.mkdir(parents=True, exist_ok=True)
+            _owners_item(brain, f"agent:{new_slug}")
             _write_md(path, _agent_copy_meta(meta, slug, new_slug, new_name), body)
             return {"ok": True, "slug": new_slug, "name": new_name}
 
@@ -14684,6 +14693,7 @@ async def delete_agent(slug: str = Form(...), brain: str = Form("brain")):
             f = _agent_file(brain, slug)
             if f:
                 f.unlink()
+                _owners_item(brain, f"agent:{slug}")
                 return None
             # F1b: an assistant this sub brain only inherits belongs to its main brain, which a sub brain never writes.
             if _inherited_agent_file(brain, slug) is not None:
@@ -17262,6 +17272,8 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
     await asyncio.to_thread(_fork_inherited_workflow, brain, slug)   # F1b: edit the sub brain's own copy
     _wf_path = _workflows_dir(brain) / f"{slug}.md"
     meta = dict(_read_md(_wf_path)[0] or {}) if _wf_path.is_file() else {}
+    if not _wf_path.is_file():
+        await asyncio.to_thread(_owners_item, brain, f"workflow:{slug}")
     name = _edited_label(meta, "name", name, initial_name)
     description = _edited_label(meta, "description", description, initial_description)
     meta.update({"type": "workflow", "name": name, "slug": slug, "status": status,
@@ -17476,6 +17488,7 @@ async def delete_workflow(slug: str = Form(...), brain: str = Form("brain")):
     f = _workflows_dir(brain) / f"{slug}.md"
     if f.exists():
         f.unlink()
+        await asyncio.to_thread(_owners_item, brain, f"workflow:{slug}")
     elif _inherited_workflow_file(brain, slug) is not None:
         return JSONResponse({"ok": False, "code": "inherited", "error": localefmt.chu(
             "Quy trình này thuộc Bộ não chính. Xoá nó ở Bộ não chính.",
@@ -17533,6 +17546,7 @@ async def import_capability(file: UploadFile = File(...), brain: str = Form("bra
         agents_dir=_agents_dir(brain), workflows_dir=_workflows_dir(brain),
         skills_root=_skills_dir(brain),
         overwrite=(overwrite in ("1", "true", "True", "on")))
+    await asyncio.to_thread(_owners_item, brain, *res.get("imported", []))
     if any(str(k).startswith("skill:") for k in res.get("imported", [])):
         try:
             system_sync.mirror_skills(root)   # skill mới → mirror sang .claude cho Claude native
@@ -19807,6 +19821,7 @@ async def studio_seed(brain: str = Form("brain")):
         meta = {"type": "agent", "name": ex["name"], "slug": slug, "role": ex["role"],
                 "skills": ex["skills"], "model": "sonnet", "updated": _today()}
         agent_tags.write_tags(meta, ["Nội dung"])     # agent dùng tag từ 0.100.0 (docs/dev/agent-tags.md)
+        _owners_item(brain, f"agent:{slug}")
         _write_md(a / f"{slug}.md", meta, ex["prompt"])
     wf_meta = {"type": "workflow", "name": "Research → Write (có kiểm chứng)", "slug": "research-and-write",
                "status": "active", "group": "Nội dung",
@@ -19816,6 +19831,7 @@ async def studio_seed(brain: str = Form("brain")):
                    {"agent": "writer", "task": "Viết một bài hoàn chỉnh về '{{input}}' dựa trên nghiên cứu sau:\n{{prev}}",
                     "verify_agent": "kiem-chung-vien", "max_retries": 2},
                ], "updated": _today()}
+    _owners_item(brain, "workflow:research-and-write")
     _write_md(_workflows_dir(brain) / "research-and-write.md", wf_meta, wf_meta["description"])
     return {"ok": True}
 
@@ -27473,7 +27489,7 @@ _member_messages = member_chat.visible_messages
 
 def _member_list_sync(user_id, brain, limit, before, channel="", skip=""):
     store = get_store()
-    keys, without = [], ()
+    keys, without, seen = [], (), None
     if brain:
         root, why = _member_brain(user_id, brain)
         if why:
@@ -27481,12 +27497,15 @@ def _member_list_sync(user_id, brain, limit, before, channel="", skip=""):
         keys = _brain_keys(brain)
         if channel == "web":
             # The Chat page: a partner's chats are on the Partners page, as the owner's are. One whose partner is gone,
-            # or no longer the account's to use, stays here: its owner must still find it.
-            channel, without = "", [member_agents_mod.channel_of(a["slug"])
-                                    for a in account_agents.items(user_id, root)["agents"]]
+            # or no longer the account's to use, stays here: its owner must still find it. Only the partners it has a
+            # chat with are asked about.
+            channel = ""
+            seen = store.user_unread(user_id, brain=keys, skip=_unread_skip(skip))
+            without = member_agents_mod.open_channels(user_id, root, list(seen))
     page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before, channel=channel, without=without)
-    unread = {i for c in store.user_unread(user_id, brain=keys, prefix=channel, skip=_unread_skip(skip)).values()
-              for i in c["ids"]}
+    if seen is None:
+        seen = store.user_unread(user_id, brain=keys, prefix=channel, skip=_unread_skip(skip))
+    unread = {i for c in seen.values() for i in c["ids"]}
     out = []
     for s in page["sessions"]:
         out.append({"id": s["id"], "title": s.get("title") or "", "preview": s.get("preview") or "",
@@ -27703,6 +27722,8 @@ async def account_items_approve(request: Request):
     if code:
         text = {"changed": ("Bản nháp vừa đổi. Xem lại rồi duyệt.", "The draft just changed. Read it again, then "
                             "approve."),
+                "too_long": ("Bản nháp này dài quá nên không xem hết được. Nhờ người tạo rút ngắn rồi duyệt.",
+                             "This draft is too long to be read whole here. Ask its maker to shorten it, then approve."),
                 "taken": ("Brain đã có một mục cùng tên của bạn.", "The brain already has your own item of this name."),
                 "shadow": ("Brain chính đã có mục cùng tên.", "The main brain already has an item of this name.")
                 }.get(code, ("Không còn bản nháp này.", "This draft is gone."))
@@ -41914,6 +41935,7 @@ class _TeamAdmin:
                 meta["model_provider"] = mp
             meta.update(auto)
             agent_tags.write_tags(meta, agent_tags.normalize_tags(list(tags or []) or ["Nhóm"]))
+            _owners_item(root, f"agent:{slug}")
             _write_md(d / f"{slug}.md", meta, (prompt or "").strip() or role or name)
         return slug
 
@@ -42720,6 +42742,7 @@ async def teams_import(file: UploadFile = File(...), brain: str = Form("brain"),
         res = share_bundle.import_bundle(data, file.filename, agents_dir=_agents_dir(brain),
                                          workflows_dir=_workflows_dir(brain), skills_root=_skills_dir(brain),
                                          overwrite=False)
+        _owners_item(brain, *res.get("imported", []))
         if any(str(k).startswith("skill:") for k in res.get("imported", [])):
             try:
                 system_sync.mirror_skills(_brain_root(brain))
@@ -45432,7 +45455,7 @@ def _member_brain_roots(user_id) -> list:
 
 member_agents_routes.register(app, member_agents_routes.Deps(
     member_only=_member_only, read_body=_small_json, find_brain=_member_brain, default_brain=_member_default_brain,
-    roots=_member_brain_roots, chat_row=_member_chat_row, store=get_store, brain_keys=_brain_keys,
+    roots=_member_brain_roots, chat_row=_member_chat_row, store=get_store, announce=_member_send, brain_keys=_brain_keys,
     slug_of=_ascii_slug, language=localefmt.ngon_ngu_giao_dien))
 
 

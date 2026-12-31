@@ -37,13 +37,12 @@
              workflows: d.workflows.filter(function (w) { return w.status === "active" || w.mine; }) };
   }
   // The partners of the OTHER brains (GET /me/agents?brain=*). One a Sub Brain reads from its main brain is the same
-  // partner in both, so it is not named twice.
+  // partner in both (`home` is the brain its file is in), so it is not named twice.
   function elsewhere(d, brain, here) {
     var own = {};
-    (here || []).forEach(function (a) { own[a.slug] = a; });
+    (here || []).forEach(function (a) { own[a.home + "|" + a.slug] = true; });
     return ((d && d.agents) || []).filter(function (x) {
-      var same = own[x.slug];
-      return x.brain_ui && x.brain_path !== brain && !(same && (same.inherited || x.inherited));
+      return x.brain_ui && x.brain_path !== brain && !own[x.home + "|" + x.slug];
     });
   }
 

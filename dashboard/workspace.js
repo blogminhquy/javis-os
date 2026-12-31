@@ -681,12 +681,15 @@
     if (listTimer) return;
     listTimer = setTimeout(function () { listTimer = 0; if (active && S.el) veDanhSach(); }, 0);
   }
+  var meAsked = 0, meShown = 0;      // an account's list: asked so far, and the newest one on screen
   async function taiDanhSach() {
     var lan = lanDung, b0 = brain();
     var b = encodeURIComponent(b0);
     if (M()) {
-      var mine = await M().load(b0, unreadSkip(), wantFresh);
+      var ask = ++meAsked, mine = await M().load(b0, unreadSkip(), wantFresh);
       if (lan !== lanDung || b0 !== brain()) return false;
+      if (ask < meShown) return true;      // a list asked for later is on screen already
+      meShown = ask;
       S.meBrain = mine.brain; S.can = mine.can; S.un = mine.un; S.jc = mine.jc;
       S.agents = sapXep(mine.agents, "last_chat_at"); S.workflows = sapXep(mine.workflows, "last_run_at");
       daTai = true;
@@ -877,6 +880,7 @@
     _phienTruoc = null;
     S.sessionCuaPhien = {}; S.tienDo = {}; S.lanChay = {};
     S.agents = []; S.workflows = []; S.other = []; daTai = false;
+    S.meBrain = ""; S.can = {};      // of the brain before: nothing is made or saved until this brain's list is here
     el.innerHTML =
       '<div class="wspage" id="wsPage">' +
         '<aside class="ws-left" id="wsLeft">' +
@@ -908,7 +912,7 @@
           '<div class="ws-list" id="wsList">' + dangTaiHtml("ws.loading_list") + '</div>' +
           '<div class="ws-resize ws-resize-left" data-resize="left" role="separator" aria-orientation="vertical" tabindex="0" ' +
             'aria-label="' + esc(t("ws.resize_list")) + '" title="' + esc(t("ws.resize_hint")) + '"></div>' +
-          '<div class="ws-left-foot"><button type="button" class="ws-btn" id="wsNew">' + ic("plus") + ' ' + esc(t("ws.new_item")) + '</button>' +
+          '<div class="ws-left-foot"><button type="button" class="ws-btn" id="wsNew"' + (M() ? " hidden" : "") + '>' + ic("plus") + ' ' + esc(t("ws.new_item")) + '</button>' +
           '<button type="button" class="ws-btn" id="wsImport">' + ic("upload-cloud") + ' ' + esc(t("ws.upload_agent")) + '</button>' +
           '<button type="button" class="ws-btn" id="wsStore">' + ic("package") + ' Javis Store</button></div>' +
         '</aside>' +
@@ -1188,6 +1192,7 @@
   var KHOA_NHOM_TRONG = "javis_ws_nhom_trong";
   function khoaTrong() { return brain() + "|" + S.loai; }
   function docNhomTrong() {
+    if (M()) return [];      // the owner's empty groups of this browser; an account has no groups to make
     try { var o = JSON.parse(localStorage.getItem(KHOA_NHOM_TRONG) || "{}") || {}; return (o[khoaTrong()] || []).slice(); }
     catch (e) { return []; }
   }

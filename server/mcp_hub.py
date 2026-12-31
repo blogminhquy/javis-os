@@ -1435,11 +1435,37 @@ def _private_in(p, roots) -> bool:
     return False
 
 
+def _account_item_gate(vault_root, who, roots):
+    """closed(p) for one read, list or search of an account: does `p` hold a partner or a workflow it did not make
+    (account_agents.read_gate). `roots` as `_account_brain_roots` gives them: the turn's brain first, then the main
+    brain it reads, where nothing is the account's."""
+    gate = account_agents.read_gate(who, account_agents.brain_name(vault_root))
+
+    def closed(p) -> bool:
+        try:
+            rp = Path(p).resolve()
+        except (OSError, TypeError, RuntimeError):
+            return True
+        for i, root in enumerate(roots):
+            try:
+                rel = rp.relative_to(root)
+            except ValueError:
+                continue
+            if gate(rel, own=i == 0):
+                return True
+        return False
+
+    return closed
+
+
 _ACCOUNT_CLOSED = ("ERROR: this account may no longer read this brain (the account was locked, or its access to the "
                    "brain was taken back). Stop here and tell the person to ask the owner.")
 _ACCOUNT_PRIVATE = ("ERROR: this path is in one of the owner's private folders of this brain (chat transcripts, "
                     "received files, run logs). This account cannot read, list or search them. Use the rest of the "
                     "brain.")
+_ACCOUNT_ITEM = ("ERROR: this file holds the instructions of a partner or a workflow this account did not make, so it "
+                 "stays closed to it. Tell the person to chat with that partner on the Partners page, or to ask the "
+                 "owner.")
 
 
 def _account_read_closed(vault_root) -> str:
@@ -1466,15 +1492,20 @@ def _account_read_closed(vault_root) -> str:
 
 def _account_read_refusal(p, vault_root, checked=False) -> str:
     """For an account's turn: `_account_read_closed`, then a refusal when `p` is in one of the owner's private folders
-    of the brain (`account_private_rel`). "" for every other turn and every other path."""
+    of the brain (`account_private_rel`) or holds a partner or workflow the account did not make
+    (`_account_item_gate`). "" for every other turn and every other path."""
     who = _hub_account()
     if not who:
         return ""
     closed = "" if checked else _account_read_closed(vault_root)
     if closed:
         return closed
-    if p is not None and _private_in(p, _account_brain_roots(vault_root, who)):
-        return _ACCOUNT_PRIVATE
+    if p is not None:
+        roots = _account_brain_roots(vault_root, who)
+        if _private_in(p, roots):
+            return _ACCOUNT_PRIVATE
+        if _account_item_gate(vault_root, who, roots)(p):
+            return _ACCOUNT_ITEM
     return ""
 
 
@@ -1819,8 +1850,12 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             return refused
         if not p.is_dir():
             return f"ERROR: không có thư mục '{(args or {}).get('path')}'"
+        entries, who = sorted(p.iterdir()), _hub_account()
+        if who:      # an account does not see the names of partners and workflows that are closed to it either
+            gate = _account_item_gate(vault_root, who, _account_brain_roots(vault_root, who))
+            entries = [e for e in entries if not gate(e)]
         rows = []
-        for e in sorted(p.iterdir())[:300]:
+        for e in entries[:300]:
             rows.append(("[d] " if e.is_dir() else "    ") + e.name)
         return "\n".join(rows) or "(trống)"
 
@@ -1954,15 +1989,16 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         who = _hub_account()
         skip = None
         if who:
-            # The owner's private folders are left out of an account's search, file by file (no ripgrep: its globs
-            # are matched against paths relative to where it starts, which a search from a sub folder changes).
+            # The owner's private folders, and partners and workflows it did not make, are left out of an account's
+            # search, file by file (no ripgrep: its globs are matched against paths relative to where it starts, which
+            # a search from a sub folder changes).
             refused = _account_read_refusal(dich, vault_root)
             if refused:
                 return refused
             roots = _account_brain_roots(vault_root, who)
 
-            def skip(f, _roots=roots):
-                return _private_in(f, _roots)
+            def skip(f, _roots=roots, _item=_account_item_gate(vault_root, who, roots)):
+                return _private_in(f, _roots) or _item(f)
         elif _customer_turn(for_bot):
             # The same for a customer bot, with its own list of closed folders. The chat is read here: the walk runs on
             # a worker thread.

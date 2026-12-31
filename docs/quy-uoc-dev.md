@@ -1056,6 +1056,13 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   khoản dùng bản nháp của nó; bot khách chỉ chọn được mục trong brain.
 - Sub Brain: mục đọc từ brain chính chỉ thấy qua `sub_brain.readable_parent`, và hỏi `use` trên brain chính (cả Sub
   Brain riêng của tài khoản); tạo mục trùng tên mục của brain chính thì bị từ chối.
+- Lượt chat của tài khoản **không mở file** cộng sự hay quy trình nó không tạo (2026-12-31, `account_agents.read_gate`, hub
+  `_account_item_gate`): đọc, liệt kê và tìm đều bỏ qua, cả thư mục cũ `Javis/agents` lẫn brain chính của Sub Brain. "use"
+  là chat với cộng sự, không phải đọc chỉ dẫn của nó.
+- Chủ xoá một mục, hay tạo mục mới trùng tên tệp, thì mục đó là của chủ: `account_agents.owner_took` (main
+  `_owners_item`) bỏ sổ tác giả và đưa bản nháp đang chờ vào thùng rác. Thêm đường tạo hay xoá agent, workflow của chủ
+  thì gọi nó. Mọi thay đổi file của mục (duyệt, xoá, khôi phục, lưu form) đi trong `items_lock`. Chủ chỉ duyệt được bản nháp
+  đọc hết (tối đa `DRAFT_CHARS`); ký tự không nhìn thấy hiện thành `[U+200B]`.
 - Xoá (`POST /me/agents/delete`, cần `delete` và là mục của nó): bản nháp và bản đã duyệt vào thùng rác
   `STATE_DIR/account-trash/` 30 ngày, chủ bấm Khôi phục (`POST /account-items/restore`).
 - Hỏi nhà cấp quyền: mỗi câu một lần trong một request (`account_agents.Asker`, `channel_holder.may_edit(memo)`);

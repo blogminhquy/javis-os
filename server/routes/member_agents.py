@@ -30,7 +30,8 @@ WORDS = {
                  "This name cannot be used. Use a name with letters or numbers."),
     "name_taken": ("Bộ não này đã có một cộng sự mang tên đó. Đặt tên khác nhé.",
                    "This brain already has a partner of that name. Pick another name."),
-    "too_long": ("Nội dung dài quá. Rút ngắn lại rồi lưu.", "The text is too long. Shorten it, then save."),
+    "too_long": ("Nội dung dài quá, chỉ dẫn tối đa 12.000 ký tự. Rút ngắn lại rồi lưu.",
+                 "The text is too long, instructions take at most 12,000 characters. Shorten it, then save."),
     "no_right": ("Bạn chưa được tạo hay sửa cộng sự trong bộ não này. Cần thì nhờ chủ máy cấp quyền.",
                  "You may not create or edit partners in this brain yet. Ask the owner if you need it."),
     "not_found": ("Mục này không còn, hoặc bạn không còn quyền với nó. Cần thì nhờ chủ máy cấp lại.",
@@ -49,6 +50,7 @@ class Deps:
     roots: Callable            # user id -> every brain folder it may open
     chat_row: Callable         # (user id, session id) -> its own chat, else None
     store: Callable            # -> SessionStore
+    announce: Callable         # async (user id, frame): to every open page of that account
     brain_keys: Callable       # brain folder -> its spellings in the chat store
     slug_of: Callable          # name -> file name of a new partner
     language: Callable         # -> language code of the page
@@ -135,8 +137,11 @@ def register(app, deps: Deps) -> None:
 
         def mark():
             row = deps.chat_row(who.user_id, session_id)
-            return bool(row) and (deps.store().mark_read(row["id"]) or True)
+            return (row["id"], deps.store().mark_user_read(row["id"])) if row else ("", False)
 
-        if not await asyncio.to_thread(mark):
+        sid, was = await asyncio.to_thread(mark)
+        if not sid:
             return _refusal(member_agents.Refused("not_found", 404))
-        return {"ok": True}
+        if was:      # the dots and counts of its lists go out, in this tab and the others, as the owner's do
+            await deps.announce(who.user_id, {"type": "session_read", "session_id": sid})
+        return {"ok": True, "was_unread": was}

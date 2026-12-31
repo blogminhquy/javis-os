@@ -18,6 +18,9 @@ Contract:
 7. Search: only its own chats, only their words and answers, only in a brain it may open.
 8. The partner's turn names its skills and documents, never a private one, one outside the brain, or a link.
 9. Every new route answers the owner 400 and a stranger 401 or 403.
+10. A new partner under the file name of one the account does not see gets the next free name and never hears of it; what
+   nobody sees in a text is dropped; a form that is refused leaves no draft; the instructions hold what a turn is given.
+11. A picture asks only about the partners wearing it, and a list of chats only about the partners it has chats with.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
@@ -81,7 +84,11 @@ AGENT = {("minh", "agent", "use", "ban-hang"), ("minh", "agent", "use", "soan-ba
 BRAIN = {("minh", "Shop"), ("lan", "Shop")}
 
 
+ASKED = []
+
+
 def provider(q):
+    ASKED.append(dict(q))
     kind, uid = q.get("kind"), q.get("user_id")
     if kind == "agent":
         return any((uid, q["what"], q["action"], it) in AGENT for it in (q.get("item"), "*"))
@@ -178,7 +185,7 @@ for name, form, want in (
         ("a path as slug", {"slug": "../notes/x", "name": "X"}, 404), ("Javis Core", {"slug": "javis-core", "name": "X"}, 404),
         ("a field of the owner's form", {"name": "Y", "model": "x"}, 400), ("an uploaded picture", {"name": "Y", "avatar": {"image": OTHER_PIC}}, 400),
         ("a skill that is a path", {"name": "Y", "skills": ["../x"]}, 400), ("text that is not text", {"name": ["Y"]}, 400),
-        ("a role of two lines", {"name": "Y", "role": "a\nskills: [x]"}, 400), ("a text too long", {"name": "Y", "prompt": "x" * 60001}, 400),
+        ("a role of two lines", {"name": "Y", "role": "a\nskills: [x]"}, 400), ("a text too long", {"name": "Y", "prompt": "x" * 12001}, 400),
         ("a damaged color", {"name": "Y", "avatar": {"palette": "custom", "color": "red;}"}}, 400)):
     r = save(**form)
     check(f"3. {name}: {want}", r.status_code == want and r.json().get("ok") is False and r.json().get("error"), (r.status_code, r.text))
@@ -238,9 +245,20 @@ check("6. its read mark", minh.post(f"/me/sessions/{with_partner}/read", headers
 store.append_message(with_partner, "assistant", "Con hang")
 now = listed().json()["agents"][0]
 check("6. an answer after it counts", now["unread"] == 1, now)
+told = []
+
+
+async def hear(frame):
+    told.append(frame)
+
+
 check("6. ... on its row too", [s.get("unread") for s in minh.get("/me/sessions?brain=" + B + "&channel=member-agent:ban-hang", headers=H).json()["sessions"]] == [True])
 check("6. ... not when that chat is on screen", minh.get(f"/me/agents?brain={B}&skip={with_partner}", headers=H).json()["agents"][0]["unread"] == 0)
 check("6. ... and not for another account", listed(lan).json()["agents"][0]["unread"] == 0)
+main._MEMBER_SOCKETS["minh"], main._MEMBER_SOCKETS["lan"] = {"tab": hear}, {"tab": hear}
+seen = [minh.post(f"/me/sessions/{with_partner}/read", headers=H).json().get("was_unread") for _ in range(2)]
+check("6. reading it tells its own open pages, once", seen == [True, False] and told == [{"type": "session_read", "session_id": with_partner}], (seen, told))
+main._MEMBER_SOCKETS.clear()
 main._MEMBER_RUNNING.add(with_partner) if isinstance(main._MEMBER_RUNNING, set) else main._MEMBER_RUNNING.__setitem__(with_partner, 1)
 check("6. a turn running now", listed().json()["agents"][0]["running"] is True and listed(lan).json()["agents"][0]["running"] is False)
 main._MEMBER_RUNNING.discard(with_partner) if isinstance(main._MEMBER_RUNNING, set) else main._MEMBER_RUNNING.pop(with_partner, None)
@@ -271,6 +289,40 @@ check("8. the turn names its skills", "javis_use_skill" in block and "bao-gia" i
 check("8. ... and its documents of this brain", "notes/gia.md" in block, block)
 check("8. ... never a link, a path out of the brain or a private folder", SECRET not in block and "ngoai.md" not in block
       and "../Kho" not in block and "rieng.md" not in block, block)
+
+# ---- 10. names, texts and a refused form ----
+made = lambda r: r.json().get("slug") if r.status_code == 200 else r.text  # noqa: E731
+r = save(name="Ke toan", prompt="cua minh")
+check("10. the name of a partner it does not see: the next free file name", made(r) == "ke-toan-2" and SECRET not in r.text, r.text)
+AGENT.add(("minh", "agent", "use", "*"))
+one, two = save(name="\U0001F600"), save(name="\U0001F680")
+check("10. two names with no letter are two partners", one.status_code == two.status_code == 200 and made(one) != made(two), (one.text, two.text))
+r = save(name="G\u200bia\u202e", role="a\ue000b", prompt="x\u200by \U0001F469\u200d\U0001F4BB")
+got = get(minh, made(r)).json().get("agent") or {}
+check("10. what nobody sees is dropped, an emoji stays whole", (got.get("name"), got.get("role"), got.get("prompt"))
+      == ("Gia", "ab", "xy \U0001F469\u200d\U0001F4BB"), got)
+r = minh.post("/me/agents/save", content=b'{"brain": "' + B.encode() + b'", "name": "Nua\\ud800", "prompt": "\\udfff z"}', headers={**H, "content-type": "application/json"})
+check("10. half a character is dropped, and the owner's list still opens", r.status_code == 200 and get(minh, made(r)).json()["agent"]["name"] == "Nua"
+      and owner.get("/account-items?brain=" + B, headers=H).status_code == 200, r.text)
+n = len(list(account_agents.draft_path("Shop", "agent", "x").parent.glob("*.md")))
+r = minh.post("/me/agents/save", content=b'{"brain": "' + B.encode() + b'", "name": "Mat to", "avatar": {"eyeSize": 1e400}}', headers={**H, "content-type": "application/json"})
+check("10. a size that is no number: 400, and no draft is left", r.status_code == 400
+      and len(list(account_agents.draft_path("Shop", "agent", "x").parent.glob("*.md"))) == n, r.text)
+full = "x" * (account_agents.PERSONA_CHARS - 4) + "HET."
+r = save(name="Dai vua du", prompt=full)
+check("10. the longest instructions reach its turn whole", "HET." in account_agents.persona_block(SHOP, made(r), "minh"), r.text)
+
+AGENT.discard(("minh", "agent", "use", "*"))
+
+# ---- 11. what is asked ----
+ASKED.clear()
+ok = minh.get("/me/agents/avatar/" + PIC, headers=H).status_code
+about = {q.get("item") for q in ASKED if q.get("kind") == "agent"}
+check("11. a picture asks only about the partner wearing it", about <= {"ban-hang"}, (ok, about))
+ASKED.clear()
+ids(minh, "&channel=web")
+about = {q.get("item") for q in ASKED if q.get("kind") == "agent"}
+check("11. the Chat page's list asks only about partners it has a chat with", about == {"ban-hang"}, about)
 
 # ---- 9. who may call ----
 for method, path in (("GET", "/me/agents/get"), ("POST", "/me/agents/save"), ("POST", "/me/agents/pin"),
