@@ -547,14 +547,14 @@ class MemberTasks:
                 continue
             done = today in (task.get("done_dates") or {}) if task.get("repeat") else task.get("status") == "done"
             state = "done" if done else self._state(task)
+            sees = who == viewer or self._sees(viewer, who, task)
             out.append({"ref": [uid, tid], "person": who, "id": tid, "name": self.name(who),
                         "avatar": team_people.avatar_url(who), "title": task.get("title") or "", "date": task.get("date") or "",
                         "time": task.get("time") or "", "repeat": task.get("repeat") or None, "state": state,
                         "at": (task.get("done_at") if done else task.get("state_at")) or 0,
                         # The reason was written to whoever gave it, not to the whole team.
-                        "why": (task.get("why") or "") if state in (STUCK, BACK) and (
-                            who == viewer or self._sees(viewer, who, task)) else "",
-                        "mine": who == viewer,
+                        "why": (task.get("why") or "") if state in (STUCK, BACK) and sees else "",
+                        "mine": who == viewer, "sees": bool(sees),
                         "over": bool(not done and not task.get("repeat") and task.get("date") and task["date"] < today),
                         "may": self._changes(viewer, who, task)})
         give = self.givable(viewer, team)
@@ -661,7 +661,8 @@ class MemberTasks:
             task.pop("moves", None)                       # "moved n times" is about one's own promises
             if due:
                 task.pop("reminded", None)
-            self._log(task, "due" if due else "edit", viewer, self._when(task) if due else "")
+            # The date as stored: the page words it for whoever reads the log, on whatever day.
+            self._log(task, "due" if due else "edit", viewer, f"{task.get('date') or ''} {task.get('time') or ''}".strip() if due else "")
             eng.save(uid, data)
             return {"ok": True}, [(uid, task, "due" if due else "edit", viewer, "")]
         if op in ("check", "uncheck"):

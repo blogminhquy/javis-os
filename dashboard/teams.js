@@ -156,13 +156,23 @@
     return A ? A.fmtWhen(sentMs(m)) : "";
   }
 
+  // Tasks people give each other in this chat (2026-12-31, task-cards.js): its card, and the ways to give one.
+  function taskCards() { return (typeof window !== "undefined" && window.JavisTeamTask) || null; }
+  function mayGive() { var c = taskCards(); return !!(c && S && S.activeId && c.may(S.activeId)); }
+  function giveActHtml(id, sheet) {
+    if (!mayGive()) return "";
+    var label = esc(tw("nv.tm.chat_give"));
+    return sheet ? '<button type="button" class="tm-sheet-act" data-give="' + id + '">' + ic("user-plus") + "<span>" + label + "</span></button>"
+      : '<button type="button" class="tm-hact" data-give="' + id + '" aria-label="' + label + '" title="' + label + '">' + ic("user-plus") + "</button>";
+  }
+
   function hoverActsHtml(m) {
     var id = esc(m.id);
     return '<div class="tm-hacts">' + timeHtml(m) +
       '<button type="button" class="tm-hact" data-reply="' + id + '" aria-label="' + esc(tw("teams.msg_reply")) + '" title="' +
       esc(tw("teams.msg_reply")) + '">' + ic("quote") + "</button>" +
       '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
-      esc(tw("teams.copy")) + '">' + ic("copy") + "</button>" +
+      esc(tw("teams.copy")) + '">' + ic("copy") + "</button>" + giveActHtml(id) +
       ((m.meta || {}).decision ? "" : '<button type="button" class="tm-hact" data-decision="' + id + '" data-on="1" aria-label="' +
         esc(tw("teams.decision_pin")) + '" title="' + esc(tw("teams.decision_pin")) + '">' + ic("pin") + "</button>") + "</div>";
   }
@@ -176,7 +186,7 @@
     };
     return '<div class="tm-sheet" data-panel="' + id + '" role="dialog" aria-label="' + esc(tw("teams.msg_more")) + '">' +
       (mine ? "" : reactBarHtml(m, cur)) + '<div class="tm-sheet-acts">' +
-      btn('data-reply="' + id + '"', "reply", "teams.msg_reply") + btn('data-copy="' + id + '"', "copy", "teams.copy") +
+      btn('data-reply="' + id + '"', "reply", "teams.msg_reply") + btn('data-copy="' + id + '"', "copy", "teams.copy") + giveActHtml(id, true) +
       ((m.meta || {}).decision ? "" : btn('data-decision="' + id + '" data-on="1"', "pin", "teams.decision_pin_short")) +
       btn('data-react-close="' + id + '"', "x", "teams.close") + "</div></div>";
   }
@@ -757,6 +767,7 @@
     }
     // G1: a signed-in person's message is a chat bubble with their name and a person mark, never a system line.
     if (m.author_kind === "member") return personMessageHtml(m, hit);
+    if (m.author_kind === "system" && meta.kind === "task" && taskCards() && S) return taskCards().slot(m, S.activeId, hit);
     if (m.author_kind !== "owner" && m.author_kind !== "agent") {
       return '<div class="tm-sys' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + esc(m.id) + '">' +
         esc(m.content).replace(/\n/g, "<br>") + "</div>";
@@ -848,7 +859,7 @@
       '<button type="button" class="tm-hact" data-reply="' + id + '" aria-label="' + esc(tw("teams.msg_reply")) + '" title="' +
       esc(tw("teams.msg_reply")) + '">' + ic("quote") + "</button>" +
       '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
-      esc(tw("teams.copy")) + '">' + ic("copy") + "</button></div>";
+      esc(tw("teams.copy")) + '">' + ic("copy") + "</button>" + giveActHtml(id) + "</div>";
     return '<div class="tm-msg tm-msg-agent tm-msg-person' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + id + '">' +
       personAvaHtml(who, m.author_avatar) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts +
       "</div></div>";
@@ -2854,6 +2865,7 @@
         : S.teams.length ? '<div class="tm-empty tm-empty-chat">' + esc(tw("teams.pick_team")) + "</div>" : "";
       return;
     }
+    if (taskCards()) taskCards().look(S.activeId, function () { if (S && S.team) { drawMsgs(false); if (S.plusOpen) drawComposer(); } });
     var built = listItems();
     var prev = S.listCache && S.listCache.team === S.team.team_id && S.listCache.box === box ? S.listCache.items : null;
     // Performance (2026-11-05): Alpine walks every node added anywhere on the page looking for x- directives; message
@@ -3019,6 +3031,7 @@
       item('role="menuitem" data-plus-github="1"', ghLogo(), tw("gh.menu")) +
       item('role="menuitemcheckbox" aria-checked="' + (S.asJob ? "true" : "false") + '" class="tm-asjob" title="' +
         esc(tw("teams.as_job_title")) + '"', "list-todo", tw("teams.as_job"), S.asJob) +
+      (mayGive() ? item('role="menuitem" data-give=""', "user-plus", tw("nv.tm.chat_give")) : "") +
       item('role="menuitem" data-insert-at="1"', "at-sign", tw("teams.mention_insert")) +
       item('role="menuitem" data-plus-search="1"', "search", tw("teams.search")) + "</div>";
   }
@@ -5696,6 +5709,12 @@
     if (d.infoDesc) return describeDoc(d.infoDesc, d.ref || "", d.desc || "");
     if (d.infoAddLink) return addTeamLink();
     if (t.classList.contains("tm-mic")) return toggleMic();
+    if (d.give !== undefined && t.hasAttribute("data-give")) {
+      var gm = d.give ? msgById(Number(d.give)) : null;
+      if (!d.give) setPlus(false);
+      else if (S.picker !== null) { S.picker = null; drawMsgs(false); }
+      return taskCards() && taskCards().open({ team: S.activeId, text: gm ? String(gm.content || "").replace(/\s+/g, " ").trim() : "" });
+    }
     if (d.insertAt) {
       setPlus(false);
       var ai = S.el.querySelector(".tm-input");

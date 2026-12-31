@@ -66,9 +66,9 @@ setTimeout(() => {
   // ---- wiring in the page
   const js = read("dashboard/tasks.js"), html = read("dashboard/index.html"), css = read("dashboard/tasks.css");
   check("Stats closes the lists of both tabs, on desktop and phone", /data-view="stats"/.test(js) && /data-pl="stats"/.test(js));
-  check("Javis's tab comes first and the page opens on it", js.indexOf('data-v="ai"') < js.indexOf('data-v="me"') && /var tab = "ai";/.test(js));
+  check("Javis's tab comes first and the page opens on it", js.indexOf('tab("ai"') > 0 && js.indexOf('tab("ai"') < js.indexOf('tab("me"') && /var tab = "ai";/.test(js));
   check("the picker, the stats and their CSS load with the Tasks page",
-    /"\/static\/date-range\.css\?v=\d+",\s*"\/static\/tasks\.css\?v=\d+",\s*"\/static\/date-range\.js\?v=\d+",\s*"\/static\/tasks-stats\.js\?v=\d+",\s*"\/static\/tasks\.js/.test(html));
+    /"\/static\/date-range\.css\?v=\d+",\s*"\/static\/tasks\.css\?v=\d+",\s*"\/static\/date-range\.js\?v=\d+",\s*"\/static\/tasks-stats\.js\?v=\d+",\s*"\/static\/tasks-team\.js\?v=\d+",\s*"\/static\/tasks\.js/.test(html));
   check("the Chatbot page loads the shared picker CSS too", /"hoithoai": \[[\s\S]*?"\/static\/date-range\.css/.test(html));
   check("stats classes do not clash with the Chatbot stats (ts-, not st-)", !/\.st-[a-z]/.test(css.slice(css.indexOf("Stats (0.428.0)"))));
   check("poll pauses while the minutes form is open", /JavisTaskStats\.isEditing\(\)/.test(js));
