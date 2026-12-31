@@ -12,8 +12,8 @@ Whisper (`local_stt`, about 1 GB, slow on a small VPS, so a last resort).
 - It follows tinyasr: `.github/workflows/tinyasr-update.yml` builds and scores every new version and proposes it, a Javis
   update brings the new manifest, and the background download fetches what changed. Until that download is complete the
   machine keeps hearing with the version it has.
-- Once installed it goes FIRST for dictation (`voice_ear.order`); every other ear stays behind it, so a sentence it
-  cannot hear still gets written down. Voice messages (Telegram, Zalo) use it where they used the offline Whisper: last.
+- It stands behind every plan and key for dictation (`voice_ear.order`), because it hears fewer of the English words inside
+  a Vietnamese sentence; on a machine with neither it is the ear. Voice messages (Telegram, Zalo) use it where they used the offline Whisper: last.
 - The engine is a small native library, one per system, packed in `third_party/tinyasr/native` (how it is built, licence:
   PROVENANCE.md there). The models come from tinyasr's own repository at one pinned commit, each checked by sha256
   (`third_party/tinyasr/manifest.json`).
@@ -206,12 +206,12 @@ def describe() -> dict:
         "ten": localefmt.chu("Bộ nghe offline (tinyasr)", "Offline ear (tinyasr)"),
         "mo_ta": localefmt.chu(
             "Chép lời ngay trên máy này khi bạn bấm mic trong ô chat, không cần API key và không tốn hạn mức gói nào. "
-            "Có bộ này thì Javis dùng nó trước, các bộ nghe khác đứng sau dự phòng. Nghe tiếng Việt tốt, từ tiếng Anh "
-            "nói xen vào đôi khi viết sai. Tin thoại và video khách gửi vẫn do gói hoặc key đang có nghe trước.",
+            "Máy có gói ChatGPT hoặc key Groq, OpenAI, Gemini thì các bộ đó nghe trước, bộ này nghe thay khi chúng lỗi. "
+            "Chưa có gì thì bộ này nghe. Nghe tiếng Việt tốt, từ tiếng Anh nói xen vào hay viết sai hơn.",
             "Writes down what you say on this machine when you press the mic in a chat box, with no API key and no plan "
-            "quota. Once installed Javis uses it first and keeps the other ears as a fallback. It hears Vietnamese "
-            "well; English words mixed into a sentence are sometimes misspelled. Voice messages and customers' videos "
-            "are still heard by your plan or key first."),
+            "quota. A ChatGPT plan or a Groq, OpenAI or Gemini key is asked first, and this ear steps in when they "
+            "fail; without any of them it is the ear. It hears Vietnamese well; English words mixed into a sentence are "
+            "misspelled more often."),
         "dung_luong_uoc": _size_hint(),
     }
 

@@ -35,8 +35,7 @@ DEFAULT = "auto"
 # `key_field`: the API key on the Models page this ear needs. `plan`: the signed-in plan it runs on instead.
 # `on_device`: runs on this machine (tiny_ear, which downloads itself), with neither.
 EARS = {
-    # 2026-12-31: the offline ear. Fast enough to go first (about 15 times faster than speech on one core), no key, no
-    # quota, and no network between the browser and the words.
+    # 2026-12-31: the offline ear. No key, no quota, about 15 times faster than speech on one core.
     "tinyasr": {"label": "tinyasr", "kind": "upload", "on_device": True},
     # 2026-11-08: the ChatGPT plan's own dictation ear (stt.chatgpt_nghe), on the login Javis already holds. No key.
     "chatgpt": {"label": "ChatGPT plan", "kind": "upload", "plan": "openai-oauth"},
@@ -70,15 +69,14 @@ BRAIN_EAR = {
     "gemini": "gemini",
 }
 
-# Installing the on-device ear is the choice to use it (its card says so), and the newest one: no page sets `voice.ear` any
-# more. So once installed it goes before every other ear, a saved `voice.ear` and the main brain's own vendor included; only
-# "off" is stronger. Removing it on the same card brings the order below back.
+# The on-device ear comes with every Vietnamese Javis and stands behind every plan and key: it hears Vietnamese as well as they
+# do, but English words inside a sentence less often (26 commands read by two voices, 2026-12-31: 54 of 116, the large Whisper
+# 70). A machine with neither has it as its ear.
 ON_DEVICE = "tinyasr"
-# Seconds the on-device ear may take, both tries together: (with a plan or key behind it, alone). The page stops waiting for
-# a dictation after 45 s (STT_WAIT_MS in dictate.js) and for a sentence of a voice call after 8 s (_taiNghe in voice.js), so
-# a slow machine still leaves the next ear time to hear it.
-DICTATION_LIMIT = (25.0, 40.0)
-CALL_LIMIT = (4.0, 7.0)
+# Seconds the on-device ear may take, both tries and the ears before it together. The page stops waiting for a dictation after
+# 45 s (STT_WAIT_MS in dictate.js) and for a sentence of a voice call after 8 s (_taiNghe in voice.js).
+DICTATION_LIMIT = 40.0
+CALL_LIMIT = 7.0
 
 # Mã lý do, trang Cài đặt dịch qua khoá i18n `settings.ear_reason_<mã>`.
 REASON_OFF = "off"
@@ -142,17 +140,16 @@ def availability(cfg: dict) -> dict:
 def order(cfg: dict, brain_provider: str = "", choice: str = "") -> list:
     """Every ear that can run now, best first: what one sentence tries, one after another, until an ear hears it.
 
-    The on-device ear when installed. Then, on auto, the main brain's own vendor (BRAIN_EAR) and RANKING; a chosen ear
-    goes before those, which stay behind it, so a vendor that is down still does not cost the sentence. off: none. `choice`
-    overrides the setting (voice messages pass "auto": `voice.ear` = off silences the dashboard mic's re-listen, not
-    Telegram or Zalo)."""
+    On auto, the main brain's own vendor (BRAIN_EAR), then RANKING; a chosen ear goes before those, which stay behind it, so
+    a vendor that is down still does not cost the sentence. The on-device ear last. off: none. `choice` overrides the setting
+    (voice messages pass "auto": `voice.ear` = off silences the dashboard mic's re-listen, not Telegram or Zalo)."""
     choice = choice if choice in CHOICES else setting(cfg)
     if choice == "off":
         return []
     avail = availability(cfg)
-    first = [ON_DEVICE, choice if choice != "auto" else BRAIN_EAR.get(brain_provider or "", "")]
+    first = [choice if choice != "auto" else BRAIN_EAR.get(brain_provider or "", "")]
     out = []
-    for name in first + list(RANKING):
+    for name in first + list(RANKING) + [ON_DEVICE]:
         if name and avail.get(name) and name not in out:
             out.append(name)
     return out
@@ -174,8 +171,10 @@ def select_ear(cfg: dict, brain_provider: str = "") -> dict:
 
     if choice == "off":
         return none(REASON_OFF)
-    if choice != "auto" and (not ears or ears[0] not in (choice, ON_DEVICE)):
-        return none(REASON_CHOSEN_UNAVAILABLE)
+    if choice != "auto" and (not ears or ears[0] != choice):
+        ears = [n for n in ears if n == ON_DEVICE]      # not another vendor than the one that was chosen
+        if not ears:
+            return none(REASON_CHOSEN_UNAVAILABLE)
     if not ears:
         return none(REASON_NONE)
     name = ears[0]
@@ -338,8 +337,7 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
     draft. An ear goes to the
     next one when it fails in a way another ear may fix (no login, the vendor down, a refused file), and since #2195
     also when its text disagrees with the browser's draft, or it heard nothing while the draft has words. An ear whose
-    text is much shorter than the draft is asked once more first. Silence with no draft stays silence, except from the
-    on-device ear, whose "nothing heard" a plan or key checks once more.
+    text is much shorter than the draft is asked once more first. Silence with no draft stays silence.
     """
     tv = nghe_sua.fix_vocabulary(cfg)
     hotwords = nghe_sua.goi_y_whisper(vocab(cfg))
@@ -351,16 +349,14 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         # and would have kept its draft anyway. So it only steps in when there is no draft to fall back on: the
         # browser's recognizer died (#2195) and only the recording holds the sentence.
         names += [f for f in _local_ear() if f not in names]
-    # The ears that listen somewhere else: fast whatever this machine is, so they are worth leaving time for.
-    vendors = [n for n in names if n not in (ON_DEVICE, "local")]
     res, retried, rejected = {}, False, []
 
     began = time.monotonic()
 
     async def hear(name, blob, blob_name, wanted_lang):
-        # One budget for both tries of the on-device ear, which is always the first of `names`. Only a dictation says how
-        # long it is (`seconds`), a sentence of a voice call does not.
-        left = (DICTATION_LIMIT if seconds else CALL_LIMIT)[0 if vendors else 1] - (time.monotonic() - began)
+        # What the page still waits is the budget of the on-device ear. Only a dictation says how long it is (`seconds`), a
+        # sentence of a voice call does not.
+        left = (DICTATION_LIMIT if seconds else CALL_LIMIT) - (time.monotonic() - began)
         return await _hear(cfg, name, blob, blob_name, wanted_lang, hotwords, max(1.0, left))
 
     async def again(name, wanted_lang, why, got):
@@ -376,16 +372,14 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         res = await hear(name, data, fname, wlang)
         text = nghe_sua.sua(res.get("text", ""), tv) if res.get("ok") else ""
         if not retried and _missed(draft, res, text, seconds):
-            retried = name != ON_DEVICE or not vendors      # quick and free, so the vendor behind it keeps its own try
+            retried = True
             res2, text2 = await again(name, wlang, "hut cau", text)
             # Nothing heard and no draft: the louder copy of a silence makes an ear write a closing line of its own.
             invented = not draft and not text and stt.like_an_outro(text2)
             if res2.get("ok") and len(text2.split()) > len(text.split()) and not invented:
                 res, text = res2, text2
         if not res.get("ok"):
-            # The on-device ear is a small model behind its own speech detector: with a plan or key behind it, its "nothing
-            # heard" is not the last word. The offline Whisper is not asked, it would write something for a silence.
-            if res.get("ly_do") in stt._TRY_NEXT or (name == ON_DEVICE and vendors) or _missed(draft, res, text):
+            if res.get("ly_do") in stt._TRY_NEXT or _missed(draft, res, text):
                 print(f"[stt] tai {name} hỏng ({res.get('ly_do')}), thử tai kế tiếp", file=sys.stderr)
                 continue
             break
@@ -393,7 +387,7 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         if draft:
             ok, word_sim, sound_sim = stt.khop_ban_nhap(draft, text)
             if not ok and not retried and not wlang and _wrong_language(draft, text):
-                retried = name != ON_DEVICE or not vendors
+                retried = True
                 res2, text2 = await again(name, "vi", "sai tieng", text)
                 if res2.get("ok") and stt.khop_ban_nhap(draft, text2)[0]:
                     res, text, ok = res2, text2, True
