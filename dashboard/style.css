@@ -5396,6 +5396,7 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   border: 0; opacity: 0; cursor: pointer; }
 .pet-swatch-custom:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pet-hex { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 16px; color: var(--text2); font-weight: 400; }
+.pet-hex > span { flex: none; white-space: nowrap; }   /* the box beside it is as wide as the form in a narrow column */
 .pet-hex input { width: 8.5em; margin: 0; padding: 6px 10px; font: 16px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-transform: uppercase; color: var(--text); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; }
 .pet-hex input[aria-invalid="true"] { border-color: #d83137; }

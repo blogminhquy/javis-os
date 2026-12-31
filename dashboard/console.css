@@ -1036,6 +1036,8 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .is-member #wsImport, .is-member #wsStore, .is-member #wsFiles, .is-member .ws-proj-host, .is-member #wsAcc,
 .is-member .ws-rtabs [data-rtab="viec"], .is-member .agent-editor .aa-upload, .ws-readonly #wsNewChat,
 .ws-readonly #wsRightBtn, .ws-readonly .ws-right { display: none !important; }
+/* No Auto switch in the corner of a row, only the time: the badge beside it ("waiting for the owner") fits on one line. */
+.is-member .ws-item-wrap.has-end .ws-item-text > :last-child:not(.ws-item-top) { padding-right: 44px; }
 /* A member's history column is the compact one (no tab row): New chat leaves room for the corner fold button. */
 .chatpage-side.cside-gon .cside-new { margin-right: 42px; }
 /* The line shown in place of a page only the owner can use (console.js renderOwnerOnly). */
