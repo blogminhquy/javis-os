@@ -28,7 +28,7 @@ function functionSource(src, name) {
     SESSION_KEY: "javis.session.v1", convo: [], savedSessionId: null, _tinCu: null,
     graphSource: { value: "brain", addEventListener: (name, fn) => { if (name === "change") onChange = fn; } },
     currentBrainPath: () => selected,
-    window: { JavisResume: null },
+    window: { JavisResume: null, JavisChatCache: { mine: () => true } },
     datMoiTinCu() {}, notifySessions() {}, syncActiveUI() {},
     resetChatView() { resets++; }, openStoredSession() { opened++; }, capNhatManChinh() {}, tatRanhTay() {},
     _trangGiuKhungChat: () => false,
@@ -36,7 +36,7 @@ function functionSource(src, name) {
   vm.createContext(ctx);
   const brainBlock = app.slice(app.indexOf("let _lastBrain = currentBrainPath();"),
     app.indexOf("\n// ============================================\n// Realtime graph watch", app.indexOf("let _lastBrain = currentBrainPath();")));
-  vm.runInContext(brainBlock + "\n" + functionSource(app, "restoreSession"), ctx);
+  vm.runInContext(brainBlock + "\n" + functionSource(app, "_ownCopy") + functionSource(app, "restoreSession"), ctx);
   ctx.restoreSession();
   assert.equal(ctx.savedSessionId, "last-viewed");
   selected = "vault/other";

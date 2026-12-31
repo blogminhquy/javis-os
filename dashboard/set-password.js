@@ -56,15 +56,16 @@
   // This file's own "?v=" stamp, so the fetched file is the one of this version and not a copy a proxy kept.
   var STAMP = "";
   try { STAMP = (document.currentScript.src.match(/\?v=[\w.]+$/) || [""])[0]; } catch (e) { /* node, no stamp */ }
-  function leaveChats() {
-    if (root.JavisChatCache && root.JavisChatCache.leave) return root.JavisChatCache.leave();
+  function leaveChats() { return withCopies(function (kept) { return kept.leave ? kept.leave() : null; }); }
+  // An invite link signs in on top of whoever used this browser before, with no sign-out: their copies go now and
+  // their open tabs reload, before this person even goes on to the dashboard (2026-12-31).
+  function enterAs(account) { return withCopies(function (kept) { return kept.enter ? kept.enter(account) : null; }).catch(function () {}); }
+  function withCopies(step) {
+    if (root.JavisChatCache) return Promise.resolve(step(root.JavisChatCache));
     return new Promise(function (done) {
       var s = document.createElement("script");
       s.src = "/static/chat-cache.js" + STAMP;
-      s.onload = function () {
-        var kept = root.JavisChatCache;
-        Promise.resolve(kept && kept.leave ? kept.leave() : null).then(done, done);
-      };
+      s.onload = function () { Promise.resolve(root.JavisChatCache ? step(root.JavisChatCache) : null).then(done, done); };
       s.onerror = done;
       document.head.appendChild(s);
     });
@@ -202,7 +203,7 @@
         .then(function (d) {
           if (d && d.ok) {
             known = null;
-            if (mode === "invite") cleanAddress(sent);
+            if (mode === "invite") { cleanAddress(sent); enterAs(d.account); }
             if (mode === "invite" && d.user) showName(d.user);
             else if (opts.onDone) {
               [cur, pass, again].forEach(function (f) { if (f) f.input.value = ""; });
