@@ -14,12 +14,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: |
-          curl -sS -m 20 -H "Authorization: Bearer ${{ github.token }}" https://models.github.ai/catalog/models | python -c "import sys,json;[print('MODEL',m.get('id'),m.get('rate_limit_tier')) for m in json.load(sys.stdin)]" || true
-          curl -sS -m 20 "https://huggingface.co/api/datasets/tensorxt/ViMedCSS" | head -c 1500; echo
-          curl -sS -m 20 "https://datasets-server.huggingface.co/first-rows?dataset=tensorxt/ViMedCSS&config=default&split=test" | head -c 2500; echo
+          curl -sSL -m 20 -w "\nHTTP %{http_code}\n" -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" https://models.github.ai/catalog/models | head -c 3000
+          for M in openai/gpt-5-mini openai/gpt-4.1 openai/gpt-oss-120b openai/gpt-6-luna; do curl -sSL -m 40 -w "\n$M HTTP %{http_code}\n" -H "Authorization: Bearer ${{ github.token }}" -H "content-type: application/json" -d "{\"model\":\"$M\",\"messages\":[{\"role\":\"user\",\"content\":\"say ok\"}]}" https://models.github.ai/inference/chat/completions | head -c 500; echo; done
       - run: |
           pip install -q "edge-tts>=7.0.0,<8"
-          sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils xvfb > /dev/null
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg pulseaudio pulseaudio-utils xvfb > /dev/null
           npm i --silent playwright-core
           python tts.py 3
           pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=mic; pactl set-default-source mic.monitor; pactl list short sources
