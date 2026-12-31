@@ -201,6 +201,7 @@
       if (ok && el === page) view = d;
       if (saving) return;
       gen++;                   // a read started while saving is older than this answer
+      if (root.initModelBar) root.initModelBar();   // the chips of the chat box show what their chats run on
       if ((ok || !ask) && el === page) draw(); else await load();
     }).catch((e) => console.error("[models] save", e)));
   }

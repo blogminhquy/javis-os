@@ -27772,9 +27772,8 @@ async def me_session_model(request: Request, session_id: str, provider: str = Fo
 
     def _do():
         if prov:
-            why = _member_pick_error(uid, prov, name)
-            if not why and name and not user_prefs.model_ok(name):
-                why = localefmt.chu("Tên model không hợp lệ.", "The model name is not valid.")
+            why = (localefmt.chu("Tên model không hợp lệ.", "The model name is not valid.")
+                   if name and not user_prefs.model_ok(name) else _member_pick_error(uid, prov, name))
             if why:
                 return JSONResponse({"ok": False, "error": why}, status_code=403)
         row, no = _member_pick_row(uid, session_id, brain)
