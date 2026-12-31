@@ -347,7 +347,7 @@ check("a description without its document is cleaned away on the next write of t
 # ============================================================
 tsid = "team-chat-1"
 st.set_project(tsid, "", brain=str(BR))   # creates the chat row the team keeps its documents in
-fake_team = {"team_id": "T1", "name": "Nhóm Nội dung", "session_id": tsid, "brain_id": str(BR)}
+fake_team = {"team_id": "T1", "name": "Nhóm Nội dung", "ai_name": "Nhóm Nội dung", "session_id": tsid, "brain_id": str(BR)}
 _orig_find, _orig_attach = PC._DEPS[0].team_find, PC._DEPS[0].team_attach
 PC._DEPS[0].team_find = lambda root, ref: fake_team if ref in ("T1", "Nhóm Nội dung") else None
 

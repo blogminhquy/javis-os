@@ -131,8 +131,10 @@
   // Tạo nhóm cần một người điều phối trong số người đã chọn (review 0.142.0, #9): bỏ điều phối thì nút Tạo khoá cho tới
   // khi chủ chọn lại, thay vì tạo một nhóm mà mọi tin chung đều không ai trả lời.
   function canSubmit(st) {
-    if (st.saving || !(st.selected || []).length) return false;
+    if (st.saving) return false;
     if (docsBusy(st)) return false;          // a file still uploading would be left out of the team
+    // 2026-12-31: with more people on this install a team may hold people only. It then needs a name of its own.
+    if (!(st.selected || []).length) return !!(st.people && st.mode === "create" && String(st.name || "").trim());
     return st.mode !== "create" || !!st.leader;
   }
 
@@ -328,7 +330,7 @@
   function selectedHtml(roster, st) {
     var sel = st.selected || [];
     var create = st.mode === "create";
-    if (!sel.length) return '<div class="tmp-selected tmp-selected-empty">' + esc(tw("teams.pick.none_selected")) + "</div>";
+    if (!sel.length) return '<div class="tmp-selected tmp-selected-empty">' + esc(tw(create && st.people ? "teams.pick.none_people" : "teams.pick.none_selected")) + "</div>";
     var many = create && sel.length > 1;
     return '<div class="tmp-selected" aria-label="' + esc(tw("teams.pick.selected_label")) + '">' + sel.map(function (s) {
       var a = bySlug(roster, s) || { slug: s, name: s };
@@ -352,7 +354,7 @@
       (photo ? " tm-ava-img" : "") + '" aria-hidden="true">' + (photo ? '<img src="' + esc(photo) + '" alt="">'
         : esc(tw("teams.pick.you").charAt(0))) + '</span><span class="tmp-text"><span class="tmp-name">' + esc(tw("teams.pick.you")) +
       '</span><span class="tmp-role">' + esc(tw("teams.pick.you_role")) + '</span></span><span class="tmp-badge">' +
-      esc(tw("teams.pick.owner_badge")) + "</span></div>" : "";
+      esc(tw(st.people && !st.plain ? "teams.people.owner" : "teams.pick.owner_badge")) + "</span></div>" : "";
     if (st.rosterState === "loading" && !live(roster).length) {
       return owner + '<div class="tmp-empty tmp-loading" role="status">' + esc(tw("teams.pick.loading")) + "</div>";
     }
@@ -389,6 +391,15 @@
       { name: a.name || a.slug || st.leader })) + "</div>";
   }
 
+  // Somebody who is not the owner makes a team in a brain they run; with more than one, they say which.
+  function brainHtml(st) {
+    var list = st.brains || [];
+    if (list.length < 2) return "";
+    return '<label class="tmp-field tmp-brain"><span>' + esc(tw("teams.pick.brain")) + '</span><select class="tmp-brain-pick">' + list.map(function (b) {
+      return '<option value="' + esc(b.name) + '"' + (b.name === st.brain ? " selected" : "") + ">" + esc(b.label || b.name) + "</option>";
+    }).join("") + "</select></label>";
+  }
+
   function footerHtml(st) {
     var n = (st.selected || []).length;
     var main = st.mode === "create" ? tw(st.saving ? "teams.pick.creating" : "teams.pick.create")
@@ -414,7 +425,7 @@
       esc(tw("teams.pick.name_ph")) + '"></label><details class="tmp-desc"' + (descOpen ? " open" : "") + '>' +
       '<summary class="tmp-desc-sum">' + esc(tw("teams.pick.desc_add")) + '</summary><input class="tmp-desc-input" maxlength="2000" value="' +
       esc(st.desc || "") + '" placeholder="' + esc(tw("teams.pick.desc_ph")) + '" aria-label="' + esc(tw("teams.description")) +
-      '"></details></div></div>' + '<div class="tmp-docs-box">' + docsHtml(st) + "</div>" : "";
+      '"></details></div></div>' + (st.plain ? brainHtml(st) : '<div class="tmp-docs-box">' + docsHtml(st) + "</div>") : "";
     var err = st.error ? '<div class="tmp-error" role="alert">' + esc(st.error) + "</div>" : "";
     return '<div class="tmp-layer"><div class="tmp-scrim tmp-cancel"></div><div class="tmp-dialog" role="dialog" aria-modal="true" ' +
       'aria-labelledby="tmp-title">' + head + '<div class="tmp-body">' + name +

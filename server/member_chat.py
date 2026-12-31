@@ -65,6 +65,13 @@ READ_ONLY_NOTE = (
     "write in.\n\n")
 
 
+# An answer in a team chat to someone who may not open the team's brain (main._team_member_answer).
+NO_BRAIN_NOTE = (
+    "# === NO BRAIN IN THIS TURN ===\nThis turn has no brain: no memory, no notes and no files to read, and the file "
+    "tools refuse. Answer from the messages you are given, what you know and the connections listed for this turn. When "
+    "the answer would need the documents of a brain, say so.\n\n")
+
+
 def write_note(writable: bool) -> str:
     """The prompt block that tells the model whether this account may write into the brain of its turn (D11)."""
     return "" if writable else READ_ONLY_NOTE

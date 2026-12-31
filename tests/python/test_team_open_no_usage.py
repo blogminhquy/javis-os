@@ -78,7 +78,7 @@ with patch.object(team_usage, "team_usage", counted_usage):
 
 src = (Path(ROOT) / "server" / "team_api.py").read_text(encoding="utf-8")
 check("source: GET /teams/{id} builds its answer without the usage block",
-      'view["quality_usage"]' not in src and '"team": api.view(team), "typing": api.teams().active_turns(team_id)' in src)
+      'view["quality_usage"]' not in src and '"team": api.view(team), "typing": api.typing(team_id)' in src)
 dash = "".join(p.read_text(encoding="utf-8") for p in (Path(ROOT) / "dashboard").glob("*.js"))
 check("dashboard: no page reads quality_usage from the team record", "quality_usage" not in dash)
 

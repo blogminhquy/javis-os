@@ -297,7 +297,7 @@ check("0.176 owner reply shows the quote block (name bold) above the text, both 
 check("0.176 sending a reply puts the quote on top and calls the assistant replied to when nobody is @-mentioned",
       /var text = S\.replyTo && Q \? Q\.ghep\(S\.replyTo\.quote, words\) : words;/.test(teamsJs)
       && /var words = call \? call\.rest : typed;/.test(teamsJs)
-      && /if \(S\.replyTo && S\.replyTo\.key && !mentions\.length\) mentions = \[S\.replyTo\.key\];/.test(teamsJs));
+      && /if \(S\.replyTo && S\.replyTo\.key && !mentions\.length && !people\.length\) mentions = \[S\.replyTo\.key\];/.test(teamsJs));
 check("0.176 list preview drops the quote", TM.previewText({ last: { text: "> Lan: cũ\n\nmới", author_kind: "owner" } }) ===
       vi["teams.you"] + ": mới");
 check("0.176 assistant text goes through the main chat markdown renderer in the browser",
@@ -388,7 +388,7 @@ check("review #1: tải lại trang tin mới nhất (gửi tin, lọc việc) t
       /function loadMsgs\(older\) \{[\s\S]{0,200}if \(!older\) S\.jumped = null;/.test(teamsJs));
 // review #5 cũ (form tạo nhóm thay khung chat nên phải đóng ô tìm) hết hiệu lực từ 0.142.0: hộp tạo nhóm là lớp phủ,
 // không đụng nhóm đang mở hay ô tìm.
-check("0.142.0: hộp tạo nhóm là lớp phủ, không đổi nhóm đang mở", /function openPicker\(mode, opener\) \{(?:(?!S\.activeId =)[\s\S]){0,1400}\n  \}/.test(teamsJs));
+check("0.142.0: hộp tạo nhóm là lớp phủ, không đổi nhóm đang mở", /function openPicker\(mode, opener\) \{(?:(?!S\.activeId =)[\s\S]){0,1800}\n  \}/.test(teamsJs));
 check("review #6: băng xem tin cũ dính ở đầu khung", /\.tm-jumped \{[^}]*position: sticky; top: 0;/.test(css));
 check("review #7: nút tìm đủ 44px bề ngang trên điện thoại", /\.tm-back, \.tm-close, \.tm-search-btn \{ min-width: 44px;/.test(css));
 check("review #8: kết quả tìm, nhảy tới về muộn sau khi đổi nhóm thì bỏ",
@@ -429,7 +429,7 @@ check("T5 @ phải hết tên ('@Lanx' không gọi Lan); người đã rời kh
 // 0.142.0 (đối chiếu goal-claude-v2 mục 3): người được gọi là TOKEN riêng ở hàng "Gọi:" (tm-calls), bấm x là bỏ gọi và
 // xoá token trong chữ. Hàng chip @ cũ của T5 (tm-chips, lặp lại chữ) vẫn không quay lại.
 check("T5 gửi tin lấy người được gọi từ chữ, không còn hàng chip @ trùng chữ; 0.142.0 có hàng token Gọi",
-      /var scan = mentionScan\(typed, S\.team\.members, S\.picked\);/.test(teamsJs) && !teamsJs.includes("tm-chips")
+      /var scan = currentScan\(\);/.test(teamsJs) && /mentionScan\(text, mentionPool\(\), S\.picked\)/.test(teamsJs) && !teamsJs.includes("tm-chips")
       && teamsJs.includes("data-unmention") && teamsJs.includes("tm-calls"));
 
 // Một nút giải quyết cho việc bị chặn.

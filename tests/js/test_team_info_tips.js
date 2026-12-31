@@ -53,7 +53,8 @@ const tab = TM.teamTabHtml(team, {});
 check("advanced: gone, its note is not drawn as a loose line either", !tab.includes(T("teams.advanced_note")), tab);
 
 // Info panel (not exported): the description goes in the (i) beside the name; files and links explain themselves there too.
-const info = src.slice(src.indexOf("function infoTabHtml(t)"), src.indexOf("\n  function ", src.indexOf("function infoTabHtml(t)") + 10));
+const bodyOf = (sig) => src.slice(src.indexOf(sig), src.indexOf("\n  function ", src.indexOf(sig) + 10));
+const info = bodyOf("function infoHeadHtml(t)") + bodyOf("function infoTabHtml(t)");
 check("info panel: description in the (i) beside the team name, no line under it",
   info.includes('(t.description ? infoBtn() : "")') && info.includes("(t.description ? infoBody(esc(t.description)") &&
   !info.includes("'<span class=\"tm-sub\">' + esc(t.description)"));

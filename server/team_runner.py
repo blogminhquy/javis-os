@@ -30,6 +30,7 @@ import time
 import unicodedata
 from typing import Any, Awaitable, Callable, Optional
 
+import identity
 import localefmt
 import once_ledger
 import reaction_values as RV
@@ -519,6 +520,10 @@ class ToolTurnOutcome(TextOnlyOutcome):
         super().note(ev)
 
 
+# Any HTML comment, closed or not: every control block and card of Javis is written as one (JAVIS_CARD, JAVIS_TEAM...).
+_COMMENT = re.compile(r"<!--.*?(?:-->|$)", re.S)
+
+
 class TeamRunner:
     def __init__(self, *, teams, tasks, sessions, engine_for: Callable[[dict, str, str], tuple],
                  agent_info: Callable[[str, str], Optional[dict]], publish: Optional[Callable[[dict], Any]] = None,
@@ -878,8 +883,13 @@ class TeamRunner:
 
     def submit(self, team_id: str, text: str, *, mentions: Optional[list] = None, as_job: bool = False,
                client_msg_id: str = "", files: Optional[list] = None, mention_all: bool = False,
-               via: Optional[dict] = None) -> dict:
+               via: Optional[dict] = None, people: Optional[list] = None, quote_of: Any = 0) -> dict:
         """Ghi tin của chủ nhóm rồi định tuyến (spec 7.1 tới 7.3). Không gọi model ở đây.
+
+        `people` (2026-12-31): account ids of the people of the team this message names. A message that names people and
+        no AI coworker is said to them: no coworker answers it. The caller tells them. `quote_of`: the message this one
+        answers, whose words head the text (0: none); those of a person are kept beside the message
+        (team_people.with_quote). None: the sender does not say.
 
         `via` (0.357.0): tin do Javis Core gửi thay chủ khi chủ giao việc cho nhóm từ chat (`javis_team` op=dispatch):
         {correlation_id, kenh}. Nằm ở `meta.via_core` để khung chat nhóm ghi rõ "qua Javis Core".
@@ -910,6 +920,10 @@ class TeamRunner:
             if (old.get("meta") or {}).get("as_job"):
                 out["task_id"] = self._enqueue_for(team, old["id"], old["content"], old["meta"].get("mentions") or [])[0]
             return out
+        text, quote = self._without_people(team, text, quote_of)
+        if not text:
+            raise TeamError("tin trống")
+        out["text"] = text
         wanted = list(dict.fromkeys(str(m) for m in (mentions or []) if str(m or "").strip()))
         if mention_all:
             lead = team.get("leader_key") or ""
@@ -928,12 +942,21 @@ class TeamRunner:
         meta = {"mentions": valid, "as_job": bool(as_job), "notes": list(out["notes"])}
         if mention_all:
             meta["mention_all"] = True
+        if quote:
+            meta["quote"] = quote
         if via:
             meta["via_core"] = {k: str(via.get(k) or "") for k in ("correlation_id", "kenh")}
         if files:
             # 0.191.0: the attached files (already team documents) for the bubble to show as chips.
-            meta["files"] = [{"name": str(f.get("name") or ""), "path": str(f.get("path") or ""),
-                              "image": bool(f.get("image"))} for f in files][:10]
+            # 2026-12-31: `id`: the copy the other people of the team may open (team_files.py).
+            meta["files"] = [dict({"name": str(f.get("name") or ""), "path": str(f.get("path") or ""),
+                                   "image": bool(f.get("image"))},
+                                  **({"id": str(f["id"]), "size": int(f.get("size") or 0)} if f.get("id") else {}))
+                             for f in files][:10]
+        named = self._people_named(team_id, people, "")
+        if named:
+            meta["people"] = named
+        out["people"] = named
         hint = self._judge_hint(team, text, valid)
         if hint:
             # "Sao em không trả lời?": chỉ GỢI Ý quyết định im gần nhất (thiết kế 7.6); chủ xác nhận trong lịch sử quyết định.
@@ -959,6 +982,10 @@ class TeamRunner:
             return out
         # Tin thường gọi ĐÚNG MỘT người điều phối (trưởng nhóm); tin có @ gọi đúng những người được @ theo agent_key.
         targets = valid if wanted else ([team["leader_key"]] if team["leader_key"] else [])
+        if not wanted and (named or not self.teams.members(team_id) and (
+                self.teams.people(team_id) or team.get("everywhere"))):
+            # 2026-12-31: said to people by name, or a team of people with no AI coworker: a plain chat between people.
+            return out
         if self.judge is not None and team["status"] == "active":
             # Người KHÔNG được gọi đi qua bộ phán xử theo lô, chạy nền sau các lượt trả lời (`run_message`).
             out["judge"] = True
@@ -986,19 +1013,89 @@ class TeamRunner:
             self._blocked_replies(team, mid, [LEADER_SLOT], "no_leader")
         return out
 
+    def _people_named(self, team_id: str, people: Optional[list], sender: str) -> list:
+        """The people of `people` (account ids) who are in the team now, the sender left out. From a person, "owner"
+        names the owner, who is in every team. From the owner, "*" (@all) names everybody in it."""
+        import team_people
+        if not sender and "*" in (people or []):
+            return [p["user_id"] for p in self.teams.people(team_id)][:team_people.EVERYBODY_MAX]
+        out = []
+        for uid in list(people or [])[:team_people.PEOPLE_MAX]:
+            uid = str(uid or "").strip()
+            if not uid or uid == sender or uid in out:
+                continue
+            row = self.teams.person(team_id, uid)
+            if (row and row["status"] == "active") or (sender and uid == identity.OWNER_ID):
+                out.append(uid)
+        return out
+
+    def post_event(self, team: dict, meta: dict, ts: Optional[float] = None, publish: bool = True) -> Optional[int]:
+        """A line about someone coming into, leaving or leading a team (team_people.event_meta), kept as a person's row
+        so no agent prompt ever reads the name in it. Never raises: the change it tells about is already made."""
+        try:
+            who = identity.clean_user_id(meta.get("who"))
+            if not who or who == identity.OWNER_ID:
+                who = "system"          # an owner's act has no account of its own to stand under
+            mid, _ = self.sessions.append_team_message(team["session_id"], "member", "", author_kind="member",
+                                                       author_ref=who, meta=meta, ts=ts)
+            if publish:
+                self._publish({"type": "team_message", "team_id": team["team_id"],
+                               "message": self.sessions.team_message(team["session_id"], mid)})
+            return mid
+        except Exception as ex:  # noqa: BLE001
+            log.warning("team event line: %s: %s", type(ex).__name__, ex)
+            return None
+
+    def _without_people(self, team: dict, text: str, quote_of: Any) -> tuple:
+        """(the owner's own words, the quote they answer or ""). The quote is taken out when it holds words of someone
+        else in the team: their message, an answer they got, or a message of the owner that quoted one. A page that does
+        not say what it quotes (one opened before this version) is taken to quote a person where the team has people."""
+        import team_people
+        quote, rest = team_people.lift_quote(text)
+        if not quote or quote_of == 0:
+            return text, ""
+        try:
+            row = self.sessions.team_message(team["session_id"], int(quote_of)) if quote_of is not None else None
+        except (TypeError, ValueError, OverflowError):
+            row = None
+        if row is not None:
+            theirs = row.get("author_kind") == "member" or bool((row.get("meta") or {}).get("quote"))
+        else:
+            theirs = bool(self.teams.people(team["team_id"], include_removed=True))
+        return (rest, quote) if theirs else (text, "")
+
+    def post_answer(self, team: dict, user_id: str, agent_key: str, text: str, reply_to: int, *, name: str = "",
+                    failed: bool = False, why: str = "") -> int:
+        """The answer an AI coworker gave to a person who named it by @ (team_answers.py). It ran with that person's
+        rights on that person's words, so it is kept as their row (`meta.agent`): no agent turn of the owner reads it."""
+        meta: dict = {"agent": agent_key, "agent_name": str(name or "")[:120]}
+        # Words only: a card drawn from it would put a button on the owner's page that sends what someone else wrote.
+        text = _COMMENT.sub(" ", str(text or "")).strip() or "..."
+        if failed:
+            meta.update(failed=True, why=str(why or "")[:300])
+        mid, _ = self.sessions.append_team_message(team["session_id"], "member", text, author_kind="member",
+                                                   author_ref=user_id, reply_to=int(reply_to), meta=meta)
+        self.teams.touch(team["team_id"])
+        self._publish({"type": "team_message", "team_id": team["team_id"],
+                       "message": self.sessions.team_message(team["session_id"], mid)})
+        return mid
+
     def post_member(self, team_id: str, user_id: str, text: str, *, client_msg_id: str = "",
-                    people: Optional[list] = None) -> dict:
-        """Store a signed-in person's message and publish it (G1). Nothing else: no agent reply, no judge, no job, no
-        attachment, no pulse wake. Who may post is checked by the caller (team_people.may_enter); this checks the team
-        and the message. `people`: account ids the message names, kept only for active people of the team other than
-        the sender; the caller notifies them. A resend with the same `client_msg_id` returns the stored message."""
+                    people: Optional[list] = None, files: Optional[list] = None,
+                    agents: Optional[list] = None) -> dict:
+        """Store a signed-in person's message and publish it (G1). Nothing else here: no agent reply, no judge, no job,
+        no pulse wake. Who may post is checked by the caller (team_people.rights); this checks the team and the message.
+        `people`: account ids the message names, kept only for active people of the team other than the sender ("owner"
+        for the owner); the caller notifies them. `files` (2026-12-31): what team_files.waiting gave for them. `agents`:
+        the agent_keys of the AI coworkers it calls, for the caller to have answer (team_answers.py). A resend with the
+        same `client_msg_id` returns the stored message."""
         import team_people
         team = self._team(team_id)
         # Every refusal here is read by the person: words of the moment's language, never an internal error.
         if team["status"] == "archived":
             raise TeamError(localefmt.chu("Nhóm đã lưu trữ, không gửi tin được.", "The team is archived."))
         text = str(text or "").strip()
-        if not text:
+        if not text and not files:
             raise TeamError(localefmt.chu("Tin đang trống.", "The message is empty."))
         if len(text) > team_people.TEXT_MAX:
             raise TeamError(localefmt.chu("Tin dài quá {n} ký tự.", "The message is longer than {n} characters.",
@@ -1017,31 +1114,30 @@ class TeamRunner:
                 raise TeamError(_not_sent_text())
             out.update(message_id=int(old["id"]), created=False)
             return out
-        named = []
-        for uid in list(people or [])[:team_people.PEOPLE_MAX]:
-            uid = str(uid or "").strip()
-            if uid and uid != user_id and uid not in named:
-                row = self.teams.person(team_id, uid)
-                if row and row["status"] == "active":
-                    named.append(uid)
+        named = self._people_named(team_id, people, user_id)
+        meta: dict = {}
+        if named:
+            meta["people"] = named
+            if identity.OWNER_ID in named:
+                meta["asks_owner"] = True       # the @ mark on the owner's team list
+        if files:
+            meta["files"] = team_people.clean_files(files)
+        if agents:
+            meta["calls"] = [str(k) for k in agents]
         try:
             # Role "member", not "user": every path that reads a chat's messages for a model, learning, recall, a PR
             # description or an export takes only "user" and "assistant" rows, so a person's words never pass for the
             # owner's there.
             mid, created = self.sessions.append_team_message(sid, "member", text, author_kind="member",
                                                              author_ref=user_id, client_msg_id=cmid,
-                                                             meta={"people": named} if named else None)
+                                                             meta=meta or None)
         except ValueError as ex:
             log.warning("team post_member refused: %s", ex)
             raise TeamError(_not_sent_text())
         out.update(message_id=mid, created=created, people=named if created else [])
         if created:
             self.teams.touch(team_id)
-            msg = self.sessions.team_message(sid, mid)
-            if msg is not None:
-                msg["author_name"] = team_people.display_name(user_id)
-                msg["author_avatar"] = team_people.avatar_url(user_id)
-            self._publish({"type": "team_message", "team_id": team_id, "message": msg})
+            self._publish({"type": "team_message", "team_id": team_id, "message": self.sessions.team_message(sid, mid)})
         self.teams.set_person_read(team_id, user_id, mid)
         return out
 
@@ -1644,7 +1740,7 @@ class TeamRunner:
         self._judge_direct(team, mid, text, addressed)
         msg = self.sessions.team_message(team["session_id"], int(mid)) or {}
         src = f"msg:{int(mid)}"
-        return {"team_id": team_id, "team_name": team["name"], "context_ref": f"team:{team_id}", "kind": "message",
+        return {"team_id": team_id, "team_name": team["ai_name"], "context_ref": f"team:{team_id}", "kind": "message",
                 "source_event": src, "root_ref": src, "reply_to": int(mid),
                 "message": {"id": int(mid), "text": text, "author_kind": "owner",
                             "mentions": list((msg.get("meta") or {}).get("mentions") or [])},
@@ -1711,7 +1807,7 @@ class TeamRunner:
         if ctx is None:
             return
         team = ctx["team"]
-        ask = team_router.prompt(team["name"], text, ctx["recent"], ctx["members"], team["leader_key"])
+        ask = team_router.prompt(team["ai_name"], text, ctx["recent"], ctx["members"], team["leader_key"])
         raw = await asyncio.wait_for(self.router(team, ask), team_router.TIMEOUT_S)
         pick = team_router.parse(raw, ctx["members"])
         if pick is None:
@@ -1942,7 +2038,7 @@ class TeamRunner:
         for m in self._judge_members(team, only=set(rel)):
             a = rel[m["agent_key"]]
             members.append(dict(m, relation=a.get("relation") or "", reason_id=a.get("reason_id")))
-        return {"team_id": team_id, "team_name": team["name"], "context_ref": f"team:{team_id}", "kind": "related",
+        return {"team_id": team_id, "team_name": team["ai_name"], "context_ref": f"team:{team_id}", "kind": "related",
                 "source_event": f"related:{int(mid)}", "root_ref": root, "reply_to": int(mid),
                 "message": {"id": int(mid), "text": str(msg.get("content") or ""), "author_kind": "agent",
                             "author_key": author_key, "author_name": self._name(team, author_key)},
@@ -1998,7 +2094,7 @@ class TeamRunner:
         if gone:
             cancel(gone)
         author = msg.get("author_ref") if msg.get("author_kind") == "agent" else ""
-        return {"team_id": team_id, "team_name": team["name"], "context_ref": f"team:{team_id}", "kind": "wait",
+        return {"team_id": team_id, "team_name": team["ai_name"], "context_ref": f"team:{team_id}", "kind": "wait",
                 "source_event": "rejudge:" + "-".join(str(w["id"]) for w in waits), "root_ref": first["root_ref"],
                 "reply_to": mid, "via": author or "",
                 "message": {"id": mid, "text": str(msg.get("content") or ""), "author_kind": msg.get("author_kind"),
@@ -2427,7 +2523,7 @@ class TeamRunner:
                     raise TeamError("chỉ sửa được trợ lý do nhóm này quản lý")
                 info = self.agent_info(root, key) or {}
                 slug = info.get("slug") or m["slug_at_join"]
-                others = [t["name"] for t in self.teams.teams_with_member(key) if t["team_id"] != team_id]
+                others = [t["ai_name"] for t in self.teams.teams_with_member(key) if t["team_id"] != team_id]
                 wake_error = ""
                 if kind == "set_resonance":
                     got = admin.set_resonance(root, slug, bool(op.get("on")), by)
@@ -2543,6 +2639,7 @@ class TeamRunner:
             if m["author_kind"] == "member":
                 import team_people
                 out[-1]["author_name"] = team_people.display_name(m["author_ref"])
+                out[-1]["meta"] = m.get("meta") or {}
         return out
 
     # ───────────── phản hồi (T2, spec mục 14) ─────────────
@@ -2849,9 +2946,9 @@ class TeamRunner:
         lúc giữ chỗ lượt (None: lượt bắt đầu ở Quyền giới hạn); khối Toàn quyền chỉ hiện khi đúng dòng đó còn hiệu lực,
         để lời nhắc không mời trưởng nhóm dùng một quyền mà pha áp dụng sẽ từ chối. Gọi không kèm ghim (`_UNPINNED`) thì
         dùng dòng đang hiệu lực như trước."""
-        lines = [f"# NHÓM: {team['name']}"]
-        if team.get("description"):
-            lines.append(f"Mô tả: {team['description']}")
+        lines = [f"# NHÓM: {team['ai_name']}"]     # never words of anyone but the owner (team_store.ai_words)
+        if team["ai_about"]:
+            lines.append(f"Mô tả: {team['ai_about']}")
         lines.append("Thành viên:")
         for m in self.teams.members(team["team_id"]):
             tag = " - trưởng nhóm" if m["agent_key"] == team["leader_key"] else ""
