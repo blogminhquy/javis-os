@@ -1,0 +1,857 @@
+[
+{
+"id": "a1",
+"kind": "mixed",
+"text": "Mở dashboard Facebook ads rồi báo cáo ROAS tuần này",
+"terms": [
+"dashboard",
+"Facebook ads",
+"ROAS"
+]
+},
+{
+"id": "a2",
+"kind": "mixed",
+"text": "Gửi email cho khách hàng về đơn hàng mới",
+"terms": [
+"email"
+]
+},
+{
+"id": "a3",
+"kind": "mixed",
+"text": "Javis ơi check inventory của sản phẩm bulong",
+"terms": [
+"Javis",
+"check",
+"inventory"
+]
+},
+{
+"id": "a4",
+"kind": "mixed",
+"text": "Tạo một workflow mới tên là daily report",
+"terms": [
+"workflow",
+"daily report"
+]
+},
+{
+"id": "a5",
+"kind": "mixed",
+"text": "Kết nối MCP của Pancake POS",
+"terms": [
+"MCP",
+"Pancake POS"
+]
+},
+{
+"id": "a6",
+"kind": "mixed",
+"text": "Đặt reminder họp team lúc ba giờ chiều",
+"terms": [
+"reminder",
+"team"
+]
+},
+{
+"id": "a7",
+"kind": "mixed",
+"text": "Mở Telegram",
+"terms": [
+"Telegram"
+]
+},
+{
+"id": "a8",
+"kind": "mixed",
+"text": "Sync dữ liệu sang Google Sheets",
+"terms": [
+"Sync",
+"Google Sheets"
+]
+},
+{
+"id": "a9",
+"kind": "mixed",
+"text": "Nhắn tin cho John Smith về deadline của dự án",
+"terms": [
+"John Smith",
+"deadline"
+]
+},
+{
+"id": "a10",
+"kind": "mixed",
+"text": "Tăng budget của campaign remarketing lên hai triệu",
+"terms": [
+"budget",
+"campaign",
+"remarketing"
+]
+},
+{
+"id": "a11",
+"kind": "mixed",
+"text": "Em kiểm tra giúp anh cái pull request trên GitHub rồi merge vào nhánh main nhé",
+"terms": [
+"pull request",
+"GitHub",
+"merge",
+"main"
+]
+},
+{
+"id": "a12",
+"kind": "mixed",
+"text": "Anh muốn chạy quảng cáo Facebook với ngân sách năm trăm nghìn một ngày",
+"terms": [
+"Facebook"
+]
+},
+{
+"id": "a13",
+"kind": "mixed",
+"text": "Viết cho anh một email marketing giới thiệu khóa học mới",
+"terms": [
+"email",
+"marketing"
+]
+},
+{
+"id": "a14",
+"kind": "mixed",
+"text": "Deploy bản mới lên Cloudflare rồi báo lại cho anh",
+"terms": [
+"Deploy",
+"Cloudflare"
+]
+},
+{
+"id": "a15",
+"kind": "mixed",
+"text": "Tạo cho anh một landing page bán hàng có nút thanh toán",
+"terms": [
+"landing page"
+]
+},
+{
+"id": "a16",
+"kind": "mixed",
+"text": "Kiểm tra xem API key của OpenAI còn hạn hay không",
+"terms": [
+"API key",
+"OpenAI"
+]
+},
+{
+"id": "a17",
+"kind": "mixed",
+"text": "Lên lịch post bài lên fanpage lúc tám giờ tối nay",
+"terms": [
+"post",
+"fanpage"
+]
+},
+{
+"id": "a18",
+"kind": "mixed",
+"text": "Cài plugin Zalo rồi restart lại server giúp anh",
+"terms": [
+"plugin",
+"Zalo",
+"restart",
+"server"
+]
+},
+{
+"id": "a19",
+"kind": "mixed",
+"text": "Anh cần một cái prompt để tạo ảnh cho video TikTok",
+"terms": [
+"prompt",
+"video",
+"TikTok"
+]
+},
+{
+"id": "a20",
+"kind": "mixed",
+"text": "Xem giúp anh tỷ lệ mở email của chiến dịch Black Friday",
+"terms": [
+"email",
+"Black Friday"
+]
+},
+{
+"id": "a21",
+"kind": "mixed",
+"text": "Tóm tắt cuộc họp Zoom hôm qua thành file Word",
+"terms": [
+"Zoom",
+"file",
+"Word"
+]
+},
+{
+"id": "a22",
+"kind": "mixed",
+"text": "Nhờ Claude viết lại đoạn code Python này cho gọn",
+"terms": [
+"Claude",
+"code",
+"Python"
+]
+},
+{
+"id": "a23",
+"kind": "mixed",
+"text": "Dùng ChatGPT hay Gemini thì rẻ hơn cho chatbot của mình",
+"terms": [
+"ChatGPT",
+"Gemini",
+"chatbot"
+]
+},
+{
+"id": "a24",
+"kind": "mixed",
+"text": "Khách hỏi giá gói Business thì trả lời theo bảng giá mới",
+"terms": [
+"Business"
+]
+},
+{
+"id": "a25",
+"kind": "mixed",
+"text": "Backup database trước khi update phiên bản nhé em",
+"terms": [
+"Backup",
+"database",
+"update"
+]
+},
+{
+"id": "a26",
+"kind": "mixed",
+"text": "Hôm nay chốt được bao nhiêu đơn từ livestream",
+"terms": [
+"livestream"
+]
+},
+{
+"id": "b1",
+"kind": "mixed",
+"text": "Anh vừa up cái banner mới lên website, em check lại trên mobile giúp anh",
+"terms": [
+"banner",
+"website",
+"check",
+"mobile"
+]
+},
+{
+"id": "b2",
+"kind": "mixed",
+"text": "Chỉnh lại headline cho ngắn gọn hơn, nút call to action để màu cam",
+"terms": [
+"headline",
+"call to action"
+]
+},
+{
+"id": "b3",
+"kind": "mixed",
+"text": "Lấy data trong Google Sheets rồi vẽ cho anh cái chart doanh thu",
+"terms": [
+"data",
+"Google Sheets",
+"chart"
+]
+},
+{
+"id": "b4",
+"kind": "mixed",
+"text": "Team content tuần này còn thiếu ba bài blog, nhắc mọi người giúp anh",
+"terms": [
+"Team",
+"content",
+"blog"
+]
+},
+{
+"id": "b5",
+"kind": "mixed",
+"text": "Cái workflow gửi email bị lỗi từ hôm qua, xem log rồi fix luôn nhé",
+"terms": [
+"workflow",
+"email",
+"log",
+"fix"
+]
+},
+{
+"id": "b6",
+"kind": "mixed",
+"text": "Tắt bớt mấy campaign có CPA cao hơn hai trăm nghìn",
+"terms": [
+"campaign",
+"CPA"
+]
+},
+{
+"id": "b7",
+"kind": "mixed",
+"text": "Tạo thêm một agent chuyên trả lời inbox của khách buổi tối",
+"terms": [
+"agent",
+"inbox"
+]
+},
+{
+"id": "b8",
+"kind": "mixed",
+"text": "Em viết giúp anh cái caption cho video review sản phẩm nước mắm",
+"terms": [
+"caption",
+"video",
+"review"
+]
+},
+{
+"id": "b9",
+"kind": "mixed",
+"text": "Scale ngân sách của ad set này lên gấp đôi rồi theo dõi hai ngày",
+"terms": [
+"Scale",
+"ad set"
+]
+},
+{
+"id": "b10",
+"kind": "mixed",
+"text": "Xuất file PDF báo giá gửi cho khách trước năm giờ chiều",
+"terms": [
+"file",
+"PDF"
+]
+},
+{
+"id": "b11",
+"kind": "mixed",
+"text": "Khách bảo link thanh toán không vào được, kiểm tra lại server xem sao",
+"terms": [
+"link",
+"server"
+]
+},
+{
+"id": "b12",
+"kind": "mixed",
+"text": "Họp online với anh Tuấn lúc chín giờ, gửi link Zoom trước mười phút",
+"terms": [
+"online",
+"link",
+"Zoom"
+]
+},
+{
+"id": "b13",
+"kind": "mixed",
+"text": "Đổi model của bot sang Sonnet cho đỡ tốn token",
+"terms": [
+"model",
+"bot",
+"Sonnet",
+"token"
+]
+},
+{
+"id": "b14",
+"kind": "mixed",
+"text": "Merge xong thì deploy lên staging trước, đừng đẩy lên production",
+"terms": [
+"Merge",
+"deploy",
+"staging",
+"production"
+]
+},
+{
+"id": "b15",
+"kind": "mixed",
+"text": "Viết lại cái prompt này, thêm phần không được bịa số liệu",
+"terms": [
+"prompt"
+]
+},
+{
+"id": "b16",
+"kind": "mixed",
+"text": "Thêm sub domain mới cho trang affiliate rồi trỏ về VPS cũ",
+"terms": [
+"domain",
+"affiliate",
+"VPS"
+]
+},
+{
+"id": "b17",
+"kind": "mixed",
+"text": "Sáng mai post ba cái story lên Instagram, tối thì livestream",
+"terms": [
+"post",
+"story",
+"Instagram",
+"livestream"
+]
+},
+{
+"id": "b18",
+"kind": "mixed",
+"text": "Landing page load chậm quá, nén hình lại rồi bật cache lên",
+"terms": [
+"Landing page",
+"load",
+"cache"
+]
+},
+{
+"id": "b19",
+"kind": "mixed",
+"text": "Cho anh xem tỷ lệ chuyển đổi của funnel tháng này so với tháng trước",
+"terms": [
+"funnel"
+]
+},
+{
+"id": "b20",
+"kind": "mixed",
+"text": "Cái template email chăm sóc khách cũ chưa có tag tên khách",
+"terms": [
+"template",
+"email",
+"tag"
+]
+},
+{
+"id": "b21",
+"kind": "mixed",
+"text": "Backup dữ liệu xong hãy chạy migration, đừng làm ngược lại",
+"terms": [
+"Backup",
+"migration"
+]
+},
+{
+"id": "b22",
+"kind": "mixed",
+"text": "Em note lại feedback của khách hôm nay vào file chung nhé",
+"terms": [
+"note",
+"feedback",
+"file"
+]
+},
+{
+"id": "b23",
+"kind": "mixed",
+"text": "Đơn này ship COD, khách chưa chuyển khoản đâu",
+"terms": [
+"ship",
+"COD"
+]
+},
+{
+"id": "b24",
+"kind": "mixed",
+"text": "Quảng cáo bị reject vì hình trước sau, đổi sang hình sản phẩm đi",
+"terms": [
+"reject"
+]
+},
+{
+"id": "b25",
+"kind": "mixed",
+"text": "Khóa học mới bán ở mức chín trăm chín mươi nghìn, có tặng ebook",
+"terms": [
+"ebook"
+]
+},
+{
+"id": "b26",
+"kind": "mixed",
+"text": "Mình cần update lại bảng giá trên trang pricing",
+"terms": [
+"update",
+"pricing"
+]
+},
+{
+"id": "b27",
+"kind": "mixed",
+"text": "Mở lại cái thread hôm qua, anh muốn đọc lại phần benchmark",
+"terms": [
+"thread",
+"benchmark"
+]
+},
+{
+"id": "b28",
+"kind": "mixed",
+"text": "Setup thông báo Telegram mỗi khi có đơn mới",
+"terms": [
+"Setup",
+"Telegram"
+]
+},
+{
+"id": "b29",
+"kind": "mixed",
+"text": "Thống kê giúp anh bao nhiêu lead đến từ TikTok, bao nhiêu từ Google",
+"terms": [
+"lead",
+"TikTok",
+"Google"
+]
+},
+{
+"id": "b30",
+"kind": "mixed",
+"text": "Sửa cái popup cho nó đừng che nút đặt hàng trên điện thoại",
+"terms": [
+"popup"
+]
+},
+{
+"id": "b31",
+"kind": "mixed",
+"text": "Kiểm tra SSL của tên miền mới xem đã active chưa",
+"terms": [
+"SSL",
+"active"
+]
+},
+{
+"id": "b32",
+"kind": "mixed",
+"text": "Đừng xóa database cũ, export ra file CSV rồi hãy tính",
+"terms": [
+"database",
+"export",
+"file",
+"CSV"
+]
+},
+{
+"id": "b33",
+"kind": "mixed",
+"text": "Chạy test hết đi rồi mở pull request cho anh duyệt",
+"terms": [
+"test",
+"pull request"
+]
+},
+{
+"id": "b34",
+"kind": "mixed",
+"text": "Lên kế hoạch content cho tháng hai, mỗi tuần ba bài và một video",
+"terms": [
+"content",
+"video"
+]
+},
+{
+"id": "b35",
+"kind": "mixed",
+"text": "Anh thấy cái logo hơi mờ, tìm giúp anh bản vector",
+"terms": [
+"logo",
+"vector"
+]
+},
+{
+"id": "b36",
+"kind": "mixed",
+"text": "Cài extension mới của Chrome rồi login lại tài khoản bán hàng",
+"terms": [
+"extension",
+"Chrome",
+"login"
+]
+},
+{
+"id": "b37",
+"kind": "mixed",
+"text": "Tổng hợp comment xấu trong fanpage rồi báo anh trước, chưa trả lời vội",
+"terms": [
+"comment",
+"fanpage"
+]
+},
+{
+"id": "b38",
+"kind": "mixed",
+"text": "Nhờ Gemini dịch đoạn này sang tiếng Anh, giữ nguyên tên brand",
+"terms": [
+"Gemini",
+"brand"
+]
+},
+{
+"id": "b39",
+"kind": "mixed",
+"text": "Hỏi khách muốn size nào, màu nào rồi mới lên đơn",
+"terms": [
+"size"
+]
+},
+{
+"id": "b40",
+"kind": "mixed",
+"text": "Tắt auto reply trong giờ làm việc, ngoài giờ thì bật lại",
+"terms": [
+"auto reply"
+]
+},
+{
+"id": "p1",
+"kind": "plain",
+"text": "Nhắc anh đi họp lúc ba giờ chiều",
+"terms": []
+},
+{
+"id": "p2",
+"kind": "plain",
+"text": "Doanh thu tuần này tăng so với tuần trước",
+"terms": []
+},
+{
+"id": "p3",
+"kind": "plain",
+"text": "Hôm nay thời tiết ở Hà Nội rất đẹp",
+"terms": []
+},
+{
+"id": "p4",
+"kind": "plain",
+"text": "Cho anh xem danh sách đơn hàng mới nhất",
+"terms": []
+},
+{
+"id": "p5",
+"kind": "plain",
+"text": "Em kiểm tra giúp anh xem hàng về kho chưa",
+"terms": []
+},
+{
+"id": "p6",
+"kind": "plain",
+"text": "Chiều nay anh bận, dời lịch gặp khách sang sáng thứ năm",
+"terms": []
+},
+{
+"id": "p7",
+"kind": "plain",
+"text": "Đừng gửi tin cho khách vội, để anh đọc lại đã",
+"terms": []
+},
+{
+"id": "p8",
+"kind": "plain",
+"text": "Mẹ anh dặn mua thêm hai chai nước mắm loại ngon",
+"terms": []
+},
+{
+"id": "p9",
+"kind": "plain",
+"text": "Bài viết này dài quá, rút gọn lại còn khoảng hai trăm chữ",
+"terms": []
+},
+{
+"id": "p10",
+"kind": "plain",
+"text": "Khách phàn nàn là giao thiếu một hộp, em xem lại đơn giúp anh",
+"terms": []
+},
+{
+"id": "p11",
+"kind": "plain",
+"text": "Anh muốn giọng văn gần gũi hơn, bớt sáo rỗng đi",
+"terms": []
+},
+{
+"id": "p12",
+"kind": "plain",
+"text": "Tính giúp anh tiền lương của nhân viên tháng mười hai",
+"terms": []
+},
+{
+"id": "p13",
+"kind": "plain",
+"text": "Chưa cần làm phần thanh toán, làm phần giao diện trước",
+"terms": []
+},
+{
+"id": "p14",
+"kind": "plain",
+"text": "Hôm qua bán được bao nhiêu đơn, trả lại bao nhiêu đơn",
+"terms": []
+},
+{
+"id": "p15",
+"kind": "plain",
+"text": "Mai anh về quê, việc gì gấp thì gọi điện cho anh",
+"terms": []
+},
+{
+"id": "p16",
+"kind": "plain",
+"text": "Viết cho anh lời chúc Tết gửi khách hàng thân thiết",
+"terms": []
+},
+{
+"id": "p17",
+"kind": "plain",
+"text": "Cái nút màu xanh to quá, thu nhỏ lại một chút",
+"terms": []
+},
+{
+"id": "p18",
+"kind": "plain",
+"text": "Kiểm tra xem hóa đơn điện của cửa hàng đã đóng chưa",
+"terms": []
+},
+{
+"id": "p19",
+"kind": "plain",
+"text": "Tìm giúp anh quán cà phê yên tĩnh gần hồ Tây",
+"terms": []
+},
+{
+"id": "p20",
+"kind": "plain",
+"text": "Đọc lại hợp đồng rồi chỉ ra chỗ nào bất lợi cho mình",
+"terms": []
+},
+{
+"id": "p21",
+"kind": "plain",
+"text": "Sắp xếp lại danh sách khách theo ngày mua gần nhất",
+"terms": []
+},
+{
+"id": "p22",
+"kind": "plain",
+"text": "Đổi chữ khuyến mãi thành ưu đãi cho nhẹ nhàng hơn",
+"terms": []
+},
+{
+"id": "p23",
+"kind": "plain",
+"text": "Anh không thích cách trình bày hai cột, để một cột thôi",
+"terms": []
+},
+{
+"id": "p24",
+"kind": "plain",
+"text": "Giữ nguyên phần mở đầu, chỉ sửa lại đoạn kết",
+"terms": []
+},
+{
+"id": "p25",
+"kind": "plain",
+"text": "Tháng sau tăng giá bán lên mười phần trăm nhé",
+"terms": []
+},
+{
+"id": "p26",
+"kind": "plain",
+"text": "Con số này lấy ở đâu ra, cho anh xem nguồn",
+"terms": []
+},
+{
+"id": "p27",
+"kind": "plain",
+"text": "Lần sau trước khi xóa thì phải hỏi anh đã",
+"terms": []
+},
+{
+"id": "p28",
+"kind": "plain",
+"text": "Tóm tắt cuộc họp hôm qua thành năm ý chính",
+"terms": []
+},
+{
+"id": "p29",
+"kind": "plain",
+"text": "Bạn nhân viên mới vào làm từ thứ hai tuần sau",
+"terms": []
+},
+{
+"id": "p30",
+"kind": "plain",
+"text": "Hỏi lại xưởng xem bao giờ thì xong lô hàng thêu",
+"terms": []
+},
+{
+"id": "p31",
+"kind": "plain",
+"text": "Ghi lại giúp anh là đã trả tiền thuê nhà tháng này",
+"terms": []
+},
+{
+"id": "p32",
+"kind": "plain",
+"text": "Chọn tấm hình nào rõ mặt người thì để lên đầu",
+"terms": []
+},
+{
+"id": "p33",
+"kind": "plain",
+"text": "Câu này nghe hơi khó hiểu, viết lại cho dễ hiểu hơn",
+"terms": []
+},
+{
+"id": "p34",
+"kind": "plain",
+"text": "Hẹn khách bảy giờ rưỡi tối, nhớ đặt bàn cho sáu người",
+"terms": []
+},
+{
+"id": "p35",
+"kind": "plain",
+"text": "Em làm từng bước một thôi, xong bước nào báo anh bước đó",
+"terms": []
+},
+{
+"id": "p36",
+"kind": "plain",
+"text": "Phần này để tháng sau làm, giờ tập trung vào việc chính",
+"terms": []
+},
+{
+"id": "p37",
+"kind": "plain",
+"text": "Gói quà cẩn thận rồi gửi về địa chỉ nhà anh",
+"terms": []
+},
+{
+"id": "p38",
+"kind": "plain",
+"text": "Nói rõ cho khách là hàng này không đổi trả",
+"terms": []
+},
+{
+"id": "p39",
+"kind": "plain",
+"text": "Tại sao tuần này khách cũ quay lại ít hơn",
+"terms": []
+},
+{
+"id": "p40",
+"kind": "plain",
+"text": "Bỏ câu cuối đi, đọc lên thấy thừa quá",
+"terms": []
+}
+]

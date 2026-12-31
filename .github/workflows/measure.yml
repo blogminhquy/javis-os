@@ -1,0 +1,26 @@
+name: scratch dictation measure
+on:
+  push:
+    branches: [claude/dictation-measure]
+permissions:
+  contents: read
+  models: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          curl -sS -m 20 -H "Authorization: Bearer ${{ github.token }}" https://models.github.ai/catalog/models | python -c "import sys,json;[print('MODEL',m.get('id'),m.get('rate_limit_tier')) for m in json.load(sys.stdin)]" || true
+          curl -sS -m 20 "https://huggingface.co/api/datasets/tensorxt/ViMedCSS" | head -c 1500; echo
+          curl -sS -m 20 "https://datasets-server.huggingface.co/first-rows?dataset=tensorxt/ViMedCSS&config=default&split=test" | head -c 2500; echo
+      - run: |
+          pip install -q "edge-tts>=7.0.0,<8"
+          sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils xvfb > /dev/null
+          npm i --silent playwright-core
+          python tts.py 3
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=mic; pactl set-default-source mic.monitor; pactl list short sources
+          xvfb-run -a node chrome.mjs clips.jsonl 0 1

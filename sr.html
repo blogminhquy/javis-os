@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><script>
+window.go=function(ms){return new Promise(function(done){
+ var R=new webkitSpeechRecognition(),out=[],err=null,ended=false;R.lang="vi-VN";R.continuous=true;R.interimResults=true;
+ R.onresult=function(e){out=[];for(var i=0;i<e.results.length;i++)out.push(e.results[i][0].transcript.trim());};
+ R.onerror=function(e){err=e.error};R.onend=function(){ended=true;done({text:out.join(" "),err:err})};
+ R.onstart=function(){window.started=true};R.start();
+ setTimeout(function(){try{R.stop()}catch(x){};setTimeout(function(){if(!ended)done({text:out.join(" "),err:err||"noend"})},4000)},ms);
+})};</script>
