@@ -38,14 +38,15 @@ jobs:
           - { key: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, zig: ".2.17", out: libtinyasr_javis.so, ext: so }
           - { key: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, out: libtinyasr_javis.dylib, ext: dylib }
           - { key: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin, out: libtinyasr_javis.dylib, ext: dylib }
-          # Static C runtime: a Windows machine without the Visual C++ package can load it.
-          - { key: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, flags: "-C target-feature=+crt-static", out: tinyasr_javis.dll, ext: dll }
+          # Static C runtime: a Windows machine without the Visual C++ package can load it. /Brepro: no build time inside.
+          - { key: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, flags: "-C target-feature=+crt-static -C link-arg=/Brepro", out: tinyasr_javis.dll, ext: dll }
     defaults:
       run:
         shell: bash
     env:
       PYTHONIOENCODING: utf-8
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      RUSTUP_TOOLCHAIN: "1.100.1"      # pinned, like zig below: the same source gives the same file, compared after the build
     steps:
       - uses: actions/checkout@v4
 
@@ -70,23 +71,30 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.flags }}
         run: |
-          rustup target add ${{ matrix.target }}
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
           rustc --version
           if [ -n "${{ matrix.zig }}" ]; then
-            python -m pip install -q ziglang cargo-zigbuild
+            python -m pip install -q ziglang==0.17.1 cargo-zigbuild==0.25.1
             cargo zigbuild --release --target ${{ matrix.target }}${{ matrix.zig }}
           else
             cargo build --release --target ${{ matrix.target }}
           fi
           mkdir -p ../../../built
           python - <<'PY'
-          import gzip, hashlib
+          import gzip, hashlib, json
           raw = open("target/${{ matrix.target }}/release/${{ matrix.out }}", "rb").read()
           name = "../../../built/${{ matrix.key }}.${{ matrix.ext }}"
           open(name, "wb").write(raw)
           with open(name + ".gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, 0) as z:
               z.write(raw)
-          print(len(raw), "bytes, sha256", hashlib.sha256(raw).hexdigest())
+          built = hashlib.sha256(raw).hexdigest()
+          native = json.load(open("../manifest.json", encoding="utf-8"))["native"]
+          shipped = native.get("${{ matrix.key }}", {}).get("sha256", "nothing yet")
+          print(len(raw), "bytes, sha256", built)
+          print("committed:         ", shipped)
+          if built != shipped:
+              # A new runner image can change a linker, so this is a question for the reviewer, not a red job.
+              print("::warning::${{ matrix.key }}: the committed library is not the one this source and toolchain give")
           PY
 
       - uses: actions/upload-artifact@v4

@@ -15,6 +15,8 @@ Whisper (`local_stt`, about 1 GB, slow on a small VPS, so a last resort).
   crash in native code never touches the server. Starting it costs about 0.3 seconds a sentence.
 - One model knows a few languages and never guesses which one it hears. The worker asks tinyasr's language detector first;
   speech in a language this machine has no model for goes to the next ear instead of coming out as nonsense.
+- "Installed" means the worker finished an install that loaded every model (`READY`), never "the files are there": an
+  install that stopped half way must not go in front of the ears that work.
 
 A machine tinyasr has no build for (Alpine, 32-bit, Windows on ARM) keeps the offline Whisper: `supported()`.
 """
@@ -40,6 +42,7 @@ ROOT = STATE_DIR / "tiny-ear"
 MODEL_DIR = ROOT / "models"
 PYLIB = ROOT / "pylib"          # PyAV, only on a machine without ffmpeg
 TMP_DIR = ROOT / "tmp"
+READY = ROOT / "ready.json"     # {file name: sha256} written by the worker at the end of an install
 HOME = Path(__file__).resolve().parent.parent / "third_party" / "tinyasr"
 WORKER = Path(__file__).resolve().parent / "tiny_ear_worker" / "worker.py"
 VAD = "silero_vad.onnx"
@@ -47,7 +50,10 @@ LID = "tinylid.bin"
 TIMEOUT = 180.0
 INSTALL_TIMEOUT = 1200.0
 MAX_THREADS = 4                 # more threads do not make one sentence faster
-_ONE = asyncio.Lock()           # one recording at a time: two at once would starve a small VPS
+DECODER_BYTES = 35 * 1024 * 1024    # about what PyAV adds to the download on a machine without ffmpeg
+# One recording at a time each: two at once would starve a small VPS, but a customer's long video must not keep the owner's
+# dictation waiting.
+_MESSAGE, _DICTATION = asyncio.Lock(), asyncio.Lock()
 
 
 @functools.lru_cache(maxsize=1)
@@ -110,19 +116,27 @@ def _settings() -> dict:
     return config.read_settings()
 
 
-def _on_disk(name: str) -> bool:
-    return (MODEL_DIR / name).is_file()
+def _ready_files() -> dict:
+    try:
+        found = json.loads(READY.read_text(encoding="utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _usable(name: str) -> bool:
+    """Installed to the end, and still the file the manifest wants (a Javis update may pin a newer model)."""
+    want = (manifest()["files"].get(name) or {}).get("sha256")
+    return bool(want) and _ready_files().get(name) == want and (MODEL_DIR / name).is_file()
 
 
 def languages(cfg: dict, hint: Optional[str] = "") -> dict:
-    """{tinyasr language code: model path} the worker may choose from. `hint`: the language the caller is sure of."""
-    wanted = [hint] if hint and _entry(hint) else owner_languages(cfg)
-    out = {}
-    for code in wanted:
-        e = _entry(code)
-        if e and _on_disk(e["model"]):
-            out[e["code"]] = str(MODEL_DIR / e["model"])
-    return out
+    """{tinyasr language code: model path} the worker may choose from. `hint`: the language the caller is sure of; ignored
+    when its model is not here."""
+    def usable(codes):
+        entries = [e for e in map(_entry, codes) if e and _usable(e["model"])]
+        return {e["code"]: str(MODEL_DIR / e["model"]) for e in entries}
+    return (usable([hint]) if hint else {}) or usable(owner_languages(cfg))
 
 
 def needed_files(cfg: dict) -> list:
@@ -139,13 +153,9 @@ def needed_files(cfg: dict) -> list:
 
 def installed(cfg: Optional[dict] = None) -> bool:
     """At least one of the owner's languages can be heard now."""
-    if not supported() or not _on_disk(VAD) or not _on_disk(LID):
+    if not supported() or not _usable(VAD) or not _usable(LID):
         return False
     return bool(languages(_settings() if cfg is None else cfg))
-
-
-def _missing(cfg: dict) -> list:
-    return [f["name"] for f in needed_files(cfg) if not _on_disk(f["name"])]
 
 
 def _mb(n: int) -> str:
@@ -172,7 +182,8 @@ def describe() -> dict:
 
 def _size_hint() -> str:
     try:
-        return _mb(sum(f["gz_bytes"] for f in needed_files(_settings())))
+        size = _mb(sum(f["gz_bytes"] for f in needed_files(_settings())) + (0 if shutil.which("ffmpeg") else DECODER_BYTES))
+        return localefmt.chu(f"khoảng {size}", f"about {size}")
     except (OSError, ValueError, KeyError):
         return ""
 
@@ -191,18 +202,24 @@ def _size(p: Path) -> int:
 def status(d: dict, job: dict) -> dict:
     """Fill the card fields of `optional_tools.trang_thai` for this tool."""
     cfg = _settings()
-    state, why = "chua_cai", ""         # the card already says "not installed" and "installing" in its own words
+    state, why, here = "chua_cai", "", ROOT.exists()    # the card says "not installed" and "installing" by itself
     if job.get("dang_chay"):
-        state = "dang_cai"
-    elif installed(cfg) and not _missing(cfg):
-        names = ", ".join(lang_registry.reply_info(c).native for c in owner_languages(cfg))
-        state, why = "san_sang", localefmt.chu(f"Đang chép lời cho ô chat: {names}.", f"Writing down dictation: {names}.")
-    elif ROOT.exists():
-        why = localefmt.chu("Thiếu tệp cho ngôn ngữ đang dùng. Bấm Cài, chỉ tải phần còn thiếu.",
-                            "A file for your language is missing. Press Install, only the missing part is downloaded.")
-    here = ROOT.exists()
+        state, here = "dang_cai", False
+    elif installed(cfg):
+        def names(codes):
+            return ", ".join(lang_registry.reply_info(c).native for c in codes)
+        mine = owner_languages(cfg)
+        ready = [c for c in mine if _usable(_entry(c)["model"])]
+        state, why = "san_sang", localefmt.chu(f"Đang chép lời cho ô chat: {names(ready)}.",
+                                               f"Writing down dictation: {names(ready)}.")
+        rest = names(c for c in mine if c not in ready)
+        if rest:
+            why += " " + localefmt.chu(f"Muốn thêm {rest} thì gỡ rồi cài lại.", f"To add {rest}, remove it and install again.")
+    elif READY.exists():
+        why = localefmt.chu("Có bản mới. Bấm Cài để tải về, trong lúc chờ các bộ nghe khác làm thay.",
+                            "There is a newer version. Press Install to download it, the other ears work until then.")
     d.update({"trang_thai": state, "ly_do": why, "go_duoc": state == "san_sang",
-              "duong_dan": str(ROOT) if here else "", "dung_luong": _mb(_size(ROOT)) if here else ""})
+              "duong_dan": str(ROOT) if here else "", "dung_luong": _mb(_size(ROOT)) if here and state == "san_sang" else ""})
     return d
 
 
@@ -234,7 +251,7 @@ def _env() -> dict:
 def install_command() -> tuple:
     """(argv, cwd, env, timeout, error when Python cannot run) for `optional_tools._chay_tai`."""
     ROOT.mkdir(parents=True, exist_ok=True)
-    return (_worker_args() + ["--install", "--model-dir", str(MODEL_DIR),
+    return (_worker_args() + ["--install", "--model-dir", str(MODEL_DIR), "--ready", str(READY),
                               "--files", json.dumps(needed_files(_settings()))],
             str(ROOT), _env(), INSTALL_TIMEOUT,
             localefmt.chu("Không chạy được Python để cài bộ nghe.", "Python could not be run to install the ear."))
@@ -243,7 +260,11 @@ def install_command() -> tuple:
 def remove() -> dict:
     if not ROOT.exists():
         return {"ok": False, "error": localefmt.chu("Bộ nghe này chưa được cài.", "This ear is not installed.")}
+    READY.unlink(missing_ok=True)       # first, so no sentence starts on it while the folder goes
     shutil.rmtree(ROOT, ignore_errors=True)
+    if ROOT.exists():                   # Windows keeps a file that is in use
+        return {"ok": False, "error": localefmt.chu("Còn vài tệp đang được dùng, chờ một chút rồi bấm Cài và Gỡ lại.",
+                                                    "Some files are in use. Wait a moment, then press Install and Remove again.")}
     return {"ok": True}
 
 
@@ -257,9 +278,28 @@ def _last_json(out: str) -> dict:
     return {}
 
 
+async def _run_worker(argv: list, lock: asyncio.Lock) -> tuple:
+    """(exit code, stdout, stderr) of one worker, which never outlives this call: a time limit or a page that went away
+    cancels it here, and a process left behind would keep a core busy for nobody."""
+    async with lock:
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            cwd=str(ROOT), env=_env(), **winproc.kwargs_no_window())
+        try:
+            out, err = await proc.communicate()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
 async def transcribe(data: bytes, file_name: str = "audio", lang: Optional[str] = None, hotwords: str = "",
-                     cfg: Optional[dict] = None) -> dict:
-    """Same contract as `stt.groq_nghe`: {"ok", "text", "model"} or {"ok": False, "ly_do", "noi_voi_javis"}."""
+                     cfg: Optional[dict] = None, limit: float = 0.0) -> dict:
+    """Same contract as `stt.groq_nghe`: {"ok", "text", "model"} or {"ok": False, "ly_do", "noi_voi_javis"}.
+
+    `limit`: somebody is waiting for this sentence (dictation), so the whole call, the wait for its turn included, ends after
+    that many seconds. 0: a voice message or a video, which may take TIMEOUT."""
     import stt
 
     def failed(code, detail=""):
@@ -275,21 +315,15 @@ async def transcribe(data: bytes, file_name: str = "audio", lang: Optional[str] 
     try:
         TMP_DIR.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(src.write_bytes, data)
-        async with _ONE:
-            proc = await asyncio.create_subprocess_exec(
-                *_worker_args(), "--languages", json.dumps(known), "--known", _all_codes(), "--threads", str(_threads()),
-                "--hotwords", str(hotwords or ""), str(src),
-                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                cwd=str(ROOT), env=_env(), **winproc.kwargs_no_window())
-            try:
-                out, err = await asyncio.wait_for(proc.communicate(), TIMEOUT)
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
-                return failed("loi", "bộ nghe trên máy chạy quá lâu")
-        res = _last_json(out.decode("utf-8", "replace"))
+        argv = _worker_args() + ["--languages", json.dumps(known), "--known", _all_codes(), "--threads", str(_threads()),
+                                 "--hotwords", str(hotwords or ""), str(src)]
+        try:
+            code, out, err = await asyncio.wait_for(_run_worker(argv, _DICTATION if limit else _MESSAGE), limit or TIMEOUT)
+        except asyncio.TimeoutError:
+            return failed("loi", "bộ nghe trên máy chạy quá lâu")
+        res = _last_json(out)
         if not res.get("ok"):
-            why = str(res.get("error") or err.decode("utf-8", "replace")[-200:] or f"mã {proc.returncode}")
+            why = str(res.get("error") or err[-200:] or f"mã {code}")
             print(f"[stt tinyasr] {why}", file=sys.stderr)
             return failed("loi", why[:200])
         # Measures only, never the words.
@@ -302,4 +336,7 @@ async def transcribe(data: bytes, file_name: str = "audio", lang: Optional[str] 
         print(f"[stt tinyasr] {type(e).__name__}: {e}", file=sys.stderr)
         return failed("loi", type(e).__name__)
     finally:
-        src.unlink(missing_ok=True)
+        try:
+            src.unlink(missing_ok=True)
+        except OSError:         # Windows: an antivirus may still hold it; the sentence was heard all the same
+            pass

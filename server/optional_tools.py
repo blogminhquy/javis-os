@@ -109,8 +109,8 @@ def _describe_tiny_ear() -> dict:
 # and removed; the branches below only route to it.
 # `browser_full`: the whole Chromium, for extensions on the Browser page. It sits next to the headless shell of `browser`
 # in BROWSERS_DIR; removing it leaves the shell alone.
-# `tiny_ear` (2026-12-31): the light offline ear that took the place of `local_ear` (Whisper). `_listed` shows Whisper only
-# where it is already installed or where the light one has no build.
+# `tiny_ear` (2026-12-31): the light offline ear that took the place of `local_ear` (Whisper) for people who speak
+# Vietnamese. `_listed` says who still sees Whisper.
 CONG_CU = {"browser": _mo_ta_trinh_duyet, "browser_full": _describe_full_browser, "tiny_ear": _describe_tiny_ear,
            "local_ear": _mo_ta_tai_offline}
 
@@ -123,7 +123,9 @@ def _listed(tool: str) -> bool:
     import tiny_ear
     if tool == "tiny_ear":
         return tiny_ear.supported()
-    return local_stt.ROOT.exists() or not tiny_ear.supported()
+    # Whisper: where the owner has it already, where the light ear has no build, and with an interface that is not Vietnamese,
+    # because its reader may speak any of the languages only Whisper hears.
+    return local_stt.ROOT.exists() or not tiny_ear.supported() or localefmt.ngon_ngu_giao_dien() != "vi"
 
 
 # ─────────────────────────── dò xem đã có gì chưa ───────────────────────────

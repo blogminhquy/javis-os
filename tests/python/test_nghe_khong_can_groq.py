@@ -251,7 +251,12 @@ body = body[:body.index("\n\n\n")]
 check("CANARY: _stt_nghe uses every ear, not Groq only", "stt.listen_any(" in body
       and ("openai_api_key" in body or 'aux_engine.api_key_for(p, _cfg) for p in ("groq", "openai", "gemini")' in body)
       and ("gemini_api_key" in body or '"gemini": _keys["gemini"]' in body)
-      and "local_stt.transcribe if local_stt.installed()" in body)
+      and "local=voice_ear.offline_ear(" in body)
+import voice_ear  # noqa: E402
+check("no offline ear installed -> none is offered to the chain", voice_ear.offline_ear({}) is None)
+_was, local_stt.installed = local_stt.installed, lambda: True
+check("the offline Whisper installed -> it is the last ear", voice_ear.offline_ear({}) is local_stt.transcribe)
+local_stt.installed = _was
 check("keys are still read at the time of listening", "cfgmod.read_settings()" in body)
 
 # ============================================================

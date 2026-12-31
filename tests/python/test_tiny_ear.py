@@ -6,7 +6,9 @@ Whether the real library hears real speech is checked on every system by .github
 (tools/tiny_ear_check.py), because that needs a 40 MB download. Locked here:
   - what ships: one library per system, each with the sha256 the manifest promises, and it loads;
   - nothing changes until the owner installs it; then it hears dictation first, every other ear stays behind it;
-  - Remove brings the old order back; a machine without a build keeps the offline Whisper;
+  - an install that stopped half way is not installed; Remove brings the old order back; a machine without a build keeps
+    the offline Whisper;
+  - a sentence it does not hear, or not in time, goes to the next ear, and no process stays behind;
   - speech in a language this machine has no model for goes to the next ear.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -21,6 +23,8 @@ import os
 import sys
 import tempfile
 import threading
+import time
+import types
 import wave
 from pathlib import Path
 
@@ -110,7 +114,15 @@ check("CANARY: not installed, the ears are what they were", voice_ear.order(KEYS
 check("not installed and no key: still no ear", voice_ear.select_ear({"model": {}, "voice": {}})["provider"] == "")
 check("not installed: transcribe hands over", run(tiny_ear.transcribe(b"x", "a.webm"))["ly_do"] == "thieu_key")
 ids = [d["id"] for d in ot.danh_sach()]
-check("CANARY: the list of software offers it, and the 1 GB Whisper no longer", "tiny_ear" in ids and "local_ear" not in ids, ids)
+check("the list of software offers it", "tiny_ear" in ids, ids)
+import localefmt  # noqa: E402
+_ui = localefmt.ngon_ngu_giao_dien
+for ui, whisper in (("vi", False), ("en", True)):
+    localefmt.ngon_ngu_giao_dien = lambda ui=ui: ui
+    ids = [d["id"] for d in ot.danh_sach()]
+    check(f"CANARY: interface in {ui}: the Whisper that hears every other language is {'still' if whisper else 'no longer'} offered",
+          ("local_ear" in ids) == whisper and "tiny_ear" in ids, ids)
+localefmt.ngon_ngu_giao_dien = _ui
 card = ot.trang_thai("tiny_ear")
 check("the card: not installed, with the size of the download", card["trang_thai"] == "chua_cai"
       and card["dung_luong_uoc"].endswith(" MB") and not card.get("go_duoc"), card)
@@ -123,24 +135,50 @@ check("the worker sits alone in its folder (no server module can shadow a librar
 # ============================================================
 # 4. Installed: first for dictation, the others behind it
 # ============================================================
+
+
+def ready(*names, **other):
+    """What a finished install leaves behind."""
+    tiny_ear.READY.write_text(json.dumps(dict({n: m["files"][n]["sha256"] for n in names}, **other)), encoding="utf-8")
+
+
+ALL = (tiny_ear.VAD, tiny_ear.LID, "vi.tzf")
 tiny_ear.MODEL_DIR.mkdir(parents=True, exist_ok=True)
-for name in (tiny_ear.VAD, tiny_ear.LID):
+for name in ALL:
     (tiny_ear.MODEL_DIR / name).write_bytes(b"x")
-check("without the language model it is not installed", not tiny_ear.installed({}))
-check("the card says a file is missing", "chua_cai" == ot.trang_thai("tiny_ear")["trang_thai"]
-      and ot.trang_thai("tiny_ear")["ly_do"] != card["ly_do"])
-(tiny_ear.MODEL_DIR / "vi.tzf").write_bytes(b"x")
-check("with it, installed", tiny_ear.installed({}))
+check("CANARY: every file is there but the install never finished: not installed, not first",
+      not tiny_ear.installed({}) and voice_ear.order(KEYS, "groq") == ["groq", "openai"])
+card = ot.trang_thai("tiny_ear")
+check("its card offers Install again, not Remove", card["trang_thai"] == "chua_cai" and not card.get("go_duoc"), card)
+ready(tiny_ear.VAD, tiny_ear.LID)
+check("without a language model it is not installed", not tiny_ear.installed({}))
+ready(tiny_ear.VAD, tiny_ear.LID, **{"vi.tzf": "0" * 64})
+check("CANARY: a Javis update pins a newer model: the old file no longer counts", not tiny_ear.installed({}))
+card = ot.trang_thai("tiny_ear")
+check("and the card says there is a newer one to install", card["trang_thai"] == "chua_cai" and len(card["ly_do"]) > 15, card)
+ready(*ALL)
+check("a finished install is installed", tiny_ear.installed({}))
 card = ot.trang_thai("tiny_ear")
 check("the card: ready, can be removed", card["trang_thai"] == "san_sang" and card.get("go_duoc"), card)
+_settings, tiny_ear._settings = tiny_ear._settings, lambda: {"locale": {"ui_lang": "en"}}
+card = ot.trang_thai("tiny_ear")
+check("CANARY: the interface turned to English later: still ready, still removable, and it says how to add English",
+      card["trang_thai"] == "san_sang" and card.get("go_duoc") and "English" in card["ly_do"], card)
+tiny_ear._settings = _settings
 check("CANARY: installed, it hears dictation first, before the main brain's own vendor",
       voice_ear.order(KEYS, "groq") == ["tinyasr", "groq", "openai"], voice_ear.order(KEYS, "groq"))
 r = voice_ear.select_ear({"model": {}, "voice": {}})
 check("installed and no key at all: the mic has an ear", r["provider"] == "tinyasr" and r["kind"] == "upload"
       and r["reason"] == voice_ear.REASON_ON_DEVICE, r)
-check("an ear the owner chose by hand still goes first",
-      voice_ear.order({"model": KEYS["model"], "voice": {"ear": "groq"}})[0] == "groq")
+for old in ({"ear": "openai"}, {"stt_provider": "groq"}):
+    c = {"model": KEYS["model"], "voice": old}
+    first = old.get("ear") or old["stt_provider"]
+    r = voice_ear.select_ear(c, "anthropic-cli")
+    check(f"CANARY: an ear saved long ago ({first}) does not hide the one just installed: it comes right behind",
+          r["provider"] == "tinyasr" and r["fallbacks"][0] == first and len(r["fallbacks"]) == 2, r)
 check("the ear switched off stays off", voice_ear.order({"model": KEYS["model"], "voice": {"ear": "off"}}) == [])
+c = {"locale": {"ui_lang": "en"}}
+check("a language hint without a model here is ignored, not fatal", list(tiny_ear.languages(c, "en")) == ["vi"], tiny_ear.languages(c, "en"))
 
 HEARD = []
 
@@ -174,17 +212,58 @@ r = run(voice_ear.transcribe_upload(KEYS, b"audio", "voice.webm", "vi", provider
 check("CANARY: a dictated sentence is written down on the machine, no key used", r.get("ok") and r["model"] == "tinyasr"
       and not HEARD, (r, HEARD))
 for why, code in (("a crash in native code", "import os\nos._exit(134)\n"),
+                  ("CANARY of its own: it heard nothing", "print(json.dumps({'ok': True, 'text': ''}))\n"),
                   ("a language without a model here", "print(json.dumps({'ok': False, 'error': 'other language'}))\nsys.exit(1)\n"),
                   ("a model file that does not load", "print(json.dumps({'ok': False, 'error': 'model: bad'}))\nsys.exit(1)\n")):
     HEARD.clear()
     fake_worker(code)
     r = run(voice_ear.transcribe_upload(KEYS, b"audio", "voice.webm", "vi", provider=sel["provider"], fallbacks=sel["fallbacks"]))
     check(f"CANARY: {why}: the next ear hears the sentence", r.get("text") == "bật đèn phòng khách" and HEARD == ["groq"], (r, HEARD))
-tiny_ear.TIMEOUT, limit = 0.5, tiny_ear.TIMEOUT
-fake_worker("import time\ntime.sleep(30)\n")
-r = run(tiny_ear.transcribe(b"audio", "voice.webm", "vi"))
-check("a worker that hangs is stopped", r.get("ly_do") == "loi", r)
-tiny_ear.TIMEOUT = limit
+
+# A slow machine: the sentence reaches the next ear while the page still waits, and nothing keeps running.
+PIDS = Path(tempfile.mkdtemp()) / "pids"
+fake_worker(f"import os, time\nopen({str(PIDS)!r}, 'a').write(str(os.getpid()) + chr(10))\ntime.sleep(60)\n")
+
+
+def alive():
+    if os.name == "nt":
+        return []
+    out = []
+    for pid in PIDS.read_text().split():
+        try:
+            os.kill(int(pid), 0)
+            out.append(pid)
+        except OSError:
+            pass
+    return out
+
+
+check("the page still waits when the next ear gets its turn, and when this one is alone",
+      voice_ear.ON_DEVICE_LIMIT < 30 and voice_ear.ON_DEVICE_LIMIT_ALONE < 45)
+_limit, voice_ear.ON_DEVICE_LIMIT = voice_ear.ON_DEVICE_LIMIT, 1.0
+HEARD.clear()
+t = time.monotonic()
+r = run(voice_ear.transcribe_upload(KEYS, b"audio", "voice.webm", "vi", provider=sel["provider"], fallbacks=sel["fallbacks"]))
+check("CANARY: it takes too long: the next ear hears the sentence", r.get("text") == "bật đèn phòng khách" and HEARD == ["groq"]
+      and time.monotonic() - t < 15, (r, HEARD, time.monotonic() - t))
+voice_ear.ON_DEVICE_LIMIT = _limit
+check("CANARY: and its process is gone", not alive(), alive())
+
+
+async def two_at_once():
+    message = asyncio.create_task(tiny_ear.transcribe(b"video", "clip.mp4"))
+    await asyncio.sleep(0.5)
+    began = time.monotonic()
+    words = await asyncio.gather(*(tiny_ear.transcribe(b"audio", "voice.webm", limit=1.5) for _ in range(3)))
+    took = time.monotonic() - began
+    message.cancel()
+    await asyncio.gather(message, return_exceptions=True)
+    return words, took
+
+words, took = run(two_at_once())
+check("CANARY: three sentences behind a customer's video all end within their limit, the wait included",
+      took < 10 and all(w["ly_do"] == "loi" for w in words), (took, words))
+check("a call that is cancelled leaves no process", not alive(), alive())
 stt.groq_nghe = _groq
 
 # Voice messages: a plan or key first, this ear last, where the offline Whisper was.
@@ -201,6 +280,25 @@ run(main._stt_nghe(b"x", "voice.ogg"))
 check("voice messages: not in the order, but the last resort", "tinyasr" not in GOT["order"] and GOT["local"], GOT)
 r = run(GOT["local"](b"x", "voice.ogg", "vi"))
 check("and that last resort is this ear", r.get("model") == "tinyasr" and r.get("text") == "alo shop", r)
+fake_worker("a = sys.argv\nprint(json.dumps({'ok': True, 'text': ' '.join(json.loads(a[a.index('--languages') + 1]))}))\n")
+both = {"locale": {"ui_lang": "en"}}
+ready(*ALL, **{"en-ru-uk.tzf": m["files"]["en-ru-uk.tzf"]["sha256"]})
+(tiny_ear.MODEL_DIR / "en-ru-uk.tzf").write_bytes(b"x")
+r = run(voice_ear.offline_ear(both)(b"x", "voice.ogg", "en"))
+check("CANARY: English interface, a Vietnamese voice message: both languages are open, not only the interface's",
+      sorted(r.get("text", "").split()) == ["en", "vi"], r)
+import local_stt  # noqa: E402
+
+
+async def fake_whisper(data, name, lang=None):
+    return {"ok": True, "text": "nghe bằng Whisper", "model": "whisper"}
+
+_whisper = (local_stt.installed, local_stt.transcribe)
+local_stt.installed, local_stt.transcribe = lambda: True, fake_whisper
+fake_worker("print(json.dumps({'ok': False, 'error': 'spoken in a language without a model here'}))\nsys.exit(1)\n")
+r = run(voice_ear.offline_ear(both)(b"x", "voice.ogg", "en"))
+check("CANARY: a Whisper installed earlier hears the voice message this ear refused", r.get("text") == "nghe bằng Whisper", r)
+local_stt.installed, local_stt.transcribe = _whisper
 stt.listen_any = _listen
 tiny_ear.WORKER = real_worker
 
@@ -213,10 +311,11 @@ ids = [d["id"] for d in ot.danh_sach()]
 check("CANARY: no build for this machine -> the offline Whisper is still offered", "local_ear" in ids and "tiny_ear" not in ids, ids)
 check("and the order is what it was", voice_ear.order(KEYS, "groq") == ["groq", "openai"])
 tiny_ear._native = _native
-import local_stt  # noqa: E402
 local_stt.ROOT.mkdir(parents=True)
+localefmt.ngon_ngu_giao_dien = lambda: "vi"
 ids = [d["id"] for d in ot.danh_sach()]
 check("a Whisper installed earlier keeps its card, so it can be removed", "local_ear" in ids and "tiny_ear" in ids, ids)
+localefmt.ngon_ngu_giao_dien = _ui
 local_stt.ROOT.rmdir()
 
 # ============================================================
@@ -332,6 +431,32 @@ why = refuses(worker.fetch, dict(sums, name="n.tzf", url=base + "/bad.gz"), str(
 check("CANARY: a file with the wrong checksum is thrown away", "checksum" in why and sorted(p.name for p in folder.iterdir()) == ["m.tzf"], why)
 check("a missing file is an error, not an empty model", bool(refuses(worker.fetch, dict(sums, name="o.tzf", url=base + "/no.gz"), str(folder))))
 store.shutdown()
+
+# The marker is the last thing an install writes, after every model loaded.
+fake = types.SimpleNamespace(tinyasr_free=lambda models: None)
+_parts = (worker.fetch, worker.bind, worker.load_model, worker.shutil.which)
+worker.fetch, worker.bind, worker.shutil.which = lambda item, folder: None, lambda path: fake, lambda name: "/usr/bin/ffmpeg"
+mark = tmp / "ready.json"
+args = types.SimpleNamespace(files=json.dumps([dict(sums, name="vi.tzf", url="")]), model_dir=str(folder), lib="", vad="",
+                             pylib=str(tmp / "pylib"), ready=str(mark))
+
+
+def broken(*a):
+    raise RuntimeError("model: bad processor")
+
+
+worker.load_model = broken
+why = refuses(worker.install, args)
+check("CANARY: a model that does not load here: no marker, so the ear is not used", "bad processor" in why and not mark.exists(), why)
+worker.load_model = lambda *a: 1
+check("a good install writes what it installed", worker.install(args) == 0
+      and json.loads(mark.read_text(encoding="utf-8")) == {"vi.tzf": sums["sha256"]})
+mark.unlink()
+worker.shutil.which = lambda name: None
+_call, worker.subprocess.call = worker.subprocess.call, lambda *a, **k: 1
+check("CANARY: no ffmpeg and pip cannot fetch the decoder: no marker", worker.install(args) == 1 and not mark.exists())
+worker.subprocess.call = _call
+worker.fetch, worker.bind, worker.load_model, worker.shutil.which = _parts
 
 # The real library of this system: unpacked by the worker, loads, and says no to a broken model instead of crashing.
 entry = tiny_ear._native()

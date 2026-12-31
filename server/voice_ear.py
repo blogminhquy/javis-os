@@ -20,13 +20,14 @@ Ba lớp rào cho chữ của tai, giống nhau với mọi tai:
 from __future__ import annotations
 
 import sys
+import time
 
 import nghe_sua
 import stt
 
 # Giá trị hợp lệ của `voice.ear`. "auto" là mặc định: chủ dự án chốt 01/10/2026 "tự chọn, bật
 # sẵn", vì máy suy ra được tai nào dùng được thì không bắt người dùng phải chọn.
-CHOICES = ("auto", "tinyasr", "chatgpt", "groq", "openai", "off")
+CHOICES = ("auto", "chatgpt", "groq", "openai", "off")
 DEFAULT = "auto"
 
 # Các tai Javis biết chạy. `kind`:
@@ -69,9 +70,14 @@ BRAIN_EAR = {
     "gemini": "gemini",
 }
 
-# Installing the on-device ear is the choice to use it (its card says so), so it goes before every other ear on
-# `auto`, the main brain's own vendor included. Removing it on the same card brings the order below back.
+# Installing the on-device ear is the choice to use it (its card says so), and the newest one: no page sets `voice.ear` any
+# more. So once installed it goes before every other ear, a saved `voice.ear` and the main brain's own vendor included; only
+# "off" is stronger. Removing it on the same card brings the order below back.
 ON_DEVICE = "tinyasr"
+# The page stops waiting for /stt after 45 s (STT_WAIT_MS in dictate.js). With another ear behind it the on-device ear gets
+# part of that, so a slow machine still leaves the next ear time to hear the sentence.
+ON_DEVICE_LIMIT = 25.0
+ON_DEVICE_LIMIT_ALONE = 40.0
 
 # Mã lý do, trang Cài đặt dịch qua khoá i18n `settings.ear_reason_<mã>`.
 REASON_OFF = "off"
@@ -84,7 +90,7 @@ REASON_NONE = "none"
 
 
 def setting(cfg: dict) -> str:
-    """Lựa chọn hiệu lực của người dùng: auto | tinyasr | chatgpt | groq | openai | off.
+    """Lựa chọn hiệu lực của người dùng: auto | chatgpt | groq | openai | off.
 
     Khoá cũ `voice.stt_provider` (trước 0.65.15): "groq" là người dùng đã CHỌN thật nên vẫn tôn
     trọng; "browser" bị bỏ qua vì nút Lưu của trang Cài đặt luôn gửi kèm mặc định đó, nó không
@@ -135,15 +141,15 @@ def availability(cfg: dict) -> dict:
 def order(cfg: dict, brain_provider: str = "", choice: str = "") -> list:
     """Every ear that can run now, best first: what one sentence tries, one after another, until an ear hears it.
 
-    auto: the on-device ear when installed, then the main brain's own vendor (BRAIN_EAR), then RANKING. A chosen ear goes
-    first and the others stay behind it, so a vendor that is down still does not cost the sentence. off: none. `choice`
+    The on-device ear when installed. Then, on auto, the main brain's own vendor (BRAIN_EAR) and RANKING; a chosen ear
+    goes before those, which stay behind it, so a vendor that is down still does not cost the sentence. off: none. `choice`
     overrides the setting (voice messages pass "auto": `voice.ear` = off silences the dashboard mic's re-listen, not
     Telegram or Zalo)."""
     choice = choice if choice in CHOICES else setting(cfg)
     if choice == "off":
         return []
     avail = availability(cfg)
-    first = [choice] if choice != "auto" else [ON_DEVICE, BRAIN_EAR.get(brain_provider or "", "")]
+    first = [ON_DEVICE, choice if choice != "auto" else BRAIN_EAR.get(brain_provider or "", "")]
     out = []
     for name in first + list(RANKING):
         if name and avail.get(name) and name not in out:
@@ -167,15 +173,15 @@ def select_ear(cfg: dict, brain_provider: str = "") -> dict:
 
     if choice == "off":
         return none(REASON_OFF)
-    if choice != "auto" and (not ears or ears[0] != choice):
+    if choice != "auto" and (not ears or ears[0] not in (choice, ON_DEVICE)):
         return none(REASON_CHOSEN_UNAVAILABLE)
     if not ears:
         return none(REASON_NONE)
     name = ears[0]
-    if choice != "auto":
-        reason = REASON_CHOSEN
-    elif name == ON_DEVICE:
+    if name == ON_DEVICE:
         reason = REASON_ON_DEVICE
+    elif choice != "auto":
+        reason = REASON_CHOSEN
     elif name == BRAIN_EAR.get(brain_provider or ""):
         reason = REASON_SAME_VENDOR
     else:
@@ -291,6 +297,22 @@ def _wrong_language(draft: str, text: str) -> bool:
             and transcript_fix._share(draft, transcript_fix._VI_ANY) >= 0.4)
 
 
+def offline_ear(cfg: dict, hotwords: str = ""):
+    """The last ear of a voice message or a customer's video, as `stt.listen_any(local=)` wants it: the light on-device ear,
+    then the offline Whisper, whichever the owner installed. None when neither is there."""
+    import local_stt
+    import tiny_ear
+    light, whisper = _on_device_ready(cfg), local_stt.installed()
+    if not light:
+        return local_stt.transcribe if whisper else None
+
+    async def hear(data, file_name, lang=None):
+        # No language is passed on: `lang` here is the interface language, not what the customer speaks.
+        res = await tiny_ear.transcribe(data, file_name, "", hotwords, cfg)
+        return res if res.get("ok") or not whisper else await local_stt.transcribe(data, file_name, lang)
+    return hear
+
+
 def _local_ear():
     """The offline Whisper as the last ear of the chain when the owner installed it (voice messages do the same)."""
     try:
@@ -329,27 +351,35 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
         names += [f for f in _local_ear() if f not in names]
     res, retried, rejected = {}, False, []
 
+    began = time.monotonic()
+
+    async def hear(name, blob, blob_name, wanted_lang):
+        # One budget for both tries of the on-device ear, which is always the first of `names`.
+        left = (ON_DEVICE_LIMIT if len(names) > 1 else ON_DEVICE_LIMIT_ALONE) - (time.monotonic() - began)
+        return await _hear(cfg, name, blob, blob_name, wanted_lang, hotwords, max(1.0, left))
+
     async def again(name, wanted_lang, why, got):
         """The one second try of a sentence, on a cleaned-up copy of the recording."""
         copy = await stt._as_mp3(data, fname, clean=True)
-        r = await _hear(cfg, name, copy or data, "voice.mp3" if copy else fname, wanted_lang, hotwords)
+        r = await hear(name, copy or data, "voice.mp3" if copy else fname, wanted_lang)
         t = nghe_sua.sua(r.get("text", ""), tv) if r.get("ok") else ""
         print(f"[stt] tai {name} {why} ({len(got.split())}/{len(draft.split())}tu, {seconds:.0f}s), nghe lai: "
               f"{len(t.split())}tu", file=sys.stderr)
         return r, t
 
     for name in names:
-        res = await _hear(cfg, name, data, fname, wlang, hotwords)
+        res = await hear(name, data, fname, wlang)
         text = nghe_sua.sua(res.get("text", ""), tv) if res.get("ok") else ""
         if not retried and _missed(draft, res, text, seconds):
-            retried = True
+            retried = name != ON_DEVICE     # its second try is quick and free, the ear behind it keeps its own
             res2, text2 = await again(name, wlang, "hut cau", text)
             # Nothing heard and no draft: the louder copy of a silence makes an ear write a closing line of its own.
             invented = not draft and not text and stt.like_an_outro(text2)
             if res2.get("ok") and len(text2.split()) > len(text.split()) and not invented:
                 res, text = res2, text2
         if not res.get("ok"):
-            if res.get("ly_do") in stt._TRY_NEXT or _missed(draft, res, text):
+            # The on-device ear is a small model behind its own speech detector: its "nothing heard" is not the last word.
+            if res.get("ly_do") in stt._TRY_NEXT or name == ON_DEVICE or _missed(draft, res, text):
                 print(f"[stt] tai {name} hỏng ({res.get('ly_do')}), thử tai kế tiếp", file=sys.stderr)
                 continue
             break
@@ -375,14 +405,14 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
     return {"ok": False, "text": res.get("text", ""), "ly_do": res.get("ly_do", ""), "model": res.get("model", "")}
 
 
-async def _hear(cfg: dict, name: str, data: bytes, filename: str, lang, hotwords: str) -> dict:
-    """One ear, one try. Same contract as `stt.groq_nghe`."""
+async def _hear(cfg: dict, name: str, data: bytes, filename: str, lang, hotwords: str, limit: float = 0.0) -> dict:
+    """One ear, one try. Same contract as `stt.groq_nghe`. `limit`: seconds the on-device ear may take."""
     if name == "local":
         import local_stt
         return await local_stt.transcribe(data, filename, lang)
     if name == ON_DEVICE:
         import tiny_ear
-        return await tiny_ear.transcribe(data, filename, lang, hotwords, cfg)
+        return await tiny_ear.transcribe(data, filename, lang, hotwords, cfg, limit=limit)
     m = (cfg or {}).get("model") or {}
     v = (cfg or {}).get("voice") or {}
     if name == "chatgpt":

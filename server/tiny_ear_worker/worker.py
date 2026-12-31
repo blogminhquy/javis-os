@@ -5,7 +5,8 @@ Alone in its folder on purpose, like `offline_ear/worker.py`: Python puts the sc
 where the machine has no ffmpeg).
 
 Two modes; the LAST stdout line is the JSON result (install also prints plain progress lines):
-  --install   download the files listed in --files, check their sha256, unpack them, then load the model once
+  --install   download the files listed in --files, check their sha256, unpack them, load each model once, and only then
+              write --ready: the server uses this ear when that file is there
   <audio>     transcribe one recording
 A native library that crashes takes only this process with it.
 """
@@ -294,11 +295,16 @@ def install(a):
         if code != 0:
             say(ok=False, error=f"pip exited with code {code}")
             return 1
+        sys.path.insert(0, a.pylib)
+        import av  # noqa: F401 - a decoder that does not load here fails the install, not the first sentence
     # Loading each model once is the check that this processor and system can run it.
     lib = bind(a.lib)
     for item in files:
         if item["name"].endswith(".tzf"):
             lib.tinyasr_free(load_model(lib, os.path.join(a.model_dir, item["name"]), a.vad, 1))
+    with open(a.ready + ".part", "w", encoding="utf-8") as f:
+        json.dump({item["name"]: item["sha256"] for item in files}, f)
+    os.replace(a.ready + ".part", a.ready)
     say(ok=True)
     return 0
 
@@ -314,6 +320,7 @@ def main(argv=None):
     p.add_argument("--install", action="store_true")
     p.add_argument("--files", default="[]")
     p.add_argument("--model-dir", default="")
+    p.add_argument("--ready", default="", help="file written when everything above worked")
     p.add_argument("--languages", default="{}", help="JSON: language code -> model file on this machine")
     p.add_argument("--known", default="", help="every language code tinyasr has a model for, comma separated")
     p.add_argument("--hotwords", default="")
