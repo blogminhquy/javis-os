@@ -2042,6 +2042,33 @@ def _page_avatar(request) -> str:
         return ""
 
 
+def _copies_code(user_id) -> str:
+    """The name one account goes by in what a browser keeps of its chats: "owner", or a code for anybody else. Made
+    from the id and the moment the account was made, so an id that was removed and given out again is another person,
+    and what stays in a shared browser names nobody."""
+    if user_id == identity.OWNER_ID:
+        return identity.OWNER_ID
+    return hashlib.sha256(f"javis-copies|{user_id}|{accounts.since(user_id)}".encode("utf-8")).hexdigest()[:24]
+
+
+def _copies_of(request) -> str:
+    """_copies_code of the account a page or an answer is for, "" for nobody. The page carries it (`account` in the
+    javis-fresh block) and dashboard/chat-cache.js draws only the copies that were kept under the same name."""
+    who = identity.of(request)
+    # A view of somebody's screen (account_view.py) keeps under a name of its own, so nothing of it is drawn for that
+    # person when they sign in on the same browser.
+    return _copies_code(account_view.lane(who)) if who.known else ""
+
+
+def _view_for_page(request) -> "dict | None":
+    """Whose screen this browser shows (account_view.page_info), None as a rule. `from`: whose copies this browser keeps
+    otherwise, which wait there until the viewer is back (chat-cache.js)."""
+    if not identity.of(request).viewer:
+        return None
+    view = account_view.current(request.cookies.get("javis_session", ""))
+    return {**account_view.page_info(view), "from": _copies_code(view.viewer)} if view else None
+
+
 def set_password_page():
     """The small page where a person sets their own password (dashboard/set-password.html, 2026-12-20): an invite link
     (GET /invite, the token in the fragment) or an account that signed in with a temporary password (GET /). Never
@@ -2114,14 +2141,17 @@ async def root(request: Request = None):
     html = _inject_brand_theme(html)
     member = _page_member(request)
     me_avatar = await asyncio.to_thread(_page_avatar, request)
-    view = account_view.page_info(account_view.current(request.cookies.get("javis_session", ""))) if _who.viewer else None
+    account = await asyncio.to_thread(_copies_of, request)
+    view = _view_for_page(request)
     moc = ('<script id="javis-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
            # `member` (2026-12-17): this browser is signed in as an account that is not the owner, so the page knows
            # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
            # what to draw: every route still checks on the server.
-           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
+           # `account` (2026-12-31): whose page this is, "" for nobody (_copies_of): what the browser kept for another
+           # account is not drawn on it (chat-cache.js).
+           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED), "account": account,
                          **({"member": True} if member else {}),
                          # `view` (2026-12-31): whose screen this page shows, for the bar above it (account-view.js).
                          **({"view": view} if view else {}),
@@ -2221,11 +2251,29 @@ def _sec(request, event: str, **kw) -> None:
         print(f"[security_log] {event}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def _end_other_account(request, account: str) -> None:
+    """Somebody signs in on a browser where another account still is (an invite link opened in the owner's browser): that
+    account is signed out here first, as its Sign out button would. The new cookie replaces the old one, so nobody
+    could reach that session any more, yet it lived on for up to 30 days: its open tabs kept receiving answers, and
+    the notifications of its chats went on ringing in front of the person now signed in (2026-12-31). The same
+    account signing in again is left alone."""
+    old = request.cookies.get("javis_session", "")
+    was = cfgmod.session_user(old) if old else ""
+    if not was or was == (account or identity.OWNER_ID):
+        return
+    try:
+        webpush.huy_theo_phien(_phien_bam(old))
+    except Exception as e:  # noqa: BLE001
+        print(f"[webpush] sign-in over another account: {type(e).__name__}: {e}", file=sys.stderr)
+    cfgmod.drop_session(old)
+
+
 def _new_login_session(request, user: str = "", how: str = "", remember: bool = True, account: str = "") -> str:
     """A session for a successful sign-in, recorded with its device; a network never seen before is an alert.
     `account` is the id of the account signing in when it is not the owner's (accounts.py). The alert about a new
     network is the owner's: another account signing in from somewhere new is logged as an ordinary sign-in."""
     ip, ua = security_log.request_meta(request)
+    _end_other_account(request, account)
     tok = cfgmod.new_session(ip, ua, remember=remember, user=account)
     try:
         new_net = (not account) and security_log.note_login_network(ip)
@@ -2280,12 +2328,13 @@ async def auth_status(request: Request):
             # in. A local install with no sign-in is the owner's.
             "user": _status_user(request, authed),
             "username": _status_username(request, cfg, authed),
+            # The same name the page carries (_copies_of): a page that belongs to another account asks for itself again.
+            "account": _copies_of(request) if authed else "",
             # 2026-12-20: this browser's account signed in with a temporary password and must set its own first.
             "must_change_password": bool(authed and not identity.of(request).viewer
                                          and accounts.must_change_password(_status_user(request, authed))),
             # 2026-12-31: this browser shows another account's screen (account_view.py), absent otherwise.
-            **({"view": view} if (view := account_view.page_info(account_view.current(
-                request.cookies.get("javis_session", "")))) else {})}
+            **({"view": view} if (view := _view_for_page(request)) else {})}
 
 
 def _status_user(request, authed) -> str:
@@ -2486,7 +2535,8 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
         # A temporary password (2026-12-20): the session is made, held to setting the account's own password
         # (_auth_guard), and the page shows that screen.
         _first = accounts.must_change_password(_account)
-        return _session_cookie(JSONResponse({"ok": True, **({"must_change_password": True} if _first else {})}),
+        return _session_cookie(JSONResponse({"ok": True, "account": _copies_code(_account),
+                                             **({"must_change_password": True} if _first else {})}),
                                _new_login_session(request, username.strip(), "temporary password" if _first
                                                   else "password", keep, account=_account),
                                request, remember=keep)
@@ -2555,7 +2605,8 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
     _LOGIN_FAILS.pop(login_guard.key(ip), None)
     _how = "password+2fa" if (cfgmod.totp_enabled(cfg) or _tfa_hong) else "password"
     keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
-    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip(), _how, keep),
+    return _session_cookie(JSONResponse({"ok": True, "account": identity.OWNER_ID}),
+                           _new_login_session(request, username.strip(), _how, keep),
                            request, remember=keep)
 
 
@@ -2903,7 +2954,8 @@ async def invite_redeem(request: Request):
             "Your password is saved. The account is paused: ask the owner of this Javis to turn user management back "
             "on, then sign in.")}, status_code=403)
     # `user`: the name this person signs in with next time; the page shows it once (set-password.js).
-    return _session_cookie(JSONResponse({"ok": True, "user": user}),
+    # `account`: whose copies this browser keeps from now on (_copies_code), so the page clears the ones before.
+    return _session_cookie(JSONResponse({"ok": True, "user": user, "account": _copies_code(user)}),
                            _new_login_session(request, user, "invite link", account=user), request)
 
 
@@ -28151,7 +28203,9 @@ async def _member_chat_socket(ws, principal) -> None:
 
     _MEMBER_SOCKETS.setdefault(mine, {})[sock_id] = reply
     try:
-        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [],
+        # `account` (2026-12-31): who this socket belongs to (_copies_code). A page of another account, still open when
+        # somebody signed in over it, reloads instead of sending what it holds in their name (chat-cache.js strange()).
+        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [], "account": _copies_code(mine),
                      "running": [{"session_id": sid, "text": e["text"]} for sid, e in list(_MEMBER_RUNNING.items())
                                  if e["user"] == mine],
                      "resumes": []})
@@ -28239,6 +28293,7 @@ async def _chat_socket(ws):
     _CHAT_RUNTIME.add_client(client_id, send_client, _drop_client)
     await send_client({
         "type": "hello",
+        "account": identity.OWNER_ID,      # this lane is the owner's; see the member lane's hello
         "stop_tag": conn_tag,
         "capabilities": ["adaptive_voice_v1"],
         "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),

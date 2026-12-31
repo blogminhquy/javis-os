@@ -135,6 +135,7 @@
       g.chayTu = 0;
       g.state = "paused";
       g.tiepNgay = true;
+      if (o.who) g.who = String(o.who);
       out.push(g);
     });
     return out.slice(-TOI_DA_KHO);
@@ -144,7 +145,7 @@
     now = +now || Date.now();
     return JSON.stringify((ds || []).filter(function (g) { return g && g.sid; }).map(function (g) {
       return { id: g.id, sid: g.sid, brain: g.brain, dk: g.dk, vong: g.vong, toiDa: g.toiDa, left: g.left,
-               them: g.them || [], state: g.state, batDau: g.batDau, daChay: thoiGian(g, now) };
+               them: g.them || [], state: g.state, batDau: g.batDau, daChay: thoiGian(g, now), who: g.who };
     }));
   }
 
@@ -233,13 +234,21 @@
   var ds = [];
   var nghe = [];
 
+  // Signed out since this page loaded, or nobody signed in to it (chat-cache.js): a goal holds chat text, so it is
+  // neither shown nor stored.
+  function left() {
+    return !!(typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left());
+  }
   function doc() {
-    try { ds = tuKho(localStorage.getItem(KHO_KEY)); } catch (e) { ds = []; }
+    try { ds = left() ? [] : tuKho(localStorage.getItem(KHO_KEY)); } catch (e) { ds = []; }
+    var c = typeof window !== "undefined" && window.JavisChatCache;
+    if (c && c.mine) ds = ds.filter(c.mine);      // only the goals this account set
   }
   function luu() {
-    // Signed out since this page loaded (chat-cache.js, "Leaving"): a goal holds chat text, so it is not stored.
     try {
-      if (!(typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left())) localStorage.setItem(KHO_KEY, veKho(ds));
+      var c = typeof window !== "undefined" && window.JavisChatCache;
+      if (c && c.who) ds.forEach(function (g) { if (!g.who) g.who = c.who(); });
+      if (!left()) localStorage.setItem(KHO_KEY, veKho(ds));
     } catch (e) { /* chế độ riêng tư, node */ }
     nghe.forEach(function (f) { try { f(); } catch (e) { /* một người nghe hỏng không chặn người khác */ } });
   }

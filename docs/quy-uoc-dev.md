@@ -607,6 +607,34 @@ trả về (`server/invite_delivery.py`):
 - Báo cáo việc nền của tài khoản tới chat đã gắn dùng chung bộ gửi này (`invite_delivery.send_text`), xem mục "Việc nền
   của tài khoản".
 
+## Bản sao trong trình duyệt: của ai người nấy xem (từ 2026-12-31)
+
+Một trình duyệt có thể chuyển từ tài khoản này sang tài khoản khác mà không ai bấm Đăng xuất: mở link mời ngay trong trình
+duyệt của chủ, phiên hết hạn rồi người khác đăng nhập. Dashboard giữ bản sao đoạn chat trong trình duyệt để mở lại cho
+nhanh, nên bản sao phải biết nó của ai.
+
+- **Máy chủ nói trang này của ai**: `account` trong khối `javis-fresh`, trong `/auth/status` và trong câu trả lời của
+  `/invite/redeem` (`main._copies_of`, `_copies_code`): `"owner"`, một mã cho người khác, `""` khi chưa ai đăng nhập. Mã
+  làm từ id và lúc tạo tài khoản, nên id bị xoá rồi cấp lại là người khác, và thứ nằm lại trong máy dùng chung không lộ tên.
+- **`dashboard/chat-cache.js` so mã đó trước khi file nào khác đọc bản lưu.** Khác tài khoản thì gỡ mọi khoá `javis*` và
+  `jv_*` (localStorage, sessionStorage) cùng kho IndexedDB, và báo các tab còn mở của tài khoản trước tải lại. Cùng tài
+  khoản thì giữ nguyên. Chưa ai đăng nhập thì không vẽ, không ghi, không xoá gì.
+- **Thêm một khoá mới thì mặc định nó đi theo tài khoản.** Chỉ thêm vào `KEEP` khi nó là cài đặt của MÁY (cỡ chữ, micro, độ
+  rộng cột) và không nói gì về người dùng. Khoá có chữ của người dùng thì ghi kèm `who: JavisChatCache.who()` và lúc đọc
+  hỏi `JavisChatCache.mine(rec)`; trước khi ghi hỏi `JavisChatCache.left()`.
+- **Đăng nhập đè lên phiên của tài khoản khác thì phiên cũ kết thúc luôn** (`main._end_other_account`): cookie cũ đã bị thay
+  nên không ai dùng lại được phiên đó, mà để sống thì thông báo có nội dung chat của người trước vẫn kêu trên máy này.
+  Phía trình duyệt cũng huỷ đăng ký thông báo và dọn thông báo còn treo, cho ca cookie đã mất mà phiên còn sống.
+- **Socket chat nói nó của ai ngay ở `hello`** (`account`). Tab cũ nối lại bằng cookie của người mới thì tải lại, không gửi
+  tin nào nó còn giữ (`JavisChatCache.strange`). Câu trả lời của `/auth/login` cũng mang `account`, để các tab cũ buông ra
+  ngay cả khi người mới còn đang đặt mật khẩu của mình.
+- **Mất khi người khác đăng nhập, như khi bấm Đăng xuất**: tin gõ chưa kịp gửi, mục tiêu đang đặt, nhóm Cộng sự còn trống.
+  Bản lưu từ trước quy ước này không ghi của ai: trang của chủ nhận, trang của người khác xoá.
+- `sw.js` đưa ra bản "/" đã giữ (lúc máy chủ không trả lời) thì đánh dấu `data-kept-page` trên thẻ html: tài khoản ghi trong
+  bản đó có thể không phải người đang đăng nhập, nên trang chỉ vẽ khi khớp và không xoá của ai.
+- Test: `tests/js/test_copies_per_account.js` (đủ các đường vào, chạy code thật trong mô hình trình duyệt nhiều tab) và
+  `tests/python/test_copies_per_account.py`. Thêm một đường đăng nhập mới thì thêm vào cả hai.
+
 ## Thư mục làm brain (từ 2026-12-14)
 
 Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
