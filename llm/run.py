@@ -16,3 +16,4 @@ for i, r in enumerate(json.load(open("llm/items.json"))):
     except Exception as e: out, u = None, {"err": repr(e)[:200]}
     print("LLM " + json.dumps({"id": r["id"], "c": r["c"], "out": out, "s": round(time.time() - t, 1), "tok": [u.get("prompt_tokens"), u.get("completion_tokens")], "err": u.get("err")}, ensure_ascii=False), flush=True)
 # 2
+# 3
