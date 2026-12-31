@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.818.0] - 2026-12-31
+### Cải thiện
+- **Ba thứ ít người dùng chuyển ra Javis Store cho Javis gọn hơn.** Đó là tool đọc số liệu Meta Ads, Nhật ký dùng tool và skill HTML sang Webcake. Ai cần thì cài từ Store.
+- **Đang dùng thì không mất gì.** Máy đã nối Meta Ads vẫn đọc số liệu như cũ, Nhật ký dùng tool từng bật thì vẫn chạy và giữ nguyên số đếm, brain đã có skill HTML sang Webcake vẫn giữ skill đó.
+- **Muốn dùng bản trên Store thì bấm một lần.** Cập nhật thẻ Meta Ads là tool đi theo thẻ; cài gói Nhật ký dùng tool thì số đã đếm được chép sang.
+
 ## [0.817.0] - 2026-12-31
 ### Thêm mới
 - **Giao một bộ não cho người khác quản trị.** Khi gói phân quyền bạn đã cài cho phép, người được giao có trang Cài đặt riêng: tạo và chỉnh chatbot, nối tài khoản bot, nối ứng dụng bằng khoá, đổi tên bộ não và bật tắt lưu ghi nhớ. Tất cả chỉ trong bộ não đó. Chatbot của họ chỉ ở hai mức chỉ đọc, khoá đã dán không ai đọc lại được. Không cài gói phân quyền thì mọi thứ y như trước.

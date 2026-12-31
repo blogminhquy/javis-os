@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.818.0] - 2026-12-31
+### Improved
+- **Three things few people use moved to Javis Store, so Javis is lighter.** They are the tools that read Meta Ads figures, the Tool usage log and the HTML to Webcake skill. Install them from the Store if you need them.
+- **If you use them, you lose nothing.** A machine connected to Meta Ads reads its figures as before, a Tool usage log you ever switched on keeps running with its counts, and a brain that already has the HTML to Webcake skill keeps it.
+- **Moving to the Store version is one press.** Update the Meta Ads card and its tools come along; install the Tool usage log pack and the counts so far are copied over.
+
 ## [0.817.0] - 2026-12-31
 ### Added
 - **Let someone else run one brain.** When the permission plugin you installed allows it, that person gets a Settings page of their own: make and edit chatbots, add bot accounts, connect apps with a key, rename the brain and switch keeping memories on or off. All of it inside that brain only. Their chatbots stay at the two read-only levels, and a pasted key can never be read back. Without a permission plugin nothing changes.
