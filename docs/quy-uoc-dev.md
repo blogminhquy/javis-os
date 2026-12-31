@@ -628,7 +628,8 @@ nhanh, nên bản sao phải biết nó của ai.
 - **Socket chat nói nó của ai ngay ở `hello`** (`account`). Tab cũ nối lại bằng cookie của người mới thì tải lại, không gửi
   tin nào nó còn giữ (`JavisChatCache.strange`). Câu trả lời của `/auth/login` cũng mang `account`, để các tab cũ buông ra
   ngay cả khi người mới còn đang đặt mật khẩu của mình.
-- **Mất khi người khác đăng nhập, như khi bấm Đăng xuất**: tin gõ chưa kịp gửi, mục tiêu đang đặt, nhóm Cộng sự còn trống.
+- **Mất khi người khác đăng nhập, như khi bấm Đăng xuất**: tin gõ chưa kịp gửi, mục tiêu đang đặt, nhóm Cộng sự còn trống,
+  dấu ẩn trên các thông báo đã gỡ khỏi chuông.
   Bản lưu từ trước quy ước này không ghi của ai: trang của chủ nhận, trang của người khác xoá.
 - `sw.js` đưa ra bản "/" đã giữ (lúc máy chủ không trả lời) thì đánh dấu `data-kept-page` trên thẻ html: tài khoản ghi trong
   bản đó có thể không phải người đang đăng nhập, nên trang chỉ vẽ khi khớp và không xoá của ai.
