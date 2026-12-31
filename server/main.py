@@ -27180,6 +27180,8 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     # The hub never serves this turn above the item's level, whatever an engine's config says (mcp_hub.handle_http).
     turn["hub_mode"] = mode if mode in ("suggest", "auto", "full") else "suggest"
     identity.stamp_turn(turn, principal, root)
+    if principal.viewer:
+        turn["spent_by"] = principal.viewer
     turn["brain_name"] = "" if nowhere else await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)
     acc_token = ai_accounts.track()     # the AI account this work runs on, for its usage (2026-12-22)
@@ -27258,7 +27260,7 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
     chat (D6) ignores it. `channel`/`chat_id` name where the turn came from; the rights are the account's either way.
 
     A test chat in a view of a person (account_view.py) reads and never writes: the hub serves it at its reading level
-    whatever an engine's config says (`hub_mode`, as for background work), and what it costs is the viewer's."""
+    whatever an engine's config says (`hub_mode`, as for background work). What any view costs is the viewer's."""
     uid = principal.user_id
     looking = await asyncio.to_thread(account_view.of_person, principal)
     mode = "suggest" if looking else "full"
@@ -27267,7 +27269,9 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
                              message_id=user_mid, provider=prov)
     identity.stamp_turn(turn, principal, root)
     if looking:
-        turn["hub_mode"], turn["spent_by"] = mode, principal.viewer
+        turn["hub_mode"] = mode
+    if principal.viewer:
+        turn["spent_by"] = principal.viewer
     # D11: the hub asks the provider whether the account may write here by this name, at every write.
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
     install_ping.poke("activity")   # a turn begins: real activity for the daily install count

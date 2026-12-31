@@ -486,6 +486,7 @@ r = lan.post("/me/tasks/new", json={"title": "viec thu"}, headers=seen(tv))
 check("9. its own things change for real", r.status_code == 200 and "viec thu" in lan.get("/me/tasks", headers=seen(tv)).text, r.text[:200])
 got = say(lan, tv, "chat that", "thuchat", str(_BRAINS / "Shop"))
 check("9. its chats are its own", store.session_user("thuchat") == "thu" and RUNS[-1]["mode"] == "full", RUNS[-1])
+check("9. what it costs is the viewer's", RUNS[-1]["who"].get("user") == "lan", RUNS[-1]["who"])
 check("9. customers never hear from its chat", RUNS[-1]["inbox"] == "view" and RUNS[-1]["level"] in ("readonly", "safe"), RUNS[-1])
 for key, what in sorted(account_view.ROUTES.items()):
     if what in account_view.KEPT:

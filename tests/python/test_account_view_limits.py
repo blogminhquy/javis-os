@@ -21,6 +21,7 @@ from _view_host import _BRAINS  # noqa: E402
 import contextlib
 import types
 
+import account_activity     # noqa: E402
 import ai_accounts          # noqa: E402
 import channel_links        # noqa: E402
 import engine_grants        # noqa: E402
@@ -324,6 +325,10 @@ for who in (identity.view("vy", "lan"), identity.user("vy")):
         asyncio.run(mcp_hub._guard({"conn": conn, "tool": "get_rows", "spec": {}}, "kho__get_rows", "suggest")({}))
 check("6. the connection log says who called", [(x.get("user_id"), x.get("viewer")) for x in rows] == [("vy", "lan"), ("vy", None)], rows)
 mcp_hub._audit_append, mcp_hub.mcp_client.call_route = real
+for row in rows:
+    mcp_hub._audit_append(row)
+got = [x["user_id"] for x in account_activity.connection_audit(None) if x["connection"] == "c1"]
+check("6. ... and shows as theirs in what people did", sorted(got) == ["lan", "vy"], got)
 
 # ---------------------------------------------------------------- 7. an answer given because of a view
 SEEN = []
