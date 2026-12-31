@@ -4,7 +4,7 @@
     python tests/run.py heard_words
 
 No network: the model is a fake. Pins:
-  - two hearings with the same Vietnamese words, or known names: no model is asked, the sentence lands at once;
+  - two hearings with the same Vietnamese words: no model is asked, the sentence lands at once;
   - an English word in the sentence, or two hearings that differ: the model is asked;
   - from the model's answer only what can be a mishearing is taken; a dropped word, a synonym, an added word and a
     swapped name go back to the words as heard;
@@ -15,11 +15,12 @@ from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
 import os
 import tempfile
+import time
+import unicodedata
 
 os.environ.setdefault("JAVIS_STATE_DIR", tempfile.mkdtemp(prefix="javis-heard-words-"))
 
 import heard_words  # noqa: E402
-import plan_ban  # noqa: E402
 import transcript_fix as fix  # noqa: E402
 
 _fails = []
@@ -44,44 +45,69 @@ check("the same Vietnamese words twice: settled", heard_words.settled(SAID, LIVE
 check("one word apart: not settled", not heard_words.settled(SAID, LIVE.replace("khách", "khác")))
 check("a word more: not settled", not heard_words.settled(SAID, LIVE + " nhé"))
 check("no second hearing: not settled", not heard_words.settled(SAID, ""))
+check("no mark at the end: the model still puts one", not heard_words.settled(SAID.rstrip("."), LIVE))
+check("text in decomposed Unicode is the same text", heard_words.settled(unicodedata.normalize("NFD", SAID), LIVE))
 check("a number may be written in its own way",
       heard_words.settled("Chi 12 triệu cho quảng cáo.", "chi mười hai triệu cho quảng cáo"))
-check("... another number is another sentence",
-      not heard_words.settled("Chi 12 triệu cho quảng cáo.", "chi mười ba triệu cho quảng cáo"))
-check("a sentence with an English word in it is asked about, even when both wrote it",
-      not heard_words.settled("Mở trang Models giúp anh.", "mở trang models giúp anh", ("Javis OS",)))
-check("... one with a known name is not",
-      heard_words.settled("Mở Javis OS giúp anh.", "mở javis os giúp anh", ("Javis OS",)))
+for a, b in (("Chi 12 triệu cho quảng cáo.", "chi mười ba triệu cho quảng cáo"),
+             ("Vài nghìn đơn thôi.", "vài triệu đơn thôi"), ("Chờ anh năm phút nhé.", "chờ anh năm giờ nhé")):
+    check(f"another number or unit is another sentence: {a}", not heard_words.settled(a, b))
+check("a sentence with an English word or a name in it is asked about, even when both wrote it",
+      not heard_words.settled("Mở trang Models giúp anh.", "mở trang models giúp anh")
+      and not heard_words.settled("Mở Javis OS giúp anh.", "mở javis os giúp anh"))
 
-# ---- 3. What may be changed ----
+# ---- 3. What may be changed: (heard, rewritten, the other hearing, what comes out) ----
 KEEP = (
     ("a dropped word comes back", "anh với cái hàm lượng này thì sao", "Anh với hàm lượng này thì sao?", "",
      "Anh với cái hàm lượng này thì sao?"),
-    ("a synonym goes back", "em làm xong báo cáo rồi", "Em hoàn thành báo cáo rồi.", "", "Em làm xong báo cáo rồi."),
-    ("an added word goes", "gửi báo cáo cho khách", "Gửi ngay báo cáo cho khách.", "", "Gửi báo cáo cho khách."),
-    ("... at the start too", "em gửi cho khách rồi", "Dạ em gửi cho khách rồi.", "", "Em gửi cho khách rồi."),
-    ("a name nobody said goes back", "hỏi chị Hằng xem sao", "Hỏi chị Linh xem sao.", "", "Hỏi chị Hằng xem sao."),
-    ("a word lost at the start keeps its capital", "Vậy em gửi cho anh nhé", "Em gửi cho anh nhé.", "",
-     "Vậy em gửi cho anh nhé."),
-    ("... and at the start of the second sentence", "Được rồi. Vậy em gửi nhé.", "Được rồi. Em gửi nhé.", "",
+    ("... behind the sign of a number", "giảm giá 20% thôi nhé anh", "Giảm giá 20% nhé anh.", "",
+     "Giảm giá 20% thôi nhé anh."),
+    ("... between two words the rewrite joined", "đăng facebook và google nhé", "Đăng Facebook/Google nhé.", "",
+     "Đăng Facebook và Google nhé."),
+    ("... at the start, with its capital", "Vậy em gửi cho anh nhé", "Em gửi cho anh nhé.", "", "Vậy em gửi cho anh nhé."),
+    ("... at the start, in front of a name", "vậy chatgpt làm đi", "ChatGPT làm đi.", "", "Vậy ChatGPT làm đi."),
+    ("... at the start of the second sentence", "Được rồi. Vậy em gửi nhé.", "Được rồi. Em gửi nhé.", "",
      "Được rồi. Vậy em gửi nhé."),
-    ("a sentence cut elsewhere leaves no capital behind", "Em gửi rồi. Báo cáo đầy đủ nhé", "Em gửi rồi, bản tin đầy đủ nhé.",
+    ("... when the rewrite starts with a sign", "vậy em gửi báo cáo cho khách", "- Em gửi báo cáo cho khách.", "",
+     "- Vậy em gửi báo cáo cho khách."),
+    ("a synonym goes back", "em làm xong báo cáo rồi", "Em hoàn thành báo cáo rồi.", "", "Em làm xong báo cáo rồi."),
+    ("... also around a number", "em gửi ba khách hàng mới", "Em gửi 3 người mới.", "", "Em gửi ba khách hàng mới."),
+    ("another scale goes back", "tốn mấy trăm nghìn thôi", "Tốn mấy trăm triệu thôi.", "", "Tốn mấy trăm nghìn thôi."),
+    ("an added word goes", "gửi báo cáo cho khách", "Gửi ngay báo cáo cho khách.", "", "Gửi báo cáo cho khách."),
+    ("... with its comma at the start", "em gửi cho khách rồi", "Dạ, em gửi cho khách rồi.", "", "Em gửi cho khách rồi."),
+    ("... with its comma at the end", "em làm xong rồi anh xem nhé", "Em làm xong rồi, anh xem nhé, cảm ơn anh.", "",
+     "Em làm xong rồi, anh xem nhé."),
+    ("a name nobody said goes back", "hỏi chị Hằng xem sao", "Hỏi chị Linh xem sao.", "", "Hỏi chị Hằng xem sao."),
+    ("a full stop that is gone leaves no capital behind", "Em gửi rồi. Báo cáo đầy đủ nhé", "Em gửi rồi, bản tin đầy đủ nhé.",
      "", "Em gửi rồi, báo cáo đầy đủ nhé."),
-    ("both recognizers wrote it: a word that only looks a little like it goes back", "anh bảo khách bấm vào link",
-     "Anh bán khách bấm vào link.", "anh bảo khách bấm vào link này", "Anh bảo khách bấm vào link."),
+    ("... and a name keeps its own", "Rồi. Hằng gửi chưa", "Rồi, Linh gửi chưa?", "", "Rồi, Hằng gửi chưa?"),
+    ("both recognizers wrote it: a word that only sounds a little like it goes back", "anh bảo khách bấm vào link",
+     "Anh bán khách bấm vào link.", "anh bảo khách bấm vào link", "Anh bảo khách bấm vào link."),
+    ("the other hearing has the word, but in another place", "em gửi cho khách rồi anh", "Anh gửi cho khách rồi anh.",
+     "em gửi cho khách rồi anh nhé", "Em gửi cho khách rồi anh."),
 )
 for name, heard, new, other, want in KEEP:
     got = heard_words.keep_heard(heard, new, other)
     check(name, got[0] == want and got[1] >= 1, got)
+    check(name + " (decomposed Unicode)",
+          heard_words.keep_heard(*(unicodedata.normalize("NFD", t) for t in (heard, new, other)))[0] == want)
 TAKE = (
     ("mở lót code lên giúp anh", "Mở Claude Code lên giúp anh.", ""),
     ("vào trang mo đồ chọn chắc gpt", "Vào trang Models chọn ChatGPT.", ""),
     ("check in vento cho anh", "Check inventory cho anh.", ""),
     ("đét lai của quơ phờ lâu này là thứ sáu", "Deadline của workflow này là thứ sáu.", ""),
+    ("đét lai của quơ phờ lâu này là thứ sáu", "Deadline của workflow này là thứ sáu.",
+     "đét lai của quơ phờ lâu này là thứ sáu"),
     ("xem cam bên trên đát bo", "Xem campaign trên dashboard.", ""),
     ("kiểm tra travis đã nghe được chưa", "Kiểm tra Javis đã nghe được chưa.", ""),
     ("anh dậy em cách làm", "Anh dạy em cách làm.", ""),
+    ("anh dậy em cách làm", "Anh dạy em cách làm.", "anh dậy em cách làm"),
     ("chi 1500000 cho quảng cáo", "Chi 1.500.000 cho quảng cáo.", ""),
+    ("họp lúc mười một giờ ba mươi lăm nhé", "Họp lúc 11:35 nhé.", ""),
+    ("họp lúc 5 giờ 30 nhé", "Họp lúc 5:30 nhé.", ""),
+    ("họp lúc 5:30 nhé", "Họp lúc 5 giờ 30 nhé.", ""),
+    ("giảm mười phần trăm cho khách", "Giảm 10% cho khách.", ""),
+    ("mở javisos chấm com cho anh", "Mở javisos.com cho anh.", ""),
     ("ừm em gửi gửi cho khách nhé", "Em gửi cho khách nhé.", ""),
     ("anh muốn anh muốn em gửi", "Anh muốn em gửi.", ""),
     ("em gửi báo cáo cho khách", "Em gửi báo cáo cho khách trước 5 giờ.", "em gửi báo cáo cho khách trước 5 giờ"),
@@ -89,6 +115,15 @@ TAKE = (
 for heard, new, other in TAKE:
     got = heard_words.keep_heard(heard, new, other)
     check(f"taken as it is: {new}", got == (new, 0), got)
+check("a rewrite with no words in it gives the words as heard", heard_words.keep_heard("em gửi rồi", "...") == ("em gửi rồi", 1))
+# "bảo" and "bán" are alike enough for one hearing, not when both recognizers wrote the word that is changed. A word
+# that only loses its last sound is the same one to a microphone.
+check("how close is close enough", heard_words.ALIKE <= heard_words.alike("bảo", "bán") < heard_words.ALIKE_BOTH_HEARD
+      and heard_words.alike("làm", "gửi") < heard_words.ALIKE and heard_words.alike("học", "họp") == 1.0)
+long_a, long_b = " ".join(["xin", "chào"] * 900), " ".join(["quảng", "cáo"] * 900)
+t0 = time.monotonic()
+check("a rewrite that shares no word is not compared letter by letter",
+      heard_words.keep_heard(long_a, long_b)[0].lower() == long_a and time.monotonic() - t0 < 1.0, time.monotonic() - t0)
 
 # ---- 4. Inside the rewrite ----
 asked, says = [], {"text": ""}
@@ -131,6 +166,13 @@ try:
     res = rewrite("anh với cái hàm lượng này mở lót code lên", "Anh với hàm lượng này mở Claude Code lên.")
     check("the good change is taken, the dropped word is not",
           res == {"text": "Anh với cái hàm lượng này mở Claude Code lên.", "source": "groq", "ai": True}, res)
+    res = rewrite("Anh bảo khách bấm vào link.", "Anh bán khách bấm vào link.", other="anh bảo khách bấm vào link")
+    check("the rule also knows when both hearings say the same", res["text"] == "Anh bảo khách bấm vào link.", res)
+    rewrite("em làm xong báo cáo rồi", "Em hoàn thành báo cáo rồi.", quick=False)
+    res = asyncio.run(fix.rewrite_transcript(CFG, "em làm xong báo cáo rồi", ["Em gửi báo cáo rồi ạ"], quick=True))
+    check("the cache tells the two ways apart", res["text"] == "Em làm xong báo cáo rồi." and len(asked) == 2, res)
+    res = rewrite("anh gửi báo cáo cho khách rồi nhé", "I have already sent the report to the client.")
+    check("a translated answer is refused, not put back word by word", res["source"] == "rules", res)
     res = rewrite("em làm xong báo cáo rồi", "Em hoàn thành báo cáo rồi.", quick=False)
     check("the browser's own words: the rewrite is taken whole, as before", res["text"] == "Em hoàn thành báo cáo rồi.", res)
     res = rewrite("please send the report to the client today", "Please send the client the report today.")
