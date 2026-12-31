@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.821.2] - 2026-12-31
+### Fixed
+- **Dictation: a sentence that was heard right is no longer corrected into a wrong one.** After you press stop, the model may only change what sounds close to what you said, like "cloud code" to "Claude Code". A word it dropped, added or swapped for another goes back to the way it was heard.
+### Improved
+- **Plain Vietnamese sentences land sooner.** On a computer, when the browser and the ear write the same sentence, Javis takes it at once without calling a model: no wait, no quota spent.
+
 ## [0.821.1] - 2026-12-31
 ### Security
 - **A new staff member starts on a new, empty chat.** Opening an invite link or signing in inside a browser the owner was still using used to show the owner's last chat. Each account now sees only its own.
