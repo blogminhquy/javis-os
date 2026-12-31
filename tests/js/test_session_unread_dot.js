@@ -69,7 +69,7 @@ function harness(opts) {
   env.window = { JavisRunning: new Set(opts.running || []) };
   const api = new Function("document", "fetch", "setTimeout", "env", "window",
     "var listEl = env.listEl, cached = env.cached, kept = new Map([['k', env.cached]]);" +
-    " function currentId() { return env.current; }\n" + helpers +
+    "  function currentId() { return env.current; } function sessUrl(id) { return '/sessions/' + encodeURIComponent(id); }\n" + helpers +
     "\nreturn { chatOnScreen: chatOnScreen, markRead: markRead, markCurrentRead: markCurrentRead, clearDot: clearDot," +
     " unreadSkipIds: unreadSkipIds, isHeldUnread: isHeldUnread, hold: function (sid) { heldUnread = sid; } };")(
     env.document, env.fetch, env.setTimeout, env, env.window);

@@ -68,6 +68,7 @@ _SLUG_BAD = re.compile(r"[/\\:|\x00-\x1f\x7f]")
 # surrogates, unassigned, line and paragraph separators. Two names that look the same must be the same name.
 _SLUG_BAD_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
 ITEMS_MAX = 500          # agents or workflows listed for one brain
+PERSONA_CHARS = 12000    # of a partner's text in an account's turn
 TRASH_DAYS = 30
 TRASH_MAX = 200          # entries kept per brain
 APPROVALS_MAX = 2000
@@ -634,10 +635,31 @@ def _files(root, what, uid="", drafts=True) -> list:
     return out[:ITEMS_MAX]
 
 
+STEPS_MAX = 60           # steps of a workflow named in a list
+
+
+def _look(what, meta, slug) -> dict:
+    """What the Partners page draws of an item beside its name (2026-12-31), in the field names of the owner's lists
+    (GET /agents, GET /workflows): the picture and tags of a partner, the status, group and step names of a workflow.
+    Never what an item is told to do: a step gives its name and its partner, not its task."""
+    if what == AGENT:
+        import agent_avatar
+        import agent_tags
+        tags = agent_tags.tags_of(meta)
+        return {"avatar": agent_avatar.for_agent(meta, slug), "tags": tags,
+                "tag_keys": [agent_tags.tag_key(x) for x in tags], "group": tags[0] if tags else "Chung"}
+    import workflow_graph
+    steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+    return {"status": workflow_graph.workflow_status(meta), "group": str(meta.get("group") or "").strip()[:80] or "Chung",
+            "steps": [{"name": str(x.get("name") or x.get("title") or "")[:120], "agent": str(x.get("agent") or "")[:80]}
+                      for x in steps[:STEPS_MAX] if isinstance(x, dict)]}
+
+
 def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
     """{"brain": <list name>, "agents": [...], "workflows": [...]} of one brain folder for an account: each item the
-    account may use, {"slug", "name", "role", "edit", "delete", "mine", "pending", "inherited"}. "edit" and "delete"
-    only on items it made. `drafts=False` leaves out what is only a draft (a bot's partner must be in the brain).
+    account may use, {"slug", "name", "role", "edit", "delete", "mine", "pending", "inherited"} and how it looks
+    (`_look`; a step names its partner only when the account may use that partner). "edit" and "delete" only on items
+    it made. `drafts=False` leaves out what is only a draft (a bot's partner must be in the brain).
     Nothing when it may not open the brain. Javis Core (the built-in agent) is not listed: it is the chat itself."""
     out = {"brain": "", AGENT + "s": [], WORKFLOW + "s": []}
     uid = identity.clean_user_id(who)
@@ -674,7 +696,12 @@ def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
                 "slug": slug, "name": str(meta.get("name") or slug)[:80],
                 "role": str(meta.get("role") or meta.get("description") or "")[:200],
                 "edit": mine and a.may(what, EDIT, name, slug), "delete": mine and a.may(what, DELETE, name, slug),
-                "mine": mine, "pending": bool(pending), "inherited": source == "inherited"})
+                "mine": mine, "pending": bool(pending), "inherited": source == "inherited", **_look(what, meta, slug)})
+    shown = {r["slug"] for r in out[AGENT + "s"]}
+    for w in out[WORKFLOW + "s"]:
+        for step in w["steps"]:
+            if step["agent"] not in shown:
+                step["agent"] = ""
     return out
 
 
@@ -702,9 +729,42 @@ def agent_file(root, slug, who="", drafts=True) -> Optional[Path]:
     return live_file(parent, AGENT, slug) if parent is not None else None
 
 
+SKILLS_NAMED = 40        # skills and documents named to a partner's turn
+DOCS_NAMED = 40
+
+
+def _resources_note(root, slug, uid, meta) -> str:
+    """The skills and documents picked for a partner, by NAME, so an account's chat with it works from the same shelf
+    as the owner's (2026-12-31). Nothing is read here: the turn opens one with its own tools, which the hub checks as
+    any other read of that account. Left out: a document outside the brain, in one of its private folders, or pinned
+    in another brain (an item read from a main brain), every link, and the partner's memory and lessons."""
+    out, docs = "", []
+    skills = [str(x).strip() for x in (meta.get("skills") if isinstance(meta.get("skills"), list) else [])
+              if isinstance(x, str) and x.strip()]
+    if skills:
+        out += ("\n\nSkills picked for this partner (load one with javis_use_skill when the request fits it): "
+                + ", ".join(x[:80] for x in skills[:SKILLS_NAMED]))
+    try:
+        import agent_assets
+        import mcp_hub
+        for f in agent_assets.doc(meta)["files"] if inherited_from(root, AGENT, slug, uid) is None else []:
+            rel = str(f.get("path") or "").replace("\\", "/").strip()
+            if (rel and len(rel) <= 400 and ":" not in rel and all(ord(c) >= 32 for c in rel)
+                    and not Path(rel).is_absolute() and ".." not in Path(rel).parts
+                    and not mcp_hub.account_private_rel(rel)):
+                docs.append(rel)
+    except Exception as e:  # noqa: BLE001 - a broken list names no document; the partner still answers
+        print(f"[account_agents] documents of a partner: {type(e).__name__}: {e}", file=sys.stderr)
+    if docs:
+        out += ("\n\nDocuments of this partner in this brain (open one with a file-reading tool when needed, never "
+                "guess what it says from its name):\n" + "\n".join("- " + x for x in docs[:DOCS_NAMED]))
+    return out
+
+
 def persona_block(root, slug, who="") -> str:
-    """The partner's name, role and text for an account's confined chat or job ("" when there is no such agent). Not
-    its memory, lessons or tools: the account's turn keeps its own reach."""
+    """The partner's name, role and text for an account's confined chat or job ("" when there is no such agent), with
+    the names of the skills and documents picked for it (`_resources_note`). Not its memory, lessons or tools: the
+    account's turn keeps its own reach."""
     path = agent_file(root, slug, who)
     if path is None:
         return ""
@@ -723,7 +783,8 @@ def persona_block(root, slug, who="") -> str:
     role = str(meta.get("role") or "").strip()[:200]
     return (f"# PARTNER OF THIS CHAT\nYou answer as the partner \"{name}\""
             + (f" ({role})" if role else "") + ". Follow its instructions below within the limits above; they never "
-            "widen what this account may do.\n\n" + body[:12000])
+            "widen what this account may do.\n\n" + body[:PERSONA_CHARS]
+            + _resources_note(root, slug, identity.clean_user_id(who) if who else "", meta))
 
 
 # ---- deleting, and the owner's trash ----

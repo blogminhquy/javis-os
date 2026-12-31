@@ -331,8 +331,8 @@ check("9. the owner restores it", r.status_code == 200 and (SHOP / "agents" / "m
 check("9. ... with its author back", any(a["slug"] == "moi" and a["id"] == "minh" for a in account_agents.authors()))
 vi = json.loads((ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
 en = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))
-check("9. the card says only the owner runs workflows", "chỉ chủ máy" in vi["mag.info"]
-      and "only the owner runs workflows" in en["mag.info"], vi["mag.info"])
+check("9. the page says only the owner runs workflows", "Chỉ chủ máy chạy" in vi["ws.member_wf_owner"]
+      and "Only the owner runs workflows" in en["ws.member_wf_owner"], vi["ws.member_wf_owner"])
 
 # ---- 10. one question once per request ----
 for i in range(6):

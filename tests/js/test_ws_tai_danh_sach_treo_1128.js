@@ -131,7 +131,7 @@ function done() {
   check("có loadListFresh và cờ wantFresh", ok);
   if (ok) {
     const seen = [];
-    const c = { lanDung: 1, brain: () => "b", seen,
+    const c = { lanDung: 1, brain: () => "b", M: () => null, seen,
       fetch(url, init) { seen.push({ url, cache: init && init.cache }); return new Promise(() => {}); } };
     vm.createContext(c);
     vm.runInContext("var wantFresh = false;\n" + parts.join("\n") + "\nthis.moi = loadListFresh; this.thuong = taiDanhSach;", c);

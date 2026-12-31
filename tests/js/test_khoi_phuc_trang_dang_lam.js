@@ -85,7 +85,7 @@ navCase({ javis_last_page: "not-a-page" }, "home");
   let opened = null;
   const ctx = {
     localStorage,
-    brain: () => "brain-a",
+    brain: () => "brain-a", whose: () => "",
     VI_TRI_KEY: "javis_workspace_view",
     S: { loai: "agent", chon: { agent: "writer", workflow: "review" }, sessionCuaPhien: {} },
     _phienTruoc: null,

@@ -47,7 +47,7 @@ async function openGuard() {
     const ctx = {
       opening: 0, ready: false, active: true, setTimeout, clearTimeout, Promise,
       S: { loai: "agent", sessionCuaPhien: {}, el: { querySelector: (s) => (s === "#wsIdentity" ? ident : null) } },
-      _phienGanNhat: {}, khoaGanNhat: () => "k", kenh: (x) => "agent:" + x.slug, brain: () => "b",
+      _phienGanNhat: {}, khoaGanNhat: () => "k", kenh: (x) => "agent:" + x.slug, brain: () => "b", M: () => null,
       conDangXem: () => true, phaiDaVeCho: () => true, vePhai() {}, veGiua() {}, luuViTri() {},
       coTinChuaDoc: () => false, daDoc() {}, ganCongHuong() {}, t: (k) => k, fd: (o) => o,
       api: async (u) => (u.indexOf("/sessions?") === 0 ? { sessions: [{ id: "s1" }] } : {}),

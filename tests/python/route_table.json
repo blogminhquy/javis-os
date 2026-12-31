@@ -10314,6 +10314,66 @@
  {
   "order": 1035,
   "type": "APIRoute",
+  "path": "/me/agents/get",
+  "name": "me_agents_get",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1036,
+  "type": "APIRoute",
+  "path": "/me/agents/save",
+  "name": "me_agents_save",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1037,
+  "type": "APIRoute",
+  "path": "/me/agents/pin",
+  "name": "me_agents_pin",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1038,
+  "type": "APIRoute",
+  "path": "/me/agents/avatar/{name}",
+  "name": "me_agents_avatar",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1039,
+  "type": "APIRoute",
+  "path": "/me/chat-search",
+  "name": "me_chat_search",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1040,
+  "type": "APIRoute",
+  "path": "/me/sessions/{session_id}/read",
+  "name": "me_session_read",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1041,
+  "type": "APIRoute",
   "path": "/me/tasks",
   "name": "me_tasks",
   "methods": [
@@ -10322,7 +10382,7 @@
   "trong": null
  },
  {
-  "order": 1036,
+  "order": 1042,
   "type": "APIRoute",
   "path": "/me/tasks/{op}",
   "name": "me_tasks_change",
@@ -10332,7 +10392,7 @@
   "trong": null
  },
  {
-  "order": 1037,
+  "order": 1043,
   "type": "APIRoute",
   "path": "/team-tasks",
   "name": "team_tasks",
@@ -10342,7 +10402,7 @@
   "trong": null
  },
  {
-  "order": 1038,
+  "order": 1044,
   "type": "APIRoute",
   "path": "/team-tasks/cards",
   "name": "team_task_cards",
@@ -10352,7 +10412,7 @@
   "trong": null
  },
  {
-  "order": 1039,
+  "order": 1045,
   "type": "APIRoute",
   "path": "/team-tasks/{op}",
   "name": "team_tasks_change",
@@ -10362,7 +10422,7 @@
   "trong": null
  },
  {
-  "order": 1040,
+  "order": 1046,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sessions",
   "name": "account_sessions",
@@ -10372,7 +10432,7 @@
   "trong": null
  },
  {
-  "order": 1041,
+  "order": 1047,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sessions/{session_id}/messages",
   "name": "account_session_messages",
@@ -10382,7 +10442,7 @@
   "trong": null
  },
  {
-  "order": 1042,
+  "order": 1048,
   "type": "APIRoute",
   "path": "/view-as",
   "name": "view_as_page",
@@ -10392,7 +10452,7 @@
   "trong": null
  },
  {
-  "order": 1043,
+  "order": 1049,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -10400,7 +10460,7 @@
   "trong": null
  },
  {
-  "order": 1044,
+  "order": 1050,
   "type": "APIRoute",
   "path": "/key-box",
   "name": "key_box_list",
@@ -10410,7 +10470,7 @@
   "trong": 1043
  },
  {
-  "order": 1045,
+  "order": 1051,
   "type": "APIRoute",
   "path": "/key-box",
   "name": "key_box_save",
@@ -10420,7 +10480,7 @@
   "trong": 1043
  },
  {
-  "order": 1046,
+  "order": 1052,
   "type": "APIRoute",
   "path": "/key-box/action",
   "name": "key_box_action",
@@ -10430,7 +10490,7 @@
   "trong": 1043
  },
  {
-  "order": 1047,
+  "order": 1053,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -10438,7 +10498,7 @@
   "trong": null
  },
  {
-  "order": 1048,
+  "order": 1054,
   "type": "APIRoute",
   "path": "/me/brain/managed",
   "name": "managed",
@@ -10448,7 +10508,7 @@
   "trong": 1047
  },
  {
-  "order": 1049,
+  "order": 1055,
   "type": "APIRoute",
   "path": "/me/brain/bots",
   "name": "bots",
@@ -10458,7 +10518,7 @@
   "trong": 1047
  },
  {
-  "order": 1050,
+  "order": 1056,
   "type": "APIRoute",
   "path": "/me/brain/bots/new",
   "name": "bot_new",
@@ -10468,7 +10528,7 @@
   "trong": 1047
  },
  {
-  "order": 1051,
+  "order": 1057,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/update",
   "name": "bot_update",
@@ -10478,7 +10538,7 @@
   "trong": 1047
  },
  {
-  "order": 1052,
+  "order": 1058,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/enable",
   "name": "bot_enable",
@@ -10488,7 +10548,7 @@
   "trong": 1047
  },
  {
-  "order": 1053,
+  "order": 1059,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/delete",
   "name": "bot_delete",
@@ -10498,7 +10558,7 @@
   "trong": 1047
  },
  {
-  "order": 1054,
+  "order": 1060,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/try",
   "name": "bot_try",
@@ -10508,7 +10568,7 @@
   "trong": 1047
  },
  {
-  "order": 1055,
+  "order": 1061,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/log",
   "name": "bot_log",
@@ -10518,7 +10578,7 @@
   "trong": 1047
  },
  {
-  "order": 1056,
+  "order": 1062,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/chats",
   "name": "bot_chats",
@@ -10528,7 +10588,7 @@
   "trong": 1047
  },
  {
-  "order": 1057,
+  "order": 1063,
   "type": "APIRoute",
   "path": "/me/brain/channels",
   "name": "channel_list",
@@ -10538,7 +10598,7 @@
   "trong": 1047
  },
  {
-  "order": 1058,
+  "order": 1064,
   "type": "APIRoute",
   "path": "/me/brain/channels/new",
   "name": "channel_new",
@@ -10548,7 +10608,7 @@
   "trong": 1047
  },
  {
-  "order": 1059,
+  "order": 1065,
   "type": "APIRoute",
   "path": "/me/brain/channels/{account_id}/update",
   "name": "channel_update",
@@ -10558,7 +10618,7 @@
   "trong": 1047
  },
  {
-  "order": 1060,
+  "order": 1066,
   "type": "APIRoute",
   "path": "/me/brain/channels/{account_id}/delete",
   "name": "channel_delete",
@@ -10568,7 +10628,7 @@
   "trong": 1047
  },
  {
-  "order": 1061,
+  "order": 1067,
   "type": "APIRoute",
   "path": "/me/brain/connections",
   "name": "connection_list",
@@ -10578,7 +10638,7 @@
   "trong": 1047
  },
  {
-  "order": 1062,
+  "order": 1068,
   "type": "APIRoute",
   "path": "/me/brain/connections/new",
   "name": "connection_new",
@@ -10588,7 +10648,7 @@
   "trong": 1047
  },
  {
-  "order": 1063,
+  "order": 1069,
   "type": "APIRoute",
   "path": "/me/brain/connections/{conn_id}/update",
   "name": "connection_update",
@@ -10598,7 +10658,7 @@
   "trong": 1047
  },
  {
-  "order": 1064,
+  "order": 1070,
   "type": "APIRoute",
   "path": "/me/brain/connections/{conn_id}/test",
   "name": "connection_test",
@@ -10608,7 +10668,7 @@
   "trong": 1047
  },
  {
-  "order": 1065,
+  "order": 1071,
   "type": "APIRoute",
   "path": "/me/brain/connections/{conn_id}/delete",
   "name": "connection_delete",
@@ -10618,7 +10678,7 @@
   "trong": 1047
  },
  {
-  "order": 1066,
+  "order": 1072,
   "type": "APIRoute",
   "path": "/me/brain/settings",
   "name": "settings_get",
@@ -10628,7 +10688,7 @@
   "trong": 1047
  },
  {
-  "order": 1067,
+  "order": 1073,
   "type": "APIRoute",
   "path": "/me/brain/settings",
   "name": "settings_set",
@@ -10638,7 +10698,7 @@
   "trong": 1047
  },
  {
-  "order": 1068,
+  "order": 1074,
   "type": "APIRoute",
   "path": "/callback",
   "name": "local_mcp_callback",
@@ -10648,7 +10708,7 @@
   "trong": null
  },
  {
-  "order": 1069,
+  "order": 1075,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

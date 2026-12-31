@@ -61,11 +61,11 @@
   // One timer per chat: a quick switch from chat A to chat B must still report A as read.
   var readTimers = {};
   function markRead(sid) {
-    if (!sid || readTimers[sid] || (window.JavisAccount && window.JavisAccount.member())) return;
+    if (!sid || readTimers[sid]) return;
     // Several events fire for one turn; they collapse into one request.
     readTimers[sid] = setTimeout(function () {
       delete readTimers[sid];
-      try { fetch("/sessions/" + encodeURIComponent(sid) + "/read", { method: "POST" }).catch(function () {}); } catch (e) {}
+      try { fetch(sessUrl(sid) + "/read", { method: "POST" }).catch(function () {}); } catch (e) {}
     }, 400);
   }
   function markCurrentRead() {
@@ -2507,7 +2507,8 @@
       // Pages of up to 100 along the server's cursor until the column has what it shows plus one.
       var got = [], next = null;
       do {
-        var page = await (await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit=" + Math.min(shown + 1 - got.length, 100) +
+        var page = await (await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&channel=" + encodeURIComponent(kenh || "web") +
+          "&limit=" + Math.min(shown + 1 - got.length, 100) +
           (next ? "&before_ts=" + encodeURIComponent(next.before_ts) + "&before_id=" + encodeURIComponent(next.before_id) : ""))).json();
         got = got.concat(page.sessions || []);
         next = page.has_more ? page.next : null;
@@ -2567,7 +2568,7 @@
           (projectsOn() ? '<div class="cside-proj"></div>' : '') +
           // Câu mời khác của trang Trò chuyện: ở đây ô tìm CHỈ soi hội thoại của cộng sự đang
           // mở, hứa "mọi hội thoại" là hứa sai.
-          ((window.JavisAccount && window.JavisAccount.member()) ? '' : '<input class="cside-search"' + chatSearchAttrs() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">') +
+          '<input class="cside-search"' + chatSearchAttrs() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">' +
           '<div class="cside-list"></div>' +
         '</div>';
       listEl = side.querySelector(".cside-list");
@@ -2914,7 +2915,7 @@
     drawnKey = "";
     listEl.innerHTML = '<div class="cside-empty">' + esc(window.t("sess.searching")) + '</div>';
     try {
-      var r = await fetch("/sessions/search?q=" + encodeURIComponent(q) + "&brain=" + encodeURIComponent(brain()) +
+      var r = await fetch(((window.JavisAccount && window.JavisAccount.member()) ? "/me/chat-search?q=" : "/sessions/search?q=") + encodeURIComponent(q) + "&brain=" + encodeURIComponent(brain()) +
                           chanQuery() + "&limit=40");
       var data = await r.json();
       var hits = data.results || [];

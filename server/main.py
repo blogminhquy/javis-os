@@ -27471,18 +27471,26 @@ def _member_brain_view(user_id, brain_key) -> dict:
 _member_messages = member_chat.visible_messages
 
 
-def _member_list_sync(user_id, brain, limit, before):
+def _member_list_sync(user_id, brain, limit, before, channel="", skip=""):
     store = get_store()
-    keys = []
+    keys, without = [], ()
     if brain:
-        _root, why = _member_brain(user_id, brain)
+        root, why = _member_brain(user_id, brain)
         if why:
             return {"sessions": [], "has_more": False}
         keys = _brain_keys(brain)
-    page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before)
+        if channel == "web":
+            # The Chat page: a partner's chats are on the Partners page, as the owner's are. One whose partner is gone,
+            # or no longer the account's to use, stays here: its owner must still find it.
+            channel, without = "", [member_agents_mod.channel_of(a["slug"])
+                                    for a in account_agents.items(user_id, root)["agents"]]
+    page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before, channel=channel, without=without)
+    unread = {i for c in store.user_unread(user_id, brain=keys, prefix=channel, skip=_unread_skip(skip)).values()
+              for i in c["ids"]}
     out = []
     for s in page["sessions"]:
         out.append({"id": s["id"], "title": s.get("title") or "", "preview": s.get("preview") or "",
+                    "unread": s["id"] in unread,
                     "channel": s.get("channel") or "web", "created_at": s.get("created_at"),
                     "updated_at": s.get("updated_at"), "msg_count": s.get("msg_count") or 0,
                     **_member_brain_view(user_id, s.get("brain"))})
@@ -27492,9 +27500,13 @@ def _member_list_sync(user_id, brain, limit, before):
 
 @app.get("/me/sessions")
 def me_sessions(request: Request, brain: str = Query(""), limit: int = Query(30),
-                before_ts: float = Query(None), before_id: str = Query("")):
+                before_ts: float = Query(None), before_id: str = Query(""), channel: str = Query(""),
+                skip: str = Query("")):
     """The signed-in account's own chats, newest first, one page at a time (`next` is the cursor of the following
-    page). `brain` narrows to one brain it may open. The owner gets an empty list: its history is GET /sessions."""
+    page). `brain` narrows to one brain it may open, `channel` to the chats with one partner (`member-agent:<slug>`)
+    or, "web", to those on no partner of that brain's list (2026-12-31). `unread`: Javis answered after the account
+    last had the chat open; `skip` as in GET /agents/unread. The owner gets an empty list: its history is GET
+    /sessions."""
     who = identity.of(request)
     if who.is_owner:
         return {"owner": True, "sessions": [], "has_more": False, "next": None}
@@ -27502,7 +27514,8 @@ def me_sessions(request: Request, brain: str = Query(""), limit: int = Query(30)
     if refusal is not None:
         return refusal
     before = (float(before_ts), str(before_id)[:64]) if before_ts is not None and before_id else None
-    return _member_list_sync(who.user_id, str(brain or "").strip(), limit, before)
+    return _member_list_sync(who.user_id, str(brain or "").strip(), limit, before, str(channel or "").strip()[:200],
+                             str(skip or ""))
 
 
 @app.post("/me/sessions/new")
@@ -27557,7 +27570,7 @@ def _member_all_items(uid, first=False) -> dict:
     """The partners and workflows of every brain the account may open (GET /me/agents?brain=*), its own brain first.
     An item a Sub Brain reads from a main brain is one item, listed once: where the account made it or has a draft of
     it, else in its own Sub Brain, else in the first brain that shows it. `first`: stop at the first brain with one."""
-    asker = account_agents.Asker(uid)
+    asker, can = account_agents.Asker(uid), False
     best, order = {}, []    # (list, folder the item comes from, slug) -> (rank, row)
     for b in _member_brains_sync(uid)["brains"]:
         root, why = _member_brain(uid, "brain" if b.get("is_default") else b.get("path"))
@@ -27566,8 +27579,10 @@ def _member_all_items(uid, first=False) -> dict:
         key = _brain_key(root)
         if _member_brain(uid, key)[1]:
             continue    # a link to a folder the account may not name: its Chat and Delete would be refused
-        name = _member_brain_view(uid, key)["brain_name"]
+        view = _member_brain_view(uid, key)
         got = account_agents.items(uid, root, asker=asker)
+        can = can or (first and account_agents.allowed_in(uid, account_agents.AGENT, account_agents.EDIT, root,
+                                                          asker=asker))
         for part in ("agents", "workflows"):
             for it in got[part]:
                 parent = (account_agents.inherited_from(root, part[:-1], it["slug"], uid) if it["inherited"] else None)
@@ -27577,20 +27592,22 @@ def _member_all_items(uid, first=False) -> dict:
                 if at not in best:
                     order.append(at)
                 if at not in best or rank < best[at][0]:
-                    best[at] = (rank, {**it, "brain_path": key, "brain_name": name})
-        if first and best:
+                    best[at] = (rank, {**it, "brain_path": key, "brain_name": view["brain_name"],
+                                       "brain_ui": view["brain_ui"]})
+        if first and (best or can):
             break
-    return {part: [best[at][1] for at in order if at[0] == part] for part in ("agents", "workflows")}
+    out = {part: [best[at][1] for at in order if at[0] == part] for part in ("agents", "workflows")}
+    return {**out, "can": can} if first else out
 
 
 @app.get("/me/agents")
-def me_agents(request: Request, brain: str = Query(""), first: bool = Query(False)):
+def me_agents(request: Request, brain: str = Query(""), first: bool = Query(False), skip: str = Query("")):
     """The partners and workflows of one brain the signed-in account may use (the agent question "use",
-    account_agents.py, 2026-12-22): {"brain", "brain_ui", "agents": [{slug, name, role, edit, delete}], "workflows":
-    [...]}. `brain` left out: its own default. A brain it may not open answers 403; the owner gets 400.
-    `brain=*` (2026-12-24, the Partners page): every brain it may open, each item with its own `brain_path`
-    (the folder its routes take back) and `brain_name` (`_member_all_items`). `first=1`, the menu: only whether there is
-    any."""
+    account_agents.py, 2026-12-22), as its Partners page draws them (member_agents.page, 2026-12-31): {"brain",
+    "brain_path" (the folder its routes take back), "brain_ui", "agents", "workflows", "can"}. `brain` left out: its own
+    default. A brain it may not open answers 403; the owner gets 400. `skip`: chats left out of the unread counts.
+    `brain=*` (2026-12-24): every brain it may open, each item with its own `brain_path`, `brain_ui` and `brain_name`
+    (`_member_all_items`). `first=1`, the menu: only whether there is any, or a brain it may make one in (`can`)."""
     who, refusal = _member_only(request)
     if refusal is not None:
         return refusal
@@ -27601,8 +27618,11 @@ def me_agents(request: Request, brain: str = Query(""), first: bool = Query(Fals
     root, why = _member_brain(uid, want)
     if why:
         return JSONResponse({"ok": False, "error": why}, status_code=403)
-    out = account_agents.items(uid, root)
-    return {"ok": True, **out, **_member_brain_view(uid, _brain_key(root))}
+    key = _brain_key(root)
+    chats = get_store().user_unread(uid, brain=_brain_keys(key), prefix=workflow_chat.MEMBER_AGENT_PREFIX,
+                                    skip=_unread_skip(skip))
+    out = member_agents_mod.page(uid, root, chats=chats, running=list(_MEMBER_RUNNING))
+    return {"ok": True, **out, "brain_path": key, **_member_brain_view(uid, key)}
 
 
 @app.post("/me/agents/delete")
@@ -27853,10 +27873,17 @@ _MEMBER_INBOX_KEYS = ("id", "kind", "title", "summary", "body", "ts", "read", "l
 
 def _member_inbox_item(user_id, item) -> dict:
     """A bell item as its account's page gets it: what it says and when, without the owner's notice-policy fields.
-    `session_id` only when it is one of the account's own chats (the page opens it on a press)."""
+    `session_id` only when it is one of the account's own chats (the page opens it on a press). A chat with a partner it
+    may still use also names that partner and brain, as the owner's items do: it opens on the Partners page."""
     out = {k: item.get(k) for k in _MEMBER_INBOX_KEYS if k in item}
     sid = str(item.get("session_id") or "")
-    out["session_id"] = sid if sid and _member_chat_row(user_id, sid) else ""
+    row = _member_chat_row(user_id, sid) if sid else None
+    out["session_id"] = sid if row else ""
+    partner = str((row or {}).get("channel") or "").partition(workflow_chat.MEMBER_AGENT_PREFIX)
+    if row and partner[1] and not partner[0]:
+        root, why = _member_brain(user_id, row.get("brain"))
+        if not why and account_agents.allowed_in(user_id, account_agents.AGENT, account_agents.USE, root, partner[2]):
+            out.update(channel=f"agent:{partner[2]}", brain_ui=_brain_ui_value(row.get("brain")))
     link = str(item.get("channel") or "")
     if link.startswith(channel_holder.LINK_PREFIX):
         out["channel"] = link       # the customer chat the notice is about, opened in the member's own inbox
@@ -45388,6 +45415,25 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
 # order of every route registered before stays as it was.
 import routes.account_background as account_background_routes   # noqa: E402
 account_background_routes.register(app)
+
+
+# 2026-12-31: the settings, pins, pictures and read marks of an account's Partners page, which is the owner's page
+# (member_agents.py).
+import member_agents as member_agents_mod   # noqa: E402
+import routes.member_agents as member_agents_routes   # noqa: E402
+
+
+def _member_brain_roots(user_id) -> list:
+    """The folder of every brain an account may open now."""
+    found = (_member_brain(user_id, "brain" if b.get("is_default") else b.get("path"))
+             for b in _member_brains_sync(user_id)["brains"])
+    return [root for root, why in found if not why]
+
+
+member_agents_routes.register(app, member_agents_routes.Deps(
+    member_only=_member_only, read_body=_small_json, find_brain=_member_brain, default_brain=_member_default_brain,
+    roots=_member_brain_roots, chat_row=_member_chat_row, store=get_store, brain_keys=_brain_keys,
+    slug_of=_ascii_slug, language=localefmt.ngon_ngu_giao_dien))
 
 
 # 2026-12-31: the task lists of the other accounts, the tab "Of the team" on the Tasks page and tasks given in a team chat

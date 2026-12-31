@@ -1061,17 +1061,26 @@ class SessionStore:
         return [r[0] for r in self._read("SELECT session_id FROM session_users WHERE user_id = ?", (uid,))]
 
     def user_sessions_page(self, user_id: str, *, brain: Any = None, limit: int = 30,
-                           before: Optional[Tuple[float, str]] = None) -> Dict[str, Any]:
+                           before: Optional[Tuple[float, str]] = None, channel: str = "",
+                           without: Any = ()) -> Dict[str, Any]:
         """One page of the chats of an account other than the owner, newest first (member history, 2026-12-17):
         {"sessions": [...], "has_more": bool}. Only rows of `session_users` naming exactly this account, so the owner's
         chats (no row), another account's and a removed account's (`removed-...`) never show. `brain` narrows to one
         brain (a string or the list of its spellings, `loc_brain`). `before` is the (updated_at, id) of the last row
-        of the previous page. The owner (or a malformed id) gets nothing: the owner's history is list_sessions."""
+        of the previous page. The owner (or a malformed id) gets nothing: the owner's history is list_sessions.
+        `channel` keeps one channel (its chats with one partner), `without` leaves channels out (2026-12-31)."""
         uid = identity.creator(user_id)
         if not uid:
             return {"sessions": [], "has_more": False}
         limit = max(1, min(int(limit or 30), 200))
         where, params = ["su.user_id = ?"], [uid]
+        if channel:
+            where.append("s.channel = ?")
+            params.append(str(channel))
+        without = [str(c) for c in (without or ()) if c][:500]
+        if without:
+            where.append("COALESCE(s.channel, '') NOT IN (" + ",".join("?" * len(without)) + ")")
+            params += without
         bsql, bparams = loc_brain(brain)
         if bsql:
             where.append(bsql)
@@ -1087,6 +1096,40 @@ class SessionStore:
         out = [{k: v for k, v in d.items() if k not in ("unread", "archived")}
                for d in self._hydrate(rows[:limit])]
         return {"sessions": out, "has_more": has_more}
+
+    def user_unread(self, user_id: str, *, brain: Any = None, prefix: str = "", skip: Any = None,
+                    cap: int = 99) -> Dict[str, Dict[str, Any]]:
+        """The chats of one account whose channel starts with `prefix`: {channel: {"last_at": time of its newest chat with
+        a message, "n": unread replies (at most `cap`), "ids": the chats that hold them, "chats": every chat id}}
+        (2026-12-31, the Partners page of an account). A chat counts only from its first read mark on (mark_read, sent
+        when the account opens it): one never opened since marks exist reads as read. `skip`: chats not counted (running,
+        or open on screen). `session_unread` stays the owner's: its rule leaves these channels out."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return {}
+        where, params = ["su.user_id = ?"], [uid]
+        if prefix:
+            where.append("substr(s.channel, 1, ?) = ?")
+            params += [len(prefix), prefix]
+        bsql, bparams = loc_brain(brain)
+        if bsql:
+            where.append(bsql)
+            params += bparams
+        rows = self._read(
+            "SELECT s.id, s.channel, s.updated_at, s.msg_count, r.read_at, CASE WHEN r.read_at IS NULL THEN 0 ELSE "
+            "(SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id AND m.role = 'assistant' AND m.ts > r.read_at) "
+            "END AS fresh FROM session_users su JOIN sessions s ON s.id = su.session_id "
+            "LEFT JOIN session_read r ON r.session_id = s.id WHERE " + " AND ".join(where), tuple(params))
+        left_out, out = {str(x) for x in (skip or ())}, {}
+        for r in rows:
+            got = out.setdefault(str(r["channel"] or ""), {"last_at": 0.0, "n": 0, "ids": [], "chats": []})
+            got["chats"].append(r["id"])
+            if r["msg_count"]:
+                got["last_at"] = max(got["last_at"], float(r["updated_at"] or 0))
+            if r["fresh"] and r["id"] not in left_out:
+                got["n"] = min(max(1, int(cap)), got["n"] + int(r["fresh"]))
+                got["ids"].append(r["id"])
+        return out
 
     def detach_user(self, user_id: str, to: str) -> int:
         """An account was removed (accounts.remove): its chats move to `to`, an id no account can ever take, so a later
@@ -3331,8 +3374,11 @@ class SessionStore:
 
     def search(self, query: str, limit: int = 30,
                brain: Any = None, channel: Optional[str] = None,
-               also_channels: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+               also_channels: Optional[List[str]] = None, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Full-text search nội dung mọi hội thoại. FTS5 nếu có, fallback LIKE.
+
+        `user_id` (2026-12-31): only the chats of this account (`session_users`), and only their words and Javis's
+        answers. A malformed id or the owner's finds nothing. None is the owner's search, as before.
 
         `brain` nhận cả danh sách bí danh, cùng luật với `list_sessions`.
 
@@ -3360,6 +3406,13 @@ class SessionStore:
             # vào phiên nhóm bằng bộ não chính, lẫn với tin của các thành viên.
             brain_clause += (" AND COALESCE(s.channel, '') NOT LIKE 'team:%'"
                              " AND COALESCE(s.channel, '') NOT LIKE 'teammate:%'")
+        if user_id is not None:
+            uid = identity.creator(user_id)
+            if not uid:
+                return []
+            brain_clause += (" AND m.role IN ('user', 'assistant') AND EXISTS (SELECT 1 FROM session_users su "
+                             "WHERE su.session_id = s.id AND su.user_id = ?)")
+            _bparams = list(_bparams) + [uid]
         if self._fts_enabled:
             fts_q = self._sanitize_fts(q)
             if fts_q:

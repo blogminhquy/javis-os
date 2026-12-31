@@ -1071,11 +1071,28 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
 - Route member: `GET /me/agents`, `POST /me/agents/delete` (cần `delete`), `GET /me/channel-bots`,
   `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
   `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
-  sự đó. Người đó có trang Cộng sự riêng trong menu (id `workspace`, hiện
-  khi `GET /me/agents?brain=*`, gồm mọi brain được mở, có mục, `console.js loadMemberPages`) và thẻ Kênh bạn phụ trách ở trang Tài khoản
-  (`dashboard/member-agents.js`). Mỗi mục của `brain=*` mang
-  `brain_path` (thư mục brain), gửi nguyên lại cho route; đừng gửi `brain_ui` (giá trị ô chọn brain, `path:<thư mục>`
-  hoặc `brain`), route của member hiểu sai hoặc từ chối.
+  sự đó. Trang Cộng sự (id `workspace`) có trong menu của người đó khi `GET /me/agents?brain=*&first=1` có mục hoặc
+  `can` (được tạo cộng sự ở một brain), `console.js loadMemberPages`; thẻ Kênh bạn phụ trách ở trang Tài khoản
+  (`dashboard/member-agents.js`). Mỗi mục của `brain=*` mang `brain_path` (thư mục brain), gửi nguyên lại cho route;
+  `brain_ui` (giá trị ô chọn brain, `path:<thư mục>` hoặc `brain`) chỉ để đổi ô chọn brain, đừng gửi cho route của
+  member: route hiểu sai hoặc từ chối.
+- **Một trang Cộng sự cho cả chủ và tài khoản** (2026-12-31): `dashboard/workspace.js`. Trước đó tài khoản có một danh sách
+  riêng. Đừng dựng lại trang thứ hai: thứ mới thêm ở trang của chủ tới luôn tài khoản. Chỗ nào hai bên khác nhau thì hỏi
+  `M()` (là `dashboard/workspace-member.js` khi tài khoản đang đăng nhập, còn lại `null`); phần khác nằm hết trong file đó.
+  Thứ chỉ chủ có (Auto, công việc, tắt báo, sửa tag, nhập, Store, tài liệu, dự án, ảnh tự tải, duyệt bản nháp) ẩn ở
+  khối `.is-member` của `console.css` và không có route nào cho tài khoản. Thêm nút mới gọi route của chủ thì thêm nó vào
+  khối đó, hoặc viết route `/me/` hỏi quyền.
+  - Máy chủ: `server/member_agents.py`, `server/routes/member_agents.py`. `GET /me/agents?brain=` trả danh sách kèm ảnh, tag,
+    ghim riêng (`user_prefs.partner_pins`), giờ nhắn, chưa đọc, đang trả lời và `can`; `GET /me/agents/get` (cộng sự chỉ
+    được dùng thì không có chỉ dẫn, model, danh sách skill của brain); `POST /me/agents/save` (đúng các trường name, role,
+    prompt, skills, avatar; ghi bản nháp qua cùng cửa với lượt chat); `POST /me/agents/pin`; `GET /me/agents/avatar/{name}`;
+    `GET /me/chat-search`; `POST /me/sessions/{id}/read`.
+  - Chat: `GET /me/sessions?channel=member-agent:<slug>` là chat với một cộng sự, `channel=web` là phần còn lại (cộng sự
+    không còn được dùng thì chat cũ hiện lại ở trang Trò chuyện). Chưa đọc tính từ lần đầu mở chat
+    (`SessionStore.user_unread`).
+  - Lượt chat của tài khoản với cộng sự có tên skill và tài liệu đã gắn (`account_agents._resources_note`), chỉ tên: mở
+    bằng công cụ của lượt, hub vẫn xét quyền đọc. Không có link, trí nhớ, bài học, model riêng.
+  - Test: `tests/python/test_member_agents_page.py`, `tests/js/test_workspace_member.js`.
 - Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp
   quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
   (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;
