@@ -254,6 +254,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.exit(w.main())
 """, encoding="utf-8")
 tiny_ear.WORKER = STAND_IN
+tiny_ear.shutil.which = lambda name, *a, **k: "ffmpeg"       # a test machine may have none; the stand-in reads WAV only
 
 
 def copy_of(name, says, url="ok"):
