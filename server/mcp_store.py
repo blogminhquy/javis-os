@@ -230,6 +230,15 @@ def list_connections():
     return [_public(c) for c in _load()["connections"]]
 
 
+def connector_ids() -> set:
+    """The connector ids of every saved connection. Raises json_store.StoreUnreadable when the list cannot be read right
+    now, where the other readers here answer an empty list: "none" and "cannot tell" are different answers."""
+    d = _load()
+    if isinstance(d, json_store.Unreadable):
+        raise json_store.StoreUnreadable(f"{STORE.name} cannot be read right now")
+    return {str(c.get("connector_id") or "") for c in d["connections"]}
+
+
 def home_dirs() -> dict:
     """{connection id: the home folder its own config names, "" when it names none}. For the code that deletes folders
     (purge.py): `_public` leaves the config out, and this never goes to the page."""

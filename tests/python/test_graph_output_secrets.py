@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urlsplit
 from graph_output import sanitize_graph_output
 
 
-def load_plugin(slug):
-    spec = importlib.util.spec_from_file_location(slug, ROOT / 'system/plugins' / slug / 'plugin.py')
+def load_plugin(slug, folder='plugins'):
+    spec = importlib.util.spec_from_file_location(slug, ROOT / 'system' / folder / slug / 'plugin.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -25,8 +25,8 @@ payload = {
     'nested': [{'access_token': 'FAKE_NESTED', 'refresh_token': 'FAKE_REFRESH', 'count': 4}],
 }
 original = copy.deepcopy(payload)
-for slug in ('meta-pages-graph', 'meta-ads-graph'):
-    plugin = load_plugin(slug)
+for slug, folder in (('meta-pages-graph', 'plugins'), ('meta-ads-graph', 'plugins-moved')):
+    plugin = load_plugin(slug, folder)
     result = plugin._fmt(payload)
     assert 'FAKE_' not in result, (slug, 'credential leak')
     safe = json.loads(result)

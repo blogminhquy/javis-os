@@ -7,7 +7,8 @@ KHÔNG phải sửa lõi. Mỗi plugin gồm:
     <dir>/plugin.py     - có def register(ctx): ctx.register_tool(...) / ctx.register_hook(...)
 
 NGUỒN plugin (giống bundled/user của Hermes):
-    - BUNDLED  <project>/system/plugins/<slug>/    ship theo app, TIN CẬY
+    - BUNDLED  <project>/system/plugins/<slug>/    ship theo app, TIN CẬY (cộng plugin đã ra Store mà máy này còn
+               dùng, xem moved_plugins.py)
     - VAULT    <vault>/plugins/<slug>/  (hoặc  <vault>/Javis/plugins/<slug>/)   do user tạo
 
 TOOL plugin đi qua mcp_hub.discover_all → Claude Code / Codex (HTTP /hub/mcp) + engine API
@@ -45,6 +46,7 @@ import fastyaml
 
 import mcp_catalog
 import localefmt
+import moved_plugins
 import plugin_api
 import plugin_menu
 import plugin_tool_calls
@@ -266,6 +268,8 @@ def _iter_plugin_dirs(vault_root: Optional[str]):
         for d in sorted(Path(base).iterdir()):
             if d.is_dir() and any((d / e).is_file() for e in _ENTRY_FILES):
                 seen[d.name] = (source, d)
+    for d in moved_plugins.kept_dirs():     # left the app for a Store pack, still in use on this machine
+        seen[d.name] = ("bundled", d)
     for slug, d, _pid in _pack_plugin_dirs():
         seen[slug] = ("pack", d)
     for source, base in (("user", GLOBAL_DIR), ("vault", vault_plugins_dir(vault_root))):

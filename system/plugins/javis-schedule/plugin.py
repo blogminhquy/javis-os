@@ -430,7 +430,7 @@ def _reminder_time_payload(schedule: str) -> dict:
 # `res = handler(args, ctx)` rồi mới await - KHÔNG bọc asyncio.to_thread). httpx.post ĐỒNG BỘ ở
 # đây gọi vào CHÍNH server đang chạy nó (127.0.0.1:_port()) -> khoá luôn event loop đang cần
 # rảnh để tự trả lời request đó -> deadlock/ReadTimeout, treo TOÀN BỘ server (mọi user, mọi tool)
-# cho tới khi hết timeout. Xem mẫu async đúng: system/plugins/meta-ads-graph/plugin.py `_get()`,
+# cho tới khi hết timeout. Xem mẫu async đúng: system/plugins/meta-pages-graph/plugin.py `_get()`,
 # system/plugins/image-chatgpt/plugin.py `_gen()`. test_javis_schedule.py có lưới hồi quy
 # (inspect.iscoroutinefunction) chặn ai đó quay lại lối sync.
 async def _post_reminder(payload: dict, brain_name: str = "") -> str:

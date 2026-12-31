@@ -625,6 +625,13 @@ def recorded_tier(pid: str) -> str:
     return str(row.get("tier") or "") if isinstance(row, dict) else ""
 
 
+def recorded_plugins(pid: str):
+    """Slugs of the plugins pack `pid` brought when it was installed, switched on or off ([] for none), or None when the
+    pack is not installed."""
+    row = _so_cai_dat().get(pid)
+    return [str(x) for x in row.get("plugins") or []] if isinstance(row, dict) else None
+
+
 def read_folder(folder: Path) -> dict:
     """One pack folder read from disk, whether the pack is on or off. The list above gives a pack that is off no
     connector and no channel, because it offers none; the Store's details still have to say what it holds."""

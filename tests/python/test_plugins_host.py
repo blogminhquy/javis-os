@@ -24,9 +24,8 @@ def _names(tools):
 async def main():
     # 1) khám phá bundled + trạng thái mặc định
     desc = {d["slug"]: d for d in plugins_host.describe(None)}
-    assert "datetime-vn" in desc and "tool-audit" in desc, sorted(desc)
+    assert "datetime-vn" in desc, sorted(desc)
     assert desc["datetime-vn"]["enabled"] and desc["datetime-vn"]["loaded"]
-    assert desc["tool-audit"]["enabled"] is False
 
     # 2) tool datetime-vn xuất hiện + chạy đúng
     tools, route = plugins_host.plugin_tools("full", None)
@@ -44,7 +43,11 @@ async def main():
     assert not plugins_host._min_mode_ok("full", "auto")
     assert plugins_host._min_mode_ok("full", "full")
 
-    # 4) bật tool-audit → hook chạy, đếm đúng
+    # 4) bật một plugin có hook → hook chạy, đếm đúng. Mẫu là tool-audit: đã ra Javis Store từ 31/12/2026, chỉ còn ở
+    #    máy từng gạt công tắc của nó (test_moved_plugins.py), nên ở đây dựng đúng máy đó
+    plugins_host._write_state({"enabled": [], "disabled": ["tool-audit"]})
+    plugins_host.invalidate()
+    assert "javis_tool_stats" not in _names(plugins_host.plugin_tools("full", None)[0])
     assert plugins_host.set_enabled("tool-audit", True, None)["ok"]
     assert plugins_host.has_tool_hooks(None)
     tools2, route2 = plugins_host.plugin_tools("full", None)

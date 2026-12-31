@@ -70,7 +70,7 @@ Cách xử lý: tắt bớt skill không dùng tới để 20 chỗ trong router
 
 Javis chia skill làm 2 loại:
 
-- **Skill hệ thống** (thẻ có nhãn "hệ thống"): chức năng mặc định của Javis OS, hiện gồm 7 cái:
+- **Skill hệ thống** (thẻ có nhãn "hệ thống"): chức năng mặc định của Javis OS, hiện gồm 6 cái:
 
   | Slug | Làm gì |
   |---|---|
@@ -79,10 +79,11 @@ Javis chia skill làm 2 loại:
   | `query-wiki` | Khai thác tri thức trong Second Brain, trả lời có trích dẫn |
   | `lint-wiki` | Rà soát sức khoẻ wiki, trả về danh sách vấn đề |
   | `notes` | Lưu tin nhắn hiện tại nguyên văn vào `sources/` (kèm ảnh), tự chưng cất lên wiki nếu note đáng |
-  | `html-to-webcake` | Chuyển một trang HTML thành file `.pke` mở được trong trình dựng trang Webcake |
   | `security-audit` | Rà soát bảo mật mã nguồn theo quy trình của Cloudflare: tìm lỗ hổng có bằng chứng, kiểm chứng độc lập, báo cáo kèm cách sửa |
 
   Bản gốc nằm trong thư mục cài đặt của app (không nằm trong brain), nên chúng **có mặt ở mọi brain** và **tự cập nhật khi bạn cập nhật Javis OS** lên phiên bản mới. Loại này không xoá được từ dashboard (lỡ xoá file thủ công thì lần khởi động sau tự cài lại); muốn ngừng dùng thì **tắt** như skill thường - trạng thái tắt được giữ nguyên qua mọi lần cập nhật.
+
+  Skill **HTML sang Webcake** (`html-to-webcake`) không còn đi kèm app từ 31/12/2026: brain nào đã có thì vẫn giữ và dùng như cũ, chỉ khác là giờ xoá được. Brain mới muốn dùng thì cài gói **HTML sang Webcake** trên Javis Store.
 - **Skill của bạn**: tạo qua nút + Skill, qua chat, nhập từ gói `.zip`, hoặc do trang Tự học đề xuất. Đây là dữ liệu của brain - đổi brain thì bộ skill đổi theo, cập nhật app không đụng tới.
 
 Bạn vẫn **Sửa** được skill hệ thống. Khi đó bản trong brain trở thành bản riêng của bạn: Javis giữ đúng chỉnh sửa đó và ngừng tự cập nhật đè lên. Muốn quay về bản chuẩn (kèm tự cập nhật), xoá thư mục skill đó trong `skills/` của brain (bằng trang Tệp tin) rồi khởi động lại - bản hệ thống mới nhất sẽ được cài lại sạch.

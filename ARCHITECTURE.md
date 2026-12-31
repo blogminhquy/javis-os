@@ -116,7 +116,8 @@ User docs: [docs/en/10-models-and-engines.md](docs/en/10-models-and-engines.md).
   (see the module map); `javis_query` reads the stored full copy back or computes over it.
 - **Plugins.** `plugins_host.py` loads Python plugin folders (`plugin.yaml` + `plugin.py`) from,
   in order: `system/plugins/` (bundled), installed packs, `STATE_DIR/plugins/` (global user
-  plugins) and `<brain>/plugins/`. User plugins load by default when their manifest is enabled;
+  plugins) and `<brain>/plugins/`. A plugin that left the app for a Store pack sits in
+  `system/plugins-moved/` and loads only on machines that still use it (`moved_plugins.py`). User plugins load by default when their manifest is enabled;
   `JAVIS_ENABLE_USER_PLUGINS=false` turns them off.
   Javis's own tools (`javis_task`, `javis_schedule`, `javis_ui`, ...) are bundled plugins.
 - **Packs.** `packs.py` loads extension packs from `STATE_DIR/packs/` so connectors and plugins
