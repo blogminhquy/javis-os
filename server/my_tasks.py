@@ -44,6 +44,7 @@ import calendar
 import json
 import json_store
 import kept
+import math
 import re
 import time
 import uuid
@@ -106,7 +107,10 @@ def _err(vi: str, en: str) -> dict:
 
 def _clean_date(v) -> Optional[str]:
     v = str(v or "").strip()
-    return v if _DATE.match(v) else None
+    try:
+        return v if _DATE.match(v) and date.fromisoformat(v) else None
+    except ValueError:                                     # Feb 30: the page and every pass over the list would fail on it
+        return None
 
 
 def _clean_time(v) -> str:
@@ -123,11 +127,12 @@ def clean_repeat(r) -> Optional[dict]:
         return None
     try:
         n = max(1, min(365, int(r.get("n") or 1)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         n = 1
     out = {"unit": unit, "n": n}
     if unit == "week":
-        days = sorted({int(d) for d in (r.get("days") or []) if str(d).lstrip("-").isdigit() and 0 <= int(d) <= 6})
+        got = r.get("days")
+        days = sorted({int(d) for d in (got if isinstance(got, (list, tuple, set)) else []) if str(d) in "0 1 2 3 4 5 6".split()})
         out["days"] = days
     return out
 
@@ -214,8 +219,9 @@ def clean_skips(new, old=None) -> dict:
         k = _clean_date(k)
         if not k or not v:
             continue
-        keep = old.get(k)
-        out[k] = keep if isinstance(keep, (int, float)) and keep > 1 else (v if isinstance(v, (int, float)) and v > 1 else _now())
+        # Infinity reads as a number, yet no answer can carry it.
+        at = [x for x in (old.get(k), v) if isinstance(x, (int, float)) and math.isfinite(x) and x > 1]
+        out[k] = at[0] if at else _now()
     return dict(sorted(out.items())[-MAX_SKIPS:])
 
 
@@ -968,7 +974,7 @@ class MyTasks:
         except Exception:
             brains = []
         items, seen = [], set()
-        for brain in brains + ["brain"]:
+        for brain in brains + (["brain"] if self.deps.cards else []):   # accounts have no such fallback
             try:
                 root = kept.resolved(self.deps.brain_root(brain))
             except Exception:
@@ -1007,7 +1013,7 @@ class MyTasks:
         except Exception:
             brains = []
         sent, seen = 0, set()
-        for brain in brains + ["brain"]:
+        for brain in brains + (["brain"] if self.deps.cards else []):   # accounts have no such fallback
             try:
                 root = kept.resolved(self.deps.brain_root(brain))   # from memory on the event loop (kept.py)
             except Exception:

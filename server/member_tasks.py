@@ -120,6 +120,12 @@ def _not_found() -> Refused:
     return Refused("not_found", "Không thấy việc này.", "This task was not found.", 404)
 
 
+def _plain(text) -> str:
+    """What people typed, as text only: a notice may carry a block for the bell (notice_text.split_block), and nobody
+    writes one of those into someone else's bell through a title or a reason."""
+    return str(text or "").replace("<!--", "< !--")
+
+
 def _no() -> Refused:
     return Refused("forbidden", "Bạn chưa được làm việc này.", "You may not do this.", 403)
 
@@ -223,6 +229,8 @@ class MemberTasks:
 
     def _log(self, task, what, by, text="") -> None:
         row = {"at": time.time(), "what": what, "by": by}
+        if not self._shared(task):
+            row["own"] = True                     # written while nobody else knew of the task: it stays the person's
         if text:
             row["text"] = str(text)[:TEXT_MAX]
         task["log"] = (list(task.get("log") or []) + [row])[-LOG_MAX:]
@@ -320,6 +328,25 @@ class MemberTasks:
                 return t["id"]
         return None
 
+    def _gives_still(self, viewer, uid, task) -> bool:
+        team = (task.get("given") or {}).get("team") or ""
+        return self._give_through(viewer, uid, "") is not None or bool(team) and self._give_through(viewer, uid, team) is not None
+
+    def _room(self, uid, data) -> None:
+        """Room for one more given task, or Refused. The engine keeps the newest MAX_TASKS and lets the oldest go, so a full
+        list first lets go of its oldest finished tasks, never of an open one of the person's own."""
+        full = Refused("full", f"{self.name(uid)} đang có quá nhiều việc chưa xong.",
+                       f"{self.name(uid)} already has too many open tasks.", 409)
+        rows = [t for t in data["tasks"] if isinstance(t, dict)]
+        if sum(1 for t in rows if t.get("given") and t.get("status") != "done") >= OPEN_GIVEN_MAX:
+            raise full
+        over = len(data["tasks"]) + 1 - my_tasks.MAX_TASKS
+        if over > 0:
+            old = [t for t in rows if t.get("status") == "done" and not t.get("repeat")][:over]
+            if len(old) < over:
+                raise full
+            data["tasks"] = [t for t in data["tasks"] if not any(t is x for x in old)]
+
     # ---- the person's own list ----
     def own_page(self, uid) -> dict:
         data = self.engine.page(uid)
@@ -350,7 +377,7 @@ class MemberTasks:
         clean = {k: v for k, v in p.items() if k not in ("chat_key", "chat_done", "from_javis", "prep", "brain")}
         if op == "new":
             res = eng.create(uid, clean)
-            if res.get("ok") and p.get("private") and not my_tasks.is_habit(res["task"]):
+            if res.get("ok") and p.get("private"):
                 data, task = self._task(uid, res["task"]["id"])
                 task["private"] = True
                 eng.save(uid, data)
@@ -375,12 +402,21 @@ class MemberTasks:
                 if len(clean) < 2:
                     raise Refused("given", "Việc được giao thì người giao mới sửa được.",
                                   "Only the person who gave this task can change it.", 403)
+            habit, shared = my_tasks.is_habit(task), self._shared(task)
             res = eng.update(uid, clean)
-            if res.get("ok") and not given and "private" in p:
+            if res.get("ok") and not given:
                 data, task = self._task(uid, tid)
-                task["private"] = bool(p.get("private"))
-                eng.save(uid, data)
-                res = {"ok": True, "task": task, "rev": data["rev"]}
+                was, want = bool(task.get("private")), p.get("private")
+                if "private" not in p:
+                    # A habit is nobody else's business. When it stops being one it stays so until the person says otherwise.
+                    want = was or (habit and not my_tasks.is_habit(task))
+                task["private"] = bool(want)
+                quiet = not shared and self._shared(task) and bool(task.get("why"))
+                if quiet:                                   # a reason written for oneself does not go with it
+                    self._set_state(task, "")
+                if bool(want) != was or quiet:
+                    eng.save(uid, data)
+                    res = {"ok": True, "task": task, "rev": data["rev"]}
             return res, []
         if op == "delete":
             if given:
@@ -426,10 +462,13 @@ class MemberTasks:
             if not given:
                 raise Refused("bad", "Việc này do bạn tự ghi.", "You wrote this task yourself.")
             text = self._text(p)
+            if len(data["back"]) >= BACK_MAX:
+                raise Refused("full", "Bạn đang trả lại quá nhiều việc, chờ người giao xem đã.",
+                              "Too many tasks are waiting to be looked at after you handed them back.", 409)
             self._set_state(task, BACK, text)
             self._log(task, "back", uid, text)
             self._drop(data, task)
-            data["back"] = (data["back"] + [task])[-BACK_MAX:]
+            data["back"].append(task)
             eng.save(uid, data)
             return {"ok": True, "rev": data["rev"]}, [(uid, task, "back", uid, text)]
         raise Refused("bad", "Không rõ thao tác.", "Unknown action.")
@@ -450,6 +489,9 @@ class MemberTasks:
         out.setdefault("title", "")
         out["state"] = self._state(task)
         out["may"] = bool(may)
+        log = [e for e in out.pop("log", []) if not e.get("own")]
+        if log:
+            out["log"] = log
         given = task.get("given") or {}
         if given:
             out["given"] = {k: given[k] for k in ("by", "at", "team") if given.get(k)}
@@ -542,12 +584,13 @@ class MemberTasks:
         out, today = [], self.today()
         for uid, tid in refs[:CARDS_MAX]:
             who, task = self.find(uid, tid)
-            if task is None or (task.get("given") or {}).get("team") != team:
+            given = (task or {}).get("given") or {}
+            sees = task is not None and (who == viewer or self._sees(viewer, who, task))
+            if given.get("team") != team or not (sees or given.get("posted")):
                 out.append({"ref": [uid, tid], "gone": True})
                 continue
             done = today in (task.get("done_dates") or {}) if task.get("repeat") else task.get("status") == "done"
             state = "done" if done else self._state(task)
-            sees = who == viewer or self._sees(viewer, who, task)
             out.append({"ref": [uid, tid], "person": who, "id": tid, "name": self.name(who),
                         "avatar": team_people.avatar_url(who), "title": task.get("title") or "", "date": task.get("date") or "",
                         "time": task.get("time") or "", "repeat": task.get("repeat") or None, "state": state,
@@ -579,35 +622,42 @@ class MemberTasks:
             if via is None:
                 raise Refused("person", f"Bạn chưa giao việc cho {self.name(uid)} được.",
                               f"You cannot give {self.name(uid)} a task.", 403)
-            held = sum(1 for t in self._load(uid)["tasks"] if isinstance(t, dict) and t.get("given") and t.get("status") != "done")
-            if held >= OPEN_GIVEN_MAX:
-                raise Refused("full", f"{self.name(uid)} đang có quá nhiều việc chưa xong.",
-                              f"{self.name(uid)} already has too many open tasks.", 409)
+            self._room(uid, self._load(uid))
             through[uid] = via
-        refs, told, again = [], [], False
+        refs, told, say = [], [], bool(team) and p.get("say") is True
         for uid in people:
             data = self._load(uid)
             old = next((t for t in data["tasks"] + data["back"] if cid and isinstance(t, dict)
                         and (t.get("given") or {}).get("cid") == cid and self._gave(viewer, t["given"])), None)
             if old is not None:                   # the page sent it twice
                 refs.append([uid, old["id"]])
-                again = True
                 continue
-            res = self.engine.create(uid, body)
+            try:
+                size = len(data["tasks"])
+                self._room(uid, data)
+                if len(data["tasks"]) != size:
+                    self.engine.save(uid, data)
+                res = self.engine.create(uid, body)
+                if res.get("ok"):
+                    data, task = self._task(uid, res["task"]["id"])
+                    self._mark_given(task, viewer, through[uid], cid, say)
+                    self._log(task, "given", viewer)
+                    self.engine.save(uid, data)
+            except OSError as e:                  # the ones before got theirs and hear of it; sent again, only the rest is new
+                print(f"[member tasks] {uid}: {type(e).__name__}: {e}", file=sys.stderr)
+                res = {"ok": False, "code": "store", "status": 503, "error": localefmt.chu(
+                    "Chưa giao xong, thử lại sau giây lát.", "Not everyone has the task yet. Try again shortly.")}
             if not res.get("ok"):
-                return res, []
-            data, task = self._task(uid, res["task"]["id"])
-            self._mark_given(task, viewer, through[uid], cid)
-            self._log(task, "given", viewer)
-            self.engine.save(uid, data)
+                return res, told
             refs.append([uid, task["id"]])
             told.append((uid, task, "given", viewer, ""))
-        say = team if team and p.get("say") is True and not again else ""
-        return {"ok": True, "refs": refs, "say": say}, told
+        return {"ok": True, "refs": refs, "say": team if say and told else ""}, told
 
     @staticmethod
-    def _mark_given(task, by, team, cid="") -> None:
-        task["given"] = {"by": by, "since": MemberTasks._since(by), "at": time.time(), "team": team or ""}
+    def _mark_given(task, by, team, cid="", posted=False) -> None:
+        """`posted`: the team chat has a message about it, so everyone in that chat may see its card."""
+        task["given"] = {"by": by, "since": MemberTasks._since(by), "at": time.time(), "team": team or "",
+                         "posted": bool(team and posted)}
         if cid:
             task["given"]["cid"] = cid
         for k in ("private", "seen_at", "habit", "star", "reminded"):
@@ -629,13 +679,19 @@ class MemberTasks:
             return {"ok": True}, [(uid, task, "reply", viewer, text)]
         if not self._changes(viewer, uid, task):
             raise _no()
+        # What the task says goes to its person as a new gift does: only from someone who may still give it one.
+        if op in ("again", "update", "uncheck") and viewer != identity.OWNER_ID and not self._gives_still(viewer, uid, task):
+            raise Refused("person", "Bạn chưa giao việc cho người này được.", "You cannot give this person a task.", 403)
+        if op == "update" and "title" in p and not str(p.get("title") or "").strip():
+            raise Refused("title", "Bạn chưa viết việc cần làm.", "Write what needs doing first.")
         if op == "again" or (op == "update" and back):
             # A task that was handed back goes to the same person once more, as it is or changed.
             if not back:
                 raise Refused("bad", "Việc này chưa bị trả lại.", "This task was not handed back.")
-            if self._give_through(viewer, uid, "") is None and not self._in_team(uid, task["given"].get("team") or ""):
+            if not self._gives_still(viewer, uid, task):    # the owner too: a closed account, or one that left the team
                 raise Refused("person", "Bạn chưa giao việc cho người này được.", "You cannot give this person a task.", 403)
             self._drop(data, task)
+            self._room(uid, data)
             data["tasks"].append(task)
             self._set_state(task, "")
             for k in ("seen_at", "reminded"):
@@ -687,14 +743,19 @@ class MemberTasks:
                 via = self._give_through(viewer, to, team)
             if via is None or to == uid:
                 raise Refused("person", "Bạn chưa giao việc cho người này được.", "You cannot give this person a task.", 403)
+            dst = self._load(to)
+            self._room(to, dst)
+            # The next person gets the task, not what the one before wrote and did on it.
             item = json.loads(json.dumps(task))
+            for k in ("log", "done_dates", "skip_dates", "done_at", "moves"):
+                item.pop(k, None)
+            item["status"], item["done_dates"] = "open", {}
             # A card in the team chat keeps showing it only while its new person is in that team.
             keep = team if team and self._in_team(to, team) else via
-            self._mark_given(item, viewer, keep)
+            self._mark_given(item, viewer, keep, posted=bool(keep) and keep == team and bool(task["given"].get("posted")))
             item["tags"], item["project"] = [], ""         # tags belong to one person's list
             self._set_state(item, "")
-            self._log(item, "moved", viewer, self.name(to))
-            dst = self._load(to)
+            self._log(item, "given", viewer)
             dst["tasks"].append(item)
             (dst.get("moved") or {}).pop(tid, None)
             eng.save(to, dst)                              # the new one first: a crash leaves it twice, never lost
@@ -714,9 +775,9 @@ class MemberTasks:
                 await self._notice(uid, task, what, by, text)
             except Exception as e:  # noqa: BLE001
                 print(f"[member tasks] notice: {type(e).__name__}: {e}", file=sys.stderr)
-            team = (task.get("given") or {}).get("team")
-            if team:
-                await self._frame(team, uid, task["id"])
+            given = task.get("given") or {}
+            if given.get("team"):
+                await self._frame(given["team"], uid, task)
 
     async def _notice(self, uid, task, what, by, text) -> None:
         if not self.deps.notify:
@@ -729,8 +790,8 @@ class MemberTasks:
             to, ring = uid, what in ("given", "due", "reply")
         elif what in ("stuck", "back", "done", "reply") and given:
             to, ring = str(given.get("by") or ""), what != "done"
-            if to != identity.OWNER_ID and not access.account_open(to):
-                to = identity.OWNER_ID                     # whoever gave it is gone: the owner hears
+            if to != identity.OWNER_ID and not (access.account_open(to) and self._gave(to, given)):
+                to = identity.OWNER_ID                     # whoever gave it is gone, or the id is someone else's now
         if not to or to == by:
             return
         if what == "reply":
@@ -750,20 +811,23 @@ class MemberTasks:
                 "reply": (f"{who} viết về việc \"{title}\": {text}", f"{who} wrote about \"{title}\": {text}"),
             }[what]
             body = localefmt.chu(*line) + (due if what in ("given", "due") else "")
-            res = self.deps.notify(to, body, f"mtask:{task['id']}:{what}:{int(time.time() * 10)}", ring)
+            res = self.deps.notify(to, _plain(body), f"mtask:{task['id']}:{what}:{int(time.time() * 10)}", ring)
             if asyncio.iscoroutine(res):
                 await res
 
-    async def _frame(self, team, uid, tid) -> None:
-        """`{"type": "team_task", "team_id", "refs": [[person, id]]}` to the owner's page and to the people of the team."""
+    async def _frame(self, team, uid, task) -> None:
+        """`{"type": "team_task", "team_id", "refs": [[person, id]]}` to the owner's page and to the people of the team; of a
+        task the chat has no message about, only to those who see it."""
         api = self.deps.team_api() if self.deps.team_api else None
         if api is None:
             return
-        frame = {"type": "team_task", "team_id": team, "refs": [[uid, tid]]}
+        frame = {"type": "team_task", "team_id": team, "refs": [[uid, task["id"]]]}
+        posted = bool((task.get("given") or {}).get("posted"))
 
         def to_whom():
             t = api.teams().get(team) if api.exists() else None
-            return [p["user_id"] for p in api.teams().people(team) if api.may_enter(p["user_id"], t)] if t else []
+            return [p["user_id"] for p in api.teams().people(team) if api.may_enter(p["user_id"], t) and (
+                posted or p["user_id"] == uid or self._sees(p["user_id"], uid, task))] if t else []
         try:
             people = await asyncio.to_thread(to_whom)
             api.runner()._publish(frame)
@@ -843,7 +907,7 @@ class MemberTasks:
     # ---- reminders ----
     async def _remind(self, _chat, text, brain="", dedup="", source="", ngan="") -> None:
         if self.deps.notify:
-            res = self.deps.notify(brain, text, f"mtask:{dedup}", True)
+            res = self.deps.notify(brain, _plain(text), f"mtask:{dedup}", True)
             if asyncio.iscoroutine(res):
                 await res
 

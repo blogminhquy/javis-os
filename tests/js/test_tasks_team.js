@@ -31,6 +31,8 @@ check("a person's lists: stuck, late, done today", by("binh").sum.stuck.length =
 check("done today 1 of 2 for An", by("an").sum.done.length + "/" + by("an").sum.all === "1/2");
 check("a task for next week waits, it is not due today", by("chi").sum.later.length === 1 && by("chi").sum.due === 1, by("chi").sum);
 check("ids name the account, so nothing mixes with the page's own tasks", !!m.byId["t:an:m:a1"] && m.byId["t:an:m:a1"].pid === "an");
+const rep = M.build({ on: true, people: [{ id: "an", teams: [], tasks: [task("r1", "Mỗi thứ hai", { date: "2026-12-28", repeat: { unit: "week", n: 1, days: [1] } })] }], give: [] }, TD, "15:20", T.mineModel);
+check("a repeat that is not due today still opens from a link that names the task", !!rep.byId["t:an:m:r1"] && rep.byId["t:an:m:r1"].raw.id === "r1", Object.keys(rep.byId));
 check("a task just taken back is hidden while its undo is open", M.build(board, TD, "15:20", T.mineModel, { "t:binh:m:b1": 1 }).people.find((p) => p.id === "binh").sum.stuck.length === 0);
 check("no provider that answers for people's tasks: no tab", M.build({ on: false }, TD, "15:20", T.mineModel).show === false);
 check("nobody to see and nobody to give to: no tab either", M.build({ on: true, people: [], give: [] }, TD, "15:20", T.mineModel).show === false);

@@ -159,7 +159,7 @@ check("sửa job script vẫn đổi được tên và lịch",
       (sc_up.get("reminder") or {}).get("label") == "Ping máy chủ"
       and (sc_up.get("reminder") or {}).get("cron") == "*/10 * * * *")
 check("dashboard khoá nút Kiểu khi sửa job script",
-      'script: raw.mode === "script"' in TASKS and '(me || f.script ? "" :' in TASKS
+      'script: raw.mode === "script"' in TASKS and '(me || staff || f.script ? "" :' in TASKS
       and "var fields = f.script ? { id: f.edit, brain: b, text: txt } :" in TASKS)
 ready_feat, ready_brain = make_feature(notify_ready=lambda: (True, ""))
 check("đã đấu Telegram thì tạo bình thường",

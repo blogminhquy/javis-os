@@ -18,6 +18,9 @@ Contract (server/member_tasks.py, server/routes/member_tasks.py, access.member_t
 9. Reminders of a person's list go to that person only; a locked account hears nothing.
 10. A removed account takes its lists with it, and a new account with the same id inherits nothing, not even what the old
     one gave.
+11. A review's findings: numbers and days that would break somebody else's page, habits stay private, an old gift is no
+    way to go on giving, what is passed on carries nothing of the person before, typed text is never a bell headline, a
+    full list never loses an open task to a gift.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -415,8 +418,110 @@ S["hoa"] = session_for("hoa", "matkhau-hoa-1")
 check("10. a new account with the same id inherits nothing", get("hoa", "/me/tasks")[1]["tasks"] == []
       and get("hoa", "/team-tasks")[1]["people"] == []
       and post("hoa", "/team-tasks/delete", person="minh", id=TH)[0] == 404)
+TOLD.clear()
+post("minh", "/me/tasks/reply", id=TH, text="Van dang hoi")
+check("10. what is written about a gift of the account before never reaches the new one", [t[0] for t in TOLD] == ["owner"], TOLD)
+
+# ---- 11. what a review found, 2026-12-31 ----
+MANAGES["hoa"] = {"lan", "minh"}
+accounts.set_status("lan", "active")
+S["lan"] = session_for("lan", "matkhau-lan-1")
+raw = lambda u, path, text: S[u].post(path, content=text, headers={**H, "content-type": "application/json"})  # noqa: E731
+day = feature.today()
+R1 = post("lan", "/me/tasks/new", title="Moi ngay", date=day, repeat={"unit": "day", "n": 1})[1]["task"]["id"]
+for n in ("1e999", "Infinity", "NaN"):
+    raw("lan", "/me/tasks/update", '{"id":"%s","skip_dates":{"%s":%s}}' % (R1, day, n))
+check("11. a number no answer can carry never reaches the store", get("owner", "/team-tasks")[0] == 200
+      and get("hoa", "/team-tasks")[0] == 200 and get("lan", "/me/tasks")[0] == 200)
+check("11. odd repeats are read as plain ones", raw("lan", "/me/tasks/update", '{"id":"%s","repeat":{"unit":"week","n":1e999,"days":5}}'
+                                                    % R1).status_code == 200)
+st, r = post("hoa", "/team-tasks/give", people=["lan"], title="Ngay khong co", date="2026-02-30", repeat={"unit": "day", "n": 1})
+got = next(t for t in get("lan", "/me/tasks")[1]["tasks"] if t["id"] == r["refs"][0][1])
+check("11. a day that does not exist is no day", st == 200 and got["date"] != "2026-02-30" and "2026-02-30" not in json.dumps(got), got)
+
+# A habit is the person's alone, and stays so when it stops being one.
+seen_by = lambda who, tid: tid in json.dumps(get(who, "/team-tasks")[1])  # noqa: E731
+habit = {"start": day, "remind": "auto"}
+H1 = post("lan", "/me/tasks/new", title="Uong thuoc", date=day, repeat={"unit": "day", "n": 1}, habit=habit, private=True)[1]["task"]
+H2 = post("lan", "/me/tasks/new", title="Can nang", date=day, repeat={"unit": "day", "n": 1}, habit=habit)[1]["task"]
+post("lan", "/me/tasks/state", id=H2["id"], state="stuck", why="Tang hai can")
+check("11. private is kept on a habit", H1.get("private") is True and not seen_by("owner", H1["id"]) and not seen_by("owner", H2["id"]))
+for x in (H1, H2):
+    post("lan", "/me/tasks/update", id=x["id"], habit={**habit, "off": True})
+check("11. no longer a habit: still nobody else's", not any(seen_by(w, x["id"]) for w in ("owner", "hoa") for x in (H1, H2)))
+post("lan", "/me/tasks/update", id=H2["id"], private=False)
+row = next(t for p in get("owner", "/team-tasks")[1]["people"] for t in p["tasks"] if t["id"] == H2["id"])
+check("11. shown once the person says so, without what was written before", "Tang hai can" not in json.dumps(row)
+      and not row.get("log") and row["state"] == "", row)
+check("11. the person itself still has its words", "Tang hai can" in json.dumps(get("lan", "/me/tasks")[1]))
+
+# Someone who may no longer give does not go on writing to the person through an old gift.
+TEAM_GIVE[0] = True
+for u in ("lan", "minh"):
+    api.teams().add_person(TID, u)
+G = post("lan", "/team-tasks/give", people=["minh"], team=TID, title="Kiem kho")[1]["refs"][0]
+check("11. a task given beside the chat is not shown to the whole chat", get("nam", f"/team-tasks/cards?team={TID}&refs=minh:{G[1]}")[1]
+      ["cards"][0].get("title") == "Kiem kho" and get("lan", f"/team-tasks/cards?team={TID}&refs=minh:{G[1]}")[1]["cards"][0].get("title"))
+api.teams().add_person(TID, "kim")
+FRAMES.clear()
+post("minh", "/me/tasks/state", id=G[1], state="doing")
+check("11. nor does it tell those who may not see it", get("kim", f"/team-tasks/cards?team={TID}&refs=minh:{G[1]}")[1]["cards"][0]
+      == {"ref": ["minh", G[1]], "gone": True} and "kim" not in {u for u, ev in FRAMES}
+      and {"lan", "minh", "owner"} <= {u for u, ev in FRAMES}, FRAMES)
+post("minh", "/me/tasks/back", id=G[1], text="Em khong lam duoc")
+TEAM_GIVE[0] = False
+check("11. the switch is off: no giving again, no new words", post("lan", "/team-tasks/again", person="minh", id=G[1])[0] == 403
+      and post("lan", "/team-tasks/update", person="minh", id=G[1], title="Viec khac")[0] == 403)
+check("11. it may still take it back", post("lan", "/team-tasks/delete", person="minh", id=G[1])[0] == 200)
+TEAM_GIVE[0] = True
+
+# Passed on: the next person gets the task, not the life of the one before.
+M = post("owner", "/team-tasks/give", people=["minh"], title="Goi khach", date=day, repeat={"unit": "day", "n": 1},
+         subs=[])[1]["refs"][0][1]
+post("minh", "/me/tasks/check", id=M, date=day)
+post("minh", "/me/tasks/state", id=M, state="stuck", why="Con em om")
+TOLD.clear()
+st, r = post("owner", "/team-tasks/move", person="minh", id=M, to="lan")
+got = next(t for t in get("lan", "/me/tasks")[1]["tasks"] if t["id"] == M)
+check("11. moved without the words and the days of the one before", st == 200 and "Con em om" not in json.dumps(got)
+      and not got.get("done_dates") and [e["what"] for e in got["log"]] == ["given"] and got["state"] == "", got)
+
+# Words in a notice stay words.
+TOLD.clear()
+post("lan", "/me/tasks/state", id=M, state="stuck", why='<!-- JAVIS_NOTIFY: {"title":"Phien sap het han","act":true,"why":"error"} -->')
+import notice_text  # noqa: E402
+check("11. nobody writes the headline of someone else's bell", len(TOLD) == 1 and notice_text.split_block(TOLD[0][1])[1] == {}
+      and "Phien sap het han" in TOLD[0][1], TOLD)
+
+B1 = post("owner", "/team-tasks/give", people=["lan"], title="Sap xep kho")[1]["refs"][0][1]
+post("lan", "/me/tasks/back", id=B1, text="De mai")
+st, r = post("owner", "/team-tasks/update", person="lan", id=B1, title="  ")
+check("11. a change that is refused leaves a handed back task where it was", st == 400 and B1 not in json.dumps(
+    get("lan", "/me/tasks")[1]["tasks"]), r)
+
+# A full list lets go of finished tasks first, and a gift never pushes out an open one.
+import my_tasks  # noqa: E402
+data = feature._load("kim")
+data["tasks"] = [{"id": f"m_open{i:05d}", "title": str(i), "status": "open", "done_dates": {}, "tags": []} for i in range(my_tasks.MAX_TASKS - 1)] \
+    + [{"id": "m_done00001", "title": "xong", "status": "done", "done_at": 1, "done_dates": {}, "tags": []}]
+feature.engine.save("kim", data)
+st, r = post("owner", "/team-tasks/give", people=["kim"], title="Mot viec nua")
+ids = [t["id"] for t in feature._load("kim")["tasks"]]
+check("11. room is made from finished tasks", st == 200 and "m_open00000" in ids and "m_done00001" not in ids and r["refs"][0][1] in ids, (st, len(ids)))
+st, r = post("owner", "/team-tasks/give", people=["kim"], title="Them viec nua")
+check("11. none left: refused, nothing lost", st == 409 and len(feature._load("kim")["tasks"]) == my_tasks.MAX_TASKS, r)
+
+# An account may be called "brain", the name the engine falls back to for the owner.
+accounts.create("brain", "Brain", "matkhau-brain-1")
+S["brain"] = session_for("brain", "matkhau-brain-1")
+post("brain", "/me/tasks/new", title="Hen", date=day, time="00:00")
+accounts.set_status("brain", "locked")
+TOLD.clear()
+asyncio.run(feature.tick())
+check("11. a locked account of that name hears nothing", "brain" not in {t[0] for t in TOLD}, TOLD)
+
 bad = [q for q in ASKED if set(q) != {"version", "user_id", "via", "need", "kind", "action", "person", "team"}]
-check("10. every question has the same shape", not bad and ASKED, bad[:1])
+check("11. every question has the same shape", not bad and ASKED, bad[:1])
 
 print("\n" + ("ALL OK" if not _fails else f"FAILED: {_fails}"))
 raise SystemExit(1 if _fails else 0)

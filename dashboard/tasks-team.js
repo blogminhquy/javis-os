@@ -55,6 +55,8 @@
         byId[r.id] = r;
         return r;
       }).filter(function (r) { return !gone[r.id]; });
+      // A repeat that is not due today has only dated rows: a link names the task itself and opens the nearest one.
+      rows.forEach(function (r) { var k = "t:" + p.id + ":m:" + r.raw.id; if (!byId[k]) byId[k] = r; });
       return { id: p.id, name: names[p.id] || p.id, teams: p.teams || [], open: p.open !== false, full: !!p.full, rows: rows, sum: sum(rows, today), at: i };
     });
     people.sort(function (a, c) { return rank(a.sum) - rank(c.sum) || a.name.localeCompare(c.name) || a.at - c.at; });
@@ -205,7 +207,7 @@
 
     // ---- the history of a task, and its state, for both sides ----
     var LOG = { given: ["user-plus", "nv.tm.l_given"], start: ["play", "nv.tm.l_start"], pause: ["pause", "nv.tm.l_pause"], stuck: ["hand", "nv.tm.stuck"], done: ["check", "nv.tm.l_done"], reopen: ["rotate-cw", "nv.tm.l_reopen"],
-      reply: ["message-circle", ""], back: ["undo-2", "nv.tm.l_back"], due: ["calendar", "nv.tm.l_due"], edit: ["pencil", "nv.tm.l_edit"], moved: ["arrow-right-left", "nv.tm.l_moved"] };
+      reply: ["message-circle", ""], back: ["undo-2", "nv.tm.l_back"], due: ["calendar", "nv.tm.l_due"], edit: ["pencil", "nv.tm.l_edit"] };
     function dueText(s) { var p = String(s || "").split(" "); return p[0] ? C.dayLabel(p[0]) + (p[1] ? ", " + p[1] : "") : tw("nv.d.none"); }
     function log(raw, names, me) {
       var L = (raw.log || []).slice().reverse();
