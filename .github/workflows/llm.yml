@@ -22,8 +22,12 @@ jobs:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           pip install -q "httpx>=0.27,<1"
-          mkdir -p /tmp/l && gh release download -R ggml-org/llama.cpp -p 'llama-*-bin-ubuntu-x64.tar.gz' -D /tmp/l && tar xzf /tmp/l/*.tar.gz -C /tmp/l
-          curl -sSL -o /tmp/m.gguf https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-mxfp4.gguf; ls -la /tmp/m.gguf
+          gh release list -R ggml-org/llama.cpp -L 3; T=$(gh release list -R ggml-org/llama.cpp -L 12 --json tagName --jq '.[].tagName' | while read t; do gh release view $t -R ggml-org/llama.cpp --json assets --jq '.assets[].name' | grep -q 'ubuntu-x64' && echo $t && break; done); echo TAG $T
+          gh release view $T -R ggml-org/llama.cpp --json assets --jq '.assets[].name' | grep ubuntu
+          A=$(gh release view $T -R ggml-org/llama.cpp --json assets --jq '.assets[].name' | grep -E 'bin-ubuntu-x64\.(tar\.gz|zip)$' | head -1); mkdir -p /tmp/l; gh release download $T -R ggml-org/llama.cpp -p "$A" -D /tmp/l; cd /tmp/l; case $A in *.zip) unzip -q $A;; *) tar xzf $A;; esac; cd -
+          curl -sS https://huggingface.co/api/models/ggml-org/gpt-oss-20b-GGUF | python -c "import sys,json;print('FILES',[x['rfilename'] for x in json.load(sys.stdin)['siblings']])"
+          F=$(curl -sS https://huggingface.co/api/models/ggml-org/gpt-oss-20b-GGUF | python -c "import sys,json;print(next(x['rfilename'] for x in json.load(sys.stdin)['siblings'] if x['rfilename'].endswith('.gguf') and 'mxfp4' in x['rfilename'].lower() or x['rfilename'].endswith('Q4_K_M.gguf')))"); echo FILE $F
+          curl -sSL -o /tmp/m.gguf https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/$F; ls -la /tmp/m.gguf
           B=$(find /tmp/l -name llama-server | head -1); (LD_LIBRARY_PATH=$(dirname $B) nohup $B -m /tmp/m.gguf -c 6000 -np 1 -t 4 --jinja --port 8080 > /tmp/srv.log 2>&1 &)
           for i in $(seq 60); do curl -s localhost:8080/health | grep -q ok && break; sleep 3; done; tail -3 /tmp/srv.log
       - run: python llm/run.py ${{ matrix.s }} 1
