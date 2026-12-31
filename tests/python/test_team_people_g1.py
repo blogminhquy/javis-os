@@ -65,7 +65,7 @@ ss = main.get_store()
 
 # Background work runs to its end on a thread of its own, so a check right after a call sees what it did. Only the
 # people's frames, notices and the owner's inbox delivery run; anything else (agent turns) is dropped.
-RUN = {"_fan_out", "go", "_capture", "_noop_coro", "_team_person_notify"}
+RUN = {"_fan_out", "go", "_capture", "_noop_coro", "_team_person_notify", "_team_owner_named", "_tell_owner"}
 spawned = []
 
 
@@ -201,7 +201,7 @@ clients = {uid: signed_in(uid, f"matkhau-{uid}-1") for uid in ("lan", "mai", "mi
 
 r = owner.post(f"/teams/{TID}/people", params={"brain": B}, headers=LOCAL, json={"user_id": "lan"})
 check("owner: adds lan, who may open the brain", r.status_code == 200
-      and [p["user_id"] for p in r.json()["people"]] == ["lan"], r.text[:200])
+      and [p["user_id"] for p in r.json()["people"]] == ["owner", "lan"], r.text[:200])
 owner.post(f"/teams/{TID}/people", params={"brain": B}, headers=LOCAL, json={"user_id": "mai"})
 r = owner.post(f"/teams/{TID}/people", params={"brain": B}, headers=LOCAL, json={"user_id": "khoa"})
 check("owner: cannot add khoa, who may not open the brain", r.status_code == 400, r.text[:200])
@@ -211,7 +211,8 @@ for bad in ("owner", "nobody"):
 api.teams().add_person(TID, "khoa")   # in the team, but the brain is not granted
 r = owner.get(f"/teams/{TID}/people", params={"brain": B}, headers=LOCAL)
 check("owner: lists the people with their names", r.status_code == 200
-      and {p["user_id"]: p["name"] for p in r.json()["people"]} == {"lan": "Lan", "mai": "Mai", "khoa": "Khoa"},
+      and {p["user_id"]: p["name"] for p in r.json()["people"]} == {
+          "owner": "Chủ máy", "lan": "Lan", "mai": "Mai", "khoa": "Khoa"},
       r.text[:300])
 r = clients["lan"].get(f"/teams/{TID}/people", params={"brain": B}, headers=LOCAL)
 check("owner routes stay the owner's: a person is refused", r.status_code == 403, r.status_code)
@@ -227,7 +228,7 @@ check("3. the message keeps its real sender and a client id under the sender's n
 check("3. it is stored with the role of a person, never the owner's \"user\" role", stored["role"] == "member", stored)
 r = clients["lan"].post(f"/me/teams/{TID}/messages", headers=LOCAL, json={"text": "Lan here", "client_msg_id": "c1"})
 check("3. a resend returns the same message", r.status_code == 200 and r.json() == {"ok": True, "message_id": LAN_MID,
-                                                                                    "created": False}, r.text)
+                                                                                    "created": False, "notes": []}, r.text)
 r = clients["mai"].post(f"/me/teams/{TID}/messages", headers=LOCAL, json={"text": "Mai here", "client_msg_id": "c1"})
 check("3. the same client id from another person is another message", r.status_code == 200
       and r.json()["created"] and r.json()["message_id"] != LAN_MID, r.text)
@@ -264,7 +265,7 @@ def statuses(uid):
         if r.status_code == 200 and method == "GET":
             check(f"4. {uid}: the page holds no file path or owner-only field",
                   all(set(m) <= {"id", "ts", "content", "author_kind", "author_ref", "author_name", "reply_to", "meta",
-                                 "mine", "client_msg_id"} for m in r.json()["messages"]), r.json()["messages"][:2])
+                                 "mine", "client_msg_id", "author_avatar", "author_role", "down"} for m in r.json()["messages"]), r.json()["messages"][:2])
     return out
 
 
