@@ -27038,7 +27038,8 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
                                muc_quyen=mode, preview=True)
 
 
-async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None):
+async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None,
+                                     own_chat=False, nowhere=False):
     """The engine run of one step of an account's background work (C7, account_background.AccountEngine): a Kanban
     job's specifier, worker or checker, a reminder's job, a loop round or its check. The account's own confined lane,
     exactly as its chat runs (`_member_answer`): its model, hub tools only from a turn stamped with it (so the hub caps
@@ -27046,6 +27047,11 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     runs on the owner's background engine chain, never gets a shell and never sees the owner's personal prompt; the
     model it runs on is chosen as the next paragraph says, on the owner's key or plan. Yields the engine contract's
     events ("text", "tool_call", "error", then one "final").
+
+    `own_chat` (2026-12-31): the person is waiting for this answer (they named a coworker in a team chat), so it runs on
+    the model of their own chat, not on the one for background work, and never with an engine's own tools
+    (engine_grants.py): what it reads holds other people's words. `nowhere`: it runs in no brain (`root` is an empty
+    folder): no memory, no file tool answers, only the account's connections.
 
     Which engine and whose plan: the account's own main model when it picked one (granted by the owner), else the
     install's background model, else the install's main model (`_member_background_cfg`). Every one of them runs on the
@@ -27058,7 +27064,7 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
         return
     settings = cfgmod.read_settings()
     mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(
-        _member_engine, uid, settings, background=True, tag=tag)
+        _member_engine, uid, settings, background=not own_chat, tag=tag)
     if why:
         yield {"type": "error", "content": why}
         return
@@ -27066,11 +27072,12 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     turn = dict(base) if isinstance(base, dict) else turn_context.make("background")
     turn["la_chu"] = False
     turn["provider"] = prov
-    turn[ai_accounts.BACKGROUND_TURN] = True      # an account shared with the person goes before their own (ai_accounts)
+    if not own_chat:
+        turn[ai_accounts.BACKGROUND_TURN] = True      # an account shared with the person goes before their own (ai_accounts)
     # The hub never serves this turn above the item's level, whatever an engine's config says (mcp_hub.handle_http).
     turn["hub_mode"] = mode if mode in ("suggest", "auto", "full") else "suggest"
     identity.stamp_turn(turn, principal, root)
-    turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
+    turn["brain_name"] = "" if nowhere else await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)
     acc_token = ai_accounts.track()     # the AI account this work runs on, for its usage (2026-12-22)
     _member_note_account(mcfg, prov, api_key)
@@ -27082,13 +27089,14 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
         # Work with no chat turn follows the language of the task itself, as the owner's background work does.
         lang = lang_mod.resolve_background(ui_lang=member_ui)
         writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
-        sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
-            build_system_prompt, root, lang=lang, personal=False)
+        sysprompt = member_chat.HEAD + (member_chat.NO_BRAIN_NOTE if nowhere else member_chat.write_note(
+            writable) + await asyncio.to_thread(build_system_prompt, root, lang=lang, personal=False))
         if role:
             sysprompt += "\n\n" + str(role)
         messages = [{"role": "system", "content": sysprompt}, {"role": "user", "content": str(prompt or "")}]
         tools, route = await mcp_hub.discover_all(mode, vault_root=root, for_bot=True)
-        grant = await asyncio.to_thread(_member_engine_grant, prov)
+        # An answer in a team chat reads what colleagues wrote there, so an engine's own tools stay off for it.
+        grant = "" if own_chat else await asyncio.to_thread(_member_engine_grant, prov)
         if engine is not None:
             try:
                 engine.provider, engine.model = prov, api_model or ""
@@ -27401,9 +27409,16 @@ async def _member_message(principal, payload, reply) -> None:
 @app.get("/ui/page-slots")
 def ui_page_slots():
     """The pack scripts that draw a part of a core page (page_slots.py, 2026-12-22): [{"slot", "plugin", "src"}]. An
-    owner route: the slots so far are on the owner's pages."""
+    owner route: every slot, the ones on the owner's own pages included."""
     import page_slots
     return {"ok": True, "slots": page_slots.listing()}
+
+
+@app.get("/me/page-slots")
+def me_page_slots():
+    """The same for the page of any other account (2026-12-31): only the scripts a pack registered for them too."""
+    import page_slots
+    return {"ok": True, "slots": page_slots.listing(people=True)}
 
 
 @app.get("/ui/plugin-menu")
@@ -42142,6 +42157,15 @@ async def _team_notify(session_id, text, ref=""):
                           dedup=str(ref or ""))
 
 
+async def _team_owner_named(session_id, text, dedup, urgent=True):
+    """A person named the owner in a team chat (2026-12-31): the owner's bell. The level comes from the caller, never
+    from words in the message, which are somebody else's."""
+    await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{session_id}", text, kind="report",
+                          label=localefmt.chu("Team", "Team"), source="team",
+                          group="question" if urgent else "team", level="urgent" if urgent else "important",
+                          dedup=str(dedup or ""))
+
+
 async def _team_person_notify(user_id, text, dedup, urgent=True):
     """G1: a person named in a team message gets one notice in their own inbox (D13), never the owner's. `urgent`
     False (the same sender named them again within a minute): an important notice that does not ring."""
@@ -42748,6 +42772,73 @@ class _MandateDeps:
         return time.time()
 
 
+def _brain_folders() -> list:
+    """Every brain folder, the default one first. The cheap way to walk the brains: nothing in them is counted."""
+    out = [str(_default_brain_dir())]
+    try:
+        for p in sorted(Path(BRAINS_DIR).iterdir(), key=lambda x: x.name.lower()):
+            if p.is_dir() and not p.name.startswith(".") and kept.resolved(str(p)) != kept.resolved(out[0]):
+                out.append(str(p))
+    except OSError:
+        pass
+    return out
+
+
+def _brain_folder_named(name) -> str:
+    """The folder of the brain the permission questions call `name` (`_member_brain_name`), "" when there is none."""
+    want = str(name or "")
+    return next((r for r in _brain_folders() if want and _member_brain_name(r) == want), "")
+
+
+def _brains_run_by(user_id) -> list:
+    """The brains whose teams an account runs, where it may make one on the Team page: the permission provider's word on
+    a team that is not made yet (access.team_rights). Never someone's private Sub Brain."""
+    out = []
+    for root in _brain_folders():
+        name = _member_brain_name(root)
+        try:
+            private = bool(own_sub_brain.claimed_by_name(name)) if name else True
+        except Exception:  # noqa: BLE001 - not known whose it is: nobody's to make a team in
+            private = True
+        if not private and (access.team_rights(user_id, "", name) or {}).get("manage"):
+            out.append({"name": name, "label": brain_label.display(root) or name, "root": root})
+    return out
+
+
+def _team_doc_file(team, path):
+    """A document of a team as a file on this machine, None outside its brain."""
+    try:
+        return _safe_path(team.get("brain_id") or "brain", str(path or ""))
+    except ValueError:
+        return None
+
+
+async def _team_member_answer(user_id, team, slug, prompt, rules) -> dict:
+    """An AI coworker of a team answers a person who named it by @ (team_answers.py): the person's own confined lane,
+    the one their background work uses (`_account_background_stream`), at the hub level that only reads. It runs in the
+    team's brain when they may open that one, else in no brain at all: everyone in the team reads the answer, so
+    nothing of the person's own brain may come along. The coworker's file gives the name, the role and the
+    instructions, nothing else. {"text"} or {"why"}, words for that person."""
+    def ready():
+        block = account_agents.persona_block(team["brain_id"], slug, "")
+        root, why = _member_brain(user_id, team["brain_id"])
+        if why:
+            root = Path(cfgmod.STATE_DIR) / "team-answer-nowhere"      # always empty: an engine needs a folder to stand in
+            root.mkdir(parents=True, exist_ok=True)
+        return block, str(root), bool(why)
+    block, root, nowhere = await asyncio.to_thread(ready)
+    if not block:
+        return {"why": localefmt.chu("Không tìm thấy cộng sự này.", "This coworker was not found.")}
+    text, err = "", ""
+    async for ev in _account_background_stream(user_id, root, prompt, mode="suggest", tag=f"team:{team['team_id']}",
+                                               role=block + rules, own_chat=True, nowhere=nowhere):
+        if ev.get("type") == "final":
+            text = str(ev.get("content") or "")
+        elif ev.get("type") == "error":
+            err = str(ev.get("content") or "")
+    return {"text": text} if text.strip() else {"why": err or member_chat.failed()}
+
+
 _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     brain_key=lambda b: _brain_key(b), session_store=lambda: get_store(),
     task_store=lambda: tasks_feature.store, resonance_store=lambda: _resonance_store(),
@@ -42766,7 +42857,11 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     work_dir=lambda team: coding_store.cwd_cua_phien(team.get("session_id") or "") if team.get("session_id") else "",
     report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block,
     member_brain=lambda uid, brain_id: _member_brain(uid, brain_id)[1],
-    member_publish=lambda uid, frame: _member_send(uid, frame), member_notify=_team_person_notify))
+    member_publish=lambda uid, frame: _member_send(uid, frame), member_notify=_team_person_notify,
+    owner_named=_team_owner_named, notice_forget=inbox.forget_refs,
+    owner_shown=lambda: _ten_hien_thi(), brain_name=lambda root: _member_brain_name(root),
+    brain_of_name=_brain_folder_named, brains_run=_brains_run_by, doc_file=_team_doc_file,
+    member_answer=_team_member_answer))
 
 
 async def _team_people_fan_out(ev):

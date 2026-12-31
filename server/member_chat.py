@@ -72,6 +72,11 @@ VIEW_NOTE = (
     "user can do. In this chat every tool that writes, sends, creates or deletes is off. Answer as you would answer this "
     "user, look things up with the reading tools as usual, and when a request needs a tool that is off, say in one "
     "sentence what you would do for this user and that it is held back in a try-out.\n\n")
+# An answer in a team chat to someone who may not open the team's brain (main._team_member_answer).
+NO_BRAIN_NOTE = (
+    "# === NO BRAIN IN THIS TURN ===\nThis turn has no brain: no memory, no notes and no files to read, and the file "
+    "tools refuse. Answer from the messages you are given, what you know and the connections listed for this turn. When "
+    "the answer would need the documents of a brain, say so.\n\n")
 
 
 def write_note(writable: bool) -> str:

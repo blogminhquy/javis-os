@@ -84,10 +84,11 @@ check("the question version is unchanged", access.QUESTION_VERSION == 1)
 ALL_KINDS = ["inbox", "background", "share", "spend"]   # by name, never access.DECLARED_KINDS itself
 # 2026-12-22: "agent" and "channel_account" joined them (test_account_agents.py), and "ai_account" has its own tests
 # (tests/python/test_ai_accounts.py). 2026-12-30: "brain_admin" (tests/python/test_brain_admin.py).
-# 2026-12-31: "member_task" (tests/python/test_member_tasks.py) and "view_as" (tests/python/test_account_view.py).
-check("the declared kinds are the four new ones, then agent, channel_account, ai_account, brain_admin, member_task, view_as",
+# 2026-12-31: "member_task" (tests/python/test_member_tasks.py), "team" (tests/python/test_team_page_people.py) and
+# "view_as" (tests/python/test_account_view.py).
+check("the declared kinds are the four new ones, then agent, channel_account, ai_account, brain_admin, member_task, team, view_as",
       access.DECLARED_KINDS == ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account",
-                                "brain_admin", "member_task", "view_as")
+                                "brain_admin", "member_task", "team", "view_as")
       and set(access.FALLBACKS) == set(access.DECLARED_KINDS))
 
 # 1. No provider

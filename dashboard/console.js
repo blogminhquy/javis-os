@@ -298,7 +298,8 @@
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
       ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
       ask("tasks", "/me/background?menu=1", d => !!d.shown), ask("models", "/me/ai-accounts", d => !!d.on),
-      ask("settings", "/me/brain/managed", d => (d.brains || []).length > 0)]);
+      ask("settings", "/me/brain/managed", d => (d.brains || []).length > 0),
+      ask("teams", "/me/teams", d => (d.teams || []).length > 0 || !!d.create)]);
     L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
     _memberRead = true;
     const nav = Alpine.store("nav"), want = railOpenSaved(), ids = g => railGroupIds().find(x => x.id === g)?.ids || [];
@@ -981,6 +982,8 @@
     workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"],
     models: ["membermodels", "models", "JavisMemberModels"], settings: ["memberbrain", "settings", "JavisMemberBrain"] };
   for (const id in MEMBER_VIEWS) Object.defineProperty(NHOM_TRANG, id, { enumerable: true, get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]] });
+  // Team is one page for everybody (2026-12-31). What it takes from "congviec" is the owner's (an assistant's settings, jobs).
+  Object.defineProperty(NHOM_TRANG, "teams", { enumerable: true, get: () => isMember() ? ["teams"] : ["congviec", "teams"] });
   // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
   const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the

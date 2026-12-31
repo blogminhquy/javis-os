@@ -87,15 +87,15 @@ def dispatch(ops, root: str, team: dict, objective: str, turn: dict, assignee: s
     if len(objective) > TEXT_MAX:
         raise DispatchError(f"objective dài quá {TEXT_MAX} ký tự; tóm lại, phần chi tiết để trong file của brain.")
     if team["status"] == "archived":
-        raise DispatchError(f"nhóm '{team['name']}' đã lưu trữ. Chỉ khi chủ muốn thì mở lại (op=unarchive) rồi giao.")
+        raise DispatchError(f"nhóm '{team['ai_name']}' đã lưu trữ. Chỉ khi chủ muốn thì mở lại (op=unarchive) rồi giao.")
     mentions = []
     if _s(assignee):
         key = ops.member_key(team, assignee)
         if not ops.api.teams().is_active_member(team["team_id"], key):
-            raise DispatchError(f"'{assignee}' không còn trong nhóm '{team['name']}'. Dùng op=get để xem thành viên.")
+            raise DispatchError(f"'{assignee}' không còn trong nhóm '{team['ai_name']}'. Dùng op=get để xem thành viên.")
         mentions = [key]
     elif not team.get("leader_key"):
-        raise DispatchError(f"nhóm '{team['name']}' chưa có trưởng nhóm để nhận việc. Truyền assignee (slug một thành "
+        raise DispatchError(f"nhóm '{team['ai_name']}' chưa có trưởng nhóm để nhận việc. Truyền assignee (slug một thành "
                             "viên), hoặc đặt trưởng nhóm trước (op=set_leader).")
     cid = correlation(turn, team["team_id"], objective, request_id)
     dest = report_to(turn)
@@ -127,7 +127,7 @@ def find(ops, team: dict, ref: str) -> dict:
     if not task:
         task = store.team_core_find(team["team_id"], ref)
     if not task or task.get("lane") != "team" or task.get("team_id") != team["team_id"]:
-        raise DispatchError(f"không có việc '{ref}' trong nhóm '{team['name']}'.")
+        raise DispatchError(f"không có việc '{ref}' trong nhóm '{team['ai_name']}'.")
     return task
 
 
@@ -198,17 +198,17 @@ def view(ops, team: dict, task: dict) -> dict:
             "block_kind": task.get("block_kind") or "", "phase": code, "line": line,
             "verdict": verdict(acc), "acceptance_status": (acc or {}).get("status") or "",
             "correlation_id": core.get("correlation_id") or "", "result": _s(task.get("result")),
-            "steps": steps, "team": team["name"]}
+            "steps": steps, "team": team["ai_name"]}
 
 
 def report_text(team: dict, task: dict, line: str) -> tuple:
     """(bản đủ cho khung chat web và hòm thư, bản gọn cho Telegram/Zalo)."""
     cid = ((task.get("metadata") or {}).get("core") or {}).get("correlation_id") or ""
     head = localefmt.chu('Nhóm {n} báo về việc "{t}" (mã {i}):', 'Team {n} on the job "{t}" ({i}):',
-                         n=team["name"], t=task.get("title") or "", i=task["id"])
+                         n=team["ai_name"], t=task.get("title") or "", i=task["id"])
     result = _s(task.get("result"))
     tail = localefmt.chu("Xem đủ ở trang Nhóm, nhóm {n}, tab Việc. Mã đối chiếu: {c}.",
-                         "Full detail on the Teams page, team {n}, Jobs tab. Correlation id: {c}.", n=team["name"], c=cid)
+                         "Full detail on the Teams page, team {n}, Jobs tab. Correlation id: {c}.", n=team["ai_name"], c=cid)
     full = "\n".join([head, line] + ([""] + [result[:RESULT_SHOWN] + ("…" if len(result) > RESULT_SHOWN else "")]
                                      if result and task.get("status") == "done" else []) + ["", tail])
     short = "\n".join([head, line] + ([result[:400] + ("…" if len(result) > 400 else "")]

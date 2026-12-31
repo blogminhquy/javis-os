@@ -15,7 +15,7 @@ Three parts:
    the provider's own data.
 4. Declared kinds (2026-12-20, Javis Business v4). The question kinds added from then on (DECLARED_KINDS: "inbox",
    "background", "share", "spend", since 2026-12-22 "agent", "channel_account" and "ai_account", since 2026-12-30
-   "brain_admin" and since 2026-12-31 "member_task" and "view_as") are put to a provider only when it declared that kind
+   "brain_admin", and since 2026-12-31 "member_task", "team" and "view_as") are put to a provider only when it declared that kind
    (`set_provider(fn, name, kinds=...)`). For a kind it did not declare the core answers a fixed fallback without
    asking (FALLBACKS): a provider written before the kind existed, which answers no to anything it does not know,
    must not suddenly block what worked before it. Every older kind ("route", "connection", "brain", "channel",
@@ -79,11 +79,20 @@ SHARE_WHATS = ("link", "export")
 #                           and nobody but the owner signs one in
 #   brain_admin      False  nobody sets up a brain but the owner (2026-12-30, brain_admin.py)
 #   member_task      False  no task list for people, nobody sees or gives them tasks (2026-12-31, member_tasks.py)
+#   team             None   no answer (2026-12-31): the core's own rule of the Team page stands (team_people.rights)
 #   view_as          False  nobody but the owner uses Javis as someone else sees it (2026-12-31, account_view.py)
 DECLARED_KINDS = ("inbox", "background", "share", "spend", "agent", "channel_account", "ai_account", "brain_admin",
-                  "member_task", "view_as")
+                  "member_task", "team", "view_as")
 FALLBACKS = {"inbox": "", "background": "", "share": False, "spend": None, "agent": False, "channel_account": False,
-             "ai_account": False, "brain_admin": False, "member_task": False, "view_as": False}
+             "ai_account": False, "brain_admin": False, "member_task": False, "team": None, "view_as": False}
+# What an account may do in one team of the Team page (2026-12-31, the "team" question). "enter" reads the chat from
+# when the person joined, the jobs' progress and the files; "send" writes; "files" sends pictures and files; "agents"
+# calls the team's AI coworkers by @, which then answer with the caller's own rights; "people" puts people in and takes
+# them out; "chat" takes down other people's messages; "manage" changes the team itself (name, picture, AI coworkers,
+# archive, delete).
+TEAM_ACTIONS = ("enter", "send", "files", "agents", "people", "chat", "manage")
+# Who a person is in a team, for the badge next to the name. Never a right of its own.
+TEAM_ROLES = ("lead", "member")
 # The agent question (2026-12-22): what an account does with an agent or a workflow of a brain. "use" is chatting with
 # an agent or handing it a task, and running a workflow or reading its runs; "edit" creates or changes one; "delete"
 # removes one; "share" puts one of the account's own into a team.
@@ -1181,6 +1190,43 @@ def kind_answered(kind) -> bool:
 
 _index_for: Optional[int] = None
 _index: list = []
+
+
+def team_rights(user_id, team_id, /, brain="", **about) -> Optional[dict]:
+    """What an account may do in a team of the Team page: {"enter": bool, ..., "role": "lead" | "member" | ""} with every
+    action of TEAM_ACTIONS, or None when nobody but the core decides (a provider that did not declare "team", or one that
+    answers None for a team it does not keep): then team_people.rights applies the core's own rule.
+
+    The owner: every action, without asking. Another account: only an open one, asked {"need": "member", "kind": "team",
+    "team": <team id, "" for a team that is not made yet>, "brain": <the team's brain, by its name in the list>}. The
+    answer is a dict; an action counts only when it is exactly True there. An account that is not open, a provider that
+    raises or answers anything else: no action at all. Never raises."""
+    none = dict({a: False for a in TEAM_ACTIONS}, role="")
+    try:
+        principal = _principal(user_id)
+        if principal.is_owner:
+            return dict({a: True for a in TEAM_ACTIONS}, role="")
+        if not principal.known:
+            return none
+        ask, declared = _declared_provider(principal, "team")
+        if ask is None:
+            return none
+        if not declared:
+            return FALLBACKS["team"]
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "team", "team": str(team_id or ""), "brain": str(brain or "")}
+        got = ask({**{k: v for k, v in about.items() if k not in base}, **base})
+        if got is None:
+            return None
+        if not isinstance(got, dict):
+            return none
+        out = {a: got.get(a) is True for a in TEAM_ACTIONS}
+        out["role"] = got.get("role") if got.get("role") in TEAM_ROLES else ""
+        return out
+    except Exception as e:  # noqa: BLE001 - a broken provider must not open anything
+        print(f"[access] cannot tell what an account may do in a team, answering nothing: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return none
 
 
 def _walk(routes, out, seen):

@@ -8,6 +8,17 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.821.0] - 2026-12-31
+### Added
+- **One Team page for the whole company.** With a plugin that adds staff (Javis Business), staff have Team in their menu: the same page and the same chat as the owner. Without such a plugin the Team page stays as it was.
+- **Add people to a team right on the Team page.** The Team tab lists the people, with Add people, Make team lead and Remove from team. A team of people only, with no AI assistant, can be made too.
+- **Files, replies, mentions, search, mute and taking a message down for everybody in a team.** What each person may do follows their rights in the team, and somebody new reads only from the moment they joined.
+- **Staff give each other tasks right in the team chat.** The plus button by the message box, then Give a member a task; it shows as a card in the chat and on the Tasks page of whoever got it.
+- **AI assistants answer staff who mention them with @.** The answer runs with the rights and the AI of whoever asked, and says so under the message. The assistant only looks things up and answers; it does nothing outside.
+- **A permission plugin can keep the people of a team.** New question kind `team`, `ctx.teams()`, `ctx.register_team_people()` and the place `team.settings` in a team's settings.
+### Improved
+- **The create-team box loads with the Team page**, so the app starts a little lighter.
+
 ## [0.820.0] - 2026-12-31
 ### Added
 - **The mic writes down what you say without any API key.** With a Vietnamese interface Javis downloads a light ear of about 40 MB by itself and writes down what you say in a chat box on the machine it runs on, with no plan quota. A sentence takes about a second. This ear is now asked first.

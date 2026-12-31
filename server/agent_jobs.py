@@ -246,7 +246,7 @@ def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTO
     busy_name = ""
     if busy:
         bt = teams.get(busy.get("team_id")) or {}
-        busy_name = bt.get("name") or ""
+        busy_name = bt.get("ai_name") or ""
     known = ahead["teams"].get(agent_key) if ahead is not None else None
     mine = [t for t in (known if known is not None else teams.teams_of_agent(agent_key)) if t.get("brain_id") == root]
     read = {} if ahead is not None else _team_rows([t["team_id"] for t in mine], teams, tasks, window, memo)
@@ -276,7 +276,7 @@ def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTO
                 continue
             live_steps = [s for s in steps if s.get("status") != "cancelled"]
             st = str(task.get("status") or "")
-            name = team.get("name") or ""
+            name = team.get("ai_name") or ""
             reason = _excerpt(task.get("block_reason"), 200) if st == "team_blocked" else ""
             nxt = None
             if st == "team_queued":

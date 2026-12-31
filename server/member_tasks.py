@@ -892,13 +892,13 @@ class MemberTasks:
         api = self.deps.team_api() if self.deps.team_api else None
         if api is None:
             return
-        names = ", ".join(self.name(uid) for uid, _tid in refs)
 
         def post():
             t = api.teams().get(team)
             if t:
-                api.runner()._post(t, localefmt.chu(f"{self.name(viewer)} giao việc cho {names}.",
-                                                    f"{self.name(viewer)} gave {names} a task."),
+                # No names in the words: the owner's AI coworkers read this row, and a name is somebody else's words.
+                # The card says who gave what to whom.
+                api.runner()._post(t, localefmt.chu("Có việc vừa được giao trong team.", "A task was given in the team."),
                                    author_kind="system", meta={"kind": "task", "task": {"by": viewer, "refs": refs}})
         try:
             await api.io(post)

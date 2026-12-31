@@ -4,9 +4,10 @@ Dashboard có một tài khoản đăng nhập duy nhất; middleware auth và C
 tới được route này là của chủ nhóm (owner). Mọi route kiểm nhóm thuộc đúng brain đang mở: id nhóm của brain khác coi
 như không có (404).
 
-G1 (2026-12-17): the `/me/teams` routes at the end (`_register_people`) are the one exception, class "member" in
-route_access.json: a signed-in person reads and writes in the teams the owner put them in, each call checked by
-`TeamApi.may_enter`.
+G1 (2026-12-17): a signed-in person who is not the owner uses the same page through `/me/teams` (class "member" in
+route_access.json), registered by team_member_api.py: which of the routes below has a twin there, and what the person
+needs for it, is one table (team_access.py, 2026-12-31). A route added below without a line in that table stays the
+owner's, and a test asks for the line.
 
 Gửi tin đi bằng `POST /teams/{id}/messages` (phán quyết R2 của kế hoạch T1); câu trả lời, trạng thái hàng đợi đẩy về
 qua WebSocket chung bằng gói `team_message` / `team_state`. Lượt trả lời và bộ điều phối chạy NỀN (`deps.spawn`), route
@@ -27,13 +28,16 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 import avatar_upload
 import identity
+import kept
 import localefmt
 import resonance_store as RS
 import task_store
+import team_files
+import team_links
 import team_people
 import team_store
 from team_runner import TeamRunner, run_io
@@ -122,6 +126,10 @@ def _team_usage_cached(team_id: str) -> dict:
 
 # G1: one sender naming the same person again within this many seconds gets a quiet notice, not another urgent one.
 MENTION_COOLDOWN_S = 60.0
+TELLING_S = 5.0              # one "read again" that never got out (no event loop yet) holds the next back this long at most
+FAN_OUT_WAIT_S = 0.15        # changes of a team this close together reach its people as one "read again"
+LINK = re.compile(r"https?://[^\s<>\"\\\[\]|`]+")
+LINKS_SHOWN = 200
 DESCRIBE_TIMEOUT_S = 120.0   # tả ảnh đính kèm trước lượt thành viên (0.192.0): quá thì lượt vẫn chạy, không có mô tả
 
 
@@ -174,6 +182,24 @@ class TeamApiDeps:
     member_publish: Optional[Callable[[str, dict], Any]] = None
     # (user_id, text, dedup, urgent=bool) -> awaitable: one notice in that account's own inbox.
     member_notify: Optional[Callable[..., Any]] = None
+    # The same for the owner's own bell (session_id, text, dedup, urgent=bool), and taking such notices away again
+    # when the message they quote is taken down ([dedup]).
+    owner_named: Optional[Callable[..., Any]] = None
+    notice_forget: Optional[Callable[[list], Any]] = None
+    # 2026-12-31, the Team page for people. A brain folder -> its name in the brain list (what the permission provider
+    # is asked about), and back: a name -> the folder, "" for the default brain and for a name that is not there.
+    # What the owner is called on other people's pages (main._ten_hien_thi); `owner_name` is the sign-in name.
+    owner_shown: Optional[Callable[[], str]] = None
+    brain_name: Optional[Callable[[str], str]] = None
+    brain_of_name: Optional[Callable[[str], str]] = None
+    # (team, path of a team document) -> its file on this machine, None outside the brain.
+    doc_file: Optional[Callable[[dict, str], Optional[Path]]] = None
+    # async (user_id, team, slug, prompt) -> {"text"} or {"why"}: one answer of an AI coworker to a person, run with that
+    # person's own rights, tools and AI account (main._team_member_answer). None: coworkers answer the owner only.
+    member_answer: Optional[Callable[..., Any]] = None
+    # user_id -> [{"name", "label", "root"}], the brains whose teams this account runs: it may make teams there and choose
+    # their AI coworkers. None: only the owner does.
+    brains_run: Optional[Callable[[str], list]] = None
 
 
 async def _body(request: Request) -> dict:
@@ -211,6 +237,11 @@ class TeamApi:
         self._loop_thread = None
         self._init_lock = threading.RLock()
         self._bg: set = set()
+        self._owner_line = 0            # frames for the owner being dressed off the event loop, in order
+        self._owner_turn = (None, None)
+        self._telling: dict = {}        # {(team, kind): when} of a "read again" on its way to the people of the team
+        self._files = None
+        self._answers = None
 
     def path(self) -> Path:
         if self.deps.store_path:
@@ -243,6 +274,8 @@ class TeamApi:
                 task = self.deps.spawn(value)
             except Exception as ex:  # noqa: BLE001
                 value.close()
+                if loop is None:
+                    return          # nothing runs yet (a pack settling its teams during start-up): no page is open either
                 print(f"[team] không tạo được việc nền: {type(ex).__name__}: {ex}", file=sys.stderr)
                 return
             # Giữ tham chiếu tới khi xong: event loop chỉ giữ tham chiếu yếu, việc nền không ai giữ có thể bị dọn rác
@@ -259,7 +292,12 @@ class TeamApi:
         if self._runner is None:
             def publish(ev: dict) -> None:
                 if self.deps.broadcast is not None:
-                    self._spawn(self.deps.broadcast(ev))
+                    if self._loop is not None and threading.get_ident() == self._loop_thread and (
+                            self._owner_line or self._dressed(ev)):
+                        self._owner_line += 1
+                        self._spawn(self._tell_owner(ev))        # names and rights are read off the event loop
+                    else:
+                        self._spawn(self.deps.broadcast(self.owner_frame(ev)))
                 self.fan_out(ev)
 
             def notify(team_id: str, text: str, ref: str = "") -> None:
@@ -337,26 +375,73 @@ class TeamApi:
         self._loop, self._loop_thread = asyncio.get_running_loop(), threading.get_ident()
         if self._runner is not None:
             self._runner._bind_loop()
-        return await run_io(fn, *args, **kwargs)
+        return await run_io(self._answer_once, fn, *args, **kwargs)
+
+    @staticmethod
+    def _answer_once(fn: Callable, *args, **kwargs) -> Any:
+        with kept.one_look():           # who may do what is asked once per person of a team, the disk once
+            return fn(*args, **kwargs)
 
     # ───────────── people (G1) ─────────────
 
-    def may_enter(self, user_id: str, team: Optional[dict]) -> bool:
-        """team_people.may_enter with this host's brain check. Asked on every person's call and every live frame."""
-        return team_people.may_enter(user_id, team, self.teams() if self.exists() else None, self.deps.member_brain)
+    def files(self) -> team_files.TeamFiles:
+        """Pictures and files people send in the chats (team_files.py), next to the team store."""
+        with self._init_lock:
+            if self._files is None:
+                self._files = team_files.TeamFiles(self.path().parent / team_files.FOLDER)
+        return self._files
 
-    def fan_out(self, ev: dict) -> None:
-        """Send a team message frame to the people of its team, each a cleaned copy, each asked `may_enter` now. The
-        owner's frame is not changed. Nothing at all on an install with no other account."""
-        if (self.deps.member_publish is None or not isinstance(ev, dict) or ev.get("type") != "team_message"
-                or not ev.get("message") or not self.exists()):
-            return
+    def answers(self):
+        """AI coworkers answering people (team_answers.py)."""
+        with self._init_lock:
+            if self._answers is None:
+                import team_answers
+                self._answers = team_answers.TeamAnswers(self)
+        return self._answers
+
+    def brain_name(self, root: str) -> str:
+        try:
+            return str(self.deps.brain_name(root) or "") if self.deps.brain_name is not None else ""
+        except Exception:  # noqa: BLE001 - an unknown brain is one nobody was given
+            return ""
+
+    def rights(self, user_id: str, team: Optional[dict]) -> dict:
+        """team_people.rights with this host's checks. Asked on every person's call and every live frame."""
+        return team_people.rights(user_id, team, self.teams() if self.exists() else None, self.deps.member_brain,
+                                  self.brain_name)
+
+    def may_enter(self, user_id: str, team: Optional[dict]) -> bool:
+        return self.rights(user_id, team)["enter"]
+
+    def people_on(self) -> bool:
+        """Does this Team page have people on it: a pack keeps them (team_links.py), and this host can check them."""
+        return self.deps.member_brain is not None and team_links.active()
+
+    def _others(self) -> bool:
+        """Can anyone but the owner sign in here at all."""
+        if self.deps.member_publish is None or not self.exists():
+            return False
         try:
             import accounts
-            if accounts.count() == 0:
-                return
+            return accounts.count() > 0
         except Exception:  # noqa: BLE001 - unreadable accounts store: nobody else can sign in
+            return False
+
+    def fan_out(self, ev: dict) -> None:
+        """Send what happened in a team to its people, each a frame of their own, each asked for their rights now: a
+        message as they may see it, and "something changed, read again" for the team and for who is writing. The owner's
+        frame is not changed. Nothing at all on an install with no other account."""
+        kind = ev.get("type") if isinstance(ev, dict) else ""
+        if kind not in ("team_message", "team_state", "team_typing") or not self._others() \
+                or kind == "team_message" and not ev.get("message"):
             return
+        if kind != "team_message":
+            # "Read again" says nothing about what changed, so changes close together are told once.
+            key, now = (str(ev.get("team_id") or ""), kind), time.monotonic()
+            with self._init_lock:
+                if now - self._telling.get(key, -TELLING_S) < TELLING_S:
+                    return
+                self._telling[key] = now
         self._spawn(self._fan_out(dict(ev)))
 
     def _person_frames(self, ev: dict) -> list:
@@ -365,18 +450,34 @@ class TeamApi:
             return []
         msg = ev.get("message") or {}
         out = []
+        book = self.book(team)
+        writing = self.person_typing(team, book) if ev.get("type") == "team_typing" else []
         for row in self.teams().people(team["team_id"]):
             uid = row["user_id"]
-            if float(msg.get("ts") or 0) < float(row["joined_at"] or 0) or not self.may_enter(uid, team):
+            may = self.rights(uid, team)
+            if not may["enter"]:
                 continue
-            clean = self.person_message(team, msg, uid)
+            if ev.get("type") == "team_state":
+                out.append((uid, {"type": "team_state", "team_id": team["team_id"]}))
+                continue
+            if ev.get("type") == "team_typing":
+                out.append((uid, {"type": "team_typing", "team_id": team["team_id"],
+                                  "typing": writing}))
+                continue
+            if float(msg.get("ts") or 0) < float(row["joined_at"] or 0):
+                continue
+            clean = self.person_message(team, msg, uid, book, may)
             if clean:
                 out.append((uid, {"type": "team_message", "team_id": team["team_id"], "message": clean}))
         return out
 
     async def _fan_out(self, ev: dict) -> None:
+        if ev.get("type") != "team_message":
+            await asyncio.sleep(FAN_OUT_WAIT_S)
+            with self._init_lock:
+                self._telling.pop((str(ev.get("team_id") or ""), ev.get("type")), None)
         try:
-            frames = await asyncio.to_thread(self._person_frames, ev)
+            frames = await asyncio.to_thread(self._answer_once, self._person_frames, ev)
         except Exception as ex:  # noqa: BLE001 - people's live view must never break the owner's
             print(f"[team] people frames: {type(ex).__name__}: {ex}", file=sys.stderr)
             return
@@ -388,39 +489,172 @@ class TeamApi:
             except Exception as ex:  # noqa: BLE001
                 print(f"[team] people frame to {uid}: {type(ex).__name__}: {ex}", file=sys.stderr)
 
-    def person_message(self, team: dict, msg: Optional[dict], viewer: str) -> Optional[dict]:
-        owner = ""
-        if self.deps.owner_name is not None:
+    # ---- who is who, and what one viewer sees ----
+
+    def owner_label(self) -> str:
+        """The owner's name for other people: their own name, never an e-mail or the default sign-in name."""
+        name = ""
+        for fn in (self.deps.owner_shown, self.deps.owner_name):
             try:
-                owner = str(self.deps.owner_name() or "")[:80]
-            except Exception:  # noqa: BLE001
-                owner = ""
-        return team_people.clean_message(msg, viewer, lambda key: self.runner()._name(team, key), owner)
+                name = str(fn() or "").split("@")[0].strip()[:80] if fn is not None else ""
+            except Exception:  # noqa: BLE001 - a name is decoration
+                name = ""
+            if name and name.lower() != "admin":
+                return name
+        return localefmt.chu("Chủ máy", "Owner")
+
+    def book(self, team: dict) -> team_people.Book:
+        """Names, pictures and badges of one team, looked up once per answer (team_people.Book)."""
+        authors: list = []
+
+        def agent(key: str) -> dict:
+            if not authors:
+                authors.append(self.authors(team))
+            return authors[0].get(key) or {"slug": "", "name": self.runner()._name(team, key), "avatar": None}
+        return team_people.Book(lambda uid: self.rights(uid, team)["role"], agent, self.owner_label())
+
+    def person_message(self, team: dict, msg: Optional[dict], viewer: str, book: Optional[team_people.Book] = None,
+                       may: Optional[dict] = None) -> Optional[dict]:
+        may = self.rights(viewer, team) if may is None else may
+        return team_people.clean_message(msg, viewer, book=book or self.book(team), takes_down=may["chat"])
+
+    def owner_message(self, team: dict, msg: dict, book: Optional[team_people.Book] = None) -> dict:
+        """A row as the owner's page draws it: a person's one gets names and pictures (team_people.dress)."""
+        if (msg or {}).get("author_kind") != "member":
+            return team_people.taken_down(team_people.with_quote(msg), identity.OWNER_ID)
+        return team_people.dress(msg, identity.OWNER_ID, book or self.book(team), takes_down=True)
+
+    def typing(self, team_id: str) -> list:
+        """Who is writing in a team right now: turns of its AI coworkers, and answers they are giving to people."""
+        return self.teams().active_turns(team_id) + (self._answers.typing(team_id) if self._answers else [])
+
+    def person_typing(self, team: dict, book: Optional[team_people.Book] = None) -> list:
+        """The same for a person: AI coworkers by their slug, never by the internal key."""
+        book = book or self.book(team)
+        rows = [{"agent_key": book.agent(t["agent_key"])["slug"], "role": "member_reply", "engine_at": t["engine_at"]}
+                for t in self.typing(team["team_id"])]
+        return [r for r in rows if r["agent_key"]]
+
+    def shared(self, team: dict, viewer: str, since: float = 0.0) -> list:
+        """The files of a team's chat a viewer may open, with who sent each."""
+        book = self.book(team)
+        return [{"id": f["id"], "name": f["name"], "size": f["size"], "image": f["image"], "ts": f["ts"],
+                 "message_id": f["message"], "by": book.person(f["author"])["name"], "you": f["author"] == viewer}
+                for f in self.files().listed(team["team_id"], since)]
+
+    def links(self, team: dict, since: float = 0.0) -> list:
+        """The web addresses in the messages a person may read, newest first, each once: [{"url", "ts"}]."""
+        out: dict = {}
+        for m in self.deps.session_store().team_messages_with_links(team["session_id"], since):
+            for url in LINK.findall(m["content"]):
+                out.setdefault(url.rstrip(".,;:!?)]}'\"*_"), m["ts"])
+            if len(out) >= LINKS_SHOWN:
+                break
+        return [{"url": u, "ts": ts} for u, ts in list(out.items())[:LINKS_SHOWN]]
+
+    def found(self, team: dict, results: list, viewer: str, since: float = 0.0) -> list:
+        """Search results with the names a viewer sees: an answer to a person under its AI coworker's name."""
+        book, out = self.book(team), []
+        for r in results:
+            meta = r.pop("meta", None) or {}
+            if float(r.get("ts") or 0) < since:
+                continue
+            if meta.get("agent"):
+                r = dict(r, author_name=book.agent(str(meta["agent"]))["name"] or str(meta.get("agent_name") or ""))
+            if viewer != identity.OWNER_ID:
+                name = r.get("author_name") or ""
+                if r["author_kind"] == "agent":
+                    name = book.agent(r["author_ref"])["name"]
+                elif r["author_kind"] == "owner":
+                    name = self.owner_label()
+                elif r["author_kind"] != "member":
+                    continue            # a system line's own words are the owner's (team_people.system_text)
+                r = {"id": r["id"], "ts": r["ts"], "author_kind": r["author_kind"], "author_ref": "",
+                     "author_name": name, "snippet": r["snippet"]}
+            out.append(r)
+        return out
+
+    def _dressed(self, ev: dict) -> bool:
+        """Does `owner_frame` have to read anything for this event."""
+        kind = ev.get("type") if isinstance(ev, dict) else ""
+        return kind == "team_typing" and bool(self._answers) or kind == "team_message" and (
+            (ev.get("message") or {}).get("author_kind") == "member")
+
+    async def _tell_owner(self, ev: dict) -> None:
+        """One after another, in the order they happened."""
+        loop = asyncio.get_running_loop()
+        if self._owner_turn[0] is not loop:
+            self._owner_turn = (loop, asyncio.Lock())
+        try:
+            async with self._owner_turn[1]:
+                await self.deps.broadcast(await asyncio.to_thread(self._answer_once, self.owner_frame, ev))
+        finally:
+            self._owner_line -= 1
+
+    def owner_frame(self, ev: dict) -> dict:
+        if isinstance(ev, dict) and ev.get("type") == "team_typing" and self._answers:
+            return dict(ev, typing=self.typing(str(ev.get("team_id") or "")))
+        if isinstance(ev, dict) and ev.get("type") == "team_message" \
+                and (ev.get("message") or {}).get("author_kind") == "member":
+            team = self.teams().get(str(ev.get("team_id") or ""))
+            if team:
+                return dict(ev, message=self.owner_message(team, ev["message"]))
+        if isinstance(ev, dict) and ev.get("type") == "team_message":
+            return dict(ev, message=team_people.with_quote(ev.get("message")))
+        return ev
 
     def person_unread(self, team: dict, person: dict) -> dict:
         return self.deps.session_store().team_unread_for(team["session_id"], person.get("read_msg_id") or 0,
                                                          person["user_id"], person.get("joined_at") or 0)
 
-    def people_view(self, team_id: str) -> list:
-        return [{"user_id": p["user_id"], "name": team_people.display_name(p["user_id"]), "joined_at": p["joined_at"],
-                 "added_by": p["added_by"], "muted": p["muted"]} for p in self.teams().people(team_id)]
+    def people_view(self, team_id: str, viewer: str = identity.OWNER_ID, may: Optional[dict] = None) -> list:
+        """The people of a team for its settings: the owner first, then whoever leads, then by name. `remove`: this
+        viewer may take them out now."""
+        team = self.teams().get(team_id)
+        if not team:
+            return []
+        book = self.book(team)
+        may = self.rights(viewer, team) if may is None else may
+        out = team_links.removable(viewer, team_id) if may["people"] and self.people_on() else set()
+        me = book.person(identity.OWNER_ID)
+        rows = [{"user_id": identity.OWNER_ID, "name": me["name"], "avatar": me["avatar"], "role": identity.OWNER_ID,
+                 "you": viewer == identity.OWNER_ID, "remove": False}]
+        people = []
+        for p in self.teams().people(team_id):
+            who = book.person(p["user_id"])
+            people.append({"user_id": p["user_id"], "name": who["name"], "avatar": who["avatar"], "role": who["role"],
+                           "you": p["user_id"] == viewer, "remove": p["user_id"] in out,
+                           **({"joined_at": p["joined_at"], "added_by": p["added_by"], "muted": p["muted"]}
+                              if viewer == identity.OWNER_ID else {})})
+        people.sort(key=lambda p: (p["role"] != "lead", str(p["name"]).casefold()))
+        return rows + people
+
+    def people_faces(self, team: dict, viewer: str, book: Optional[team_people.Book] = None) -> tuple:
+        """(up to 4 faces, how many) of the people of a team other than the viewer; the owner is one of them."""
+        book = book or self.book(team)
+        ids = ([] if viewer == identity.OWNER_ID else [identity.OWNER_ID]) + [
+            p["user_id"] for p in self.teams().people(team["team_id"]) if p["user_id"] != viewer]
+        return [dict(person=True, name=book.person(u)["name"], avatar=book.person(u)["avatar"]) for u in ids[:4]], len(ids)
 
     def notify_people(self, team: dict, author: str, message_id: int, text: str, people: list) -> int:
         """One inbox notice for each person a message names, at most once per (team, message, person), none for a
         person who muted the team or may no longer enter it. Urgent at most once a minute per (team, sender, person);
-        later ones in that minute are quiet notices. Returns how many were sent."""
+        later ones in that minute are quiet notices. The owner, named by a person, hears of it in the owner's own bell,
+        unless they muted the team. Returns how many were sent."""
         if self.deps.member_notify is None or not people:
             return 0
-        preview = " ".join(str(text or "").split())[:160]
+        # Plain words only: a notice may carry a control block of Javis's own, never one somebody typed.
+        # Nor the words it answers: they are another message's, which may be taken down before this one.
+        plain = lambda s: " ".join(re.sub(r"<!--.*?(?:-->|$)", " ", str(s or ""), flags=re.S).split())  # noqa: E731
+        preview = plain(team_people.lift_quote(str(text or ""))[1])[:160]
+        name = self.owner_label() if author == identity.OWNER_ID else team_people.display_name(author)
         body = localefmt.chu("{ten} nhắc bạn trong nhóm \"{nhom}\": {xem}", "{ten} mentioned you in team \"{nhom}\": {xem}",
-                             ten=team_people.display_name(author), nhom=team.get("name") or "", xem=preview)
+                             ten=plain(name), nhom=plain(team.get("name")), xem=preview)
         sent = 0
         recent = self.__dict__.setdefault("_mention_at", {})
         now = time.monotonic()
-        for uid in people:
-            row = self.teams().person(team["team_id"], uid)
-            if not row or row["status"] != "active" or row["muted"] or not self.may_enter(uid, team):
-                continue
+
+        def rings(uid: str) -> bool:
             key = (team["team_id"], author, uid)
             with self._init_lock:
                 urgent = now - recent.get(key, -MENTION_COOLDOWN_S) >= MENTION_COOLDOWN_S
@@ -428,8 +662,19 @@ class TeamApi:
                     recent[key] = now
                 if len(recent) > 4096:
                     recent.clear()
-            res = self.deps.member_notify(uid, body, f"team-mention:{team['team_id']}:{int(message_id)}:{uid}",
-                                          urgent=urgent)
+            return urgent
+        if identity.OWNER_ID in people and author != identity.OWNER_ID and self.deps.owner_named is not None \
+                and not team.get("muted"):
+            res = self.deps.owner_named(team["session_id"], body, mention_ref(team, message_id, identity.OWNER_ID),
+                                        urgent=rings(identity.OWNER_ID))
+            if asyncio.iscoroutine(res):
+                self._spawn(res)
+            sent += 1
+        for uid in people:
+            row = self.teams().person(team["team_id"], uid)
+            if not row or row["status"] != "active" or row["muted"] or not self.may_enter(uid, team):
+                continue
+            res = self.deps.member_notify(uid, body, mention_ref(team, message_id, uid), urgent=rings(uid))
             if asyncio.iscoroutine(res):
                 self._spawn(res)
             sent += 1
@@ -507,8 +752,14 @@ class TeamApi:
         """Ảnh nhóm ở danh sách: tối đa 4 gương mặt thành viên đang hoạt động (trưởng nhóm trước) và tổng số người."""
         active = [m for m in self.member_views(team, meta, members, regs) if m["status"] == "active"]
         active.sort(key=lambda m: (m["agent_key"] != team.get("leader_key"), m["joined_at"]))
-        return {"faces": [{"slug": m["slug"], "name": m["name"], "avatar": m["avatar"]} for m in active[:4]],
-                "member_count": len(active)}
+        ai = [{"slug": m["slug"], "name": m["name"], "avatar": m["avatar"]} for m in active[:4]]
+        return self.with_people(team, identity.OWNER_ID, ai, len(active))
+
+    def with_people(self, team: dict, viewer: str, ai: list, n_ai: int, book: Optional[team_people.Book] = None) -> dict:
+        """The team's picture with its people in it (2026-12-31): people first, then AI coworkers, and how many of each.
+        A team with nobody but the owner looks as it always did."""
+        people, n = self.people_faces(team, viewer, book) if self.people_on() or viewer != identity.OWNER_ID else ([], 0)
+        return {"faces": (people + ai)[:4], "member_count": n + n_ai, "people_count": n + 1 if n else 0, "ai_count": n_ai}
 
     def counts(self, team_id: str) -> dict:
         q = self.deps.task_store().team_queue(team_id)
@@ -521,11 +772,28 @@ class TeamApi:
         if not msgs:
             return None
         m = msgs[-1]
-        author = self.runner()._name(team, m["author_ref"]) if m.get("author_kind") == "agent" and m.get("author_ref") else ""
         if m.get("author_kind") == "member":
-            author = team_people.display_name(m.get("author_ref") or "")
+            m = self.owner_message(team, m)
+            return self.preview(m, m.get("author_name") or "")
+        author = self.runner()._name(team, m["author_ref"]) if m.get("author_kind") == "agent" and m.get("author_ref") else ""
         return {"author_kind": m.get("author_kind") or "", "author": author,
                 "text": " ".join(str(m.get("content") or "").split())[:120], "ts": m.get("ts") or 0}
+
+    @staticmethod
+    def preview(m: dict, author: str) -> dict:
+        """The line under a team's name for a dressed message: who, and what they said, sent or did."""
+        kind, text = m.get("author_kind") or "", " ".join(str(m.get("content") or "").split())
+        if m.get("event"):
+            kind, author = "system", ""
+        elif m.get("gone"):
+            text = localefmt.chu("Tin đã gỡ", "Message taken down")
+        elif m.get("agent"):
+            kind, author = "agent", str(m["agent"].get("name") or "")
+        if not text:
+            files = [str(f.get("name") or "") for f in (m.get("meta") or {}).get("files") or []]
+            text = ", ".join(files)
+        return {"author_kind": kind, "author": author, "text": text[:120], "ts": m.get("ts") or 0,
+                **({"mine": True} if m.get("mine") else {})}
 
     def unread(self, team: dict) -> dict:
         """0.197.0: messages from assistants and the system since the owner last read the team (`n`, at most 99), and how
@@ -538,12 +806,12 @@ class TeamApi:
         root = self.deps.brain_key(brain or "")
         if not root or not Path(root).is_dir() or not self.exists():
             return 0
-        return sum(1 for t in self.teams().list_teams(root, limit=200) if (self.unread(t) or {}).get("n"))
+        return sum(1 for t in self.teams().list_teams(root, limit=200, company=team_links.active()) if (self.unread(t) or {}).get("n"))
 
     def view(self, team: dict) -> dict:
         q = self.deps.task_store().team_queue(team["team_id"])
         meta = self.deps.agents_meta(team["brain_id"]) or []
-        return dict(team, members=self.member_views(team, meta), authors=self.authors(team, meta),
+        return dict(page_row(team), members=self.member_views(team, meta), authors=self.authors(team, meta),
                     creator=self.creator(team),
                     counts={"running": len(q["running"]), "waiting": len(q["waiting"]), "blocked": len(q["blocked"])},
                     running=[{"id": t["id"], "title": t["title"]} for t in q["running"]],
@@ -552,7 +820,9 @@ class TeamApi:
                     usage=self.runner().usage(team["team_id"]),
                     quality_policy=self.runner().quality.policy(team["team_id"]),
                     acceptance_template=self.runner().quality.template(team["team_id"]),
-                    mandate=self.mandate_summary(team["team_id"]))
+                    mandate=self.mandate_summary(team["team_id"]),
+                    # 2026-12-31: the people of the team, only on an install that has a pack keeping them.
+                    **({"people_on": True, "people": self.people_view(team["team_id"])} if self.people_on() else {}))
 
     def mandate_summary(self, team_id: str) -> Optional[dict]:
         """0.208.0: the team's mandate for the Team tab (None = no mandate), with each source's last state."""
@@ -693,6 +963,21 @@ class OpError(Exception):
         self.code, self.vi, self.en, self.extra = code, vi, en, extra
 
 
+def mention_ref(team: dict, message_id: int, uid: str) -> str:
+    """The key the notice of a mention is filed under, so it goes when the message is taken down."""
+    return f"team-mention:{team['team_id']}:{int(message_id)}:{uid}"
+
+
+def page_row(team: dict) -> dict:
+    """A team as a page gets it: without what only the turns read, and "everywhere" only while that means something."""
+    return dict({k: v for k, v in team.items() if k not in ("ai_name", "ai_about")}, everywhere=company_team(team))
+
+
+def company_team(team: Optional[dict]) -> bool:
+    """The team of the whole company, while the pack that keeps it is on. Without the pack it is a team like any other."""
+    return bool((team or {}).get("everywhere")) and team.get("kept_by") == team_links.holder() and team_links.active()
+
+
 class TeamOps:
     """Thao tác quản lý nhóm dùng chung cho route `/teams/*` và công cụ `javis_team` (0.173.0): một chỗ duy nhất giữ luật
     (kiểm trợ lý có thật, khoá `accept_lock`, huỷ việc khi lưu trữ, chạy lại khi mở lại), nên trang web và Javis trong chat
@@ -713,7 +998,7 @@ class TeamOps:
 
     def team(self, root: str, team_id: str) -> dict:
         team = self.api.teams().get(team_id) if self.api.exists() else None
-        if not team or team["brain_id"] != root:
+        if not team_store.in_brain(team, root):
             raise OpError(404, "Không có nhóm này", "Team not found")
         return team
 
@@ -734,8 +1019,9 @@ class TeamOps:
     # ───────────── thao tác ─────────────
 
     def create(self, brain: str, root: str, name: str, members: list, leader: str = "", description: str = "",
-               client_req_id: str = "") -> dict:
-        """Tạo nhóm. Trả {"team": dòng nhóm, "duplicate": bool}."""
+               client_req_id: str = "", by: str = identity.OWNER_ID) -> dict:
+        """Tạo nhóm. Trả {"team": dòng nhóm, "duplicate": bool}. `by`: who made it, the owner or an account that runs the
+        brain (its caller checked that)."""
         name = str(name or "").strip()
         members = [str(s) for s in (members or []) if str(s or "").strip()]
         leader = str(leader or "").strip()
@@ -743,8 +1029,9 @@ class TeamOps:
             raise OpError(400, "Thiếu tên nhóm", "Team name is required")
         if leader and leader not in members:
             members.append(leader)
-        # Nhóm cần ít nhất một trợ lý (0.142.0): người tạo là người thật, không tính là thành viên AI.
-        if not members:
+        # Nhóm cần ít nhất một trợ lý (0.142.0): người tạo là người thật, không tính là thành viên AI. 2026-12-31: with
+        # people on this install a team may be people only.
+        if not members and not self.api.people_on():
             raise OpError(400, "Chọn ít nhất một trợ lý", "Pick at least one assistant")
         have = self.slugs(root)
         missing = [s for s in members if s not in have]
@@ -758,12 +1045,14 @@ class TeamOps:
             return {"team": old, "duplicate": True}
         keys = {slug: self.api.register_agent(root, slug)["agent_key"] for slug in dict.fromkeys(members)}
         tid = team_store.new_team_id()
-        sid = self.deps.session_store().create_session(brain=brain, channel=f"team:{tid}", title=name[:120])
+        # The title of a chat is read by Javis's own turns: only the owner's words (team_store.ai_words).
+        sid = self.deps.session_store().create_session(brain=brain, channel=f"team:{tid}",
+                                                       title=name[:120] if by == identity.OWNER_ID else "Team")
         # Người tạo: luôn là chủ máy đã qua cổng đăng nhập của server (Javis có một tài khoản), không đọc từ client.
         try:
             team = teams.create_team(root, name, str(description or ""), sid, team_id=tid,
                                      members=[(keys[s], s) for s in keys], leader_key=keys[leader] if leader else None,
-                                     client_req_id=req or None, by="owner")
+                                     client_req_id=req or None, by=by)
         except Exception:
             # Không tạo được nhóm (kho bận quá lâu...): phiên vừa mở không gắn nhóm nào thì bỏ, không để mồ côi.
             self._drop_session(sid)
@@ -781,9 +1070,171 @@ class TeamOps:
             team = teams.set_caps(tid, {k: None for k in NEW_TEAM_UNCAPPED}, by="host")
         except Exception as ex:  # noqa: BLE001 - the team exists; it only keeps the default caps
             print(f"[team] new team {tid}: per-job caps kept at their defaults ({type(ex).__name__}: {ex})", file=sys.stderr)
+        team_links.changed(tid, "made", by)
         return {"team": team, "duplicate": False}
 
-    def update(self, root: str, team_id: str, **fields) -> dict:
+    # ───────────── teams a pack keeps (2026-12-31, team_links.py) ─────────────
+
+    def ensure_kept(self, slug: str, key: str, name: str, brain: str, everywhere: bool) -> dict:
+        """The team the pack `slug` knows by `key`, made when it is not there (no AI coworker, no leader)."""
+        if not slug or not re.match(r"^[A-Za-z0-9._:-]{1,80}$", str(key or "")):
+            raise ValueError("a kept team needs a plain key")
+        teams = self.api.teams()
+        old = teams.kept(slug, key)
+        if old is not None:
+            if old["everywhere"] != bool(everywhere):
+                old = teams.keep(old["team_id"], slug, key, everywhere)
+            if everywhere and old["status"] == "archived":       # put away while the pack was off; everyone is in it again
+                old = teams.update(old["team_id"], by="host", status="active")
+            return old
+        where = "brain"
+        if brain and self.deps.brain_of_name is not None:
+            where = str(self.deps.brain_of_name(brain) or "") or "brain"
+        root = self.root(where)
+        tid = team_store.new_team_id()
+        sid = self.deps.session_store().create_session(brain=where, channel=f"team:{tid}", title="Team")
+        try:
+            team = teams.create_team(root, name, "", sid, team_id=tid, words_by=f"pack:{slug}")
+            team = teams.keep(team["team_id"], slug, key, everywhere)
+        except Exception:
+            # Another load of the pack made the same one a moment ago: that one stays, this half is taken away.
+            self._drop_session(sid)
+            with contextlib.suppress(Exception):
+                teams.update(tid, status="archived")
+                teams.delete_team(tid)
+            got = teams.kept(slug, key)
+            if got is None:
+                raise
+            return got
+        self.api.runner()._state(tid)
+        return team
+
+    def set_people(self, team_id: str, people: dict, told: dict, by: str) -> dict:
+        """Mirror who is in a team as its pack keeps it, tell the chat about the changes named in `told`, and have every
+        open page read the team again, those of the people who just left included."""
+        teams = self.api.teams()
+        team = teams.get(team_id)
+        if not team:
+            raise OpError(404, "Không có nhóm này", "Team not found")
+        clean = {uid: at for uid, at in people.items() if team_people.is_person(uid)}
+        added, removed = teams.set_people(team_id, clean, by=by)
+        runner = self.api.runner()
+        for uid, what in told.items():
+            what = what if isinstance(what, dict) else {}
+            if what.get("event") in team_people.EVENTS:
+                runner.post_event(team, team_people.event_meta(what["event"], uid, team_people.display_name(uid),
+                                                               str(what.get("by") or ""), str(what.get("by_name") or "")))
+        if added or removed or told:
+            runner._state(team_id)
+            for uid in removed:
+                self.api.send_to_person(uid, {"type": "team_state", "team_id": team_id, "gone": True})
+        return {"added": added, "removed": removed}
+
+    def bring(self, team_id: str, slug: str, messages: list, marks: dict, muted: list) -> dict:
+        """Move an older chat into a team (team_links.Teams.bring). A second run finds each message by its id and adds
+        nothing twice, so a move cut short goes on where it stopped."""
+        teams, store = self.api.teams(), self.deps.session_store()
+        team = teams.get(team_id)
+        if not team:
+            raise OpError(404, "Không có nhóm này", "Team not found")
+        sid, out, ids = team["session_id"], {"moved": 0, "files": 0, "lost": []}, {}
+        for m in messages:
+            old_id = str(m.get("id") or "")
+            if not old_id:
+                raise ValueError("a moved message needs an id")
+            cmid = f"moved:{slug}:{old_id}"
+            here = store.message_by_client_id(sid, cmid)
+            if here is not None:
+                ids[old_id] = (int(here["id"]), float(here["ts"]))
+                # Cut short between the message and its files: they were copied, and wait for it.
+                self.api.files().carry([f.get("id") for f in (here.get("meta") or {}).get("files") or []
+                                        if isinstance(f, dict) and f.get("id")], team_id, int(here["id"]))
+                continue
+            author, ts = str(m.get("author") or ""), float(m.get("ts") or 0) or time.time()
+            was = team_people._one_line(m.get("name")) if not team_people.is_person(author) else ""
+            files = []
+            try:
+                for f in list(m.get("files") or [])[:team_files.PER_MESSAGE]:
+                    got = self.api.files().move_in(Path(str(f.get("path") or "")), team_id, author, f.get("name"), ts)
+                    files.append(got or {"name": str(f.get("name") or ""), "image": False})
+            except Exception:
+                self.api.files().drop_moving(team_id)       # tried again from this message: no copy waits for that
+                raise
+            out["lost"] += [f["name"] for f in files if not f.get("id")]
+            meta: dict = {}
+            kind, role, ref, text = "member", "member", author, str(m.get("text") or "")
+            if isinstance(m.get("event"), dict):
+                ev = m["event"]
+                meta = team_people.event_meta(ev.get("event"), ev.get("who"), ev.get("who_name"), ev.get("by"),
+                                              ev.get("by_name"), ev.get("name"))
+                ref, text = identity.clean_user_id(ev.get("who")) or "system", ""
+                ref = "system" if ref == identity.OWNER_ID else ref
+            elif isinstance(m.get("gone"), dict):
+                meta = {"gone": ts, "gone_by": str(m["gone"].get("by") or ""), "gone_name": str(m["gone"].get("name") or "")}
+                text = ""
+            else:
+                named = [str(u) for u in m.get("people") or []]
+                if named:
+                    meta["people"] = named[:team_people.PEOPLE_MAX]
+                if files:
+                    meta["files"] = team_people.clean_files(files)
+            if was and not meta.get("event") and author != identity.OWNER_ID:
+                meta["was"] = was           # the account is gone; its name stays with what it wrote
+            if ref == identity.OWNER_ID:
+                kind, role, ref = "owner", "user", ""
+            elif not identity.clean_user_id(ref):
+                ref = "system"
+            mid, created = store.append_team_message(sid, role, text, author_kind=kind, author_ref=ref, client_msg_id=cmid,
+                                                     meta=meta or None, ts=ts)
+            ids[old_id] = (mid, ts)
+            if created:
+                self.api.files().carry([f["id"] for f in files if f.get("id")], team_id, mid)
+                out["moved"] += 1
+                out["files"] += sum(1 for f in files if f.get("id"))
+        self.api.files().drop_moving(team_id)
+        for uid, old_id in marks.items():
+            at = ids.get(str(old_id))
+            if at and uid == identity.OWNER_ID:
+                teams.set_owner_read(team_id, at[1])
+            elif at:
+                teams.set_person_read(team_id, uid, at[0])
+        for uid in muted:
+            teams.set_muted(team_id, True, by=slug) if uid == identity.OWNER_ID else teams.set_person_muted(team_id, uid, True)
+        self.api.runner()._state(team_id)
+        return out
+
+    def take_down(self, team: dict, message_id: int, by: str, may_others: bool) -> dict:
+        """Take a person's message down for good: its words and files. One's own, or anyone's with the right to."""
+        store = self.deps.session_store()
+        msg = store.team_message(team["session_id"], int(message_id))
+        meta = (msg or {}).get("meta") or {}
+        if not msg or meta.get("event") or msg.get("author_kind") not in ("member", "owner"):
+            raise OpError(404, "Không tìm thấy tin này", "Message not found")
+        if msg["author_kind"] == "owner":
+            # The owner's own words. One that a coworker answered or that became a job stays: their work stands on it.
+            if by != identity.OWNER_ID:
+                raise OpError(403, "Bạn không gỡ được tin này", "You cannot take this message down")
+            if meta.get("as_job") or meta.get("path") or self.api.teams().replies_of(team["team_id"], int(message_id)):
+                raise OpError(409, "Tin này đã giao cho cộng sự nên không gỡ được",
+                              "This message was given to a coworker and cannot be taken down")
+        elif msg.get("author_ref") != by and not may_others:
+            raise OpError(403, "Bạn không gỡ được tin này", "You cannot take this message down")
+        name = self.api.owner_label() if by == identity.OWNER_ID else team_people.display_name(by)
+        if not store.take_down_team_message(team["session_id"], int(message_id), by, name):
+            return store.team_message(team["session_id"], int(message_id))
+        self.api.files().drop_message(team["team_id"], int(message_id))
+        named = [str(u) for u in meta.get("people") or []]
+        if named and self.deps.notice_forget is not None:       # the notice quotes the message
+            self.deps.notice_forget([mention_ref(team, message_id, u) for u in named])
+        msg = store.team_message(team["session_id"], int(message_id))
+        self.api.runner()._publish({"type": "team_message", "team_id": team["team_id"], "message": msg})
+        return msg
+
+    @staticmethod
+    def _company_team(team: dict) -> bool:
+        return company_team(team)
+
+    def update(self, root: str, team_id: str, by: str = identity.OWNER_ID, **fields) -> dict:
         """Đổi tên, mô tả, ảnh nhóm, trạng thái (`active`/`paused`/`archived`). Lưu trữ huỷ việc đang chờ hay bị chặn;
         mở lại thì chạy tiếp. Trả dòng nhóm sau khi đổi."""
         team = self.team(root, team_id)
@@ -791,15 +1242,29 @@ class TeamOps:
                   and v is not None}
         if not fields:
             return team
+        if fields.get("status") in ("archived", "paused") and self._company_team(team):
+            raise OpError(409, "Team này luôn có mọi người nên không lưu trữ hay tạm dừng được",
+                          "This team always has everyone in it, so it cannot be archived or paused")
+        mine = by == identity.OWNER_ID
+        if not mine and "status" in fields and fields["status"] != team["status"] \
+                and "paused" in (fields["status"], team["status"]):
+            # A pause holds the owner's coworkers back; it is the owner's to set and to lift.
+            raise OpError(403, "Chỉ chủ máy tạm dừng hoặc cho team chạy lại được",
+                          "Only the owner pauses a team or lets it run again")
         runner = self.api.runner()
         with runner.accept_lock:
-            updated = self.api.teams().update(team_id, **fields)
+            updated = self.api.teams().update(team_id, by=by, **fields)
+        if "name" in fields and str(fields["name"]).strip() != team["name"]:
+            team_links.changed(team_id, "renamed", by)
+        if fields.get("status") in ("archived", "active") and fields["status"] != team["status"]:
+            team_links.changed(team_id, "archived" if fields["status"] == "archived" else "opened", by)
         if fields.get("status") == "archived":
             q = self.deps.task_store().team_queue(team_id)
             for t in q["waiting"] + q["blocked"]:
                 runner.cancel_job(t["id"], "nhóm đã lưu trữ")
             runner.cancel_idle_running(team_id, "nhóm đã lưu trữ")
-        elif fields.get("status") == "active" and team["status"] != "active":
+        elif fields.get("status") == "active" and team["status"] != "active" and mine:
+            # Opened again by someone else it is a chat again; the owner's coworkers go on when the owner says so.
             runner._on_loop(lambda: self.api._spawn(runner.resume_team(team_id)))
             self.api.kick()
         runner._state(team_id)
@@ -824,23 +1289,38 @@ class TeamOps:
         self.api.runner()._state(team_id)
         return self.api.teams().get(team_id)
 
-    def set_leader(self, root: str, team_id: str, agent_key: Optional[str]) -> dict:
+    def set_leader(self, root: str, team_id: str, agent_key: Optional[str], by: str = identity.OWNER_ID) -> dict:
         self.team(root, team_id)
         with self.api.runner().accept_lock:
-            updated = self.api.teams().set_leader(team_id, str(agent_key) if agent_key else None)
-        if updated["leader_key"]:
+            updated = self.api.teams().set_leader(team_id, str(agent_key) if agent_key else None, by=by)
+        if updated["leader_key"] and by == identity.OWNER_ID:       # jobs that waited for a leader run on the owner's word
             self.api.runner().resume_no_leader(team_id)
             self.api.kick()
         self.api.runner()._state(team_id)
         return updated
 
-    def delete(self, root: str, team_id: str) -> dict:
+    def delete(self, root: str, team_id: str, by: str = identity.OWNER_ID) -> dict:
         """Xoá hẳn một nhóm ĐÃ LƯU TRỮ (0.173.0): dòng của nhóm trong kho nhóm và phiên chat của nhóm. Trả dòng đã xoá."""
-        self.team(root, team_id)
+        team = self.team(root, team_id)
+        if self._company_team(team):
+            raise OpError(409, "Team này luôn có mọi người nên không xoá được",
+                          "This team always has everyone in it, so it cannot be deleted")
+        people = [p["user_id"] for p in self.api.teams().people(team_id)]
+        with self.api.runner().accept_lock:
+            self.api.teams().may_delete(team_id)          # refused here: nothing of the team has ended yet
+        if team["status"] == "archived":
+            # What its people had from the team ends first (team_links.deleting): a team that is gone must give nothing.
+            try:
+                team_links.deleting(team_id, by)
+            except team_links.Refused as ex:
+                raise OpError(ex.status, ex.text, ex.text) from ex
         with self.api.runner().accept_lock:
             gone = self.api.teams().delete_team(team_id)
         self._drop_session(gone["session_id"])
+        self.api.files().purge(team_id)
         self.api.runner()._publish({"type": "team_state", "team_id": team_id, "deleted": True})
+        for uid in people:
+            self.api.send_to_person(uid, {"type": "team_state", "team_id": team_id, "gone": True, "deleted": True})
         return gone
 
     def _drop_session(self, sid: str) -> None:
@@ -892,6 +1372,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
 
     @app.on_event("startup")
     async def _team_loop_start():
+        api._loop, api._loop_thread = asyncio.get_running_loop(), threading.get_ident()
         api.prime()
         api._loop_task = asyncio.create_task(api.loop())
 
@@ -906,7 +1387,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
         if not api.exists():
             return None, _err(404, "Không có nhóm này", "Team not found")
         team = api.teams().get(team_id)
-        if not team or team["brain_id"] != root:
+        if not team_store.in_brain(team, root):
             return None, _err(404, "Không có nhóm này", "Team not found")
         return team, None
 
@@ -926,20 +1407,20 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
             if root is None:
                 return _err(404, "Không tìm thấy brain", "Brain not found")
             if not api.exists():
-                return {"ok": True, "teams": [], "next": None}
+                return {"ok": True, "teams": [], "next": None, **({"people_on": True} if api.people_on() else {})}
             meta = deps.agents_meta(root) or []
-            teams = api.teams().list_teams(root, limit=limit, before=before)
+            teams = api.teams().list_teams(root, limit=limit, before=before, company=team_links.active())
             # 2026-11-09: the members of every listed team, and their registry rows in ONE query, instead of one
             # connection per member (225 for 15 teams, most of the list's time).
             mems = {t["team_id"]: api.teams().members(t["team_id"]) for t in teams}
             regs = _regs_of(deps.resonance_store(), root, [m for ms in mems.values() for m in ms])
-            rows = [dict(t, counts=api.counts(t["team_id"]), last=api.last_message(t), unread=api.unread(t),
+            rows = [dict(page_row(t), counts=api.counts(t["team_id"]), last=api.last_message(t), unread=api.unread(t),
                          **api.faces(t, meta, mems[t["team_id"]], regs))
                     for t in teams]
             # Con trỏ trang sau chỉ tính nhóm không ghim (nhóm ghim luôn nằm ở trang đầu).
             plain = [t for t in rows if not t.get("pinned_at")]
             nxt = plain[-1]["updated_at"] if len(plain) >= max(1, min(int(limit), 200)) else None
-            return {"ok": True, "teams": rows, "next": nxt}
+            return {"ok": True, "teams": rows, "next": nxt, **({"people_on": True} if api.people_on() else {})}
         return await api.io(_do)
 
     @app.get("/teams/unread")
@@ -987,6 +1468,21 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
         return (f"{n} file chưa vào được team (file không còn ở chỗ tải lên). Chọn lại file rồi gửi lại.",
                 f"{n} file(s) did not get into the team (the upload is no longer there). Pick the file again and resend.")
 
+    def _copies_for_people(team: dict, files: list) -> list:
+        """The files the owner sends in a team with people in it, each with a copy those people may open
+        (team_files.py): the original stays a document inside the brain, which they may not open."""
+        if deps.doc_file is None or not api.people_on() or not api.teams().people(team["team_id"]):
+            return files
+        out = []
+        for f in files:
+            path = None
+            with contextlib.suppress(Exception):
+                path = deps.doc_file(team, f.get("path") or "")
+            got = api.files().add_copy(path, team["team_id"], identity.OWNER_ID, f.get("name")) \
+                if path is not None and Path(path).is_file() else None
+            out.append(dict(f, id=got["id"], size=got["size"]) if got else f)
+        return out
+
     def _add_files(team: dict, attachments: Any) -> list:
         """Files (uploaded, or already in the brain) become documents of the team; pictures get described."""
         if api.deps.attach is None:
@@ -1021,7 +1517,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
                        "content": str(m.get("content") or "")[:400]}
                       for m in deps.session_store().team_decisions(team["session_id"], PINNED_SHOWN)]
             # No usage block here (2026-11-18): nothing on the page reads it, and adding it up made every open wait.
-            return {"ok": True, "team": api.view(team), "typing": api.teams().active_turns(team_id), "pinned": pinned}
+            return {"ok": True, "team": api.view(team), "typing": api.typing(team_id), "pinned": pinned}
         return await api.io(_do)
 
     @app.patch("/teams/{team_id}")
@@ -1359,10 +1855,9 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
                 tk = deps.task_store().get_task(tid)
                 if tk and tk.get("team_id") == team_id:
                     titles[tid] = tk.get("title") or ""
+            book = api.book(team)
+            page["messages"] = [api.owner_message(team, m, book) for m in page["messages"]]
             for m in page["messages"]:
-                if m.get("author_kind") == "member":
-                    m["author_name"] = team_people.display_name(m.get("author_ref") or "")
-                    m["author_avatar"] = team_people.avatar_url(m.get("author_ref") or "")
                 if m.get("task_id") in titles:
                     m["task_title"] = titles[m["task_id"]]
                 m["reaction"] = got.get(int(m["id"]))
@@ -1411,6 +1906,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
             api.teams().mark_owner(team_id)
             text = str(body.get("text") or "").strip()
             files, left_out = [], 0
+            people = body.get("people") if isinstance(body.get("people"), list) and api.people_on() else []
             if body.get("attachments") and api.deps.attach is not None:
                 # 0.191.0: the files become the team's documents (text ones are read by every member turn); the
                 # message keeps their names so everyone in the chat sees what was sent.
@@ -1418,6 +1914,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
                 files = api.deps.attach(team, asked)
                 left_out = max(0, len(asked) - len(files))
                 if files:
+                    files = _copies_for_people(team, files)
                     text = (text + "\n\n" if text else "") + "📎 " + ", ".join(f["name"] for f in files)
                 elif left_out and not text:
                     # Nothing to send at all: say why instead of "the message is empty".
@@ -1426,9 +1923,14 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
                 sub = runner.submit(team_id, text, mentions=list(body.get("mentions") or []),
                                     as_job=bool(body.get("as_job")),
                                     client_msg_id=str(body.get("client_msg_id") or ""), files=files,
-                                    mention_all=bool(body.get("mention_all")))
+                                    mention_all=bool(body.get("mention_all")), people=people,
+                                    quote_of=body.get("quote_of"))
             except TeamError as ex:
                 return _team_err(ex)
+            if sub.get("created"):
+                api.files().carry([f["id"] for f in files if f.get("id")], team_id, sub["message_id"])
+                if sub.get("people"):
+                    api.notify_people(team, identity.OWNER_ID, sub["message_id"], body.get("text") or "", sub["people"])
             if body.get("approval_id"):
                 # 18/11/2026: a Reply (Ask) on an approval card: the owner has seen the request, its notice stops ringing.
                 runner.approval_answered(team_id, str(body.get("approval_id") or "")[:80])
@@ -1438,11 +1940,11 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
                 # 0.192.0: ảnh đính kèm được tả thành chữ TRƯỚC, để lượt của thành viên đọc được ảnh (lượt chỉ chữ).
                 if pics:
                     turns = lambda: runner.run_message(sub)  # noqa: E731 - created only once the pictures are described
-                    runner._on_loop(lambda: api._spawn(_described_then(api, team, pics, text, turns)))
+                    runner._on_loop(lambda: api._spawn(_described_then(api, team, pics, sub["text"], turns)))
                 else:
                     runner._on_loop(lambda: api._spawn(runner.run_message(sub)))
             elif pics:
-                runner._on_loop(lambda: api._spawn(_described_then(api, team, pics, text, None)))
+                runner._on_loop(lambda: api._spawn(_described_then(api, team, pics, sub["text"], None)))
             if sub.get("task_id") and sub["created"]:
                 api.kick()
             out = dict(sub, ok=True)
@@ -1613,7 +2115,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
                 results = api.runner().search(team_id, q, max(1, min(int(limit), 200)))
             except TeamError as ex:
                 return _team_err(ex)
-            return {"ok": True, "results": results}
+            return {"ok": True, "results": api.found(team, results, identity.OWNER_ID)}
         return await api.io(_do)
 
     @app.post("/teams/{team_id}/opened")
@@ -1974,59 +2476,73 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
             return {"ok": True, "muted": on}
         return await api.io(_do)
 
-    _register_people(app, api)
-    return api
+    @app.get("/teams/{team_id}/shared")
+    async def teams_shared(team_id: str, brain: str = "brain"):
+        """The pictures and files people sent in this team's chat (team_files.py), newest first, for the Info tab."""
+        def _do():
+            team, err = _team(team_id, brain)
+            if err:
+                return err
+            return {"ok": True, "files": api.shared(team, identity.OWNER_ID)}
+        return await api.io(_do)
 
+    @app.get("/teams/{team_id}/shared/{file_id}")
+    async def teams_shared_file(team_id: str, file_id: str, brain: str = "brain", dl: int = 0):
+        def _do():
+            team, err = _team(team_id, brain)
+            return (None, err) if err else (api.files().file(team_id, file_id), None)
+        f, err = await api.io(_do)
+        return err or file_answer(f, bool(dl))
 
-def _register_people(app, api: "TeamApi") -> None:
-    """G1 (2026-12-17): the owner puts signed-in people in a team; a person reads and writes in the teams they are in.
+    @app.post("/teams/{team_id}/messages/{message_id}/takedown")
+    async def teams_takedown(team_id: str, message_id: int, brain: str = "brain"):
+        def _do():
+            team, err = _team(team_id, brain)
+            if err:
+                return err
+            try:
+                msg = ops.take_down(team, message_id, identity.OWNER_ID, True)
+            except (OpError, TeamError) as ex:
+                return _op_err(ex)
+            return {"ok": True, "message": api.owner_message(team, msg)}
+        return await api.io(_do)
 
-    Owner routes (class "owner"): GET/POST /teams/{id}/people, DELETE /teams/{id}/people/{user_id}.
-    A person's routes (class "member" in route_access.json): GET /me/teams, GET/POST /me/teams/{id}/messages,
-    POST /me/teams/{id}/read, POST /me/teams/{id}/mute. Every one asks `api.may_enter` first, and a team the caller may
-    not enter is answered exactly like one that does not exist (404). A person's post only stores and publishes."""
-    deps = api.deps
+    # ---- people (G1, 2026-12-17; kept by a pack since 2026-12-31, team_links.py) ----
 
-    def _root(brain: str) -> Optional[str]:
-        root = deps.brain_key(brain or "")
-        return root if root and Path(root).is_dir() else None
+    def _people(team: dict) -> dict:
+        team = api.teams().get(team["team_id"]) or team
+        return {"ok": True, "people": api.people_view(team["team_id"]),
+                "add": [] if company_team(team) else team_links.addable(identity.OWNER_ID, team["team_id"])}
 
-    def _owner_team(team_id: str, brain: str):
-        root = _root(brain)
-        if root is None:
-            return None, _err(404, "Không tìm thấy brain", "Brain not found")
-        team = api.teams().get(team_id) if api.exists() else None
-        if not team or team["brain_id"] != root:
-            return None, _err(404, "Không có nhóm này", "Team not found")
-        return team, None
-
-    def _caller(request: Request) -> str:
-        who = identity.of(request)
-        return who.user_id if who.known and not who.is_owner else ""
-
-    def _not_person() -> JSONResponse:
-        return _err(400, "Chủ máy dùng trang Team.", "The owner uses the Teams page.")
-
-    def _viewer_too(uid: str, team: dict) -> bool:
-        """An administrator looking at this person's screen (account_view.py) reads only the teams it is in itself: the
-        words there are other people's too."""
-        by = identity.held_viewer(uid)
-        return not by or api.may_enter(by, team)
-
-    def _person_team(uid: str, team_id: str):
-        """(team, person row) when `uid` may enter `team_id` now, else (None, the 404 answer)."""
-        team = api.teams().get(team_id) if api.exists() else None
-        if not team or not api.may_enter(uid, team) or not _viewer_too(uid, team):
-            return None, None, _err(404, "Không có nhóm này", "Team not found")
-        return team, api.teams().person(team_id, uid), None
+    def _change(team: dict, user_id: str, op: str):
+        """One change of a team's people: handed to the pack that keeps them, or, with none, made here as before."""
+        if team["status"] == "archived":
+            return _err(409, "Nhóm đã lưu trữ", "The team is archived")
+        try:
+            if api.people_on():
+                team_links.change(identity.OWNER_ID, team["team_id"], user_id, op)
+            elif op == "add":
+                if not team_people.may_be_added(user_id, team, deps.member_brain):
+                    return _err(400, "Chỉ thêm được người dùng đang hoạt động đã được cấp brain của nhóm này.",
+                                "Only an active user who is granted this team's brain can be added.")
+                api.teams().add_person(team["team_id"], user_id)
+            elif op == "remove":
+                if not api.teams().remove_person(team["team_id"], user_id):
+                    return _err(404, "Người này không ở trong nhóm", "This person is not in the team")
+            else:
+                return _err(409, "Phần nhiều người chưa bật trên máy này.", "This Javis is not set up for more people.")
+        except team_links.Refused as ex:
+            return _err(ex.status, ex.text, ex.text)
+        except TeamError as ex:
+            return _team_err(ex)
+        api.runner()._state(team["team_id"])
+        return _people(team)
 
     @app.get("/teams/{team_id}/people")
     async def teams_people(team_id: str, brain: str = "brain"):
         def _do():
-            team, err = _owner_team(team_id, brain)
-            if err:
-                return err
-            return {"ok": True, "people": api.people_view(team_id)}
+            team, err = _team(team_id, brain)
+            return err or _people(team)
         return await api.io(_do)
 
     @app.post("/teams/{team_id}/people")
@@ -2034,133 +2550,42 @@ def _register_people(app, api: "TeamApi") -> None:
         uid = str((await _body(request)).get("user_id") or "").strip()
 
         def _do():
-            team, err = _owner_team(team_id, brain)
-            if err:
-                return err
-            if team["status"] == "archived":
-                return _err(409, "Nhóm đã lưu trữ", "The team is archived")
-            if not team_people.may_be_added(uid, team, deps.member_brain):
-                return _err(400, "Chỉ thêm được người dùng đang hoạt động đã được cấp brain của nhóm này.",
-                            "Only an active user who is granted this team's brain can be added.")
-            try:
-                api.teams().add_person(team_id, uid)
-            except TeamError as ex:
-                return _team_err(ex)
-            api.runner()._publish({"type": "team_state", "team_id": team_id})
-            return {"ok": True, "people": api.people_view(team_id)}
+            team, err = _team(team_id, brain)
+            return err or _change(team, uid, "add")
         return await api.io(_do)
 
     @app.delete("/teams/{team_id}/people/{user_id}")
     async def teams_people_remove(team_id: str, user_id: str, brain: str = "brain"):
         def _do():
-            team, err = _owner_team(team_id, brain)
-            if err:
-                return err
-            if not api.teams().remove_person(team_id, user_id):
-                return _err(404, "Người này không ở trong nhóm", "This person is not in the team")
-            api.runner()._publish({"type": "team_state", "team_id": team_id})
-            return {"ok": True, "people": api.people_view(team_id)}
+            team, err = _team(team_id, brain)
+            return err or _change(team, user_id, "remove")
         return await api.io(_do)
 
-    @app.get("/me/teams")
-    async def me_teams(request: Request):
-        uid = _caller(request)
-        if not uid:
-            return _not_person()
+    @app.post("/teams/{team_id}/people/{user_id}/role")
+    async def teams_people_role(team_id: str, user_id: str, request: Request, brain: str = "brain"):
+        role = str((await _body(request)).get("role") or "")
 
         def _do():
-            if not api.exists():
-                return {"ok": True, "teams": []}
-            rows = []
-            for got in api.teams().teams_of_person(uid):
-                team, person = got["team"], got["person"]
-                if not api.may_enter(uid, team) or not _viewer_too(uid, team):
-                    continue
-                page = deps.session_store().get_team_messages_page(team["session_id"], 1,
-                                                                   since_ts=person["joined_at"])
-                last = (page.get("messages") or [None])[-1]
-                rows.append({"team_id": team["team_id"], "name": team["name"], "description": team["description"],
-                             "status": team["status"], "avatar_image": team.get("avatar_image") or "",
-                             "updated_at": team["updated_at"], "joined_at": person["joined_at"],
-                             "muted": person["muted"], "unread": api.person_unread(team, person),
-                             "last": api.person_message(team, last, uid)})
-            return {"ok": True, "teams": rows}
-        return await api.io(_do)
-
-    @app.get("/me/teams/{team_id}/messages")
-    async def me_team_messages(team_id: str, request: Request, before_ts: Optional[float] = None,
-                               before_id: Optional[int] = None, limit: int = 30):
-        uid = _caller(request)
-        if not uid:
-            return _not_person()
-
-        def _do():
-            team, person, err = _person_team(uid, team_id)
+            team, err = _team(team_id, brain)
             if err:
                 return err
-            before = (before_ts, before_id) if before_ts is not None and before_id is not None else None
-            page = deps.session_store().get_team_messages_page(team["session_id"], limit, before,
-                                                               since_ts=person["joined_at"])
-            msgs = [api.person_message(team, m, uid) for m in page["messages"]]
-            return {"ok": True, "messages": [m for m in msgs if m], "has_more": page["has_more"],
-                    "read_msg_id": person["read_msg_id"], "team": {"team_id": team_id, "name": team["name"],
-                                                                   "status": team["status"]}}
+            if role not in ("lead", "member"):
+                return _err(400, "Vai trong team không hợp lệ", "Invalid role")
+            return _change(team, user_id, role)
         return await api.io(_do)
 
-    @app.post("/me/teams/{team_id}/messages")
-    async def me_team_send(team_id: str, request: Request):
-        uid = _caller(request)
-        body = await _body(request)
-        if not uid:
-            return _not_person()
+    import team_member_api
+    team_member_api.register(app, api)
+    return api
 
-        def _do():
-            team, _person, err = _person_team(uid, team_id)
-            if err:
-                return err
-            people = body.get("people") if isinstance(body.get("people"), list) else []
-            try:
-                sub = api.runner().post_member(team_id, uid, str(body.get("text") or ""),
-                                               client_msg_id=str(body.get("client_msg_id") or ""), people=people)
-            except TeamError as ex:
-                return _team_err(ex)
-            if sub["created"] and sub["people"]:
-                api.notify_people(team, uid, sub["message_id"], str(body.get("text") or ""), sub["people"])
-            return {"ok": True, "message_id": sub["message_id"], "created": sub["created"]}
-        return await api.io(_do)
 
-    @app.post("/me/teams/{team_id}/read")
-    async def me_team_read(team_id: str, request: Request):
-        uid = _caller(request)
-        body = await _body(request)
-        if not uid:
-            return _not_person()
-
-        def _do():
-            team, _person, err = _person_team(uid, team_id)
-            if err:
-                return err
-            try:
-                want = int(body.get("message_id") or 0)
-            except (TypeError, ValueError):
-                return _err(400, "message_id không hợp lệ", "Invalid message_id")
-            last = deps.session_store().team_last_message_id(team["session_id"])
-            cur = api.teams().set_person_read(team_id, uid, min(max(0, want), last))
-            api.send_to_person(uid, {"type": "team_read", "team_id": team_id, "read_msg_id": cur})
-            return {"ok": True, "read_msg_id": cur}
-        return await api.io(_do)
-
-    @app.post("/me/teams/{team_id}/mute")
-    async def me_team_mute(team_id: str, request: Request):
-        uid = _caller(request)
-        on = bool((await _body(request)).get("on"))
-        if not uid:
-            return _not_person()
-
-        def _do():
-            _team, _person, err = _person_team(uid, team_id)
-            if err:
-                return err
-            api.teams().set_person_muted(team_id, uid, on)
-            return {"ok": True, "muted": on}
-        return await api.io(_do)
+def file_answer(f: Optional[dict], download: bool = False):
+    """A file of a team chat. Pictures open in the page; anything else is saved, so nothing sent in a chat ever runs as
+    a page of this address."""
+    if not f:
+        return _err(404, "File này không còn", "This file is gone")
+    inline = f["mime"].startswith("image/") and not download
+    return FileResponse(str(f["path"]), media_type=f["mime"] if inline else "application/octet-stream",
+                        filename=f["name"], content_disposition_type="inline" if inline else "attachment",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600",
+                                 "Content-Security-Policy": "default-src 'none'; sandbox"})

@@ -65,7 +65,7 @@ const good = (u) => ({ body: { ok: true, today: "2026-12-31", give: ["an", "binh
 
   // The page's side.
   const teams = fs.readFileSync(path.join(D, "teams.js"), "utf8"), app = fs.readFileSync(path.join(D, "app.js"), "utf8"), html = fs.readFileSync(path.join(D, "index.html"), "utf8");
-  check("the Team page: the card, the + menu, a message's own buttons", /taskCards\(\)\.slot\(m, S\.activeId, hit\)/.test(teams) && teams.split("giveActHtml(id").length === 5 && /mayGive\(\) \? item\('role="menuitem" data-give=""'/.test(teams));
+  check("the Team page: the card, the + menu, a message's own buttons", /taskCards\(\)\.slot\(m, S\.activeId, hit\)/.test(teams) && teams.split("giveActHtml(id").length === 4 && teams.includes("giveActHtml(esc(m.id))") && /mayGive\(\) \? item\('role="menuitem" data-give=""'/.test(teams));
   check("only a system message can be a card: what a person types never is", /m\.author_kind === "system" && meta\.kind === "task"/.test(teams));
   check("the socket's frame reaches the cards", /data\.type === "team_task"[\s\S]{0,120}javis:team-task/.test(app));
   check("task-cards loads with the Team page, before teams.js", /"teams": \[[^\]]*task-cards\.css[^\]]*task-cards\.js\?v=\d+",\s*"\/static\/teams\.js/.test(html));

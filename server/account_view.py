@@ -92,8 +92,18 @@ ROUTES = {
     "GET /me/sessions/{session_id}": LOOK,
     "GET /me/sessions/{session_id}/messages": LOOK,
     "GET /me/tasks": LOOK,                              # without the tasks kept private (member_tasks.own_page)
-    "GET /me/teams": LOOK,
+    "GET /me/page-slots": LOOK,
+    "GET /me/teams": LOOK,                              # for an administrator only what both may see (team_people.rights)
+    "GET /me/teams/agents": LOOK,
+    "GET /me/teams/unread": LOOK,
+    "GET /me/teams/{team_id}": LOOK,
     "GET /me/teams/{team_id}/messages": LOOK,
+    "GET /me/teams/{team_id}/people": LOOK,
+    "GET /me/teams/{team_id}/picture/{name}": LOOK,
+    "GET /me/teams/{team_id}/queue": LOOK,
+    "GET /me/teams/{team_id}/search": LOOK,
+    "GET /me/teams/{team_id}/shared": LOOK,
+    "GET /me/teams/{team_id}/shared/{file_id}": LOOK,
     "GET /sw.js": LOOK,
     "GET /team-tasks": LOOK,
     "GET /team-tasks/cards": LOOK,
@@ -115,10 +125,13 @@ ROUTES = {
     "POST /me/prefs": TEST,
     "POST /me/tasks/{op}": TEST,
     "POST /me/teams/{team_id}/messages": TEST,          # the people there read it under the test account's own name
+    "POST /me/teams/{team_id}/messages/{message_id}/takedown": TEST,
     "POST /me/teams/{team_id}/mute": TEST,
+    "POST /me/teams/{team_id}/uploads": TEST,
     "POST /team-tasks/{op}": TEST,                      # and so do tasks it gives
     # what the page sends by itself
     "POST /me/inbox/read": QUIET,
+    "POST /me/teams/{team_id}/opened": QUIET,
     "POST /me/teams/{team_id}/read": QUIET,
     # never: customers read it, or meet it
     "POST /me/customer-inbox/{conv_id}/reply": CUSTOMER,
@@ -146,6 +159,17 @@ ROUTES = {
     # never: other people use it
     "POST /me/agents/delete": SHARED,
     "POST /me/brain/settings": SHARED,
+    "POST /me/teams": SHARED,
+    "PATCH /me/teams/{team_id}": SHARED,
+    "DELETE /me/teams/{team_id}": SHARED,
+    "POST /me/teams/{team_id}/join": SHARED,
+    "POST /me/teams/{team_id}/leader": SHARED,
+    "POST /me/teams/{team_id}/leave": SHARED,
+    "POST /me/teams/{team_id}/members": SHARED,
+    "DELETE /me/teams/{team_id}/members/{agent_key}": SHARED,
+    "POST /me/teams/{team_id}/people": SHARED,
+    "DELETE /me/teams/{team_id}/people/{user_id}": SHARED,
+    "POST /me/teams/{team_id}/people/{user_id}/role": SHARED,
 }
 # Paths anyone may call that a page of the view still must not: signing out there would sign the viewer out.
 PUBLIC_KEPT = {("POST", "/auth/logout"): KEY}

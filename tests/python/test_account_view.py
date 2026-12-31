@@ -247,7 +247,7 @@ access.set_provider(provider, "test-account-view", kinds=KINDS)
 
 # ---------------------------------------------------------------- 4. every member route, for real, in a view of a person
 r, vid = begin(owner, "vy")
-FILL = {"user_id": "vy", "bot_id": "b1", "session_id": "s1", "conv_id": "1", "team_id": "t1", "account_id": "a1",
+FILL = {"agent_key": "tro-ly", "file_id": "f1", "name": "a.png", "message_id": "1", "user_id": "vy", "bot_id": "b1", "session_id": "s1", "conv_id": "1", "team_id": "t1", "account_id": "a1",
         "conn_id": "c1", "op": "new"}
 
 
@@ -559,8 +559,14 @@ def teams_seen(cl):
 check("8c. the person has a team", bool(tid) and teams_seen(vy) == ([tid], 200), (r.text[:300], teams_seen(vy)))
 r, lv = begin(lan, "vy")
 check("8c. an administrator outside it does not read it", teams_seen(lan) == ([], 404), teams_seen(lan))
+said = lambda cl: [x.get("content") for x in cl.get(f"/me/teams/{tid}/messages", headers=H).json().get("messages") or []]  # noqa: E731
+vy.post(f"/me/teams/{tid}/messages", headers=H, json={"text": "Trước khi Lan vào", "client_msg_id": "m1"})
+time.sleep(0.05)
 owner.post(f"/teams/{tid}/people", params={"brain": str(_BRAINS / "Shop")}, headers=H, json={"user_id": "lan"})
 check("8c. one who is in it does", teams_seen(lan) == ([tid], 200), teams_seen(lan))
+vy.post(f"/me/teams/{tid}/messages", headers=H, json={"text": "Sau khi Lan vào", "client_msg_id": "m2"})
+check("8c. ... from when both were in it", said(vy)[-2:] == ["Trước khi Lan vào", "Sau khi Lan vào"]
+      and said(lan)[-1:] == ["Sau khi Lan vào"] and "Trước khi Lan vào" not in said(lan), (said(vy), said(lan)))
 lan.post("/view/stop", headers=H)
 begin(owner, "vy")
 check("8c. and the owner does", teams_seen(owner) == ([tid], 200), teams_seen(owner))

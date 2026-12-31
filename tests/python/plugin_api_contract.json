@@ -91,7 +91,8 @@
   ],
   "register_page_slot": [
    "slot",
-   "script"
+   "script",
+   "people="
   ],
   "register_permission_provider": [
    "provider",
@@ -101,6 +102,9 @@
    "kinds",
    "list_items",
    "revoke"
+  ],
+  "register_team_people": [
+   "handler"
   ],
   "register_tool": [
    "name",
@@ -140,6 +144,7 @@
    "account_id",
    "password"
   ],
+  "teams": [],
   "usage_for": [
    "user_ids=",
    "days="
@@ -235,6 +240,7 @@
    "ai_account",
    "brain_admin",
    "member_task",
+   "team",
    "view_as"
   ],
   "inbox_question_keys": [
