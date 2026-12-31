@@ -2027,6 +2027,22 @@ def _page_avatar(request) -> str:
         return ""
 
 
+def _copies_code(user_id) -> str:
+    """The name one account goes by in what a browser keeps of its chats: "owner", or a code for anybody else. Made
+    from the id and the moment the account was made, so an id that was removed and given out again is another person,
+    and what stays in a shared browser names nobody."""
+    if user_id == identity.OWNER_ID:
+        return identity.OWNER_ID
+    return hashlib.sha256(f"javis-copies|{user_id}|{accounts.since(user_id)}".encode("utf-8")).hexdigest()[:24]
+
+
+def _copies_of(request) -> str:
+    """_copies_code of the account a page or an answer is for, "" for nobody. The page carries it (`account` in the
+    javis-fresh block) and dashboard/chat-cache.js draws only the copies that were kept under the same name."""
+    who = identity.of(request)
+    return _copies_code(who.user_id) if who.known else ""
+
+
 def set_password_page():
     """The small page where a person sets their own password (dashboard/set-password.html, 2026-12-20): an invite link
     (GET /invite, the token in the fragment) or an account that signed in with a temporary password (GET /). Never
@@ -2099,13 +2115,16 @@ async def root(request: Request = None):
     html = _inject_brand_theme(html)
     member = _page_member(request)
     me_avatar = await asyncio.to_thread(_page_avatar, request)
+    account = await asyncio.to_thread(_copies_of, request)
     moc = ('<script id="javis-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
            # `member` (2026-12-17): this browser is signed in as an account that is not the owner, so the page knows
            # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
            # what to draw: every route still checks on the server.
-           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
+           # `account` (2026-12-31): whose page this is, "" for nobody (_copies_of): what the browser kept for another
+           # account is not drawn on it (chat-cache.js).
+           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED), "account": account,
                          **({"member": True} if member else {}),
                          # `me_avatar` (2026-12-20): where the signed-in person's own profile picture loads from, for
                          # the Account item of the menu (account-mode.js). Absent when they have none.
@@ -2203,11 +2222,29 @@ def _sec(request, event: str, **kw) -> None:
         print(f"[security_log] {event}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def _end_other_account(request, account: str) -> None:
+    """Somebody signs in on a browser where another account still is (an invite link opened in the owner's browser): that
+    account is signed out here first, as its Sign out button would. The new cookie replaces the old one, so nobody
+    could reach that session any more, yet it lived on for up to 30 days: its open tabs kept receiving answers, and
+    the notifications of its chats went on ringing in front of the person now signed in (2026-12-31). The same
+    account signing in again is left alone."""
+    old = request.cookies.get("javis_session", "")
+    was = cfgmod.session_user(old) if old else ""
+    if not was or was == (account or identity.OWNER_ID):
+        return
+    try:
+        webpush.huy_theo_phien(_phien_bam(old))
+    except Exception as e:  # noqa: BLE001
+        print(f"[webpush] sign-in over another account: {type(e).__name__}: {e}", file=sys.stderr)
+    cfgmod.drop_session(old)
+
+
 def _new_login_session(request, user: str = "", how: str = "", remember: bool = True, account: str = "") -> str:
     """A session for a successful sign-in, recorded with its device; a network never seen before is an alert.
     `account` is the id of the account signing in when it is not the owner's (accounts.py). The alert about a new
     network is the owner's: another account signing in from somewhere new is logged as an ordinary sign-in."""
     ip, ua = security_log.request_meta(request)
+    _end_other_account(request, account)
     tok = cfgmod.new_session(ip, ua, remember=remember, user=account)
     try:
         new_net = (not account) and security_log.note_login_network(ip)
@@ -2262,6 +2299,8 @@ async def auth_status(request: Request):
             # in. A local install with no sign-in is the owner's.
             "user": _status_user(request, authed),
             "username": _status_username(request, cfg, authed),
+            # The same name the page carries (_copies_of): a page that belongs to another account asks for itself again.
+            "account": _copies_of(request) if authed else "",
             # 2026-12-20: this browser's account signed in with a temporary password and must set its own first.
             "must_change_password": bool(authed and accounts.must_change_password(_status_user(request, authed)))}
 
@@ -2462,7 +2501,8 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
         # A temporary password (2026-12-20): the session is made, held to setting the account's own password
         # (_auth_guard), and the page shows that screen.
         _first = accounts.must_change_password(_account)
-        return _session_cookie(JSONResponse({"ok": True, **({"must_change_password": True} if _first else {})}),
+        return _session_cookie(JSONResponse({"ok": True, "account": _copies_code(_account),
+                                             **({"must_change_password": True} if _first else {})}),
                                _new_login_session(request, username.strip(), "temporary password" if _first
                                                   else "password", keep, account=_account),
                                request, remember=keep)
@@ -2531,7 +2571,8 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
     _LOGIN_FAILS.pop(login_guard.key(ip), None)
     _how = "password+2fa" if (cfgmod.totp_enabled(cfg) or _tfa_hong) else "password"
     keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
-    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip(), _how, keep),
+    return _session_cookie(JSONResponse({"ok": True, "account": identity.OWNER_ID}),
+                           _new_login_session(request, username.strip(), _how, keep),
                            request, remember=keep)
 
 
@@ -2879,7 +2920,8 @@ async def invite_redeem(request: Request):
             "Your password is saved. The account is paused: ask the owner of this Javis to turn user management back "
             "on, then sign in.")}, status_code=403)
     # `user`: the name this person signs in with next time; the page shows it once (set-password.js).
-    return _session_cookie(JSONResponse({"ok": True, "user": user}),
+    # `account`: whose copies this browser keeps from now on (_copies_code), so the page clears the ones before.
+    return _session_cookie(JSONResponse({"ok": True, "user": user, "account": _copies_code(user)}),
                            _new_login_session(request, user, "invite link", account=user), request)
 
 
@@ -26945,7 +26987,8 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
                                muc_quyen=mode, preview=True)
 
 
-async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None):
+async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None,
+                                     own_chat=False, nowhere=False):
     """The engine run of one step of an account's background work (C7, account_background.AccountEngine): a Kanban
     job's specifier, worker or checker, a reminder's job, a loop round or its check. The account's own confined lane,
     exactly as its chat runs (`_member_answer`): its model, hub tools only from a turn stamped with it (so the hub caps
@@ -26953,6 +26996,11 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     runs on the owner's background engine chain, never gets a shell and never sees the owner's personal prompt; the
     model it runs on is chosen as the next paragraph says, on the owner's key or plan. Yields the engine contract's
     events ("text", "tool_call", "error", then one "final").
+
+    `own_chat` (2026-12-31): the person is waiting for this answer (they named a coworker in a team chat), so it runs on
+    the model of their own chat, not on the one for background work, and never with an engine's own tools
+    (engine_grants.py): what it reads holds other people's words. `nowhere`: it runs in no brain (`root` is an empty
+    folder): no memory, no file tool answers, only the account's connections.
 
     Which engine and whose plan: the account's own main model when it picked one (granted by the owner), else the
     install's background model, else the install's main model (`_member_background_cfg`). Every one of them runs on the
@@ -26965,7 +27013,7 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
         return
     settings = cfgmod.read_settings()
     mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(
-        _member_engine, uid, settings, background=True, tag=tag)
+        _member_engine, uid, settings, background=not own_chat, tag=tag)
     if why:
         yield {"type": "error", "content": why}
         return
@@ -26973,11 +27021,12 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     turn = dict(base) if isinstance(base, dict) else turn_context.make("background")
     turn["la_chu"] = False
     turn["provider"] = prov
-    turn[ai_accounts.BACKGROUND_TURN] = True      # an account shared with the person goes before their own (ai_accounts)
+    if not own_chat:
+        turn[ai_accounts.BACKGROUND_TURN] = True      # an account shared with the person goes before their own (ai_accounts)
     # The hub never serves this turn above the item's level, whatever an engine's config says (mcp_hub.handle_http).
     turn["hub_mode"] = mode if mode in ("suggest", "auto", "full") else "suggest"
     identity.stamp_turn(turn, principal, root)
-    turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
+    turn["brain_name"] = "" if nowhere else await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)
     acc_token = ai_accounts.track()     # the AI account this work runs on, for its usage (2026-12-22)
     _member_note_account(mcfg, prov, api_key)
@@ -26989,13 +27038,14 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
         # Work with no chat turn follows the language of the task itself, as the owner's background work does.
         lang = lang_mod.resolve_background(ui_lang=member_ui)
         writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
-        sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
-            build_system_prompt, root, lang=lang, personal=False)
+        sysprompt = member_chat.HEAD + (member_chat.NO_BRAIN_NOTE if nowhere else member_chat.write_note(
+            writable) + await asyncio.to_thread(build_system_prompt, root, lang=lang, personal=False))
         if role:
             sysprompt += "\n\n" + str(role)
         messages = [{"role": "system", "content": sysprompt}, {"role": "user", "content": str(prompt or "")}]
         tools, route = await mcp_hub.discover_all(mode, vault_root=root, for_bot=True)
-        grant = await asyncio.to_thread(_member_engine_grant, prov)
+        # An answer in a team chat reads what colleagues wrote there, so an engine's own tools stay off for it.
+        grant = "" if own_chat else await asyncio.to_thread(_member_engine_grant, prov)
         if engine is not None:
             try:
                 engine.provider, engine.model = prov, api_model or ""
@@ -27298,9 +27348,16 @@ async def _member_message(principal, payload, reply) -> None:
 @app.get("/ui/page-slots")
 def ui_page_slots():
     """The pack scripts that draw a part of a core page (page_slots.py, 2026-12-22): [{"slot", "plugin", "src"}]. An
-    owner route: the slots so far are on the owner's pages."""
+    owner route: every slot, the ones on the owner's own pages included."""
     import page_slots
     return {"ok": True, "slots": page_slots.listing()}
+
+
+@app.get("/me/page-slots")
+def me_page_slots():
+    """The same for the page of any other account (2026-12-31): only the scripts a pack registered for them too."""
+    import page_slots
+    return {"ok": True, "slots": page_slots.listing(people=True)}
 
 
 @app.get("/ui/plugin-menu")
@@ -28081,7 +28138,9 @@ async def _member_chat_socket(ws, principal) -> None:
 
     _MEMBER_SOCKETS.setdefault(uid, {})[sock_id] = reply
     try:
-        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [],
+        # `account` (2026-12-31): who this socket belongs to (_copies_code). A page of another account, still open when
+        # somebody signed in over it, reloads instead of sending what it holds in their name (chat-cache.js strange()).
+        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [], "account": _copies_code(uid),
                      "running": [{"session_id": sid, "text": e["text"]} for sid, e in list(_MEMBER_RUNNING.items())
                                  if e["user"] == uid],
                      "resumes": []})
@@ -28166,6 +28225,7 @@ async def _chat_socket(ws):
     _CHAT_RUNTIME.add_client(client_id, send_client, _drop_client)
     await send_client({
         "type": "hello",
+        "account": identity.OWNER_ID,      # this lane is the owner's; see the member lane's hello
         "stop_tag": conn_tag,
         "capabilities": ["adaptive_voice_v1"],
         "running": _CHAT_RUNTIME.snapshot() + cloud_runner.snapshot(),
@@ -42015,6 +42075,15 @@ async def _team_notify(session_id, text, ref=""):
                           dedup=str(ref or ""))
 
 
+async def _team_owner_named(session_id, text, dedup, urgent=True):
+    """A person named the owner in a team chat (2026-12-31): the owner's bell. The level comes from the caller, never
+    from words in the message, which are somebody else's."""
+    await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{session_id}", text, kind="report",
+                          label=localefmt.chu("Team", "Team"), source="team",
+                          group="question" if urgent else "team", level="urgent" if urgent else "important",
+                          dedup=str(dedup or ""))
+
+
 async def _team_person_notify(user_id, text, dedup, urgent=True):
     """G1: a person named in a team message gets one notice in their own inbox (D13), never the owner's. `urgent`
     False (the same sender named them again within a minute): an important notice that does not ring."""
@@ -42621,6 +42690,73 @@ class _MandateDeps:
         return time.time()
 
 
+def _brain_folders() -> list:
+    """Every brain folder, the default one first. The cheap way to walk the brains: nothing in them is counted."""
+    out = [str(_default_brain_dir())]
+    try:
+        for p in sorted(Path(BRAINS_DIR).iterdir(), key=lambda x: x.name.lower()):
+            if p.is_dir() and not p.name.startswith(".") and kept.resolved(str(p)) != kept.resolved(out[0]):
+                out.append(str(p))
+    except OSError:
+        pass
+    return out
+
+
+def _brain_folder_named(name) -> str:
+    """The folder of the brain the permission questions call `name` (`_member_brain_name`), "" when there is none."""
+    want = str(name or "")
+    return next((r for r in _brain_folders() if want and _member_brain_name(r) == want), "")
+
+
+def _brains_run_by(user_id) -> list:
+    """The brains whose teams an account runs, where it may make one on the Team page: the permission provider's word on
+    a team that is not made yet (access.team_rights). Never someone's private Sub Brain."""
+    out = []
+    for root in _brain_folders():
+        name = _member_brain_name(root)
+        try:
+            private = bool(own_sub_brain.claimed_by_name(name)) if name else True
+        except Exception:  # noqa: BLE001 - not known whose it is: nobody's to make a team in
+            private = True
+        if not private and (access.team_rights(user_id, "", name) or {}).get("manage"):
+            out.append({"name": name, "label": brain_label.display(root) or name, "root": root})
+    return out
+
+
+def _team_doc_file(team, path):
+    """A document of a team as a file on this machine, None outside its brain."""
+    try:
+        return _safe_path(team.get("brain_id") or "brain", str(path or ""))
+    except ValueError:
+        return None
+
+
+async def _team_member_answer(user_id, team, slug, prompt, rules) -> dict:
+    """An AI coworker of a team answers a person who named it by @ (team_answers.py): the person's own confined lane,
+    the one their background work uses (`_account_background_stream`), at the hub level that only reads. It runs in the
+    team's brain when they may open that one, else in no brain at all: everyone in the team reads the answer, so
+    nothing of the person's own brain may come along. The coworker's file gives the name, the role and the
+    instructions, nothing else. {"text"} or {"why"}, words for that person."""
+    def ready():
+        block = account_agents.persona_block(team["brain_id"], slug, "")
+        root, why = _member_brain(user_id, team["brain_id"])
+        if why:
+            root = Path(cfgmod.STATE_DIR) / "team-answer-nowhere"      # always empty: an engine needs a folder to stand in
+            root.mkdir(parents=True, exist_ok=True)
+        return block, str(root), bool(why)
+    block, root, nowhere = await asyncio.to_thread(ready)
+    if not block:
+        return {"why": localefmt.chu("Không tìm thấy cộng sự này.", "This coworker was not found.")}
+    text, err = "", ""
+    async for ev in _account_background_stream(user_id, root, prompt, mode="suggest", tag=f"team:{team['team_id']}",
+                                               role=block + rules, own_chat=True, nowhere=nowhere):
+        if ev.get("type") == "final":
+            text = str(ev.get("content") or "")
+        elif ev.get("type") == "error":
+            err = str(ev.get("content") or "")
+    return {"text": text} if text.strip() else {"why": err or member_chat.failed()}
+
+
 _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     brain_key=lambda b: _brain_key(b), session_store=lambda: get_store(),
     task_store=lambda: tasks_feature.store, resonance_store=lambda: _resonance_store(),
@@ -42639,7 +42775,11 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     work_dir=lambda team: coding_store.cwd_cua_phien(team.get("session_id") or "") if team.get("session_id") else "",
     report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block,
     member_brain=lambda uid, brain_id: _member_brain(uid, brain_id)[1],
-    member_publish=lambda uid, frame: _member_send(uid, frame), member_notify=_team_person_notify))
+    member_publish=lambda uid, frame: _member_send(uid, frame), member_notify=_team_person_notify,
+    owner_named=_team_owner_named, notice_forget=inbox.forget_refs,
+    owner_shown=lambda: _ten_hien_thi(), brain_name=lambda root: _member_brain_name(root),
+    brain_of_name=_brain_folder_named, brains_run=_brains_run_by, doc_file=_team_doc_file,
+    member_answer=_team_member_answer))
 
 
 async def _team_people_fan_out(ev):

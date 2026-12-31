@@ -69,15 +69,20 @@ const MARK = "javis.signout";
 
 // One browser: every tab shares `local` (localStorage) and `kept` (the IndexedDB store). `clock.skew` moves every
 // tab's Date.now(), to let ten seconds pass without waiting for them.
-function browser() {
+function browser(worker) {
+  // `worker`: a stand-in for navigator.serviceWorker, for the test that looks at notifications.
   const local = new Map(), kept = new Map(), tabs = [], clock = { skew: 0 }, room = { quota: Infinity };
   const used = () => { let n = 0; local.forEach((v, k) => { n += k.length + v.length; }); return n; };
   let seenNo = 0;
 
-  // bare: the set-password page of its own, which loads none of the dashboard's scripts.
-  function tab(bare) {
-    const events = new EventTarget();
-    const t = { reloads: 0, held: null, staleMark: undefined, full: false, deadDb: false, net: [] };
+  // o.bare: the set-password page of its own, which loads none of the dashboard's scripts. o.account: whose page the
+  // server made ("owner" when not given, "" for nobody). o.fromStore: sw.js's own copy of "/". o.session: the
+  // sessionStorage of the tab this page opens in (a Map, passed on from the page before).
+  function tab(o) {
+    o = o || {};
+    const bare = !!o.bare, account = o.account === undefined ? "owner" : o.account, session = o.session || new Map();
+    const events = new EventTarget(), pageEvents = new EventTarget();
+    const t = { session, pageEvents, reloads: 0, held: null, staleMark: undefined, full: false, deadDb: false, net: [] };
     const announce = (key, oldValue, newValue) => tabs.forEach((o) => {
       if (o === t) return;
       const fire = () => o.events.dispatchEvent(Object.assign(new Event("storage"), { key, oldValue, newValue }));
@@ -95,6 +100,11 @@ function browser() {
       },
       removeItem: (k) => { if (!local.has(k)) return; const old = local.get(k); local.delete(k); announce(k, old, null); },
     };
+    const sessionStorage = {
+      get length() { return session.size; }, key: (i) => { const k = Array.from(session.keys())[i]; return k === undefined ? null : k; },
+      getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => { session.set(k, String(v)); },
+      removeItem: (k) => { session.delete(k); },
+    };
     const db = {
       objectStoreNames: { contains: () => true }, createObjectStore() {},
       transaction() {
@@ -110,10 +120,12 @@ function browser() {
     };
     class TabDate extends Date { static now() { return Date.now() + clock.skew; } }
     const ctx = {
-      localStorage: storage, Date: TabDate, Map, JSON, Promise, Math, Response, CustomEvent, Event, URL, TextDecoder,
-      encodeURIComponent, parseInt, clearTimeout, navigator: {}, Object, Number,
+      localStorage: storage, sessionStorage, Date: TabDate, Map, JSON, Promise, Math, Response, CustomEvent, Event, URL, TextDecoder,
+      encodeURIComponent, parseInt, clearTimeout, navigator: worker ? { serviceWorker: worker } : {}, Object, Number,
       // A script added to the page loads the real file (set-password.js fetches chat-cache.js this way).
-      document: { createElement: () => ({}), head: { appendChild(el) {
+      document: { hidden: false, documentElement: { style: {}, hasAttribute: (n) => n === "data-kept-page" && !!o.fromStore },
+        getElementById: (id) => (id === "javis-fresh" && !bare ? { textContent: JSON.stringify({ version: "1", account }) } : null),
+        addEventListener: (n, f) => pageEvents.addEventListener(n, f), createElement: () => ({}), head: { appendChild(el) {
         t.net.push("GET " + el.src);
         setImmediate(() => { vm.runInContext(read("dashboard" + el.src.replace(/^\/static/, "").replace(/\?.*$/, "")), ctx); el.onload(); });
       } }, currentScript: { src: "https://j.example/static/set-password.js?v=1.2.3" } },
@@ -144,7 +156,7 @@ function browser() {
     delete ctx.module; ctx.document = page;
     // app.js: the main chat's snapshot, the unconfirmed messages, the kept chats.
     vm.runInContext([line(APP, /^const SESSION_KEY = [^\n]*$/m), line(APP, /^const UNACKED_KEY = [^\n]*$/m),
-      line(APP, /^const _PHIEN_CACHE_MAX = [^\n]*$/m), "var _phienCache = new Map(), convo = [], savedSessionId = null, _tinCu = null, _unacked = [];",
+      fnSrc(APP, "_copyOwner"), fnSrc(APP, "_ownCopy"), line(APP, /^const _PHIEN_CACHE_MAX = [^\n]*$/m), "var _phienCache = new Map(), convo = [], savedSessionId = null, _tinCu = null, _unacked = [];",
       fnSrc(APP, "persistSession"), fnSrc(APP, "recordTurn"), fnSrc(APP, "_saveUnacked"), fnSrc(APP, "_ghiCachePhien")].join("\n"), ctx);
     // workspace.js: the partner view and the chat each partner opened in.
     vm.runInContext([line(WS, /^ {2}var LAST_CHAT_KEY = [^\n]*$/m), line(WS, /^ {2}var VI_TRI_KEY = [^\n]*$/m),
@@ -180,7 +192,7 @@ function browser() {
     kept.forEach((v, k) => { if (tells(JSON.stringify(v))) out.push("indexedDB:" + k); });
     return out.sort();
   }
-  return { tab, local, kept, clock, room, used, leftovers };
+  return { tab, local, kept, tabs, clock, room, used, leftovers };
 }
 
 // (the page's first moment, "boot", was still recording when the chat was read, so its list names the chats too)
@@ -232,7 +244,7 @@ async function storageFull() {
 // The set-password page of its own (a temporary password, before the dashboard opens) has none of the dashboard's
 // scripts, yet copies from an earlier sign-in on this browser can still be there.
 async function pageOfItsOwn() {
-  const b = browser(), a = b.tab(), alone = b.tab(true);
+  const b = browser(), a = b.tab(), alone = b.tab({ bare: true });
   await a.chat(CHAT_TEXT);
   await alone.run(HANDLERS["set-password screen"]);
   await wait(20);
@@ -330,7 +342,9 @@ function wiring() {
   }
 }
 
-everyButton().then(storageFull).then(pageOfItsOwn).then(earlierCache).then(secondTab).then(lateTab).then(wiring).then(() => {
+// The browser model is shared with test_copies_per_account.js.
+module.exports = { browser, line, fnSrc, read, wait, APP, SETPW, CHAT_TEXT, CHAT_ID, TEAM_ID, MARK };
+if (require.main === module) everyButton().then(storageFull).then(pageOfItsOwn).then(earlierCache).then(secondTab).then(lateTab).then(wiring).then(() => {
   if (fails.length) { console.log("\nFAIL - test_sign_out_cleanup: " + fails.length); process.exit(1); }
   console.log("\nOK - test_sign_out_cleanup: all pass");
   process.exit(0);

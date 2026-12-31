@@ -150,7 +150,10 @@ check("the polling modules skip their owner reads for a member; freshness asks i
   assert.ok(/function kiemSom\(lan\) \{\s+fetch\("\/app-version"/.test(f));
   assert.ok(f.includes('if ("serviceWorker" in navigator && window.isSecureContext) {'));
   const M = "window.JavisAccount && window.JavisAccount.member()";
-  assert.ok(read("rail-unread.js").includes("if (busy || (" + M + ")) return;"));
+  // 2026-12-31: Team is a page of theirs too, so its dot asks their own route, and only once the page is in their menu.
+  const u = read("rail-unread.js");
+  assert.ok(u.includes("if (" + M + ") return refreshMember(st);") && u.indexOf("return refreshMember(st);") < u.indexOf('getJson("/rail/summary'));
+  assert.ok(/function refreshMember\(st\) \{[^}]*memberPage\("teams"\)[\s\S]*?getJson\("\/me\/teams\/unread"\)/.test(u));
   assert.ok(read("status-line.js").includes("if (" + M + ") return;"));
   // The bell reads the member's own inbox (tests/js/test_member_essentials.js runs it).
   const n = read("notifications.js");

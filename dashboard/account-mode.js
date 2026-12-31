@@ -21,18 +21,17 @@
    notifications.js, rail-unread.js, status-line.js); this is the net under them.
 
    The hint is wrong only on sw.js's offline copy of "/" from another account: a failed /auth/status read is retried,
-   and a real mode that differs reloads once (needsReload).
+   and a real mode that differs reloads once (needsReload). Since 2026-12-31 the same goes for the account itself
+   (otherAccount): one member's page in front of another, or a page kept from the sign-in screen, is asked again.
 
-   modeOf, routeOk, needsReload, avatarUrl are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
+   modeOf, routeOk, needsReload, otherAccount, avatarUrl are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
 (function (root) {
   "use strict";
 
   var MEMBER_ROUTES = [
     // member
     "GET /me/brains", "GET /me/channel-links", "POST /me/channel-link", "POST /me/channel-links/remove",
-    "GET /me/prefs", "POST /me/prefs", "GET /me/teams", "GET /me/teams/{team_id}/messages",
-    "POST /me/teams/{team_id}/messages", "POST /me/teams/{team_id}/mute", "POST /me/teams/{team_id}/read",
-    "GET /ui/plugin-menu", "POST /upload", "GET /upload/raw", "GET /files/raw",
+    "GET /me/prefs", "POST /me/prefs", "GET /ui/plugin-menu", "GET /me/page-slots", "POST /upload", "GET /upload/raw", "GET /files/raw",
     "GET /me/sessions", "POST /me/sessions/new", "GET /me/sessions/{session_id}", "GET /me/sessions/{session_id}/messages",
     "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
@@ -50,6 +49,18 @@
     "GET /me/brain/connections", "POST /me/brain/connections/new", "POST /me/brain/connections/{conn_id}/update",
     "POST /me/brain/connections/{conn_id}/test", "POST /me/brain/connections/{conn_id}/delete",
     "GET /me/brain/settings", "POST /me/brain/settings",
+    // the Team page (server/team_access.py decides what a person needs for each)
+    "DELETE /me/teams/{team_id}", "DELETE /me/teams/{team_id}/members/{agent_key}",
+    "DELETE /me/teams/{team_id}/people/{user_id}", "GET /me/teams", "GET /me/teams/agents", "GET /me/teams/unread",
+    "GET /me/teams/{team_id}", "GET /me/teams/{team_id}/messages", "GET /me/teams/{team_id}/people",
+    "GET /me/teams/{team_id}/picture/{name}", "GET /me/teams/{team_id}/queue", "GET /me/teams/{team_id}/search",
+    "GET /me/teams/{team_id}/shared", "GET /me/teams/{team_id}/shared/{file_id}", "PATCH /me/teams/{team_id}",
+    "POST /me/teams", "POST /me/teams/{team_id}/join", "POST /me/teams/{team_id}/leader",
+    "POST /me/teams/{team_id}/leave", "POST /me/teams/{team_id}/members", "POST /me/teams/{team_id}/messages",
+    "POST /me/teams/{team_id}/messages/{message_id}/takedown", "POST /me/teams/{team_id}/mute",
+    "POST /me/teams/{team_id}/opened", "POST /me/teams/{team_id}/people",
+    "POST /me/teams/{team_id}/people/{user_id}/role", "POST /me/teams/{team_id}/read",
+    "POST /me/teams/{team_id}/uploads",
     "GET /me/tasks", "POST /me/tasks/{op}", "GET /team-tasks", "GET /team-tasks/cards", "POST /team-tasks/{op}",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
@@ -89,12 +100,18 @@
     return !!status && typeof status === "object" && modeOf(status).member !== !!hint;
   }
 
+  // The page was served to another account than the one signed in now (`account` of javis-fresh against the one of
+  // /auth/status, main._copies_of). Not signed in, or a side that names none: nothing to compare.
+  function otherAccount(page, status) {
+    return typeof page === "string" && !!(status && status.authed && status.account) && status.account !== page;
+  }
+
   // Own profile picture (2026-12-20): an address of the shape profile_picture.url gives, else "".
   function avatarUrl(u) {
     return typeof u === "string" && /^\/accounts\/[a-z0-9][a-z0-9_-]{0,39}\/avatar\?v=[0-9a-f]{20}$/.test(u) ? u : "";
   }
 
-  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, avatarUrl: avatarUrl, MEMBER_ROUTES: MEMBER_ROUTES,
+  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, otherAccount: otherAccount, avatarUrl: avatarUrl, MEMBER_ROUTES: MEMBER_ROUTES,
     OPEN_PREFIXES: OPEN_PREFIXES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
@@ -157,7 +174,9 @@
   // The hint is never undone by a failed read: a member page that cannot reach /auth/status stays a member page.
   function apply(s) {
     if (!s) return state;
-    if (needsReload(hint, s) && reloadOnce()) return state;
+    var kept = root.JavisChatCache;      // held: the copies here are of another account than this kept page (chat-cache.js)
+    if ((needsReload(hint, s) || otherAccount(fresh && fresh.account, s) || (s.authed && kept && kept.held && kept.held()))
+      && reloadOnce()) return state;
     state = modeOf(s);
     mark();
     if (state.member) guardFetch();

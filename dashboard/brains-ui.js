@@ -93,6 +93,9 @@
   }
 
   async function fetchBrains() {
+    // A page nobody is signed in to (chat-cache.js) lists no outside folder, so a list that arrives because somebody
+    // signed in in another tab would read the owner's chosen folder as gone and store Brain Default. It reloads anyway.
+    if (window.JavisChatCache?.held?.()) return null;
     try {
       const resp = await fetch((await isMember()) ? "/me/brains" : "/brains");
       if (!resp || resp.ok === false) return null;

@@ -51,6 +51,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import brain_ident
 import config as cfgmod
+import team_store
 
 VERSION = 1
 PRIVATE_SUFFIX = ".private.json"
@@ -231,7 +232,8 @@ def _teams() -> List[dict]:
             c.row_factory = sqlite3.Row
             if not _has_table(c, "teams"):
                 return []
-            return [dict(r) for r in c.execute("SELECT team_id, brain_id, name, status FROM teams")]
+            # The name as a coworker may read it (team_store.ai_words): these lines end in its lessons.
+            return [dict(r, name=team_store.ai_words(r)["ai_name"]) for r in map(dict, c.execute("SELECT * FROM teams"))]
     except sqlite3.Error as e:
         _log(f"teams unreadable: {e}")
         return []

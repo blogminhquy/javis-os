@@ -5931,6 +5931,104 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 }
 .wspage.ws-mini .ws-acc { display: none; }
 
+/* ───────────── Team with people (2026-12-31, team-people.js) ─────────────
+   Only drawn once a pack adds more people than the owner; `.tm-peopled` is on the page then. */
+.tm-pface { width: var(--pf, 28px); height: var(--pf, 28px); }
+.tm-page .tm-pface > .tm-ava, .tm-sug .tm-pface > .tm-ava { width: 100%; height: 100%; font-size: calc(var(--pf, 28px) * .45); }
+.tm-gava > .tm-pface { width: var(--face); height: var(--face); }
+.tm-badge-all { font-size: 16px; font-weight: 600; color: var(--accent-ink); background: var(--accent-wash); }
+
+/* who is speaking: name, then what they are in the team */
+.tm-peopled .tm-msg .tm-head, .tm-peopled .tm-msg .tm-who { font-size: 16px; }
+.tm-tagged { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; font-size: 14.5px; line-height: 1.5; white-space: nowrap; color: var(--text2); }
+.tm-tagged .ic, .tm-tagged svg { width: 14px; height: 14px; flex: none; margin: 0; }
+.tm-tagged-ai { color: var(--accent-ink); background: var(--accent-wash); }
+.tm-msg-person .tm-asks { font-size: 14.5px; }
+.tm-by { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 16px; line-height: 1.4; color: var(--text3); }
+.tm-by .ic, .tm-by svg { width: 15px; height: 15px; flex: none; }
+.tm-event { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.tm-event .ic, .tm-event svg { width: 15px; height: 15px; flex: none; }
+.tm-gone { font-style: italic; }
+.tm-peopled .tm-file { font-size: 16px; min-height: 40px; padding: 6px 12px; }
+.tm-peopled .tm-file.is-img { padding: 4px; }
+.tm-file.is-plain { color: var(--text3); }
+.tm-title-plain { cursor: pointer; }
+.tm-onlyread { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 14px 12px; font-size: 16px; color: var(--text2); }
+.tm-onlyread .ic, .tm-onlyread svg { width: 17px; height: 17px; flex: none; }
+.tm-outside { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.tm-outside p { margin: 0; max-width: 420px; font-size: 16px; line-height: 1.5; }
+.tm-composer:empty { display: none; }
+.tm-outside .ws-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 20px; font-size: 16px; }
+/* no microphone on their page: Send stays at the right end */
+.tm-row-plain > .tm-send { margin-left: auto; }
+
+/* the panel: one column, plain rows, 16px */
+.tm-ppl { margin: 0 0 6px; }
+.tm-ph { display: flex; align-items: center; gap: 9px; margin: 22px 0 4px; font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--text); }
+.tm-ppl > .tm-ph:first-child { margin-top: 12px; }
+.tm-ph > .ic, .tm-ph > svg { width: 19px; height: 19px; flex: none; color: var(--accent-ink); }
+.tm-ph-n { font-weight: 500; color: var(--text3); }
+.tm-side .tm-ppl .tm-mname { font-size: 16.5px; }
+.tm-side .tm-ppl .tm-mrole { font-size: 14.5px; }
+.tm-side .tm-ppl .tm-mhead { min-height: 58px; gap: 12px; }
+.tm-side .tm-ppl .tmp-badge { flex: none; font-size: 16px; padding: 2px 10px; white-space: nowrap; }
+.tm-side .tm-ppl .tm-mrow-lead { margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--hairline, var(--border)); border-radius: 0; background: none; }
+.tm-side .tm-ppl .tm-mrow-lead .tm-ava { box-shadow: none; }
+.tm-pacts { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 14px 46px; }
+.tm-side .tm-pacts .ws-btn, .tm-side .tm-wide { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 48px; margin: 0; padding: 8px 14px; border-radius: 12px; font-size: 16px; font-weight: 600; line-height: 1.3; }
+.tm-side .tm-pacts .ws-btn { min-height: 46px; justify-content: flex-start; }
+.tm-side .tm-wide { margin-top: 12px; }
+.tm-pacts .ic, .tm-pacts svg, .tm-wide .ic, .tm-wide svg { width: 19px; height: 19px; flex: none; }
+.tm-pnote { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; font-size: 16px; line-height: 1.45; color: var(--text2); }
+.tm-pnote .ic, .tm-pnote svg { width: 17px; height: 17px; flex: none; margin-top: 3px; }
+.tm-addbox { margin-top: 10px; padding: 6px 14px; border: 1px solid var(--hairline, var(--border)); border-radius: 14px; background: var(--surface-1); }
+.tm-addbox .tm-jb-search { margin: 8px 0 4px; }
+.tm-padd { max-height: 320px; overflow-y: auto; }
+.tm-padd .tm-mhead + .tm-mhead { border-top: 1px solid var(--hairline, var(--border)); }
+.tm-padd .tm-pnote { margin: 8px 0 12px; }
+.tm-padd-go { display: inline-flex; flex: none; color: var(--accent-ink); }
+.tm-padd-go .ic, .tm-padd-go svg { width: 20px; height: 20px; }
+.tm-packslot:empty { display: none; }
+.tm-onerow { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 56px; margin: 18px 0 0; padding: 6px 16px; border: 1px solid var(--hairline, var(--border)); border-radius: 14px; background: var(--surface-1); font-size: 16px; cursor: pointer; }
+.tm-onerow > span { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.tm-onerow > span .ic, .tm-onerow > span svg { width: 19px; height: 19px; flex: none; color: var(--text2); }
+.tm-switch { appearance: none; -webkit-appearance: none; position: relative; width: 46px; height: 28px; margin: 0; flex: none; border: 1px solid var(--btn-line); border-radius: 14px; background: var(--surface-3); cursor: pointer; transition: background .15s; }
+.tm-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px var(--shadow-veil); transition: transform .15s; }
+.tm-switch:checked { border-color: transparent; background: var(--green); }
+.tm-switch:checked::after { transform: translateX(18px); }
+.tm-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tm-ends { margin-top: 24px; padding-top: 6px; border-top: 1px solid var(--hairline, var(--border)); }
+
+/* the jobs as somebody who is not the owner sees them */
+.tm-sjl { margin: 0; padding: 0; list-style: none; }
+.tm-sj { display: flex; align-items: flex-start; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--hairline, var(--border)); font-size: 16px; line-height: 1.45; }
+.tm-sj:last-child { border-bottom: 0; }
+.tm-sj-ic { display: inline-flex; flex: none; margin-top: 2px; color: var(--text3); }
+.tm-sj-ic .ic, .tm-sj-ic svg { width: 19px; height: 19px; }
+.tm-sj-ic.is-run { color: var(--accent-ink); }
+.tm-sj-ic.is-hold { color: var(--warn-ink); }
+.tm-sj-ic.is-done { color: var(--green); }
+.tm-sj-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.tm-sj-t { overflow-wrap: anywhere; }
+.tm-sj-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; color: var(--text2); }
+.bg-pop .tm-sjl { padding: 0 14px; }
+
+/* the create box: which brain the coworkers come from */
+.tmp-brain { margin: 0 0 12px; }
+@media (max-width: 860px) {
+  .tm-peopled .tm-msg .tm-text, .tm-tagged { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .tm-switch, .tm-switch::after { transition: none; } }
+.tm-msg-person .tm-text.utext.clamped { display: -webkit-box; -webkit-line-clamp: 10; -webkit-box-orient: vertical; overflow: hidden; }
+.tm-peopled .tm-team { min-height: 72px; gap: 12px; }
+.tm-peopled .tm-team-name { font-size: 17px; }
+.tm-peopled .tm-team-sub { font-size: 16px; }
+.tm-peopled .tm-team-time { font-size: 13.5px; }
+.tm-peopled .tm-title strong { font-size: 17px; }
+.tm-peopled .tm-chat-head .tm-ava-btn { margin-right: 7px; }
+.tm-side .tm-ppl .tm-mmodel { font-size: 14.5px; }
+.tm-side .tm-ppl .tm-mmodel svg { width: 14px; height: 14px; }
+
 /* ===== The same scene behind the other empty starting screens (2026-12-13) =====
    Owner: every empty starting screen gets the backdrop, not only a new chat. Where:
    - Partners: the chat with a partner or a workflow before its first message;
@@ -5972,4 +6070,3 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
   .ht-wrap .ht-thread:has(> .ht-thread-empty) { background: none; }
 }
-
