@@ -423,6 +423,9 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - `brain_admin` (2026-12-30): `access.brain_admin(who, brain)` hỏi thêm `brain`, `brain_kind`, `sub_brain_of`, trả có/không.
   Không khai: không. Chỉ hỏi khi tài khoản đang mở được brain đó và ghi được vào đó; Sub Brain riêng của một người thì luôn
   không. Xem mục "Người quản trị một brain".
+- `view_as` (2026-12-31): `access.view_allowed(who, person)` hỏi thêm `person`, trả có/không: `who` mở được màn hình của
+  `person` không. Không khai: không. Chủ xem được mọi người trừ chính mình; không ai xem được chủ hay chính mình; hai câu đó
+  lõi tự trả, không hỏi. Xem mục "Xem như một tài khoản".
 - Mọi câu hỏi mang đủ khoá chung (`version`, `user_id`, `via`, `need: "member"`, `kind`); thêm loại, thêm khoá nên
   `QUESTION_VERSION` giữ nguyên. Cấp bậc hỏi từ trên xuống như `connection_level`; chỉ `True` mới là được.
 - `who` là mã tài khoản hoặc `identity.Principal`. Chủ luôn được tối đa (`"reply"`, `"loop"`, có, `None`). `NOBODY`,
@@ -1183,8 +1186,8 @@ Chỉ chủ máy đọc được chat của một người, mỗi lần đọc �
   lần nữa): `GET /accounts/{id}/sessions` (danh sách chat của người đó, trang theo `next`) và
   `GET /accounts/{id}/sessions/{session_id}/messages` (chữ của người và của Javis, không dòng tool; trang cũ hơn theo
   con trỏ `before` mà trang trước trả, vì một trang có thể toàn dòng bị bỏ). Lọc tin dùng chung
-  `member_chat.visible_messages` với trang của chính người đó (`/me/sessions`), để hai bên không lệch nhau. Đọc thẳng kho phiên, không dùng
-  `Principal.acting_as`: người đọc vẫn là chủ. Tài khoản không có, mã của chủ, chat không phải của người đó: 404. Tài
+  `member_chat.visible_messages` với trang của chính người đó (`/me/sessions`), để hai bên không lệch nhau. Đọc thẳng kho phiên, không mở
+  màn hình của người đó (mục "Xem như một tài khoản"): người đọc vẫn là chủ. Tài khoản không có, mã của chủ, chat không phải của người đó: 404. Tài
   khoản bị khoá vẫn xem được; không cần nhà cấp quyền (D12 chỉ đóng cửa của tài khoản).
   - Đọc có tác dụng phụ mà cookie phiên là SameSite=lax, nên cả ba route từ chối yêu cầu do trang khác khởi xướng
     (`Sec-Fetch-Site` là `cross-site` hay `same-site`, `web_security.started_elsewhere`): hai route dữ liệu trả 403,
@@ -1205,6 +1208,42 @@ Chỉ chủ máy đọc được chat của một người, mỗi lần đọc �
   - File trong Sub Brain riêng của người đó: chủ đã mở được mọi brain (Sub Brain riêng chỉ của người đó và chủ,
     `own_sub_brain.py`), nên không cần gì mới. Việc mở brain không ghi `viewed_as`.
 - Test: `tests/python/test_audit_view_as.py`, `tests/js/test_view_as.js`.
+
+## Xem như một tài khoản (từ 2026-12-31)
+
+Chủ, hay người nhà cấp quyền cho (loại `view_as`), mở Javis đúng như một tài khoản khác thấy rồi quay về bằng một nút,
+không ai phải đăng xuất. Lõi lo cơ chế (`server/account_view.py`, `dashboard/account-view.js`); gói quản lý người dùng
+đặt nút và quyết định ai xem được ai. Máy không có tài khoản nào thì không có gì khác.
+
+- **Ở đâu.** Trong bộ nhớ của máy chủ, gắn với phiên đăng nhập của người xem. Cookie không đổi. Khởi động lại, đăng xuất,
+  một giờ không dùng, tám giờ tất cả, tài khoản bị khoá hay xoá, hết quyền xem: lần xem tự hết, trình duyệt lại là của người
+  xem. Mỗi yêu cầu hỏi lại từ đầu.
+- **Quyền của ai.** Yêu cầu, socket và lượt chat chạy với quyền của người được xem (`identity.view`: `user_id` là người đó,
+  `viewer` là người thật sự ngồi đấy), nên không bao giờ hơn. Người xem không phải chủ thì `access.py` trả phần HẸP hơn của
+  hai người ở mọi câu hỏi (`_in_view`). Code mới cứ hỏi `access.*` như thường là đúng; muốn biết ai đang ngồi đó thì hỏi
+  `identity.viewer_of(uid)`.
+- **Làm được gì: `account_view.ROUTES`.** Danh sách đóng trên mọi route lớp `member`: xem, thử riêng (đoạn chat), chỉ tài
+  khoản thử, tự gửi (đã đọc), hay không bao giờ (khách đọc, đăng nhập và khoá, đồ dùng chung). **Thêm một route `member` là
+  phải thêm một dòng ở đây**, thiếu thì route đó bị giữ lại và `test_account_view.py` đỏ. Trang của plugin (`/ext/...`) chỉ
+  đọc; GET của plugin mà làm thay đổi thứ gì thì plugin phải tự hỏi.
+- **Đoạn chat thử.** Nằm dưới mã `viewing-...` (`account_view.lane`), không ai đăng nhập được bằng mã đó. Người được xem
+  không thấy, chủ không thấy trong danh sách của mình; chỉ người xem thấy, lúc đang xem đúng người đó. Lượt chat khi xem một
+  người thật chỉ đọc, không chạy bằng tài khoản AI người đó tự đăng nhập, và tính tiền cho người xem.
+- **Tài khoản thử** (`accounts.create(..., test=True)`): một tài khoản không bao giờ có mật khẩu, không gắn được Telegram hay
+  Zalo, không ai nhận thông báo. Xem như nó thì bấm thật được, trừ thứ khách đọc và thứ người khác dùng chung. Gói quản lý
+  người dùng tự lo việc không đếm nó vào số người.
+- **Hai màn, một cookie.** Trang ghi tên lần xem nó được vẽ cho (`X-Javis-View` ở mỗi yêu cầu, `?view=` ở socket). Yêu cầu có
+  thay đổi mà tên không khớp thì trả 409 `view_changed`, trang tự tải lại: tab cũ không bao giờ làm thay người nó không hiện.
+- **Thanh trên cùng.** `account-mode.js` thấy `view` trong `javis-fresh` thì nạp nhóm `accountview`: thanh "Đang xem như" luôn
+  nằm trên mọi lớp. **Lớp phủ kín màn hình mới phải thêm vào danh sách trong `account-view.css`**, không thì thanh che mất
+  đầu của nó (`test_account_view.js` đỏ và chỉ tên lớp). Bản sao của người xem trong trình duyệt được cất riêng rồi trả lại
+  (`chat-cache.js`, `javis.aside`).
+- **Ai được báo.** Nhật ký bảo mật ghi lúc vào, lúc ra và từng đoạn chat được mở (`viewed_as`). Người được xem thấy trong
+  chuông ai đã xem, một lần mỗi giờ. Tài khoản thử thì không ai để báo.
+- **Từ trang của gói**: `parent.JavisAccount.viewAs(mã, {label, back, test})`. `label` là vài chữ cạnh tên trên máy tính (tên
+  nhóm quyền). `back` là địa chỉ để quay về, `test` là địa chỉ mở tài khoản thử (nút "Bấm thật bằng Người thử"). Một chỗ
+  trong trang của plugin viết là `/#p=ext:<mã gói>&at=<phần sau dấu # đã mã hoá>`. Lõi cũ không có hàm đó: gói giữ cách cũ.
+- Test: `tests/python/test_account_view.py`, `tests/js/test_account_view.js`.
 
 ## Người trong nhóm chat team (G1, từ 2026-12-17)
 

@@ -161,8 +161,9 @@
     return clear().then(wipeLocal, wipeLocal);
   }
 
-  function newMark() {
-    try { localStorage.setItem(MARK_KEY, Date.now() + "." + Math.random().toString(36).slice(2)); } catch (e) {}
+  // `quiet`: the other tabs stop and reload, and remove nothing (onStorage), see "Viewing as somebody" below.
+  function newMark(quiet) {
+    try { localStorage.setItem(MARK_KEY, (quiet ? 0 : Date.now()) + "." + Math.random().toString(36).slice(2)); } catch (e) {}
   }
 
   // The one sign-out step, for every sign-out button, once the server ended the session. The caller then reloads.
@@ -187,7 +188,7 @@
   //   empty like any other, and `view.from` names the one that is looking. Their own keys wait in ASIDE_KEY meanwhile
   //   and are back on their next own page: a look at somebody's screen costs them neither the open chat nor a message
   //   on its way. Another account's page, and a sign-out, remove them. This browser stays theirs, so its notifications
-  //   are left alone.
+  //   are left alone, and the other tabs only reload: what they would remove is what waits, or what just came back.
   var OWNER = "owner", OF_KEY = "javis.copies.of";
   // Settings of the device, which say nothing about who used it. A key not listed goes with its account, so a new one
   // is safe until somebody decides here that it may stay.
@@ -283,14 +284,14 @@
     try { local.removeItem(OF_KEY); } catch (e) {}
     // Storage may be full of what stays. The mark goes first: the other tabs must hear. If the name then finds no room,
     // every load comes here again, so a tab that has told them once does not tell them again (no circle of reloads).
-    var told = read(area("sessionStorage"), OF_KEY) === who;
-    if (!told) newMark();
+    var told = read(area("sessionStorage"), OF_KEY) === who, looking = !!from || back !== null;
+    if (!told) newMark(looking);
     write(local, OF_KEY, who);
-    if (told && read(local, OF_KEY) === who) newMark();
+    if (told && read(local, OF_KEY) === who) newMark(looking);
     loadedMark = mark();
     if (aside) write(local, ASIDE_KEY, aside);
     if (back) unpack(local, back);
-    return Promise.all([clear(), from || back !== null ? null : dropNotices()]);
+    return Promise.all([clear(), looking ? null : dropNotices()]);
   }
   function settle(fromServer) {
     held = !account;

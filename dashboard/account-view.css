@@ -35,7 +35,7 @@ html.is-viewing :is(.ord-sheet-back, .mp-overlay, .share-dlg-wrap, .nav-backdrop
   .tm-scrim, .tmp-layer, .ws-acc-bg, .sp-layer, #setupWizard.open, .notification-shade, .modal-overlay, .cm-tam-lop, .cp-sheet.is-open,
   .drop-overlay, .studio, .studio-editor, .jv-lb, .jv-artpanel, .note-editor.ne-full, .eb-scrim, .cb-modal, .inud-wrap, .pd-wrap,
   .ted-wrap, .info-pop-bg, .mp-layer, .ap-layer, .gh-sheet-scrim, .jv-paste-overlay, .bp-shade, .nv-scrim, .nv-sheet-scrim,
-  .nv-drawer, .wh-modal, .jvfe-modal, .kn-drawer-backdrop, .kn-drawer, .pl-scrim, .pl-drawer, .sk3-scrim, .sk3-detail) { top: var(--view-h); }
+  .nv-drawer, .wh-modal, .jvfe-modal, .node-modal, .kn-drawer-backdrop, .kn-drawer, .pl-scrim, .pl-drawer, .sk3-scrim, .sk3-detail) { top: var(--view-h); }
 html.is-viewing :is(.kn-drawer, .tmp-dialog) { height: auto; max-height: calc(100dvh - var(--view-h)); bottom: 0; }
 
 @media (max-width: 860px) {
