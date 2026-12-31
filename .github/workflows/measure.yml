@@ -1,0 +1,27 @@
+name: scratch measure
+on:
+  push:
+    branches: [claude/tinyasr-pictures]
+permissions:
+  contents: read
+jobs:
+  m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { w: tiny, s: 0 }
+          - { w: large-v3-turbo, s: 0 }
+          - { w: large-v3-turbo, s: 1 }
+          - { w: large-v3-turbo, s: 2 }
+          - { w: large-v3-turbo, s: 3 }
+          - { w: large-v3-turbo, s: 4 }
+          - { w: large-v3-turbo, s: 5 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q "httpx>=0.27,<1" "edge-tts>=7.0.0,<8" faster-whisper
+      - run: python measure.py ${{ matrix.w }} ${{ matrix.s }}
