@@ -15,6 +15,9 @@ The ways round a view that a security read of it tried, each kept as a check:
 7. An answer a coworker gives because of a view keeps the narrower rights.
 8. A plugin's page: what was drawn in a view is not sent as the viewer after it, and its public door is no way in.
 9. A test account has no sign-in, whatever the files say.
+10. The Partners page of an account (0.823.0) in a look at it: the chats with a partner and the test chats with one stand
+    there and not on the Chat page, a search is in the log and stays in the brains both may open, no pin tells of a brain
+    the administrator may not know of, and what is read, pinned or saved there stays as it was.
 """
 from _view_host import *        # noqa: E402,F401,F403
 from _view_host import _BRAINS  # noqa: E402
@@ -391,5 +394,73 @@ check("9. marked as a test account by hand, its sign-in is over", accounts.is_te
 check("9. ... and its token", c.verify_api_token(token) is None)
 made = c.new_session(user="thu")
 check("9. a session written for one opens nothing", not c.valid_session(made) and c.session_user(made) == "" and not c.live_session_keys("thu"))
+
+# ---------------------------------------------------------------- 10. the Partners page in a look
+for brain, slug in (("Shop", "mia"), ("Kho", "kin")):
+    (_BRAINS / brain / "agents" / f"{slug}.md").write_text(f"---\ntype: agent\nname: {slug.title()}\nrole: Trả lời\n---\n\nCHI DAN\n", encoding="utf-8")
+keys = {b: main._brain_key(Path(p)) for b, p in (("Shop", SHOP), ("Kho", KHO))}
+own = {b: store.create_session(brain=keys[b], channel=f"member-agent:{x}", user_id="vy") for b, x in (("Shop", "mia"), ("Kho", "kin"))}
+plain = store.create_session(brain=keys["Shop"], channel="web", user_id="vy")
+for sid in (*own.values(), plain):
+    store.append_message(sid, "user", "câu quetzalcoatl ở đây")
+store.mark_read(own["Shop"])
+store.append_message(own["Shop"], "assistant", "trả lời mới")
+for what in ((SHOP, "mia"), (KHO, "kin")):
+    r = vy.post("/me/agents/pin", json={"brain": what[0], "what": "agent", "slug": what[1], "on": True}, headers=H)
+    check(f"10. (vy pins {what[1]})", r.status_code == 200, r.text[:200])
+
+
+def ids(cl, vid, **q):
+    r = cl.get("/me/sessions", params=q, headers=seen(vid) if vid else H).json()
+    return {x["id"]: x for x in r["sessions"]}
+
+
+theirs = vy.get("/me/agents", params={"brain": SHOP}, headers=H).json()["agents"]
+check("10. (vy's own page: one unread reply, pinned)", [(a["unread"], a["pinned"]) for a in theirs if a["slug"] == "mia"] == [(1, True)], theirs)
+for who, cl in (("the owner", owner), ("an administrator", lan)):
+    cl.get("/", headers={**H, "accept": "text/html"})
+    r, vid = begin(cl, "vy")
+    check(f"10. {who} looks", bool(vid), r.text[:200])
+    got = cl.get("/me/agents", params={"brain": SHOP}, headers=seen(vid)).json()["agents"]
+    check("10. ... and sees the page as vy does", got == theirs, got)
+    r = cl.post("/me/sessions/new", json={"brain": SHOP, "agent": "mia"}, headers=seen(vid)).json()
+    tried = r.get("id")
+    check("10. a test chat with the partner", bool(tried) and tried not in own.values() and store.session_user(tried) != "vy", r)
+    with_it = ids(cl, vid, brain=SHOP, channel="member-agent:mia")
+    check("10. ... stands on the partner's list beside vy's own, marked", set(with_it) == {own["Shop"], tried}
+          and with_it[tried].get("tried") is True and "tried" not in with_it[own["Shop"]], with_it)
+    web = ids(cl, vid, brain=SHOP, channel="web")
+    check("10. ... and neither on the Chat page", plain in web and not {tried, own["Shop"]} & set(web), web)
+    check("10. nor on vy's own list", tried not in ids(vy, "", brain=SHOP, channel="member-agent:mia"))
+    r = cl.post(f"/me/sessions/{own['Shop']}/read", headers=seen(vid))
+    now = vy.get("/me/agents", params={"brain": SHOP}, headers=H).json()["agents"]
+    check("10. a chat opened in a look stays unread for vy", r.status_code == 200 and now == theirs, (r.text[:200], now))
+    for path, body in (("/me/agents/save", {"brain": SHOP, "name": "Moi", "prompt": "x"}), ("/me/agents/pin", {"brain": SHOP, "what": "agent", "slug": "mia", "on": False}),
+                       ("/me/agents/delete", {"brain": SHOP, "what": "agent", "slug": "mia"})):
+        r = cl.post(path, json=body, headers=seen(vid))
+        check(f"10. {path} is held", r.status_code == 403 and r.json().get("blocked") == "view", (r.status_code, r.text[:200]))
+    before = len([x for x in log_of() if x[1].endswith("read search")])
+    r = cl.get("/me/chat-search", params={"q": "quetzalcoatl", "brain": SHOP}, headers=seen(vid)).json()
+    check("10. a search finds vy's chats", {h["session_id"] for h in r["results"]} == {own["Shop"], plain}, r)
+    check("10. ... and is in the log", len([x for x in log_of() if x[1].endswith("read search")]) == before + 1, log_of()[:3])
+    far = cl.get("/me/chat-search", params={"q": "quetzalcoatl", "brain": KHO}, headers=seen(vid))
+    near = cl.get("/me/agents/get", params={"brain": KHO, "slug": "kin"}, headers=seen(vid))
+    prefs = cl.get("/me/prefs", headers=seen(vid)).json()["prefs"]
+    if who == "the owner":
+        check("10. the owner also in vy's other brain", len(far.json()["results"]) == 1 and near.status_code == 200 and "partner_pins" in prefs, (far.text[:200], prefs))
+    else:
+        check("10. an administrator not in a brain they may not open", far.status_code == 404 and near.status_code == 404, (far.text[:200], near.text[:200]))
+        check("10. ... nor told of it by a pin", "Kho" not in json.dumps(prefs), prefs)
+    shown = cl.get("/me/agents/get", params={"brain": SHOP, "slug": "mia"}, headers=seen(vid)).text
+    check("10. what a partner is told stays closed, as on vy's own page", "CHI DAN" not in shown and "Mia" in shown, shown[:200])
+    cl.post("/view/stop", headers=seen(vid))
+vy.post("/me/agents/pin", json={"brain": SHOP, "what": "agent", "slug": "mia", "on": False}, headers=H)
+owner.get("/", headers={**H, "accept": "text/html"})
+r, vid = begin(owner, "thu")
+r = owner.post("/me/agents/pin", json={"brain": SHOP, "what": "agent", "slug": "mia", "on": True}, headers=seen(vid))
+check("10. a test account pins for itself", r.status_code == 200 and user_prefs.get("thu").get("partner_pins") == [["agent", "Shop", "mia"]], r.text[:200])
+r = owner.post("/me/agents/save", json={"brain": SHOP, "name": "Moi", "prompt": "x"}, headers=seen(vid))
+check("10. ... but asks the owner to approve nothing", r.status_code == 403 and r.json()["why"] == account_view.SHARED, r.text[:200])
+owner.post("/view/stop", headers=seen(vid))
 
 done()

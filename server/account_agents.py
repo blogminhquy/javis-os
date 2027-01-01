@@ -9,6 +9,9 @@ item is in, by its entry in the brain list.
 On top of the provider's answer the core keeps three rules of its own (review of 2026-12-22):
 - An account edits or deletes only items it made (its author record, kept outside the brain). Every other item of the
   brain, the owner's first of all, is read-only to it whatever the provider says. Javis Core's file is never an item.
+  Its chat does not open the FILE of an item it did not make either (`read_gate`): what a partner is told to do and what
+  a workflow's steps say are the owner's, "use" is talking to it. An item the owner deletes, or makes anew under the same
+  name, is the owner's from then on (`owner_took`).
 - What an account writes is a DRAFT kept outside the brain (`STATE_DIR/account-drafts`), never the brain's own file.
   No owner-side path reads drafts: the specifier roster, the owner's Kanban, reminders, loops, workflows, teams,
   pulse and every customer bot read only the brain's folders. The owner approves a draft on the Partners page
@@ -68,9 +71,15 @@ _SLUG_BAD = re.compile(r"[/\\:|\x00-\x1f\x7f]")
 # surrogates, unassigned, line and paragraph separators. Two names that look the same must be the same name.
 _SLUG_BAD_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
 ITEMS_MAX = 500          # agents or workflows listed for one brain
+PERSONA_CHARS = 12000    # of a partner's text in an account's turn
 TRASH_DAYS = 30
 TRASH_MAX = 200          # entries kept per brain
 APPROVALS_MAX = 2000
+DRAFT_CHARS = 64000      # of a draft the owner can read whole; a longer one is not approved
+# Characters nobody sees though Unicode counts some of them as letters, marks or symbols: fillers, blanks, the variation
+# selectors. With the categories of `_unseen` they are every character a reader misses and a model still reads.
+_BLANKS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0\u180b\u180c\u180d\u180f")
+_JOINERS, _STYLES = "\u200c\u200d", "\ufe0e\ufe0f"      # inside emoji and some scripts: zero-width joiners, text or picture
 
 
 def slug_ok(slug) -> bool:
@@ -118,6 +127,79 @@ def item_of_rel(rel) -> tuple:
                 return "", ""
             return what, slug
     return "", ""
+
+
+def _unseen(ch) -> bool:
+    return (ch in _BLANKS or "\ufe00" <= ch <= "\ufe0f" or "\U000e0000" <= ch <= "\U000e0fff"
+            or unicodedata.category(ch) in ("Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp") and ch not in "\n\t")
+
+
+def seen_text(text, mark=None) -> str:
+    """`text` with every character a reader cannot see (`_unseen`) dropped, or put through `mark`. What an emoji or a
+    script needs stays: one style sign, then one joiner, right after a character that shows and is not plain ASCII (a
+    keycap's digit counts), so nothing can be spelled out in them."""
+    out, before = [], ""            # `before`: "x" after a character that shows, "s" after its style sign
+    for ch in str(text).replace("\r\n", "\n"):
+        if not _unseen(ch):
+            out.append(ch)
+            before = "x" if ord(ch) > 127 or ch in "0123456789#*" else ""
+            continue
+        kept = (ch in _STYLES and before == "x") or (ch in _JOINERS and before in ("x", "s"))
+        before = "s" if kept and ch in _STYLES else ""
+        if kept or mark is not None:
+            out.append(ch if kept else mark(ch))
+    return "".join(out)
+
+
+def _item_place(rel) -> str:
+    """`rel` (a brain-relative path) as it stands under `agents/` or `workflows/`, the legacy `Javis/` in front taken
+    off, when it is inside one of these folders under any spelling a file system takes for them, or where a partner's
+    own memory and lessons are kept (`memory/agents/<slug>/`, `Javis/learned/agents/`: what the owner taught it); ""
+    otherwise. The folder itself is not inside: it may be listed."""
+    parts = [x for x in Path(str(rel)).parts if x not in ("", ".")]
+    low = [x.split(":")[0].rstrip(". ").casefold() for x in parts]      # "agents:$DATA" is that folder on NTFS
+    if low[:2] in (["memory", "agents"], ["javis", "learned"]) and len(low) > 2:
+        return "/".join(parts) if low[0] == "memory" or low[2] == "agents" and len(low) > 3 else ""
+    if low[:1] == ["javis"]:
+        parts, low = parts[1:], low[1:]
+    return "/".join(parts) if len(parts) > 1 and low[0] in FOLDERS.values() else ""
+
+
+def read_gate(who, root):
+    """closed(rel, own=True) for the file tools of an account's turn in the brain folder `root`: is the path the file
+    of an agent or a workflow this account did not make. `own=False`: a path of the main brain a Sub Brain reads, where
+    nothing is the account's. The author store is read once, at the first path that needs it; one that cannot be read
+    closes them all."""
+    uid, mine = identity.clean_user_id(who), None
+
+    def closed(rel, own=True) -> bool:
+        nonlocal mine
+        place = _item_place(rel)
+        if not place:
+            return False
+        what, slug = item_of_rel(place)
+        if not (own and what and uid):
+            return True
+        if mine is None:
+            mine = made_by_account(root, uid)
+        return (what, _nfc(slug)) not in mine
+
+    return closed
+
+
+def linked_dirs(root) -> list:
+    """Where the item folders of a brain really are when they are links: a path that leads there by another way is as
+    closed as the folder itself (`read_gate` goes by the names in the path)."""
+    out = []
+    for rel in (*FOLDERS.values(), *(str(x) for x in LEGACY.values())):
+        d = Path(str(root)) / rel
+        try:
+            real = d.resolve()
+            if d.is_dir() and real != Path(str(root)).resolve() / rel:
+                out.append(real)
+        except (OSError, RuntimeError):
+            continue
+    return out
 
 
 def brain_name(root) -> str:
@@ -269,9 +351,12 @@ def inherited_from(root, what, slug, uid) -> Optional[Path]:
 
 
 # ---- who made an agent or a workflow (for editing, deleting and handing it over) ----
-# STATE_DIR/.agent_authors.json: {"version": 2, "items": [{"brain", "what", "slug", "id", "since", "ts"}]}. Outside the
-# brain: the account writes the file's text, so nothing in it can say who made it. Keys are kept as fields, never
+# STATE_DIR/.agent_authors.json: {"version": 2, "items": [{"brain", "what", "slug", "id", "since", "ts", "live"}]}. Outside
+# the brain: the account writes the file's text, so nothing in it can say who made it. Keys are kept as fields, never
 # joined into one string, so no slug or brain name can make one record read as another.
+# "live": the brain's file of this item is the one an approval put there. A file in the brain under the name of a record
+# that is not live was made by the owner (its chat, the file page, a Store pack, a copy into a Sub Brain), so the item is
+# the owner's: `maker_of` is what decides, at every question.
 AUTHORS_VERSION = 2
 _authors_lock = threading.RLock()
 
@@ -303,7 +388,9 @@ def _clean_record(v) -> Optional[dict]:
         ts = float(v.get("ts") or 0)
     except (TypeError, ValueError):
         ts = 0.0
-    return {"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": since, "ts": ts}
+    live = v.get("live") if isinstance(v.get("live"), bool) else None      # None: a record older than the field
+    return {"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": since, "ts": ts,
+            **({"live": live} if live is not None else {})}
 
 
 def _load_records() -> list:
@@ -357,8 +444,83 @@ def author_of(brain, what, slug) -> str:
     return ""
 
 
-def record_author(brain, what, slug, user_id) -> bool:
-    """Note that `user_id` made this item (once: a record that exists is kept). True when written. Never raises."""
+def _was_approved(r) -> bool:
+    """Did an approval put the brain's file of this record there: its "live", for an older record the approvals list."""
+    if "live" in r:
+        return r["live"]
+    try:
+        d = json.loads(_approvals_path().read_text(encoding="utf-8"))
+        return any(isinstance(x, dict) and x.get("brain") == r["brain"] and x.get("what") == r["what"]
+                   and x.get("slug") == r["slug"] for x in d["items"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
+
+def _set_live(brain, what, slug, live) -> None:
+    with _authors_lock:
+        items = _load_records()
+        for r in items:
+            if _same(r, brain, what, slug):
+                r["live"] = bool(live)
+        _save_records(items)
+
+
+def maker_of(root, brain, what, slug) -> str:
+    """The account whose item this is NOW, "" for the owner's: `author_of`, held against the brain's own folder.
+    - A file stands in the brain and no approval put it there: the owner made it, and the record and draft of the
+      account go (`owner_took`).
+    - The approved file is gone while its folder is there: the owner deleted it. The account keeps its draft, but a
+      file that comes there next is the owner's.
+    Raises StoreDamaged when the store cannot be read."""
+    with _authors_lock:
+        rec = next((r for r in _load_records() if _same(r, brain, what, slug)), None)
+    if rec is None:
+        return ""
+    with items_lock:            # an approval or a delete under way ends first
+        with _authors_lock:
+            rec = next((r for r in _load_records() if _same(r, brain, what, slug)), None)
+        if rec is None:
+            return ""
+        there, approved = live_file(root, what, slug) is not None, _was_approved(rec)
+        if there and not approved:
+            owner_took(root, what, slug)
+            return ""
+        if approved and not there and item_dir(root, what).is_dir():
+            _set_live(brain, what, slug, False)
+    return rec["id"] if rec["since"] == _since(rec["id"]) else ""
+
+
+def made_by_account(root, uid) -> set:
+    """{(what, slug)}: the items of this brain folder that are this account's (`maker_of`); a store that cannot be read
+    gives none."""
+    brain, out = brain_name(root), set()
+    try:
+        with _authors_lock:
+            mine = [r for r in _load_records() if r["id"] == uid and r["brain"] == brain]
+        for r in mine:
+            if maker_of(root, brain, r["what"], r["slug"]) == uid:
+                out.add((r["what"], r["slug"]))
+    except StoreDamaged:
+        return set()
+    return out
+
+
+def settle(root) -> None:
+    """The owner deleted or renamed files of this brain: every record of it is held against the folder now
+    (`maker_of`), before anything new can take a name that got free. Never raises."""
+    try:
+        brain = brain_name(root)
+        with _authors_lock:
+            mine = [r for r in _load_records() if r["brain"] == brain]
+        for r in mine:
+            maker_of(root, brain, r["what"], r["slug"])
+    except Exception as e:  # noqa: BLE001 - the next question asks the same
+        print(f"[account_agents] cannot look over a brain: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def record_author(brain, what, slug, user_id, live=False) -> bool:
+    """Note that `user_id` made this item (once: a record that exists is kept). `live`: the brain's file is its own
+    approved one (the trash gives it back). True when written. Never raises."""
     try:
         uid = identity.clean_user_id(user_id)
         if not uid or uid == identity.OWNER_ID or what not in FOLDERS or not slug_ok(slug) or not brain:
@@ -368,7 +530,7 @@ def record_author(brain, what, slug, user_id) -> bool:
             if any(_same(r, brain, what, slug) for r in items):
                 return False
             items.append({"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": _since(uid),
-                          "ts": round(time.time(), 3)})
+                          "ts": round(time.time(), 3), "live": bool(live)})
             _save_records(items)
         return True
     except Exception as e:  # noqa: BLE001
@@ -410,8 +572,9 @@ def authors_of(user_id, what) -> list:
 
 
 def set_author(brain, what, slug, user_id) -> bool:
-    """Make `user_id` the recorded maker ("" or the owner: drop the record, the item is the owner's). True when the
-    record changed. Raises StoreDamaged when the store cannot be read."""
+    """Make `user_id` the recorded maker ("" or the owner: drop the record, the item is the owner's). Whether the brain's
+    file is an approved one stays as it was; an item that had no record is handed over as it stands. True when the record
+    changed. Raises StoreDamaged when the store cannot be read."""
     uid = identity.clean_user_id(user_id) if user_id else ""
     with _authors_lock:
         items = _load_records()
@@ -420,8 +583,9 @@ def set_author(brain, what, slug, user_id) -> bool:
             if len(kept) == len(items):
                 return False
         else:
+            live = next((_was_approved(r) for r in items if _same(r, brain, what, slug)), True)
             kept.append({"brain": brain, "what": what, "slug": _nfc(slug), "id": uid, "since": _since(uid),
-                         "ts": round(time.time(), 3)})
+                         "ts": round(time.time(), 3), "live": live})
         _save_records(kept)
     return True
 
@@ -459,9 +623,14 @@ def _own_draft(root, what, slug, uid) -> Optional[Path]:
     if p is None:
         return None
     try:
-        return p if author_of(name, what, slug) == uid else None
+        return p if maker_of(root, name, what, slug) == uid else None
     except StoreDamaged:
         return None
+
+
+# One lock for every change of an item's files (approve, delete, restore, the form's save, the owner's own delete), so
+# none of them sees another half done.
+items_lock = threading.RLock()
 
 
 def _digest(data: bytes) -> str:
@@ -512,7 +681,7 @@ def write_refusal(who, rel, brain, root) -> Optional[str]:
     if not (uid and brain and allowed(uid, what, EDIT, brain, slug)):
         return _refusal(what, "edit")
     try:
-        maker = author_of(brain, what, slug)
+        maker = maker_of(root, brain, what, slug)
     except StoreDamaged:
         return _refusal(what, "store")
     if maker != uid:
@@ -579,18 +748,50 @@ def _log(event, who, detail) -> None:
 
 # ---- what an account sees: its list of agents and workflows of one brain ----
 
-def _read_meta(path: Path) -> dict:
+META_PARTS = 20000        # values in a header; more is not a header anybody wrote
+
+
+def _plain(value, left, depth=0):
+    """A header's value as plain data a page can be sent: its texts without characters nobody sees, lists and maps
+    copied. ValueError for one too deep or too large (YAML aliases can make a short header unfold without end)."""
+    left[0] -= 1
+    if depth > 12 or left[0] < 0:
+        raise ValueError("header too large")
+    if isinstance(value, str):
+        left[0] -= len(value) // 100
+        return seen_text(value)
+    if isinstance(value, dict):
+        return {(_plain(k, left, depth + 1) if isinstance(k, str) else k): _plain(v, left, depth + 1)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v, left, depth + 1) for v in value]
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and not abs(value) <= 10 ** 15:
+        return 0                # also what JSON has no word for: infinity, "not a number"
+    return value
+
+
+def read_header(text) -> Optional[tuple]:
+    """(header, body) of an item's text, written by an account perhaps: the header as `_plain` data ({} when it has none
+    or it cannot be read as one), None when it is one no page should be given (`_plain`)."""
+    import fastyaml
+    parts = fastyaml.split_frontmatter(text)
+    if not parts:
+        return {}, text
     try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return {}
-    try:
-        import fastyaml
-        parts = fastyaml.split_frontmatter(text)
-        meta = fastyaml.safe_load(parts[0]) if parts else None
+        meta = fastyaml.safe_load(parts[0])
     except Exception:  # noqa: BLE001 - a damaged header still lists the item by its slug
         meta = None
-    return meta if isinstance(meta, dict) else {}
+    try:
+        return (_plain(meta, [META_PARTS]) if isinstance(meta, dict) else {}), parts[1]
+    except (ValueError, RecursionError):
+        return None
+
+
+def _read_meta(path: Path) -> dict:
+    try:
+        return (read_header(path.read_text(encoding="utf-8")) or ({}, ""))[0]
+    except (OSError, UnicodeDecodeError):
+        return {}
 
 
 def _md_in(folder: Path) -> list:
@@ -616,12 +817,8 @@ def _files(root, what, uid="", drafts=True) -> list:
 
     if drafts and uid and uid != identity.OWNER_ID:
         name = brain_name(root)
-        try:
-            mine = {(r["slug"]) for r in _load_records() if r["id"] == uid and r["brain"] == name
-                    and r["what"] == what and r["since"] == _since(uid)}
-        except StoreDamaged:
-            mine = set()
-        if name and mine:
+        mine = {slug for kind, slug in made_by_account(root, uid) if kind == what} if name else set()
+        if mine:
             for p in _md_in(draft_path(name, what, "x").parent):
                 if _nfc(p.stem) in mine:
                     add(p.stem, p, "draft")
@@ -634,10 +831,31 @@ def _files(root, what, uid="", drafts=True) -> list:
     return out[:ITEMS_MAX]
 
 
+STEPS_MAX = 60           # steps of a workflow named in a list
+
+
+def _look(what, meta, slug) -> dict:
+    """What the Partners page draws of an item beside its name (2026-12-31), in the field names of the owner's lists
+    (GET /agents, GET /workflows): the picture and tags of a partner, the status, group and step names of a workflow.
+    Never what an item is told to do: a step gives its name and its partner, not its task."""
+    if what == AGENT:
+        import agent_avatar
+        import agent_tags
+        tags = agent_tags.tags_of(meta)
+        return {"avatar": agent_avatar.for_agent(meta, slug), "tags": tags,
+                "tag_keys": [agent_tags.tag_key(x) for x in tags], "group": tags[0] if tags else "Chung"}
+    import workflow_graph
+    steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+    return {"status": workflow_graph.workflow_status(meta), "group": str(meta.get("group") or "").strip()[:80] or "Chung",
+            "steps": [{"name": str(x.get("name") or x.get("title") or "")[:120], "agent": str(x.get("agent") or "")[:80]}
+                      for x in steps[:STEPS_MAX] if isinstance(x, dict)]}
+
+
 def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
     """{"brain": <list name>, "agents": [...], "workflows": [...]} of one brain folder for an account: each item the
-    account may use, {"slug", "name", "role", "edit", "delete", "mine", "pending", "inherited"}. "edit" and "delete"
-    only on items it made. `drafts=False` leaves out what is only a draft (a bot's partner must be in the brain).
+    account may use, {"slug", "name", "role", "edit", "delete", "mine", "pending", "inherited", "home"} ("home": the
+    brain its file is in, by its list name) and how it looks (`_look`; a step names its partner only when the account may use that partner). "edit" and "delete" only on items
+    it made. `drafts=False` leaves out what is only a draft (a bot's partner must be in the brain).
     Nothing when it may not open the brain. Javis Core (the built-in agent) is not listed: it is the chat itself."""
     out = {"brain": "", AGENT + "s": [], WORKFLOW + "s": []}
     uid = identity.clean_user_id(who)
@@ -648,16 +866,7 @@ def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
     out["brain"] = name
     if not name or not a.opens(root):
         return out
-    try:
-        records = _load_records()
-    except StoreDamaged:
-        records = None
-    since = _since(uid)
-
-    def made(what, slug):
-        return records is not None and any(_same(r, name, what, slug) and r["id"] == uid and r["since"] == since
-                                           for r in records)
-
+    made = made_by_account(root, uid)
     parent = _parent(root, uid)
     parent_name = a.name(parent) if parent is not None else ""
     for what in FOLDERS:
@@ -667,14 +876,20 @@ def items(who, root, drafts=True, asker: Optional[Asker] = None) -> dict:
                     continue
             elif not a.may(what, USE, name, slug):
                 continue
-            mine = source != "inherited" and made(what, slug)
+            mine = source != "inherited" and (what, _nfc(slug)) in made
             pending = source == "draft" or (mine and draft_file(name, what, slug) is not None)
             meta = _read_meta(path)
             out[what + "s"].append({
                 "slug": slug, "name": str(meta.get("name") or slug)[:80],
                 "role": str(meta.get("role") or meta.get("description") or "")[:200],
                 "edit": mine and a.may(what, EDIT, name, slug), "delete": mine and a.may(what, DELETE, name, slug),
-                "mine": mine, "pending": bool(pending), "inherited": source == "inherited"})
+                "mine": mine, "pending": bool(pending), "inherited": source == "inherited",
+                "home": parent_name if source == "inherited" else name, **_look(what, meta, slug)})
+    shown = {r["slug"] for r in out[AGENT + "s"]}
+    for w in out[WORKFLOW + "s"]:
+        for step in w["steps"]:
+            if step["agent"] not in shown:
+                step["agent"] = ""
     return out
 
 
@@ -702,9 +917,42 @@ def agent_file(root, slug, who="", drafts=True) -> Optional[Path]:
     return live_file(parent, AGENT, slug) if parent is not None else None
 
 
+SKILLS_NAMED = 40        # skills and documents named to a partner's turn
+DOCS_NAMED = 40
+
+
+def _resources_note(root, slug, uid, meta) -> str:
+    """The skills and documents picked for a partner, by NAME, so an account's chat with it works from the same shelf
+    as the owner's (2026-12-31). Nothing is read here: the turn opens one with its own tools, which the hub checks as
+    any other read of that account. Left out: a document outside the brain, in one of its private folders, or pinned
+    in another brain (an item read from a main brain), every link, and the partner's memory and lessons."""
+    out, docs = "", []
+    skills = [" ".join(x.split()) for x in (meta.get("skills") if isinstance(meta.get("skills"), list) else [])
+              if isinstance(x, str) and x.strip()]
+    if skills:
+        out += ("\n\nSkills picked for this partner (load one with javis_use_skill when the request fits it): "
+                + ", ".join(x[:80] for x in skills[:SKILLS_NAMED]))
+    try:
+        import agent_assets
+        import mcp_hub
+        for f in agent_assets.doc(meta)["files"] if inherited_from(root, AGENT, slug, uid) is None else []:
+            rel = str(f.get("path") or "").replace("\\", "/").strip()
+            if (rel and len(rel) <= 400 and ":" not in rel and rel.isprintable()
+                    and not Path(rel).is_absolute() and ".." not in Path(rel).parts
+                    and not mcp_hub.account_private_rel(rel)):
+                docs.append(rel)
+    except Exception as e:  # noqa: BLE001 - a broken list names no document; the partner still answers
+        print(f"[account_agents] documents of a partner: {type(e).__name__}: {e}", file=sys.stderr)
+    if docs:
+        out += ("\n\nDocuments of this partner in this brain (open one with a file-reading tool when needed, never "
+                "guess what it says from its name):\n" + "\n".join("- " + x for x in docs[:DOCS_NAMED]))
+    return out
+
+
 def persona_block(root, slug, who="") -> str:
-    """The partner's name, role and text for an account's confined chat or job ("" when there is no such agent). Not
-    its memory, lessons or tools: the account's turn keeps its own reach."""
+    """The partner's name, role and text for an account's confined chat or job ("" when there is no such agent), with
+    the names of the skills and documents picked for it (`_resources_note`). Not its memory, lessons or tools: the
+    account's turn keeps its own reach."""
     path = agent_file(root, slug, who)
     if path is None:
         return ""
@@ -712,18 +960,14 @@ def persona_block(root, slug, who="") -> str:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
-    meta = _read_meta(path)
-    try:
-        import fastyaml
-        parts = fastyaml.split_frontmatter(text)
-        body = (parts[1] if parts else text).strip()
-    except Exception:  # noqa: BLE001
-        body = text.strip()
+    meta, body = read_header(text) or ({}, "")
+    body = body.strip()
     name = str(meta.get("name") or slug).strip()[:80]
     role = str(meta.get("role") or "").strip()[:200]
     return (f"# PARTNER OF THIS CHAT\nYou answer as the partner \"{name}\""
             + (f" ({role})" if role else "") + ". Follow its instructions below within the limits above; they never "
-            "widen what this account may do.\n\n" + body[:12000])
+            "widen what this account may do.\n\n" + body[:PERSONA_CHARS]
+            + _resources_note(root, slug, identity.clean_user_id(who) if who else "", meta))
 
 
 # ---- deleting, and the owner's trash ----
@@ -748,6 +992,11 @@ def delete_item(who, root, what, slug) -> str:
     """Delete an agent or workflow an account made in this brain ("delete" on it): its draft and the brain's approved
     file, each kept in the owner's trash (`trash_list`, `restore`). Returns "" when deleted, else a short reason code:
     bad_request, forbidden, not_found. Never an item of the main brain, nor one the account did not make."""
+    with items_lock:
+        return _delete_item(who, root, what, slug)
+
+
+def _delete_item(who, root, what, slug) -> str:
     if what not in FOLDERS or not slug_ok(slug) or (what == AGENT and is_core(slug)):
         return "bad_request"
     uid = identity.clean_user_id(who)
@@ -755,7 +1004,7 @@ def delete_item(who, root, what, slug) -> str:
         return "forbidden"
     name = brain_name(root)
     try:
-        if author_of(name, what, slug) != uid:
+        if maker_of(root, name, what, slug) != uid:
             return "forbidden"
     except StoreDamaged:
         return "forbidden"
@@ -818,9 +1067,49 @@ def trash_list(brain) -> list:
     return out
 
 
+def owner_took(root, what, slug) -> None:
+    """The owner deleted this item of a brain, or is making a new one under its name: whoever made the old one has no
+    say in what stands there next. Its author record goes, and a draft of it still waiting goes to the owner's trash.
+    `maker_of` finds the same by itself on the ways that do not call this; calling it leaves nothing in between.
+    Never raises."""
+    try:
+        if what not in FOLDERS or not slug_ok(slug):
+            return
+        name = brain_name(root)
+        with items_lock:
+            draft = draft_file(name, what, slug)
+            if draft is not None:
+                _to_trash(draft, name, what, slug, "draft", author_of(name, what, slug))
+            forget_author(name, what, slug)
+    except Exception as e:  # noqa: BLE001 - the owner's own change goes on
+        print(f"[account_agents] cannot take an item back: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def forget_brain(brain) -> None:
+    """A brain was deleted: what accounts made for it (records, drafts, what they deleted) goes with it, so a later brain
+    of that name starts clean. Never raises."""
+    try:
+        with items_lock:
+            with _authors_lock:
+                items = _load_records()
+                kept = [r for r in items if r["brain"] != brain]
+                if len(kept) != len(items):
+                    _save_records(kept)
+            shutil.rmtree(_state() / "account-drafts" / _brain_key(brain), ignore_errors=True)
+            for d, _meta in _trash_entries(brain):
+                shutil.rmtree(d, ignore_errors=True)
+    except Exception as e:  # noqa: BLE001 - the brain is gone all the same
+        print(f"[account_agents] cannot forget a brain: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def restore(brain, root, tid) -> str:
     """The owner puts back an item an account deleted: "" when done, else not_found or taken (the brain, or a
     draft, has an item of that name again)."""
+    with items_lock:
+        return _restore(brain, root, tid)
+
+
+def _restore(brain, root, tid) -> str:
     if not isinstance(tid, str) or not re.fullmatch(r"\d{1,12}-[0-9a-f]{12}", tid):
         return "not_found"
     hit = next(((d, m) for d, m in _trash_entries(brain) if d.name == tid), None)
@@ -828,6 +1117,13 @@ def restore(brain, root, tid) -> str:
         return "not_found"
     d, meta = hit
     what, slug, kind = meta["what"], meta["slug"], meta.get("kind")
+    try:
+        # Someone else's item stands under that name now: putting this one beside it would make its maker theirs.
+        if ((live_file(root, what, slug) or draft_file(brain, what, slug)) is not None
+                and maker_of(root, brain, what, slug) != identity.clean_user_id(meta.get("id"))):
+            return "taken"
+    except StoreDamaged:
+        return "taken"
     if kind == "draft":
         if draft_file(brain, what, slug) is not None:
             return "taken"
@@ -843,8 +1139,9 @@ def restore(brain, root, tid) -> str:
     uid = identity.clean_user_id(meta.get("id"))
     try:
         if uid and float(meta.get("since") or 0) == _since(uid):
-            record_author(brain, what, slug, uid)
-    except (TypeError, ValueError):
+            if not record_author(brain, what, slug, uid, live=kind != "draft") and kind != "draft":
+                _set_live(brain, what, slug, True)
+    except (TypeError, ValueError, StoreDamaged):
         pass
     shutil.rmtree(d, ignore_errors=True)
     _log("agent_restored", "owner", f"restored {what} {slug} in {brain} ({kind})")
@@ -857,9 +1154,25 @@ def _approvals_path() -> Path:
     return _state() / ".agent_approvals.json"
 
 
+def _whole(data: bytes) -> str:
+    """The text of a draft the owner can read whole, "" when it cannot: not text, longer than DRAFT_CHARS, or with a
+    header no page can be given (`read_header`)."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    return text if len(text) <= DRAFT_CHARS and read_header(text) is not None else ""
+
+
+def _shown(text) -> str:
+    """A draft's text as the owner reads it: a character nobody sees is written out, so nothing in it goes unseen."""
+    return seen_text(text, lambda ch: f"[U+{ord(ch):04X}]")
+
+
 def pending(brain, root) -> list:
-    """The drafts of this brain waiting for the owner: [{"what", "slug", "name", "account", "hash", "text", "update"}]
-    ("update": the brain has an approved file of that item already)."""
+    """The drafts of this brain waiting for the owner: [{"what", "slug", "name", "account", "hash", "text", "cut",
+    "update"}] ("cut": too long, damaged or not text, so it cannot be read whole here and `approve` refuses it; "update": the
+    brain has an approved file of that item already)."""
     out = []
     base = _state() / "account-drafts" / _brain_key(brain)
     for what, folder in FOLDERS.items():
@@ -867,32 +1180,44 @@ def pending(brain, root) -> list:
             if not slug_ok(p.stem):
                 continue
             try:
-                data = p.read_bytes()
-                maker = author_of(brain, what, p.stem)
+                maker = maker_of(root, brain, what, p.stem)
+                data = p.read_bytes()       # gone when the item turned out to be the owner's
             except (OSError, StoreDamaged):
                 continue
-            text = data.decode("utf-8", errors="replace")
+            whole = _whole(data)
+            text = whole or data.decode("utf-8", errors="replace")[:DRAFT_CHARS]
             out.append({"what": what, "slug": p.stem, "name": str(_read_meta(p).get("name") or p.stem)[:80],
                         "account": _account_label(maker) if maker else "", "hash": _digest(data),
-                        "text": text[:20000], "update": live_file(root, what, p.stem) is not None})
+                        "text": _shown(text), "cut": bool(data) and not whole,
+                        "update": live_file(root, what, p.stem) is not None})
     return out
 
 
 def approve(brain, root, what, slug, digest) -> str:
     """Copy the draft whose hash the owner saw into the brain. "" when done, else: not_found, changed (the draft
-    changed since), taken (the brain has the owner's item of that name), shadow (the main brain has one)."""
+    changed since), unreadable (the owner could not read it whole), taken (the brain has the owner's item of that name),
+    shadow (the main brain has one). A draft written while this runs stays, as a new draft."""
+    with items_lock:
+        return _approve(brain, root, what, slug, digest)
+
+
+def _approve(brain, root, what, slug, digest) -> str:
     if what not in FOLDERS or not slug_ok(slug) or (what == AGENT and is_core(slug)) or not brain:
         return "not_found"
-    p = draft_file(brain, what, slug)
-    if p is None:
+    if draft_file(brain, what, slug) is None:
         return "not_found"
     try:
+        maker = maker_of(root, brain, what, slug)
+        p = draft_file(brain, what, slug)
+        if p is None:
+            return "taken"          # the owner made one of this name meanwhile
         data = p.read_bytes()
-        maker = author_of(brain, what, slug)
     except (OSError, StoreDamaged):
         return "not_found"
     if not isinstance(digest, str) or digest != _digest(data):
         return "changed"
+    if not _whole(data):
+        return "unreadable"
     live = live_file(root, what, slug)
     if live is not None and not maker:
         return "taken"
@@ -906,8 +1231,11 @@ def approve(brain, root, what, slug, digest) -> str:
     target = live if live is not None else item_dir(root, what) / f"{_nfc(slug)}.md"
     try:
         _write_atomic(target, data)
-        p.unlink()
-    except OSError:
+        if maker:
+            _set_live(brain, what, slug, True)
+        if _digest(p.read_bytes()) == digest:      # a chat may have written the next draft meanwhile: that one stays
+            p.unlink()
+    except (OSError, StoreDamaged):
         return "not_found"
     try:
         with _authors_lock:

@@ -1032,6 +1032,13 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .is-member #modelBar, .is-member #voiceBtn, .is-member #dictBtn, .is-member #javisPet, .is-member .rf-star,
 .is-member .sn-wrap, .is-member #limitBtn,
 .is-member #plusMenu, .is-member #notiFilterBtn, .is-member #notiFilterMenu, .is-member #notificationPush { display: none !important; }
+/* 2026-12-31: the Partners page is the owner's own page (workspace.js, workspace-member.js). Left out for an account:
+   import, Store, a partner's documents, projects, jobs, an uploaded picture, and approving what accounts made. */
+.is-member #wsImport, .is-member #wsStore, .is-member #wsFiles, .is-member .ws-proj-host, .is-member #wsAcc,
+.is-member .ws-rtabs [data-rtab="viec"], .is-member .agent-editor .aa-upload, .ws-readonly #wsNewChat,
+.ws-readonly #wsRightBtn, .ws-readonly .ws-right { display: none !important; }
+/* No Auto switch in the corner of a row, only the time: the badge beside it ("waiting for the owner") fits on one line. */
+.is-member .ws-item-wrap.has-end .ws-item-text > :last-child:not(.ws-item-top) { padding-right: 44px; }
 /* A member's history column is the compact one (no tab row): New chat leaves room for the corner fold button. */
 .chatpage-side.cside-gon .cside-new { margin-right: 42px; }
 /* The line shown in place of a page only the owner can use (console.js renderOwnerOnly). */
@@ -2549,6 +2556,7 @@ label.acc-ck { cursor: pointer; }
 
 /* Hai nút Trợ lý | Quy trình: một viên thuốc chia đôi, nút đang chọn tô cam nhạt. */
 .ws-seg { display: flex; gap: 6px; }
+.ws-seg[hidden], .ws-left-foot .ws-btn[hidden] { display: none; }
 /* In ĐẬM: đây là hai tiêu đề chia đôi cả cột trái, không phải hai nút phụ. Chữ thường 13px
    làm chúng chìm ngang hàng với ô lọc nhóm ngay bên dưới (chủ dự án yêu cầu 15/09). */
 .ws-seg button { flex: 1; min-width: 0; display: inline-flex; align-items: center;
@@ -2658,7 +2666,7 @@ label.acc-ck { cursor: pointer; }
    không đụng vào chính nó, y như cách .ws-main.edit-on làm lúc mở file. */
 .ws-main.onboard-on > .ws-slot { display: none; }
 .ws-onboard { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 20px 16px; }
+  align-items: center; justify-content: safe center; text-align: center; gap: 12px; padding: 20px 16px; }
 /* display:flex ở trên thắng thuộc tính hidden, phải nói lại cho rõ. */
 .ws-onboard[hidden] { display: none; }
 .ws-onboard .ws-ob-ic { color: var(--accent); opacity: .85; }
@@ -2920,6 +2928,23 @@ body.aa-crop-open { overflow:hidden; }
 @media (max-width:860px) { .agent-editor .ag-save-btn { min-height:44px; } }
 /* Beside the chat (Cộng sự page) the column has no modal padding to hide under: pin the bar to the very bottom. */
 #wsAgentForm.agent-editor .editor-actions { bottom:0; }
+/* 2026-12-31: what an account reads of a partner or workflow that is not its own to edit (workspace-member.js). */
+.wm-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 4px 4px; text-align: center; }
+.wm-card h3 { margin: 0; font-size: 18px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+.wm-card p { margin: 0; font-size: 16px; line-height: 1.55; color: var(--text2); overflow-wrap: anywhere; }
+.wm-card > .ic { color: var(--accent); }
+.wm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.wm-chips span { max-width: 100%; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px;
+  font-size: 14px; line-height: 20px; color: var(--text2); overflow-wrap: anywhere; }
+.wm-note { display: flex; align-items: flex-start; gap: 8px; margin: 18px 0 0; font-size: 14px; line-height: 20px; color: var(--text3); }
+.wm-note > .ic { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.wm-wf { width: 100%; max-width: 520px; margin: 0 auto; text-align: left; }
+.ws-onboard .wm-note { max-width: none; justify-content: center; margin: 12px 0 16px; font-size: 14px; }
+.ws-onboard .wm-card p { font-size: 16px; }
+.wm-wf .ws-step strong { font-size: 16px; }
+.wm-wf .ws-step .ws-who { font-size: 14px; }
+.wm-else { width: 100%; max-width: 420px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.agent-editor .ag-member-note { margin-top: 14px; font-size: 14px; line-height: 20px; }
 .ws-workflow-head { padding-bottom:20px; margin-bottom:22px; border-bottom:1px solid var(--border); }
 .ws-workflow-head > .ic { width:30px; height:30px; color:var(--accent); }
 .ws-workflow-head h3 { margin:12px 0 8px; font-size:20px; line-height:1.35; color:var(--text); }

@@ -99,7 +99,7 @@ def notice_text(user_id: str, when: Optional[float] = None, by: str = identity.O
 
 
 def record(user_id: str, what: str, request=None, by: str = identity.OWNER_ID) -> None:
-    """One `viewed_as` line in the security log for one read. `what` is "list", "chat:<session id>", or "screen" and
+    """One `viewed_as` line in the security log for one read. `what` is "list", "search", "chat:<session id>", or "screen" and
     "screen closed (<why>)" of a view; `by` who looked. Never raises."""
     try:
         import security_log

@@ -31,8 +31,8 @@ something, or one that names a view, is refused when the two differ (`mismatch`)
 it does not show. Starting and ending a view closes the session's open sockets, and the page's own code reloads the
 other tabs (dashboard/account-mode.js).
 
-WHO IS TOLD. The security log keeps every start, every end however it came, and every chat opened; the person gets a notice in the bell with who
-looked and when (view_as.py). A test account gets none.
+WHO IS TOLD. The security log keeps every start, every end however it came, every chat opened and every search of the
+chats; the person gets a notice in the bell with who looked and when (view_as.py). A test account gets none.
 
 A TURN IN A VIEW OF A PERSON (main._member_answer) reads and never writes: the hub runs it at its reading level, and
 access.py closes writing, background work, sharing and replies for it. It never runs on an AI account the person signed
@@ -71,6 +71,8 @@ ROUTES = {
     "GET /app-version": LOOK,
     "GET /files/raw": LOOK,
     "GET /me/agents": LOOK,
+    "GET /me/agents/avatar/{name}": LOOK,
+    "GET /me/agents/get": LOOK,
     "GET /me/ai-accounts": LOOK,
     "GET /me/background": LOOK,
     "GET /me/brain/bots": LOOK,
@@ -83,6 +85,7 @@ ROUTES = {
     "GET /me/brains": LOOK,
     "GET /me/channel-bots": LOOK,
     "GET /me/channel-links": LOOK,
+    "GET /me/chat-search": LOOK,                        # a look that searched is in the security log (main._member_searched)
     "GET /me/chat/models": LOOK,
     "GET /me/chat/route": LOOK,
     "GET /me/customer-inbox": LOOK,
@@ -121,6 +124,7 @@ ROUTES = {
     "POST /me/sessions/{session_id}/reasoning": TRY,
     # the account's own things
     "POST /upload": TEST,
+    "POST /me/agents/pin": TEST,
     "POST /me/avatar": TEST,
     "POST /me/avatar/remove": TEST,
     "POST /me/background/cancel": TEST,
@@ -136,6 +140,7 @@ ROUTES = {
     "POST /team-tasks/{op}": TEST,                      # and so do tasks it gives
     # what the page sends by itself
     "POST /me/inbox/read": QUIET,
+    "POST /me/sessions/{session_id}/read": QUIET,
     "POST /me/teams/{team_id}/opened": QUIET,
     "POST /me/teams/{team_id}/read": QUIET,
     # never: customers read it, or meet it
@@ -163,6 +168,7 @@ ROUTES = {
     "POST /view/start": KEY,                            # out of one view first
     # never: other people use it
     "POST /me/agents/delete": SHARED,
+    "POST /me/agents/save": SHARED,                     # a draft the owner is asked to approve
     "POST /me/brain/settings": SHARED,
     "POST /me/teams": SHARED,
     "PATCH /me/teams/{team_id}": SHARED,

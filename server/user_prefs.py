@@ -1,8 +1,9 @@
 """Personal preferences of each account (2026-12-15): menu order, voice, default brain, main model, since 2026-12-17
-the dashboard language (`ui_lang`), and since 2026-12-27 the rest of their Models page (`ai`, member_models.py).
+the dashboard language (`ui_lang`), since 2026-12-27 the rest of their Models page (`ai`, member_models.py), and since
+2026-12-31 the partners and workflows they pinned (`partner_pins`, member_agents.py).
 
 The owner's own choices stay where they always were (settings.json, the Models page, the default-brain pointer): the
-owner IS the install. An account other than the owner keeps its four choices here, one entry per account id, in
+owner IS the install. An account other than the owner keeps its own choices here, one entry per account id, in
 `STATE_DIR/.user-prefs.json`. Nothing in this file grants anything: a stored brain or model is only a wish, checked
 again on every turn against what the account may open and what the install can run (server/main.py
 `_member_default_brain`, `_member_model_cfg`). A grant taken back or a key removed later makes the wish fall back to the
@@ -15,6 +16,8 @@ import os
 import re
 import threading
 
+import access
+import account_agents
 import config as cfgmod
 import identity
 import member_models
@@ -22,13 +25,14 @@ import model_routing
 import voice_note
 from private_files import staged_bytes
 
-KEYS = ("menu_order", "voice", "default_brain", "main_model", "ui_lang", "ai")
+KEYS = ("menu_order", "voice", "default_brain", "main_model", "ui_lang", "ai", "partner_pins")
 # The shape of a dashboard language code (lang_registry._DICT_NAME). Whether the app offers it is the caller's question
 # (main.me_prefs_set asks main._ui_lang_choices), as for a brain or a model.
 _UI_LANG = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
 MENU_MAX = 100                                  # rail items and plugin items, with room to grow
 _MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,67}$")   # "ext:" plus a plugin slug of up to 64
 _BRAIN_MAX = 200
+PINS_MAX = 200                                  # [what, brain name, slug] of each pinned partner or workflow
 _CARD = re.compile(r"^[a-z0-9-]{1,40}$")         # a card of the Models page
 _ACCOUNT = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")   # passed as one argv item to the plan CLIs
@@ -150,6 +154,23 @@ def clean(patch) -> dict:
             out[k] = {"provider": prov, "model": model}
         elif k == "ai":
             out[k] = _clean_ai(v) or None
+        elif k == "partner_pins":
+            out[k] = _clean_pins(v)
+    return out
+
+
+def _clean_pins(v) -> list:
+    """The pinned partners and workflows as stored: [what, brain name, slug] each, never twice. A pin opens nothing:
+    the page only orders with it what the account may use."""
+    if not isinstance(v, list) or len(v) > PINS_MAX:
+        raise PrefsError("partner_pins: a list of at most 200 pins")
+    out = []
+    for x in v:
+        if not (isinstance(x, (list, tuple)) and len(x) == 3 and all(isinstance(p, str) and p for p in x)
+                and x[0] in access.AGENT_WHATS and len(x[1]) <= _BRAIN_MAX and account_agents.slug_ok(x[2])):
+            raise PrefsError("partner_pins: [what, brain, slug] each")
+        if list(x) not in out:
+            out.append(list(x))
     return out
 
 

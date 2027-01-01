@@ -8,6 +8,21 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.823.0] - 2027-01-01
+### Added
+- **Staff have the owner's Partners page.** With Javis Business, a staff member now chats with each partner right on the Partners page: picture, last message time, unread dot, a ring while it answers, a history per partner, search, tag filter and pins of their own. Those allowed to make partners make and edit their own in the owner's editor, and others can use them once the owner approves. Rights stay with the owner: staff do not see the instructions of a partner they may only use, nor anyone else's chats, and only the owner runs workflows. Nothing changes without Javis Business.
+- **Staff can search their own chats.** Their history column has a search box, on the Chat page and inside each partner.
+### Improved
+- **Partners answer staff more closely.** A partner now knows the names of the skills and documents picked for it when staff ask, and opens them when needed, still within what that person may read.
+- **A partner's instructions are better kept.** Javis no longer reads, lists or searches the files of partners and workflows a staff member did not make when they ask it to. Once the owner deletes a partner or makes it anew, whoever made the old one has no say in it, and a draft waiting for approval shows all of its text.
+
+## [0.822.0] - 2027-01-01
+### Added
+- **Staff pick the model and Effort right in the chat box.** People who share your Javis get the model and Effort buttons under the chat box as you do, with only the models you granted them. A pick changes the open chat only, and the grant is checked again on every message.
+- **No grant is said plainly.** The two buttons show the model in use with a lock; tapping one says to ask the owner for access.
+### Fixed
+- **An Effort picked before the first message counts from that message.** The first message could run before the level just picked was saved.
+
 ## [0.821.3] - 2027-01-01
 ### Fixed
 - **The owner's chat page holds only the owner's chats.** Staff chats no longer mix into the history, the search, the unread dots, projects and Archived. To read someone's chats, open the viewer for that person. Nothing changes on an install with no staff accounts.

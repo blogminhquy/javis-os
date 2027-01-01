@@ -3020,7 +3020,7 @@ textarea.dict-blank::placeholder { color: transparent !important; }
   color: var(--text2); }
 .mb-note svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--text3); }
 /* That person's picker reads at 16px, as their Models page does (member-models.css). */
-.is-member #cpChips > .mb-chip, .is-member #cpChips > .cp-eff, .is-member .cp-sheet .mb-pop :is(.mb-search, .mb-item, .mb-prov, .mb-empty),
+.is-member #cpChips > .mb-chip, .is-member #cpChips > .cp-eff, .is-member .cp-sheet .mb-pop :is(.mb-search, .mb-item, .mb-prov, .mb-empty, .mb-follow),
 .is-member .cp-sheet .eff-pop :is(.eff-head, .eff-ends, .eff-rec) { font-size: 16px; }
 .mb-pop { position: absolute; bottom: calc(100% + 6px); left: 8px; z-index: 60; width: 340px;
   max-height: 62vh; overflow: auto; background: var(--bg2); border: 1px solid var(--border);
@@ -5406,6 +5406,7 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   border: 0; opacity: 0; cursor: pointer; }
 .pet-swatch-custom:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pet-hex { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 16px; color: var(--text2); font-weight: 400; }
+.pet-hex > span { flex: none; white-space: nowrap; }   /* the box beside it is as wide as the form in a narrow column */
 .pet-hex input { width: 8.5em; margin: 0; padding: 6px 10px; font: 16px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-transform: uppercase; color: var(--text); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; }
 .pet-hex input[aria-invalid="true"] { border-color: #d83137; }

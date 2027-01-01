@@ -110,10 +110,10 @@
 
   function saveFailed() { if (window.JavisAttach) window.JavisAttach.note(window.t("mpick.save_failed")); }
 
-  async function pinEffort(sid, level) {
+  async function pinEffort(sid, level, brain) {
     const fd = new FormData();
     fd.append("level", level || "");
-    fd.append("brain", curBrain());
+    fd.append("brain", brain || curBrain());
     try { return (await fetch(`${me()}/sessions/${encodeURIComponent(sid)}/reasoning`, { method: "POST", body: fd })).ok; }
     catch (e) { return false; }
   }
@@ -424,6 +424,10 @@
       : (sessionPin && (pinSource === "window" || pinSource === "agent_chat")) || sessionEff || agentEff.pinned))) {
       html = '<button type="button" class="mb-follow">' + (typeof ic === "function" ? ic("rotate-cw") : "") + " " +
         window.t(agentEff.slug === "javis-core" ? "mpick.follow_main" : "mpick.follow_agent") + "</button>" + html;
+    }
+    // The model a person's chats run on may be the owner's choice and not in their list: one row goes back to it.
+    if (member() && !state.main.mine && (sessionPin || pendingPin || pinBroken)) {
+      html = '<button type="button" class="mb-follow">' + ic("rotate-cw") + " " + window.t("mpick.follow_default") + "</button>" + html;
     }
     // Ô tìm đang được gõ thì giữ con trỏ ở đó sau khi vẽ lại. Mới MỞ bảng thì chỉ tự focus trên máy có bàn phím
     // thật: trên điện thoại focus là bật bàn phím ảo che nửa bảng.
@@ -780,7 +784,7 @@
     }
     if (e.target.closest(".mb-follow")) {
       const sid = curSid();
-      if (sid) await pinToSession(sid, "", "");
+      if (sid) await pinToSession(sid, "", ""); else pendingEff = null;
       coreChanged();
       sessionPin = null; pinBroken = false; pinLimited = 0; pendingPin = null; pinSource = "";
       // An assistant's chat goes back to the model in its settings, which the chat's meta names (26/11/2026).
@@ -834,9 +838,9 @@
       }
       if (pendingEff) {
         // The first message waits for the effort too, saved after the model: it may only be theirs on that card.
-        const level = sessionEff = pendingEff;
+        const level = sessionEff = pendingEff, brain = curBrain();   // the brain of this message, not one opened meanwhile
         pendingEff = null;
-        saving = Promise.resolve(saving).then((ok) => ok !== false && pinEffort(sid, level).then(() => true));
+        saving = Promise.resolve(saving).then((ok) => ok !== false && pinEffort(sid, level, brain).then(() => true));
       }
       renderBar();
       return saving;

@@ -1,9 +1,8 @@
-/* 2026-12-22: partners and handed channels on the Account page of an account that is not the owner, and the page
-   slots a pack draws into (page-slots.js).
+/* 2026-12-22: handed channels on the Account page of an account that is not the owner, its Partners page in the menu (the
+   page itself: test_workspace_member.js), and the page slots a pack draws into (page-slots.js).
 
        node tests/js/test_member_agents.js
 
-   - partner rows come before workflow rows, each with its delete right;
    - a bot's nicks read as one line, and its current partner stays in the list (not offered) when it may not use it;
    - a page slot script is only a .js under /ext/<plugin>/;
    - member-agents.js loads in the lazy group "account" before member-account.js, page-slots.js before
@@ -22,19 +21,6 @@ function check(name, fn) {
   catch (e) { console.error("FAIL " + name + ": " + e.message); failed++; }
 }
 
-check("partners first, then workflows", () => {
-  const rows = A.rowsOf({ agents: [{ slug: "ban-hang", name: "Ban hang", role: "Tu van", delete: true }],
-                          workflows: [{ slug: "chot-don", name: "", delete: false }] });
-  assert.deepEqual(rows.map(r => [r.what, r.slug, r.name, r.del]),
-    [["agent", "ban-hang", "Ban hang", true], ["workflow", "chot-don", "chot-don", false]]);
-  assert.deepEqual(A.rowsOf(null), []);
-});
-check("what it wrote and the owner has not approved says so", () => {
-  const rows = A.rowsOf({ agents: [{ slug: "moi", name: "Moi", pending: true, delete: true }, { slug: "cu", name: "Cu" }] });
-  assert.deepEqual(rows.map(r => r.pending), [true, false]);
-  const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "member-agents.js"), "utf8");
-  assert.ok(src.includes('t("mag.pending")'));
-});
 check("a Partners page of its own, in the menu once the server lists something it may use", () => {
   const L = require("../../dashboard/rail-layout.js"), src = read("console.js");
   L.setMemberExtra([]);
@@ -45,15 +31,6 @@ check("a Partners page of its own, in the menu once the server lists something i
   assert.ok(src.includes('ask("workspace", "/me/agents?brain=*&first=1"'));
   assert.ok(src.includes("get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]]"), "the owner keeps its own group");
   assert.ok(src.includes('if (MEMBER_VIEWS[id] && isMember()) return window[MEMBER_VIEWS[id][2]]?.render(el);'));
-  assert.ok(/workspace: \["account", "congviec", "JavisMemberAgents"\]/.test(src));
-  assert.ok(!read("member-account.js").includes("JavisMemberAgents"));
-});
-check("rows of more than one brain name theirs", () => {
-  const one = A.rowsOf({ agents: [{ slug: "a", brain_path: "/b/Shop", brain_name: "Shop" }] });
-  assert.deepEqual([one[0].brain, one[0].where], ["/b/Shop", ""]);
-  const two = A.rowsOf({ agents: [{ slug: "a", brain_path: "/b/Shop", brain_name: "Shop" }],
-    workflows: [{ slug: "a", brain_path: "/b/Kho", brain_name: "Kho" }] });
-  assert.deepEqual(two.map(r => [r.brain, r.where]), [["/b/Shop", "Shop"], ["/b/Kho", "Kho"]]);
 });
 check("a bot's nicks on one line", () => {
   assert.equal(A.accountsLine({ accounts: [{ id: "1", label: "@shop" }, { id: "2", label: "" }] }), "@shop, 2");
@@ -90,7 +67,7 @@ check("every screen word in both languages", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
   // Every key the cards ask for, whatever its namespace (mag., macc., info.), and the owner's "Made by accounts" card.
   const keys = new Set((read("member-agents.js").match(/\bt\("([a-z_]+\.[a-z_.]+)"/g) || []).map(m => m.slice(3, -1)));
-  assert.ok(keys.size >= 10, String(keys.size));
+  assert.ok(keys.size >= 8, String(keys.size));
   keys.forEach((k) => { assert.ok(vi[k] && en[k], k); });
   const ws = new Set((read("workspace.js").match(/\bt\("(wsacc\.[a-z_]+)"/g) || []).map(m => m.slice(3, -1)));
   assert.ok(ws.size >= 8, String(ws.size));
@@ -103,51 +80,51 @@ check("no long dashes", () => {
   ["member-agents.js", "page-slots.js"].forEach((f) => assert.ok(!/[\u2013\u2014]/.test(read(f)), f));
 });
 
-// The partners card as the browser draws it, with the vi dictionary, then a language switch to en (2026-12-22: a
+// The channel card as the browser draws it, with the vi dictionary, then a language switch to en (2026-12-22: a
 // screenshot showed English words; the account itself was set to English, and this pins that the card follows the
 // dictionary in use and redraws on "javis:i18n").
 async function drawnCard() {
   const vm = require("node:vm");
   const dicts = { vi: JSON.parse(read("i18n/vi.json")), en: JSON.parse(read("i18n/en.json")) };
-  let lang = "vi";
-  const listeners = {}, sent = [], said = [];
-  let answer = null, click = null;
+  let lang = "vi", answer = null;
+  const listeners = {}, on = {}, sent = [], said = [];
   const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));
+  const bots = [{ id: "b1", name: "Bot shop", enabled: true, accounts: [{ id: "1", label: "@shop" }], agent_slug: "cu", agents: [{ slug: "cu", name: "Cu" }] }];
   const win = {
     t: (k, v) => fill(dicts[lang][k] || k, v),
     addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
-    fetch: async (url, opt) => (opt && opt.body && sent.push([url, JSON.parse(opt.body)]), answer) || ({ ok: true, status: 200, json: async () => ({ ok: true, agents: [
-      { slug: "moi", name: "Moi", role: "", pending: true, delete: true }, { slug: "cu", name: "Cu", brain_path: "/b/Shop" }] }) }),
+    fetch: async (url, opt) => (opt && opt.body && sent.push([url, JSON.parse(opt.body)]), opt && opt.body && answer) || ({ ok: true, status: 200, json: async () => ({ ok: true, bots }) }),
   };
   win.window = win;
   const ctx = vm.createContext({ window: win, document: {}, fetch: win.fetch, console });
   vm.runInContext(read("member-agents.js"), ctx);
   win.JavisToast = (m) => said.push(m);
-  const el = { innerHTML: "", addEventListener: (n, f) => { click = f; }, contains: () => true };
-  win.JavisMemberAgents.mount(el);
+  const el = { innerHTML: "", addEventListener: (n, f) => { on[n] = f; }, contains: () => true };
+  win.JavisMemberBots.mount(el);
   await new Promise(r => setTimeout(r, 20));
   const vi = el.innerHTML;
   lang = "en";
   (listeners["javis:i18n"] || []).forEach(f => f());
   const en = el.innerHTML;
   answer = { ok: false, status: 403, json: async () => ({ ok: false, error: "Refused, and why" }) };
-  click({ target: { closest: () => ({ dataset: { achat: "1" }, disabled: false }) } });
+  on.click({ target: { closest: () => ({ dataset: { bsw: "b1" }, disabled: false }) } });
   await new Promise(r => setTimeout(r, 20));
-  await win.JavisMemberAgents.refresh();
+  bots.length = 0;
+  await win.JavisMemberBots.refresh();
   return { vi, en, sent, said, none: el.innerHTML };
 }
 drawnCard().then(({ vi, en, sent, said, none }) => {
-  check("Chat sends the brain's folder, and a refusal says why", () => {
-    assert.equal(JSON.stringify(sent), JSON.stringify([["/me/sessions/new", { brain: "/b/Shop", agent: "cu" }]]));
+  check("the switch sends the new state, and a refusal says why", () => {
+    assert.equal(JSON.stringify(sent), JSON.stringify([["/me/channel-bots/b1", { enabled: false }]]));
     assert.deepEqual(Array.from(said), ["Refused, and why"]);
   });
-  check("the right taken away: the page says so instead of staying blank", () => assert.ok(none.includes("You have no partner")));
+  check("nothing handed any more: the card is not drawn", () => assert.equal(none, ""));
   check("the card speaks Vietnamese when vi is in use", () => {
-    ["Cộng sự", "Chờ chủ duyệt", "Trò chuyện"].forEach(w => assert.ok(vi.includes(w), w));
-    ["Partners", "Waiting for the owner", ">Chat<", "mag."].forEach(w => assert.ok(!vi.includes(w), w));
+    ["Kênh bạn phụ trách", "Cộng sự trả lời khách", "@shop"].forEach(w => assert.ok(vi.includes(w), w));
+    ["Channels you look after", "mag."].forEach(w => assert.ok(!vi.includes(w), w));
   });
   check("a language switch redraws it", () => {
-    ["Partners", "Waiting for the owner", ">Chat<"].forEach(w => assert.ok(en.includes(w), w));
+    ["Channels you look after", "Partner answering customers"].forEach(w => assert.ok(en.includes(w), w));
     assert.ok(read("member-account.js").includes('addEventListener("javis:i18n"'));
   });
   if (failed) { console.error(`\n${failed} FAILED`); process.exit(1); }

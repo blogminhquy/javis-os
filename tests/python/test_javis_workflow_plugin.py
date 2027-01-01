@@ -94,5 +94,15 @@ for i in range(10):
 out = asyncio.run(h({"op": "runs", "limit": 20}, ctx))
 check("runs nhieu lan chay loi dai bi cat trong tran chung", len(out) <= 7600)
 
+# 2026-12-31: an account of the business sees results, never the instructions of a step.
+saved = m._account, m._brain_readable
+m._account, m._brain_readable = (lambda: "lan"), (lambda who, brain: True)
+r0 = st.bat_dau(brain=B, slug="bi-mat", name="Kín", input="A", source="web", session_id="s")
+st.ghi_buoc(r0, 0, agent="Người viết", task="CHI-DAN-CUA-CHU", output="xong A")
+out = asyncio.run(h({"op": "show", "id": r0}, ctx))
+check("an account reads what a step gave back, not what it was told", "xong A" in out and "CHI-DAN-CUA-CHU" not in out)
+m._account, m._brain_readable = saved
+check("... the owner reads both", "CHI-DAN-CUA-CHU" in asyncio.run(h({"op": "show", "id": r0}, ctx)))
+
 print("\nFAIL:" if fails else "\nOK - javis_workflow_plugin", fails or "")
 sys.exit(1 if fails else 0)
