@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.822.0] - 2027-01-01
+### Thêm mới
+- **Nhân viên chọn model và Effort ngay trong khung chat.** Người dùng chung máy của bạn có hai nút model và Effort dưới khung chat như chủ, chỉ gồm những model bạn đã cấp cho họ. Chọn gì thì chỉ đổi cuộc chat đang mở, và quyền được kiểm lại ở mỗi tin nhắn.
+- **Chưa được cấp thì nói rõ.** Hai nút hiện model đang chạy kèm ổ khoá; bấm vào có câu nhắc nhờ chủ máy bật quyền.
+### Sửa lỗi
+- **Effort chọn trước tin nhắn đầu tiên có hiệu lực ngay từ tin đó.** Trước đây tin đầu có thể chạy trước khi mức vừa chọn kịp lưu.
+
 ## [0.821.3] - 2027-01-01
 ### Sửa lỗi
 - **Khung chat của chủ chỉ còn chat của chủ.** Chat của nhân viên không còn lẫn vào lịch sử, ô tìm, chấm chưa đọc, dự án và mục Lưu trữ. Muốn đọc chat của ai thì mở trang xem của người đó. Máy không có tài khoản nhân viên thì không thấy gì đổi.
