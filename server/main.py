@@ -217,6 +217,7 @@ import invites           # one-time links for an account to set its own password
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
+import chat_owner        # a chat of another account, asked for through the owner's own chat pages
 import member_models     # what each person chose on their Models page (2026-12-27)
 import account_agents       # 2026-12-22: agents and workflows of an account (the agent question)
 import channel_holder       # 2026-12-22: a channel account handed to one person (the plugin's holder call)
@@ -609,6 +610,11 @@ async def _auth_guard(request: Request, call_next):
                     renewed = request.cookies.get("javis_session", "")
             except Exception:  # noqa: BLE001
                 pass
+    # A chat of another account is not opened, changed or deleted through the owner's own chat routes (chat_owner.py).
+    _theirs = await chat_owner.route_refusal(identity.of(request), app, request.method, duong_dan_router(request),
+                                             get_store)
+    if _theirs:
+        return JSONResponse(_theirs, status_code=404)
     # For the code this request runs, which has no `request` at hand: the stores record who made a row from it
     # (identity.acting_user). The endpoint runs in a task started here, so it sees the value.
     _who_token = identity.bind_connection(identity.of(request))
@@ -9233,6 +9239,22 @@ def _member_ai_now(mcfg, prov) -> str:
         return ""
 
 
+def _member_card_state(mcfg, prov, rows) -> tuple:
+    """(ready, until) of a card for the person `ai_accounts.acting_as` names: whether it can take a turn, and when it is
+    due back while it only rests out of quota (0: it does not rest, or nobody knows). `rows`: `_member_ai_rows`."""
+    ready, until = _route_ready(mcfg, prov), 0
+    if rows and not any(r["state"] == "ready" for r in rows):
+        until = min((r["until"] for r in rows if r["state"] == "rest"), default=0)
+    elif not ready:
+        # The whole card is out of quota or paused, which says nothing on the accounts themselves. Read only
+        # here: the mark may come from an account this person does not use.
+        until = _pin_limited_until(prov)
+        for r in rows:
+            if r["state"] == "ready":
+                r["state"], r["until"] = ("rest", int(until)) if until else ("down", 0)
+    return ready, int(until)
+
+
 def _member_models_view(uid) -> dict:
     """GET /me/models: the Models page of an account that is not the owner (approved design 8). One card per vendor the
     person's turns can run on, in the order they do, each with what it runs for them, its state and its AI accounts.
@@ -9264,16 +9286,7 @@ def _member_models_view(uid) -> dict:
                 continue
             d = _provider_def(prov)
             runs = model_routing.profile(chat_cfg, prov)
-            ready, until = _route_ready(install, prov), 0
-            if rows and not any(r["state"] == "ready" for r in rows):
-                until = min((r["until"] for r in rows if r["state"] == "rest"), default=0)
-            elif not ready:
-                # The whole card is out of quota or paused, which says nothing on the accounts themselves. Read only
-                # here: the mark may come from an account this person does not use.
-                until = _pin_limited_until(prov)
-                for r in rows:
-                    if r["state"] == "ready":
-                        r["state"], r["until"] = ("rest", int(until)) if until else ("down", 0)
+            ready, until = _member_card_state(install, prov, rows)
             now = _member_ai_now(install, prov) if prov == chat else ""
             for r in rows:
                 r["chat"] = bool(now) and r["id"] == now
@@ -9281,7 +9294,7 @@ def _member_models_view(uid) -> dict:
                 "id": prov, "label": _card_label(d), "kind": d["kind"], "model": runs["model"],
                 "reasoning": runs["reasoning"], "default": _default_model_name(install, prov),
                 "follow": bool(mine and mine["follow"]), "granted": bool(mine and mine["granted"]),
-                "move": bool(mine) and prov in signed_in, "ready": ready, "until": int(until),
+                "move": bool(mine) and prov in signed_in, "ready": ready, "until": until,
                 "accounts": rows, "signin": prov in plan_accounts.KIND and prov not in ai_accounts.NO_MEMBER_SIGNIN})
             brain = {"anthropic-cli": "claude", "openai-oauth": "codex"}.get(prov)
             own = [r["id"] for r in rows if r["mine"]]
@@ -9313,13 +9326,14 @@ def _member_models_off() -> dict:
 @app.get("/me/models")
 async def me_models(request: Request, provider: str = ""):
     """The Models page of an account that is not the owner, only while a plugin runs AI accounts for staff
-    (`_member_models_view`; {on: false} without one). `provider`: the model names of that card this account may pick."""
+    (`_member_models_view`; {on: false} without one). `provider`: the model names of that card this account may pick,
+    with or without that page (the picker of the chat box asks this too, 2026-12-31)."""
     who, refusal = _member_only(request)
     if refusal is not None:
         return refusal
-    if not ai_accounts.ready():
-        return _member_models_off()
     if not provider:
+        if not ai_accounts.ready():
+            return _member_models_off()
         return await asyncio.to_thread(_member_models_view, who.user_id)
 
     def names():
@@ -25823,6 +25837,12 @@ async def voice_live_ws(ws: WebSocket, session_id: str = Query(""), brain: str =
         await ws.close(code=1008)
         return
     await ws.accept()
+    _theirs = await asyncio.to_thread(chat_owner.refusal, get_store(), session_id)
+    if _theirs:         # a call never reads or writes another account's chat
+        await ws.send_text(json.dumps({"type": "error", "code": _theirs["code"], "message": _theirs["message"]},
+                                      ensure_ascii=False))
+        await ws.close()
+        return
     # False once the call has ended (hang-up, silence, a dropped line). From then on nothing is sent on the socket:
     # a handoff still running finishes on its own and posts its answer to the chat (issue 1315, `_voice_after_call`).
     call = {"open": True}
@@ -26841,13 +26861,40 @@ def _member_card(user_id, mcfg, prefs, prov, turn=False):
                               lambda: next(access.models_allowed(user_id, prov, _card_models(mcfg, prov)), ""), turn)
 
 
-def _member_model_cfg(user_id, settings, top="") -> dict:
+def _member_chat_pick(user_id, settings, row) -> tuple:
+    """What an account picked in one chat (`row`) and may use now: ({"provider", "model"} or {}, effort or ""). A model
+    whose grant was taken back, or whose card is signed out or shared with it no more, is passed over with the effort
+    picked for it, and the chat runs as every other one of that account; the pick stays stored and counts again once it
+    is allowed again. Asked on every turn. Called inside `ai_accounts.acting_as(user_id)`."""
+    prov = str((row or {}).get("pinned_provider") or "").strip()
+    model = str((row or {}).get("pinned_model") or "").strip()
+    level = str((row or {}).get("pinned_reasoning") or "").strip()
+    if prov and _member_pick_refusal(user_id, settings, prov, model):
+        return {}, ""
+    return {"provider": prov, "model": model} if prov else {}, level if level in engine.REASONING_LEVELS else ""
+
+
+def _member_pick_refusal(user_id, settings, prov, model="") -> str:
+    """Why an account may not pick this card and model for a chat, "" when it may (`_member_model_refusal`, and one of
+    the card's AI accounts is for it). Called inside `ai_accounts.acting_as(user_id)`."""
+    why = _member_model_refusal(user_id, settings, prov, model)
+    if not why and not _ai_card_open((settings or {}).get("model") or {}, prov):
+        why = ai_accounts.refusal()
+    return why
+
+
+def _member_model_cfg(user_id, settings, top="", chat=None) -> dict:
     """The model settings an account's turn runs on: the install's, with the usage order, models and effort the
-    account chose on its Models page (member_models.settings_for; `top`: a card to put first). Every choice is checked
+    account chose on its Models page (member_models.settings_for; `top`: a card to put first), and ahead of those the
+    model and effort it picked in this chat (`chat`: its stored row, 2026-12-31). Every choice is checked
     on every turn, so a key removed, a card signed out or a grant taken back later falls back to the install's choice.
     `settings["model"]` itself when the account chose nothing."""
     mcfg = (settings or {}).get("model") or {}
     prefs = user_prefs.get(user_id)
+    pin, level = _member_chat_pick(user_id, settings, chat) if chat else ({}, "")
+    if pin or level:
+        prefs = member_models.for_chat(prefs, pin, level, lambda: model_routing.main_provider(
+            _member_model_cfg(user_id, settings)))
     if not top and not prefs.get("main_model") and not member_models.ai(prefs).get("cards"):
         return mcfg
     first = model_routing.main_provider(mcfg)
@@ -26896,17 +26943,55 @@ def _member_background_cfg(user_id, settings, tag="account") -> dict:
                              or model_routing.profile(mcfg, prov).get("model") or ""}}
 
 
-def _member_engine(user_id, settings, *, background=False, tag="account") -> tuple:
-    """(mcfg, prov, kind, api_key, api_model, why) of an account's turn: its model settings (`_member_model_cfg`, or
-    `_member_background_cfg` for background work), the card the turn runs on, and why it cannot run there ("" when it
-    can). Every pick is made for `user_id`, so a card none of whose AI accounts it may use is passed over, and a turn
+def _member_engine(user_id, settings, *, background=False, tag="account", chat=None) -> tuple:
+    """(mcfg, prov, kind, api_key, api_model, why) of an account's turn: its model settings (`_member_model_cfg`, with
+    what it picked in `chat`, the stored row of the chat the turn is in; or `_member_background_cfg` for background
+    work), the card the turn runs on, and why it cannot run there ("" when it can). Every pick is made for `user_id`, so a card none of whose AI accounts it may use is passed over, and a turn
     left with no such account is refused (ai_accounts.py, 2026-12-22). Call it in a worker thread or a sync context."""
     with ai_accounts.acting_as(user_id, background=background):
         mcfg = (_member_background_cfg(user_id, settings, tag) if background
-                else _member_model_cfg(user_id, settings))
+                else _member_model_cfg(user_id, settings, chat=chat))
         prov, kind, api_key, api_model = _chat_provider(mcfg)
         why = _member_account_refusal(mcfg, prov) or member_chat.engine_refusal(prov, kind, api_key)
     return mcfg, prov, kind, api_key, api_model, why
+
+
+def _member_route(user_id, settings, row=None, run=None) -> dict:
+    """What the model chip of an account's chat box needs, in the shape of the owner's `_route_view`: the model chosen
+    for this chat, the one its next (or, with `run`, this) turn runs on, and the cards of its list that rest.
+
+    Why a card does not run is the owner's to know when it is about the card or its sign-in: this says "out of quota",
+    with the time, or "cannot run right now", nothing else. `pin_ok` false: the model picked in this chat is not this
+    person's to use now, so the chat runs as their other ones do."""
+    pinned = str((row or {}).get("pinned_provider") or "").strip()
+    with ai_accounts.acting_as(user_id):
+        pin_ok = not pinned or bool(_member_chat_pick(user_id, settings, row)[0])
+        mcfg = _member_model_cfg(user_id, settings, chat=row)
+        got = _route_view(mcfg, {}, run or _chat_provider(mcfg))
+        out = {k: got[k] for k in ("provider", "model", "name", "selected_provider", "selected_model", "selected_name",
+                                   "fallback", "reasoning")}
+        out["pin_ok"] = pin_ok
+        install, connected, prefs = (settings or {}).get("model") or {}, None, user_prefs.get(user_id)
+        out["limited"], sel = {}, out["selected_provider"]
+        for p in _uniq_ids([sel, *model_routing.order(mcfg)]):
+            if _route_ready(install, p) or not _ai_card_open(install, p):
+                continue
+            if p != sel and not (_member_card(user_id, install, prefs, p) or {}).get("granted"):
+                continue
+            connected = _routing_connected_ids(settings) if connected is None else connected
+            until = _member_card_state(install, p, _member_ai_rows(user_id, install, p, connected))[1]
+            if until:
+                out["limited"][p] = until
+    if out["fallback"]:
+        until = out["limited"].get(sel, 0)
+        out["reason"], out["until"] = "quota" if until else "unavailable", float(until)
+        if until:
+            out["content"] = localefmt.chu(f"{out['selected_name']} hết lượt → đang dùng {out['name']}.",
+                                           f"{out['selected_name']} is out of quota → using {out['name']}.")
+        else:
+            out["content"] = localefmt.chu(f"{out['selected_name']} chưa chạy được → đang dùng {out['name']}.",
+                                           f"{out['selected_name']} cannot run right now → using {out['name']}.")
+    return out
 
 
 def _member_note_account(mcfg, prov, api_key) -> None:
@@ -27236,8 +27321,19 @@ def _member_partner(uid, conv_sid, root):
         return None
 
 
-async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg) -> None:
-    """One dashboard turn of an account that is not the owner (`_member_answer`), streamed to its pages."""
+async def _member_say_route(uid, conv_sid, settings, row, run) -> None:
+    """Tell the pages of an account which model really answers in a chat it picked one for, as the owner's chat does."""
+    try:
+        view = await asyncio.to_thread(_member_route, uid, settings, row, run)
+        await _member_send(uid, {"type": "route", "session_id": conv_sid, **view})
+    except Exception as e:  # noqa: BLE001 - only the chip and one line: the turn runs either way
+        print(f"[member route] {type(e).__name__}: {e}", file=sys.stderr)
+
+
+async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg,
+                       route=None) -> None:
+    """One dashboard turn of an account that is not the owner (`_member_answer`), streamed to its pages. `route`:
+    (settings, row, run) of a chat it picked a model in, for `_member_say_route`."""
     uid = principal.user_id
     store = await asyncio.to_thread(get_store)
 
@@ -27249,6 +27345,8 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
                                      "content": f"⚙ {payload}"})
 
     try:
+        if route:
+            await _member_say_route(uid, conv_sid, *route)
         answer, _shown, actual_model, errors = await _member_answer(
             principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, on_event=on_event)
         if answer:
@@ -27311,7 +27409,8 @@ async def _member_message(principal, payload, reply) -> None:
     root, why = _member_brain(uid, want)
     if why:
         return await refuse(sid_in, why)
-    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(_member_engine, uid, cfgmod.read_settings())
+    settings = cfgmod.read_settings()
+    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(_member_engine, uid, settings, chat=row)
     if why:
         return await refuse(sid_in, why)
     conv_sid = row["id"] if row else await asyncio.to_thread(
@@ -27339,8 +27438,9 @@ async def _member_message(principal, payload, reply) -> None:
         _MEMBER_RUNNING.pop(conv_sid, None)
         raise
     await reply({"type": "chat_ack", "session_id": conv_sid, "client_msg_id": cmid, "dup": False})
+    route = (settings, row, (prov, kind, api_key, api_model)) if (row or {}).get("pinned_provider") else None
     task = asyncio.ensure_future(_member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key,
-                                              api_model, mcfg))
+                                              api_model, mcfg, route=route))
     _MEMBER_RUNNING[conv_sid]["task"] = task
     task.add_done_callback(lambda _t, sid=conv_sid: _MEMBER_RUNNING.pop(sid, None))
 
@@ -27640,11 +27740,204 @@ async def me_sessions_new(request: Request):
                 if name and s.get("title") != name:
                     store.rename(s["id"], name)
                 return s["id"], True
-        return store.create_session(brain=key, engine="", channel=channel, user_id=uid, title=name), False
+        sid = store.create_session(brain=key, engine="", channel=channel, user_id=uid, title=name)
+        if agent:
+            # As in the owner's chats with a partner: a new one opens on the model and effort last picked with it.
+            last = store.last_chat_pick(uid, key, channel)
+            if last and not (last["provider"] and _member_pick_error(uid, last["provider"], last["model"])):
+                if last["provider"]:
+                    store.set_pinned_model(sid, last["provider"], last["model"])
+                if last["reasoning"]:
+                    store.set_pinned_reasoning(sid, last["reasoning"])
+        return sid, False
 
     sid, reused = await asyncio.to_thread(_make)
     view = await asyncio.to_thread(_member_brain_view, uid, _brain_key(root))
     return {"ok": True, "id": sid, "reused": reused, **view}
+
+
+# ── Model and effort in the chat box of an account (2026-12-31) ─────────────────────────────────────────────────────
+# The chat box is the owner's (dashboard/model-picker.js) and so is the behaviour: a pick holds for that chat only, a
+# new chat opens on the model picked most in that brain, a new chat with a partner on the last pick made with it. Every
+# route answers in the shape of the owner's route it stands for and holds only what is this person's: the cards the
+# owner granted them, never a key, a plan, a quota of an account or its name. A pick grants nothing: it is asked about
+# here when it is made and again on every turn (`_member_chat_pick`).
+
+def _member_pick_error(uid, prov, model="") -> str:
+    """`_member_pick_refusal` with the settings of now."""
+    with ai_accounts.acting_as(uid):
+        return _member_pick_refusal(uid, cfgmod.read_settings(), prov, model)
+
+
+def _member_chat_models(uid) -> dict:
+    """GET /me/chat/models: the part of GET /settings the picker reads, for an account. `providers`: the cards it may
+    pick a model on (`configured`), in its own order, each with the effort it runs at, and the card its chats run on
+    even when that one is the owner's choice (`configured` false: shown, not theirs to change). `main.mine`: that model
+    is one the account may pick itself, so its list holds the way back from another pick."""
+    settings, prefs = cfgmod.read_settings(), user_prefs.get(uid)
+    install, out = settings.get("model") or {}, []
+    with ai_accounts.acting_as(uid):
+        cfg = _member_model_cfg(uid, settings)
+        main, signed_in = model_routing.main_provider(cfg), _member_connected_ids(uid, settings)
+        for prov in _uniq_ids([main, *model_routing.order(cfg, signed_in)]):
+            d = _provider_def(prov)
+            if not d:
+                continue
+            mine = (prov in signed_in and _ai_card_open(install, prov) and not member_chat.engine_refusal(
+                prov, d.get("kind", "cli"), _provider_key(install, d)) and bool(
+                (_member_card(uid, install, prefs, prov) or {}).get("granted")))
+            if mine or prov == main:
+                out.append({"id": prov, "label": _card_label(d), "configured": mine, "is_main": prov == main,
+                            "reasoning": _chat_reasoning(cfg, prov)})
+        name = model_routing.profile(cfg, main)["model"]
+        mine = not _member_pick_refusal(uid, settings, main, name)
+    return {"ok": True, "model": {
+        "providers": out, "main": {"provider": main, "model": name, "mine": mine},
+        "reasoning": _chat_reasoning(cfg, main), "fast": False,
+        "routing": {"defaults": {p["id"]: _default_model_name(install, p["id"]) for p in out}}}}
+
+
+@app.get("/me/chat/models")
+async def me_chat_models(request: Request):
+    """The cards this account may pick a model on in the chat box, and what its chats run on (`_member_chat_models`)."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    return await asyncio.to_thread(_member_chat_models, who.user_id)
+
+
+@app.get("/me/chat/route")
+async def me_chat_route(request: Request, brain: str = Query("")):
+    """GET /chat/route for an account: where the first turn of its new chat on this brain would run. `preferred`: on the
+    model it picked most in its chats there, while that one is granted and can run. Not when the model
+    its chats run on is no pick of its own: those chats cast no vote, so one other pick would hold every new chat."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid = who.user_id
+
+    def _view():
+        settings = cfgmod.read_settings()
+        want = str(brain or "").strip()[:400] or "brain"
+        want = _member_default_brain(uid) if want == "brain" else want
+        if not _member_brain(uid, want)[1] and _member_chat_models(uid)["model"]["main"]["mine"]:
+            for prov, model in get_store().frequent_chat_models(_brain_keys(want), uid):
+                view = _member_route(uid, settings, {"pinned_provider": prov, "pinned_model": model})
+                if view["pin_ok"] and not view["fallback"]:
+                    return {**view, "preferred": True}
+        return _member_route(uid, settings)
+    return await asyncio.to_thread(_view)
+
+
+@app.get("/me/sessions/{session_id}/meta")
+async def me_session_meta(request: Request, session_id: str):
+    """GET /sessions/{id}/meta for a chat of this account: the model and effort picked in it, and where it runs."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid = who.user_id
+
+    def _view():
+        row = _member_chat_row(uid, session_id)
+        if not row:
+            return None
+        route, prov = _member_route(uid, cfgmod.read_settings(), row), str(row.get("pinned_provider") or "").strip()
+        level = str(row.get("pinned_reasoning") or "").strip()
+        # A model that is not theirs to use now is not named, and an effort that does not count is not shown as the chat's.
+        ok = route["pin_ok"]
+        level = level if ok and (route["fallback"] or route["reasoning"] == level) else ""
+        return {"id": row["id"], "pinned_provider": prov if prov and ok else None, "pin_ok": ok,
+                "pinned_model": row.get("pinned_model") if prov and ok else None, "pinned_reasoning": level or None,
+                "route": route}
+    return await asyncio.to_thread(_view) or _member_not_found()
+
+
+def _member_pick_row(uid, session_id, brain) -> tuple:
+    """(row, None) of the chat a pick is for, else (None, the refusal). The page names a new chat before its first
+    message, so with `brain` a chat that does not exist yet is made for this account, on a brain it may open, exactly
+    as its first message would (`_member_message`)."""
+    row = _member_chat_row(uid, session_id)
+    if row:
+        return row, None
+    sid, store = member_chat.new_chat_id(session_id), get_store()
+    want = str(brain or "").strip()[:400]
+    if not sid or not want or store.get_session(sid):
+        return None, _member_not_found()
+    root, why = _member_brain(uid, _member_default_brain(uid) if want == "brain" else want)
+    if why:
+        return None, JSONResponse({"ok": False, "error": why}, status_code=403)
+    store.create_session(brain=_brain_key(root), engine="", session_id=sid, user_id=uid)
+    row = _member_chat_row(uid, sid)     # not theirs when another account took this id a moment ago
+    return (row, None) if row else (None, _member_not_found())
+
+
+@app.post("/me/sessions/{session_id}/model")
+async def me_session_model(request: Request, session_id: str, provider: str = Form(""), model: str = Form(""),
+                           brain: str = Form(""), automatic: bool = Form(False)):
+    """POST /sessions/{id}/model for a chat of this account: pick its model, among the ones the owner granted (an empty
+    provider goes back to what its other chats run on). `automatic`: the page's suggestion for a new chat, never a
+    vote. Unlike the owner's pick it lifts no quota or lock mark of the card."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid, prov, name = who.user_id, str(provider or "").strip(), str(model or "").strip()
+
+    def _do():
+        if prov:
+            why = (localefmt.chu("Tên model không hợp lệ.", "The model name is not valid.")
+                   if name and not user_prefs.model_ok(name) else _member_pick_error(uid, prov, name))
+            if why and automatic:       # taken back since the page asked: the chat simply opens on what is theirs
+                return {"ok": True, "pinned_provider": None, "pinned_model": None}
+            if why:
+                return JSONResponse({"ok": False, "error": why}, status_code=403)
+        row, no = _member_pick_row(uid, session_id, brain if prov else "")
+        if no is not None:
+            return no
+        if automatic:
+            ok = bool(prov) and get_store().set_initial_model(row["id"], prov, name, row["brain"])
+        else:
+            ok = get_store().set_pinned_model(row["id"], prov, name, by_owner=bool(prov))
+        if not ok:
+            return JSONResponse({"ok": False}, status_code=409)
+        return {"ok": True, "pinned_provider": prov or None, "pinned_model": name or None}
+    return await asyncio.to_thread(_do)
+
+
+@app.post("/me/sessions/{session_id}/reasoning")
+async def me_session_reasoning(request: Request, session_id: str, level: str = Form(""), brain: str = Form("")):
+    """POST /sessions/{id}/reasoning for a chat of this account: the effort of this chat only ("" gives it back), on a
+    card the owner lets the person pick on."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid, lv = who.user_id, str(level or "").strip()
+    if lv and lv not in engine.REASONING_LEVELS:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Mức suy nghĩ không hợp lệ.", "Invalid effort level.")},
+                            status_code=400)
+
+    def _do():
+        settings, dead = cfgmod.read_settings(), False
+        install = settings.get("model") or {}
+        if lv:
+            with ai_accounts.acting_as(uid):
+                was = _member_chat_row(uid, session_id)
+                dead = bool(was and was.get("pinned_provider") and not _member_chat_pick(uid, settings, was)[0])
+                main = model_routing.main_provider(_member_model_cfg(uid, settings, chat=was))
+                pinned = was and _member_chat_pick(uid, settings, was)[0]
+                if not pinned and not (_member_card(uid, install, user_prefs.get(uid), main) or {}).get("granted"):
+                    return JSONResponse({"ok": False, "error": localefmt.chu(
+                        "Chủ máy đang chọn model và Effort cho bạn. Muốn tự chọn, nhờ chủ máy bật quyền.",
+                        "The owner picks the model and Effort for you. To pick your own, ask them to turn it on.")},
+                        status_code=403)
+        row, no = _member_pick_row(uid, session_id, brain if lv else "")
+        if no is not None:
+            return no
+        if dead:       # the effort is for the model that answers now: the pick that no longer counts makes way for it
+            get_store().set_pinned_model(row["id"], "", "", by_owner=False)
+        if not get_store().set_pinned_reasoning(row["id"], lv):
+            return JSONResponse({"ok": False}, status_code=409)
+        return {"ok": True, "pinned_reasoning": lv or None}
+    return await asyncio.to_thread(_do)
 
 
 def _member_all_items(uid, first=False) -> dict:
@@ -28255,6 +28548,17 @@ async def _chat_socket(ws):
                 "nếu vẫn lỗi thì báo nhà phát triển kèm nhật ký máy chủ.",
                 f"The server hit an error taking this message ({type(exc).__name__}), Javis did not run it. Send it "
                 "again in a few minutes, and report it with the server log if it keeps failing.")})
+            await send_client({"type": "turn_done", "session_id": sid})
+
+    async def _refuse_others_chat(payload, why):
+        """Answer a message sent into another account's chat. `code` and `account` sit on the ack for this version of
+        the page; the error and the end of the turn are for a page loaded before it."""
+        sid = str(payload.get("session_id") or "")
+        await send_client({"type": "chat_ack", "session_id": sid,
+                           "client_msg_id": str(payload.get("client_msg_id") or "").strip()[:64], "dup": False,
+                           "rejected": True, "code": why["code"], "account": why["account"]})
+        if payload.get("message"):
+            await send_client({"type": "error", "session_id": sid, "content": why["message"]})
             await send_client({"type": "turn_done", "session_id": sid})
 
     class _SendProxy:
@@ -30853,7 +31157,9 @@ async def _chat_socket(ws):
                     msgs = []
                 last = msgs[-1] if msgs else {}
                 if (not turn_ledger.resume_on() or not row["user_mid"] or last.get("role") != "user"
-                        or int(last.get("id") or 0) != int(row["user_mid"]) or _CHAT_RUNTIME.get_job(sid)):
+                        or int(last.get("id") or 0) != int(row["user_mid"]) or _CHAT_RUNTIME.get_job(sid)
+                        # an owner's turn cut in an account's chat, from before the owner could no longer write there
+                        or await asyncio.to_thread(chat_owner.account_of, store, sid)):
                     turn_ledger.drop(sid)
                     continue
                 why = ""
@@ -30907,6 +31213,13 @@ async def _chat_socket(ws):
                 if action == "reset":
                     continue                        # client tự quản phiên; reset KHÔNG còn giết lượt nào
                 _bound_sid = str(payload.get("session_id") or "")
+                if _bound_sid and action != "ping":
+                    # A tab still open on another account's chat (chat_owner.py): nothing runs in it and nothing is
+                    # written. A typed message goes back to the page, which leaves the chat.
+                    _theirs = await asyncio.to_thread(chat_owner.refusal, store, _bound_sid)
+                    if _theirs:
+                        await _refuse_others_chat(payload, _theirs)
+                        continue
                 if action == "stop" and cloud_runner.stop(_bound_sid):
                     continue
                 if (action in ("typing", "resume_now", "steer", "voice_answer", "stop")
@@ -31123,7 +31436,8 @@ async def _chat_socket(ws):
                 # not replace the owner's pin with the fallback model; `_pin_to_stamp` keeps the pin in that case.
                 try:
                     _stamp = _pin_to_stamp(mcfg, _prow, prov, api_model)
-                    if _stamp:
+                    # A chat of another account keeps the model that person picked, or none (2026-12-31).
+                    if _stamp and store.session_user(conv_sid) == identity.OWNER_ID:
                         store.set_pinned_model(conv_sid, *_stamp)
                 except Exception:
                     pass
@@ -37901,7 +38215,8 @@ async def _member_channel_turn(user_id, channel, chat, text) -> str:
             why += "\n" + localefmt.chu("Gửi /unlink rồi gắn lại để mở một cuộc chat mới.",
                                         "Send /unlink and link again to start a new chat.")
         return why
-    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(_member_engine, uid, cfgmod.read_settings())
+    mcfg, prov, kind, api_key, api_model, why = await asyncio.to_thread(_member_engine, uid, cfgmod.read_settings(),
+                                                                        chat=row)
     if why:
         return why
     if row:
@@ -43543,7 +43858,7 @@ async def agent_jobs_assign(slug: str, request: Request, brain: str = "brain"):
         # Ưu tiên phiên chưa lưu trữ và đã có tin (review trước phát hành 0.142.0).
         sid = agent_jobs.report_session(key, slug, _brain_keys(brain), ss, _resonance_store())
         if not sid:
-            sid = ss.create_session(brain=brain, channel=f"agent:{slug}", title=name[:120])
+            sid = ss.create_session(brain=brain, channel=f"agent:{slug}", title=name[:120], user_id=identity.OWNER_ID)
         tid = tasks_feature.enqueue(brain, agent_jobs.assign_title(name, text), prep["content"], chat_id=f"web:{sid}",
                                     idempotency_key=agent_jobs.assign_key(key, slug, nonce, kind, link),
                                     dedupe_title=False)
@@ -43814,7 +44129,7 @@ def _pulse_dm_session(key):
     ss = get_store()
     sid = agent_jobs.report_session(key, slug, _brain_keys(root), ss, _resonance_store())
     if not sid:
-        sid = ss.create_session(brain=root, channel=f"agent:{slug}", title=slug[:120])
+        sid = ss.create_session(brain=root, channel=f"agent:{slug}", title=slug[:120], user_id=identity.OWNER_ID)
     return sid, slug
 
 
@@ -44526,6 +44841,9 @@ async def share_chat(body: dict = Body(...)):
     hội thoại thì dời mốc tới hiện tại và giữ nguyên link. Đặt cuối file để bảng route chỉ thêm dòng."""
     sid = str(body.get("session_id") or "").strip()
     store = get_store()
+    theirs = await asyncio.to_thread(chat_owner.refusal, store, sid)
+    if theirs:      # another person's words never go out as a public link of the owner's
+        return JSONResponse({**theirs, "error": theirs["message"]}, status_code=404)
     sess = store.get_session(sid) if sid else None
     if not sess:
         return JSONResponse({"ok": False, "error": localefmt.chu("Hội thoại chưa có tin nào để chia sẻ.",

@@ -31,6 +31,7 @@ import tempfile
 import types
 from pathlib import Path
 
+import chat_owner
 import lang
 import localefmt
 import sessions
@@ -206,7 +207,7 @@ class LiveRouteMixin:
             openai_oauth=types.SimpleNamespace(write_codex_auth=lambda: None),
             _brain_memory_dir=lambda root: Path(directory), _brain_root=lambda b: directory,
             _fit_memory_index=lambda mem, cap=None: mem[:cap],
-            _voice_ask_javis=ask, get_store=lambda: store, _brain_key=lambda b: b,
+            _voice_ask_javis=ask, get_store=lambda: store, _brain_key=lambda b: b, chat_owner=chat_owner,
             _voice_persona=lambda sid, b: None,
             voice_call=types.SimpleNamespace(live_settings=lambda c: c, select_call_engine=lambda c: {"engine": "live"}),
             # Hang-up (issue 1315): handoffs still running are kept, then post their answer to the chat.

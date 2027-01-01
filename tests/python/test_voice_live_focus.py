@@ -7,6 +7,7 @@ import tempfile
 import types
 from pathlib import Path
 import unittest
+import chat_owner
 import voice_live as vl
 import sessions
 
@@ -53,7 +54,7 @@ class LiveFocusTests(unittest.IsolatedAsyncioTestCase):
                              cfgmod=types.SimpleNamespace(gate_active=lambda: False, read_settings=lambda: {}),
                              voice_live=types.SimpleNamespace(make_provider=lambda *a, **k: provider),
                              voice_call=types.SimpleNamespace(live_settings=lambda c: c, select_call_engine=lambda c: {"engine": "live"}),
-                             get_store=lambda: store, _brain_key=lambda b: b)
+                             get_store=lambda: store, _brain_key=lambda b: b, chat_owner=chat_owner)
             tree = ast.parse((SERVER / 'main.py').read_text(encoding='utf-8'))
             route = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'voice_live_ws')
             route.decorator_list = []

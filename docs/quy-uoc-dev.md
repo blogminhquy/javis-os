@@ -734,13 +734,37 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   hay xoá tài khoản còn dừng ngay lượt đang chạy của nó (`accounts.on_closed` gọi `main._member_account_closed`): lượt
   dashboard bị huỷ, lượt kênh ngoài chỉ dừng tiến trình engine (huỷ task thì giết cả bộ xử lý kênh) và hub từ chối lần
   đọc kế.
+- Model và Effort trong khung chat (2026-12-31): đúng bộ chọn của chủ (`dashboard/model-picker.js`, `model-list.js`,
+  `effort-slider.js`), chỉ đổi đường: `GET /me/chat/models` (thay `/settings`), `GET /me/chat/route`,
+  `GET /me/sessions/{id}/meta`, `POST /me/sessions/{id}/model`, `POST /me/sessions/{id}/reasoning`, và
+  `GET /me/models?provider=` cho tên model. Mỗi đường trả đúng hình dạng đường của chủ mà nó thay, nên sửa bộ chọn là cả
+  hai bên cùng có; thêm một lần đọc của chủ vào bộ chọn thì thêm đường `/me/...` cùng hình dạng. Không tên, mã, khoá,
+  gói, hạn mức của tài khoản AI nào đi ra: thẻ dự phòng chỉ nói "hết lượt" kèm giờ, hoặc "chưa chạy được".
+  - Chọn gì thì chỉ cuộc chat đó đổi (cột ghim của phiên, như chủ). Chat mới mở bằng model người đó hay chọn nhất trong
+    brain đó; chat mới với một cộng sự (`member-agent:<slug>`, qua `POST /me/sessions/new`) mở bằng lựa chọn gần nhất
+    với cộng sự đó. Còn lại theo trang Models riêng của họ, rồi tới model của máy.
+  - Ghim không cấp quyền gì. `main._member_chat_pick` hỏi lại ở mỗi lượt (đã nối, `access.model_allowed`, còn tài khoản
+    AI cho người đó) rồi `member_models.for_chat` đặt nó lên trước lựa chọn riêng của họ; không qua thì lượt chạy như
+    các chat khác, ghim vẫn nằm đó và có lại khi được cấp lại. Đường chạy lượt mới của tài khoản phải truyền hàng của
+    phiên vào `_member_engine(..., chat=row)`.
+  - Người chưa được cấp thẻ nào thấy hai chip kèm ổ khoá và một câu nói chủ máy đang chọn giúp.
 - Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
   không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
 - Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
   cũng bỏ qua cuộc trò chuyện của tài khoản khác: không thì chữ của họ vào lượt của chủ với nhãn "chat cũ của chính
   người dùng này". Tên file có dấu `:` cũng bị từ chối với tài khoản (luồng NTFS `CLAUDE.local.md::$DATA`).
-- Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
-  lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
+- Khung chat của chủ chỉ có chat của chủ (2026-12-31). Chat của tài khoản khác nằm chung kênh, thường chung brain, nên mọi
+  danh sách, số đếm và ô tìm của `SessionStore` lọc bằng một luật: chat có dòng trong `session_users` thì không phải của
+  chủ (`OWNERS_CHAT_SQL`, đọc qua `_owners_only()`; không tài khoản nào có chat thì câu truy vấn y như cũ). Hàm mới liệt kê
+  hay đếm chat cho chủ thì thêm luật đó; chat của một tài khoản đọc qua `user_sessions_page`.
+  - Id cũ vẫn tới được từ tab đang mở, bản lưu trong trình duyệt hay một link, nên `server/chat_owner.py` chặn ở bốn lối vào:
+    mọi route dưới `/sessions/{id}` (một chỗ trong `_auth_guard`, route thêm sau cũng được chặn), socket chat của chủ, cuộc
+    gọi Live và link chia sẻ chat. Trả 404 với `code: "other_account"` kèm tên tài khoản; trang rời cuộc đó, trả chữ vừa gõ
+    về ô nhập và chỉ sang trang xem `/view-as`, nơi việc đọc được ghi lại và người đó được báo.
+  - Chat của tài khoản đã xoá (`removed-...`) cũng không nằm trong danh sách của chủ.
+  - Chat của chatbot với khách, chat nhóm và chat Javis Core không bao giờ mang tên tài khoản đang thao tác lúc nó được tạo
+    (`sessions._not_an_accounts`); dòng ghi nhầm từ trước được gỡ lúc khởi động. Test:
+    `tests/python/test_owner_chats_only.py`.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
   (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>, "brain_kind": ...,
   "sub_brain_of": ...}`), kể cả brain mặc

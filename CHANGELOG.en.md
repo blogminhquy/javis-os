@@ -8,6 +8,19 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.822.0] - 2027-01-01
+### Added
+- **Staff pick the model and Effort right in the chat box.** People who share your Javis get the model and Effort buttons under the chat box as you do, with only the models you granted them. A pick changes the open chat only, and the grant is checked again on every message.
+- **No grant is said plainly.** The two buttons show the model in use with a lock; tapping one says to ask the owner for access.
+### Fixed
+- **An Effort picked before the first message counts from that message.** The first message could run before the level just picked was saved.
+
+## [0.821.3] - 2027-01-01
+### Fixed
+- **The owner's chat page holds only the owner's chats.** Staff chats no longer mix into the history, the search, the unread dots, projects and Archived. To read someone's chats, open the viewer for that person. Nothing changes on an install with no staff accounts.
+- **No more typing into a staff chat by mistake.** A tab still open on one says whose chat it is, with a button to the viewer, and what was typed goes back to the input box.
+- **Customers' chats with a chatbot no longer carry a staff member's name.** When a staff member had just switched a chatbot on, the chats that followed sat in that person's history. They are now where they belong, in the history of the partner linked to the chatbot.
+
 ## [0.821.2] - 2026-12-31
 ### Fixed
 - **Dictation: a sentence that was heard right is no longer corrected into a wrong one.** After you press stop, the model may only change what sounds close to what you said, like "cloud code" to "Claude Code". A word it dropped, added or swapped for another goes back to the way it was heard.
