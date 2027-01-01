@@ -70,7 +70,7 @@
       fastBtn.addEventListener("mouseenter", function () { if (fast.onHover) fast.onHover(); });
     }
     if (opt.locked) {
-      el.querySelector(".eff-locked").textContent = tw("eff.locked");
+      el.querySelector(".eff-locked").textContent = tw(opt.lockedKey || "eff.locked");
       valEl.textContent = tw(LABEL_KEY[opt.lockedValue] || LABEL_KEY[value]);
       return { set: function () {}, setFast: function (on) { fastOn = !!on; paintFast(); },
         refreshFast: paintFast, destroy: function () { el.innerHTML = ""; } };

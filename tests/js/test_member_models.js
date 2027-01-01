@@ -149,8 +149,8 @@ const part = (html, a, b) => { const i = html.indexOf(a); return html.slice(i, b
     const mode = read("account-mode.js");
     assert.ok(mode.includes('"GET /me/models"') && mode.includes('"POST /me/models"'));
   });
-  await check("a member's own model button is not hidden with the owner's composer chips", () =>
-    assert.ok(read("console.css").includes(".is-member .mb-chip:not(.ord-mchip)")));
+  await check("nothing hides a member's model button, on this page or in the chat box", () =>
+    assert.ok(!/\.is-member [^,{]*\.mb-chip/.test(read("console.css"))));
   await check("no text under 16px, the shared sheets included", () => {
     const css = read("member-models.css");
     assert.ok([...css.matchAll(/font-size:\s*(\d+)px/g)].every((m) => +m[1] >= 16));

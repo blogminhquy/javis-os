@@ -58,7 +58,7 @@ const html = fs.readFileSync(path.join(ROOT, "dashboard/index.html"), "utf8");
 check("the dimmed bolt uses aria-disabled, not disabled", slider.indexOf('setAttribute("aria-disabled"') !== -1 && !/fastBtn\.disabled/.test(slider));
 check("the composer has no bolt button any more", html.indexOf('id="fastBtn"') === -1 && src.indexOf("#fastBtn") === -1);
 check("the bolt is drawn in the Effort popover head", /class="eff-head"[\s\S]{0,200}eff-fast/.test(slider));
-check("the picker hands the popover the Fast state, its tooltip and the save", /fast: \{[\s\S]{0,300}supported: fn\.supported, on: state\.fast, title: fastTitle/.test(src));
+check("the picker hands the popover the Fast state, its tooltip and the save", /fast: !member\(\) && \{[\s\S]{0,300}supported: fn\.supported, on: state\.fast, title: fastTitle/.test(src));
 check("particles are drawn only while Fast mode is on", /if \(fastOn\) parts\.forEach/.test(slider));
 check("the animation frame repeats only while Fast mode is on", /if \(fastOn && !still\) raf = requestAnimationFrame\(draw\)/.test(slider));
 check("the Effort chip shows a small bolt while Fast mode is on", html.indexOf('id="effFast"') !== -1 && src.indexOf('$("effFast")') !== -1);

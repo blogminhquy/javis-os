@@ -61,7 +61,7 @@ check("from a team the editor has Message privately", st.includes("opts.chatButt
 const mp = read("model-picker.js");
 // 25/11/2026 (owner): the chip starts from the assistant's level but sets THIS window's own level only.
 check("in an assistant's chat the effort chip shows the assistant's level and sets the window's own",
-  mp.includes("agentEff = d && d.agent_slug ?") && mp.includes("(agentEff ? agentEff.level : state.reasoning)")
+  mp.includes("agentEff = d && d.agent_slug ?") && mp.includes("(agentEff ? agentEff.level : (provOf(effective().provider) || {}).reasoning || state.reasoning)")
   && mp.includes("await pinEffort(sid, v)") && !mp.includes("saveAgentEffort"));
 // 0.285.0 (owner 22/10/2026): choosing a model in any assistant's chat pins that chat only, never the main chat's model.
 // 25/11/2026: no chat touches the main model any more (it reordered the usage order).

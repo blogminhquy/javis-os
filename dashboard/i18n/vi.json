@@ -3085,6 +3085,8 @@
   "mpick.saving": "Đang chuẩn bị gửi tin trước. Vui lòng gửi lại sau khi tin đó đã gửi xong.",
   "mpick.pin_title": "Model ghim riêng cho phiên chat này (đổi ở phiên khác không ảnh hưởng)",
   "mpick.pin_broken_title": "Model ghim của phiên không còn dùng được (provider đã bị gỡ key) - đang chạy model mặc định chung",
+  "mpick.pin_off_title": "Model đã chọn cho chat này không còn dùng được, đang chạy model mặc định của bạn",
+  "mpick.owner_picks": "Chủ máy đang chọn model và Effort cho bạn. Muốn tự chọn, nhờ chủ máy bật quyền.",
   "mpick.core_pin_title": "Model ghim cho Javis Core: mọi chat của Javis Core dùng model này",
   "mpick.follow_default": "Theo model mặc định chung",
   "mpick.follow_main": "Theo model của khung chat chính",
