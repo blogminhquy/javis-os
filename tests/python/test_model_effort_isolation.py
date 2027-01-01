@@ -293,7 +293,7 @@ check("the composer's effort chip saves the window's effort, not MAIN's card",
       "saveModel({ reasoning: v })" not in mp and "pinEffort(sid, v)" in mp)
 check("the effort chip no longer rewrites the assistant's file", "/reasoning`, { method: \"POST\"" not in mp.split("pinEffort")[0])
 check("a model and an effort picked before the first message are applied when the chat gets its id",
-      "const level = sessionEff = pendingEff;" in mp and "ok !== false && pinEffort(sid, level)" in mp)
+      "const level = sessionEff = pendingEff," in mp and "ok !== false && pinEffort(sid, level, brain)" in mp)
 check("the usage order after every step of this test is the one the owner saved",
       cfgmod.read_settings()["model"]["order"] == ["anthropic-cli", "openai-oauth", "groq"])
 

@@ -27723,7 +27723,8 @@ def _member_pick_error(uid, prov, model="") -> str:
 def _member_chat_models(uid) -> dict:
     """GET /me/chat/models: the part of GET /settings the picker reads, for an account. `providers`: the cards it may
     pick a model on (`configured`), in its own order, each with the effort it runs at, and the card its chats run on
-    even when that one is the owner's choice (`configured` false: shown, not theirs to change)."""
+    even when that one is the owner's choice (`configured` false: shown, not theirs to change). `main.mine`: that model
+    is one the account may pick itself, so its list holds the way back from another pick."""
     settings, prefs = cfgmod.read_settings(), user_prefs.get(uid)
     install, out = settings.get("model") or {}, []
     with ai_accounts.acting_as(uid):
@@ -27739,8 +27740,10 @@ def _member_chat_models(uid) -> dict:
             if mine or prov == main:
                 out.append({"id": prov, "label": _card_label(d), "configured": mine, "is_main": prov == main,
                             "reasoning": _chat_reasoning(cfg, prov)})
+        name = model_routing.profile(cfg, main)["model"]
+        mine = not _member_pick_refusal(uid, settings, main, name)
     return {"ok": True, "model": {
-        "providers": out, "main": {"provider": main, "model": model_routing.profile(cfg, main)["model"]},
+        "providers": out, "main": {"provider": main, "model": name, "mine": mine},
         "reasoning": _chat_reasoning(cfg, main), "fast": False,
         "routing": {"defaults": {p["id"]: _default_model_name(install, p["id"]) for p in out}}}}
 
@@ -27757,7 +27760,8 @@ async def me_chat_models(request: Request):
 @app.get("/me/chat/route")
 async def me_chat_route(request: Request, brain: str = Query("")):
     """GET /chat/route for an account: where the first turn of its new chat on this brain would run. `preferred`: on the
-    model it picked most in its chats there, while that one is granted and can run."""
+    model it picked most in its chats there, while that one is granted and can run. Not when the model
+    its chats run on is no pick of its own: those chats cast no vote, so one other pick would hold every new chat."""
     who, refusal = _member_only(request)
     if refusal is not None:
         return refusal
@@ -27767,7 +27771,7 @@ async def me_chat_route(request: Request, brain: str = Query("")):
         settings = cfgmod.read_settings()
         want = str(brain or "").strip()[:400] or "brain"
         want = _member_default_brain(uid) if want == "brain" else want
-        if not _member_brain(uid, want)[1]:
+        if not _member_brain(uid, want)[1] and _member_chat_models(uid)["model"]["main"]["mine"]:
             for prov, model in get_store().frequent_chat_models(_brain_keys(want), uid):
                 view = _member_route(uid, settings, {"pinned_provider": prov, "pinned_model": model})
                 if view["pin_ok"] and not view["fallback"]:

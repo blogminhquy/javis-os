@@ -26,7 +26,7 @@ const CARDS = [{ id: "openrouter", label: "OpenRouter", configured: true, is_mai
 function page({ member = true, cards = CARDS, sid = null, answer } = {}) {
   const els = {}, doc = {}, win = {}, calls = [], mounts = [], notes = [];
   ["mbModelTxt", "mbOpen", "effTxt", "effBtn", "mbPop", "effPop"].forEach((id) => { els[id] = el(id); });
-  const env = { sid, cards, calls, mounts, notes, els, meta: {}, route: {} };
+  const env = { sid, cards, calls, mounts, notes, els, meta: {}, route: {}, setBrain(f) { sb.JavisSessions.brain = f; } };
   const main = () => env.cards[0];
   const sb = {
     console, FormData, setTimeout, clearTimeout, URLSearchParams,
@@ -43,7 +43,7 @@ function page({ member = true, cards = CARDS, sid = null, answer } = {}) {
       if (own) return own;
       const ok = (v) => ({ ok: true, json: async () => JSON.parse(JSON.stringify(v)) });
       if (/\/settings$|\/me\/chat\/models$/.test(url)) {
-        return ok({ model: { providers: env.cards, main: { provider: main().id, model: "own/big" }, reasoning: "high", routing: { defaults: {} } } });
+        return ok({ model: { providers: env.cards, main: { provider: main().id, model: "own/big", mine: main().configured }, reasoning: "high", routing: { defaults: {} } } });
       }
       if (/\/chat\/route/.test(url)) return ok(env.route);
       if (/\/meta$/.test(url)) return ok(env.meta);
@@ -123,6 +123,49 @@ check("a card that runs without being theirs: the list is open, its effort is no
   assert.doesNotMatch(p.els.mbPop.innerHTML, /OpenRouter/);
   assert.equal(p.els.mbOpen.querySelector(".mb-caret").innerHTML, "▾");
   assert.match(p.els.effBtn.querySelector(".mb-caret").innerHTML, /lock/);
+});
+
+check("one row goes back to a model that is the owner's choice, in a chat and before it", async () => {
+  const cards = [Object.assign({}, CARDS[0], { configured: false }), CARDS[1]];
+  const p = page({ sid: "s8", cards });
+  await p.init();
+  await p.tap("#mbOpen");
+  assert.doesNotMatch(p.els.mbPop.innerHTML, /mb-follow/, "nothing to go back from");
+  await p.tap(".mb-item", { prov: "groq", model: "b/two" });
+  await p.tap("#mbOpen");
+  assert.match(p.els.mbPop.innerHTML, /mb-follow[\s\S]*mpick\.follow_default[\s\S]*mb-prov/);
+  await p.tap(".mb-follow", {});
+  assert.deepEqual(p.calls.filter((c) => c[0] === "POST").at(-1), ["POST", "/me/sessions/s8/model", { brain: "path:/b", provider: "", model: "" }]);
+  assert.equal(p.els.mbModelTxt.textContent, p.bar.prettyModel("own/big"));
+  const q = page({ cards });
+  await q.init();
+  await q.tap(".mb-item", { prov: "groq", model: "b/two" });
+  await q.tap("#effBtn");
+  await q.mounts.at(-1).onChange("ultra");
+  await q.tap(".mb-follow", {});
+  q.sid = "s9";
+  assert.equal(q.bar.claimPending("s9"), undefined, "nothing left to save");
+  const own = page();
+  await own.init();
+  await own.tap(".mb-item", { prov: "groq", model: "b/two" });
+  await own.tap("#mbOpen");
+  assert.doesNotMatch(own.els.mbPop.innerHTML, /mb-follow/, "a model of their own is in the list");
+});
+
+check("an effort picked first goes to the brain of its message, even when another one is opened meanwhile", async () => {
+  for (const member of [true, null]) {
+    let brain = "path:/a";
+    const p = page({ member });
+    p.setBrain(() => brain);
+    await p.init();
+    await p.tap("#effBtn");
+    await p.mounts.at(-1).onChange("low");
+    p.sid = "s10";
+    const saving = p.bar.claimPending("s10");
+    brain = "path:/b";
+    await saving;
+    assert.equal(p.calls.filter((c) => /reasoning$/.test(c[1])).at(-1)[2].brain, "path:/a");
+  }
 });
 
 check("a page that could not read the grants says nothing about them", async () => {

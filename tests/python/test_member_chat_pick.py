@@ -148,7 +148,7 @@ def runs(uid, sid=None):
 # ---- 1. what the picker gets ----
 d = models()
 check("1. the granted cards, in the order the person's chats use them", picks(d) == ["openrouter", "groq"], d)
-check("1. ... and what those chats run on", d["main"] == {"provider": "openrouter", "model": "owner/big"}
+check("1. ... and what those chats run on", d["main"] == {"provider": "openrouter", "model": "owner/big", "mine": True}
       and d["reasoning"] == "high" and d["providers"][0]["is_main"] is True, d)
 check("1. each card says the effort it runs at", [p["reasoning"] for p in d["providers"]] == ["high", "medium"], d)
 text = lan.get("/me/chat/models").text + hung.get("/me/chat/models").text
@@ -159,7 +159,7 @@ check("1. the names of a card, with no plugin page for staff", ai_accounts.ready
 h = models(hung)
 check("1. no grant: the card their chats run on, not theirs to change", picks(h) == [] and h["providers"] == [
     {"id": "openrouter", "label": h["providers"][0]["label"], "configured": False, "is_main": True, "reasoning": "high"}]
-      and h["main"]["model"] == "owner/big", h)
+      and h["main"] == {"provider": "openrouter", "model": "owner/big", "mine": False}, h)
 check("1. ... and no names", hung.get("/me/models", params={"provider": "openrouter"}).json()["models"] == [])
 for path in ("/me/chat/models", "/me/chat/route", "/me/sessions/x/meta"):
     check(f"1. {path}: the owner has their own, a stranger none", owner_c.get(path).status_code == 400
@@ -275,7 +275,13 @@ for i, (prov, model) in enumerate((("groq", "g-two"), ("openrouter", "a/one"), (
     pick(lan, f"lan-v{i}", prov, model)
 r = lan.get("/me/chat/route", params={"brain": "brain"}).json()
 check("6. the model picked most in that brain", (r["provider"], r["model"], r.get("preferred")) == ("groq", "g-two", True), r)
-check("6. another person's picks do not count", hung.get("/me/chat/route", params={"brain": WORK}).json()["model"] == "b/two")
+r = hung.get("/me/chat/route", params={"brain": WORK}).json()
+check("6. another person's picks do not count, and one pick away from a model they cannot pick back holds no new chat",
+      (r["provider"], r["model"], r.get("preferred")) == ("openrouter", "owner/big", None)
+      and ("openrouter", "b/two") in store.frequent_chat_models(main._brain_keys(WORK), "hung")
+      and models(hung)["main"]["mine"] is False, r)
+check("6. ... and their chat goes back to it", runs("hung", "hung-1")[1] == "b/two"
+      and pick(hung, "hung-1", "", "").json()["ok"] is True and runs("hung", "hung-1")[1] == "owner/big")
 CARDS["lan"].discard("groq")
 r = lan.get("/me/chat/route", params={"brain": WORK}).json()
 check("6. ... while it is still granted: else the next one", (r["provider"], r["model"], r.get("preferred"))
