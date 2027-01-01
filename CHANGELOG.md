@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.824.0] - 2027-01-01
+### Thêm mới
+- **Xem như một người trong nhà.** Máy có nhân viên (gói Javis Business) thì chủ mở được cả màn hình Javis đúng như người đó thấy: menu, đoạn chat, việc, hộp thư khách. Thanh màu cam trên cùng luôn nói đang xem như ai, bấm Thoát là về.
+- **Xem mà không đụng vào việc của họ.** Nút gửi, sửa, xoá được giữ lại và Javis nói rõ là chưa có gì thay đổi. Chat thử thì được, và đoạn chat thử chỉ mình bạn thấy.
+- **Người được xem biết.** Chuông của họ ghi ai đã xem và lúc nào. Mật khẩu, khoá và tài khoản AI của họ vẫn đóng.
+- **Máy chỉ có một mình bạn thì không có gì khác.**
+
 ## [0.823.0] - 2027-01-01
 ### Thêm mới
 - **Nhân viên có trang Cộng sự giống của chủ.** Với Javis Business, nhân viên vào trang Cộng sự là chat ngay tại chỗ với từng cộng sự: có ảnh đại diện, giờ nhắn gần nhất, chấm chưa đọc, vòng đang trả lời, lịch sử riêng theo từng cộng sự, ô tìm, lọc theo tag và ghim của riêng mình. Ai được quyền tạo thì tạo và sửa cộng sự của mình bằng đúng trình sửa của chủ, chờ chủ duyệt rồi người khác mới dùng được. Quyền vẫn do chủ cấp: nhân viên không thấy chỉ dẫn của cộng sự chỉ được dùng, không thấy chat của người khác, và chỉ chủ chạy quy trình. Máy không dùng Javis Business không có gì đổi.

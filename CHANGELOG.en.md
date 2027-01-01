@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.824.0] - 2027-01-01
+### Added
+- **See Javis as one of your people does.** On a machine with staff (the Javis Business pack), the owner can open the whole screen as that person sees it: menu, chats, tasks, customer inbox. The orange bar on top always says whose screen it is, and Leave takes you back.
+- **Looking changes nothing of theirs.** Sending, editing and deleting are held back, and Javis says that nothing has changed. You can try a chat, and only you see that test chat.
+- **They are told.** Their bell says who looked and when. Their password, keys and AI accounts stay closed.
+- **Nothing changes on a machine you use alone.**
+
 ## [0.823.0] - 2027-01-01
 ### Added
 - **Staff have the owner's Partners page.** With Javis Business, a staff member now chats with each partner right on the Partners page: picture, last message time, unread dot, a ring while it answers, a history per partner, search, tag filter and pins of their own. Those allowed to make partners make and edit their own in the owner's editor, and others can use them once the owner approves. Rights stay with the owner: staff do not see the instructions of a partner they may only use, nor anyone else's chats, and only the owner runs workflows. Nothing changes without Javis Business.
