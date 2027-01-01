@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import agent_judge
+import chat_owner
 import config as cfgmod
 
 SURE_MIN = 6.0
@@ -192,7 +193,7 @@ def assign(store, root: str, same_root: Callable[[Any, str], bool], session_id: 
     """Put a chat into `project` (None = out of any project). {ok, error?, before}. Only a chat of this brain; a chat
     already in another project moves only with `force` (the owner asked for it by name)."""
     s = store.get_session(session_id) if session_id else None
-    if not s:
+    if not s or chat_owner.account_of(store, session_id):      # another account's chat is not the owner's to file
         return {"ok": False, "error": "no such chat"}
     if not same_root(s.get("brain"), root):
         return {"ok": False, "error": "the chat belongs to another brain"}

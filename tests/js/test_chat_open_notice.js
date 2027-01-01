@@ -13,6 +13,8 @@
    - the Retry button asks the server afresh instead of joining the read that hung;
    - _safeDraw draws a message that throws as plain text (no duplicate when the bubble already made it) and reports it;
    - restoreSession, the chat open and the older-messages load all draw through _safeDraw;
+   - a chat that turns out to be another account's (2026-12-31): the page leaves it, forgets its copies, names whose it is
+     with a link to the viewer, and a message typed there comes back to the input box;
    - loi-may-khach.js has report() for errors caught on purpose; the new strings exist in vi and en.
 
     node tests/js/test_chat_open_notice.js
@@ -156,6 +158,85 @@ async function openNotice() {
   check("the resync that finds the chat current removes the line", /else _hideOpenNotice\(\);/.test(sync));
 }
 
+// ───────── another account's chat: leave it, say whose it is, give the words back ─────────
+async function othersChat() {
+  // Opened from an old link or a kept copy: the server's refusal leaves the chat instead of saying "failed".
+  let { ctx, st } = openCtx();
+  const left = [];
+  ctx._leaveOthersChat = (id, account) => left.push(id + ":" + account.name);
+  ctx._phienCache.set("L", { sess: { brain: "b", has_more: false, messages: [msg(1)] }, at: Date.now() });
+  st.answer = () => json({ ok: false, error: "not found", code: "other_account", account: { id: "lan", name: "Lan" } });
+  await ctx.openStoredSession("L");
+  check("opening another account's chat leaves it, with no 'failed' line", left.join() === "L:Lan" && st.notices.length === 0, [left, st.notices]);
+
+  // What the page shows: the view emptied, the copies gone, one line with the name and the viewer's address.
+  const view = (account) => {
+    const area = [], dropped = [];
+    let resets = 0;
+    const c = {
+      sessionOpenSeq: 4, _phienCache: new Map([["L", 1]]), encodeURIComponent,
+      window: { JavisChatCache: { del(id) { dropped.push(id); } }, t: (k, v) => k + (v ? ":" + v.name : "") },
+      document: { createElement: el }, resetChatView() { resets++; }, chatAppend(x) { area.push(x); },
+    };
+    vm.createContext(c);
+    vm.runInContext(fnSrc("_othersChatText") + fnSrc("_leaveOthersChat"), c);
+    c._leaveOthersChat("L", account);
+    return { c, area, dropped, resets };
+  };
+  let v = view({ id: "lan tran", name: "<b>Lan</b>" });
+  const line = v.area[0] && v.area[0].children || [];
+  check("the view is emptied and the copies are forgotten",
+    v.resets === 1 && v.dropped.join() === "L" && !v.c._phienCache.has("L") && v.c.sessionOpenSeq === 5);
+  check("the line names the person as plain text", v.area.length === 1 && line[0].textContent === "app.open_others:<b>Lan</b>");
+  check("the link goes to that person's viewer", line[1] && line[1].tag === "a" && line[1].href === "/view-as?id=lan%20tran"
+    && line[1].rel === "noopener" && line[1].textContent === "app.open_viewer", line[1]);
+  v = view({ id: "", name: "" });
+  check("a removed account has no viewer to link to", v.area[0].children.length === 1
+    && v.area[0].children[0].textContent === "app.open_others_gone");
+
+  // A message sent there is refused: nothing ran, the words and the files are in the input box again.
+  const send = (typedSince, onScreen, attached, more) => {
+    const c = {
+      _unacked: [{ id: "m1", sid: "L", msg: "báo giá giúp tôi", atts: [{ name: "a.pdf", path: "/up/a.pdf" }], payload: {} }],
+      turns: { L: { running: true } }, window: {}, savedSessionId: onScreen, chatInput: { value: typedSince },
+      pendingAttachments: attached || [], left: [], chips: 0, closed: 0, said: [], ghiChuThoang(x) { c.said.push(x); },
+      thinking: true, turn: { turnDone: () => ["done"] }, runActions(x) { if (x[0] === "done") c.thinking = false; },
+      keepUnsentDraft() {},
+      _dropUnacked(id) { c._unacked = c._unacked.filter((u) => u.id !== id); },
+      _leaveOthersChat(id) { c.left.push(id); }, renderChips() { c.chips++; }, handleMessage() { c.closed++; },
+    };
+    vm.createContext(c);
+    vm.runInContext(fnSrc("_onChatAck"), c);
+    c.window.t = (k, v) => k + ":" + v.name;
+    if (more) more(c);
+    vm.runInContext(fnSrc("_othersChatText"), c);
+    c._onChatAck({ session_id: "L", client_msg_id: "m1", rejected: true, code: "other_account", account: { id: "lan", name: "Lan" } });
+    return c;
+  };
+  let a = send("", "L");
+  check("a refused message comes back to the input box with its files", a.chatInput.value === "báo giá giúp tôi"
+    && a.pendingAttachments.length === 1 && a.chips === 1 && a.left.join() === "L" && a._unacked.length === 0
+    && a.said.length === 0, a);
+  check("and the page stops thinking", a.thinking === false);
+  a = send("", "L", null, (c) => {
+    c._unacked[0].payload = { execution: { effective_target: "local" } };
+    c.turns.L.restoreExecution = () => { c.chatInput.value = "báo giá giúp tôi"; };
+  });
+  check("words another path has put back already are not put back twice", a.chatInput.value === "báo giá giúp tôi"
+    && a.pendingAttachments.length === 0, a.chatInput.value);
+  check("a sent message is kept with the paths of its files, so they can be sent again",
+    /_trackUnacked\(sid, msg, atts\.map\(\(\{ name, kind, path, url,/.test(APP));
+  a = send("đang gõ câu khác", "L", [{ name: "b.png" }]);
+  check("words and files added since are kept after them", a.chatInput.value === "báo giá giúp tôi\nđang gõ câu khác"
+    && a.pendingAttachments.map((f) => f.name).join() === "a.pdf,b.png", [a.chatInput.value, a.pendingAttachments]);
+  a = send("", "own");
+  check("with another chat on screen by now, that one stays and a line says why the words are back", a.left.length === 0
+    && a.said.join() === "app.open_others:Lan" && a.chatInput.value === "báo giá giúp tôi", a.said);
+
+  check("the check on coming back to the tab leaves it too",
+    /s\.code === "other_account"\) \{ _leaveOthersChat\(sid, s\.account\); return; \}/.test(fnSrc("_dongBoNeuLech")));
+}
+
 // ───────── _safeDraw: one bad message does not cut the chat short ─────────
 function el(tag) {
   const e = { tag, className: "", dataset: {}, children: [], textContent: "", attrs: {},
@@ -224,11 +305,12 @@ function wiring() {
   check("the error box takes errors caught on purpose", /api\.report = function \(where, err\)/.test(box) && /them\("caught"/.test(box));
   const vi = JSON.parse(read("dashboard/i18n/vi.json"));
   const en = JSON.parse(read("dashboard/i18n/en.json"));
-  const keys = ["app.open_slow", "app.open_stale", "app.open_failed", "app.open_retry"];
+  const keys = ["app.open_slow", "app.open_stale", "app.open_failed", "app.open_retry",
+    "app.open_others", "app.open_others_gone", "app.open_viewer"];
   check("the line's strings exist in Vietnamese and English", keys.every((k) => vi[k] && en[k]));
   check("the line is readable on a phone", /\.msg-ghichu\.msg-open-notice \{ font-size: 16px;/.test(read("dashboard/style.css")));
   const dash = String.fromCharCode(0x2014), endash = String.fromCharCode(0x2013);
-  const touched = ["_reportCaught", "_drawPlainMessage", "_safeDraw", "_showOpenNotice", "_hideOpenNotice", "openStoredSession"]
+  const touched = ["_reportCaught", "_drawPlainMessage", "_safeDraw", "_showOpenNotice", "_hideOpenNotice", "openStoredSession", "_leaveOthersChat", "_othersChatText"]
     .map(fnSrc).join("\n") + keys.map((k) => vi[k] + en[k]).join("");
   check("no em or en dash in what changed", !touched.includes(dash) && !touched.includes(endash));
 }
@@ -236,6 +318,7 @@ function wiring() {
 (async () => {
   try {
     await openNotice();
+    await othersChat();
     safeDraw();
     wiring();
   } catch (e) {
