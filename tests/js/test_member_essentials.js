@@ -258,16 +258,16 @@ check("sessions-ui.js: member list, rename, delete over /me/sessions; owner-only
   const s = read("sessions-ui.js");
   const M = "(window.JavisAccount && window.JavisAccount.member())";
   assert.ok(s.includes('function sessUrl(id) { return (' + M + ' ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }'));
-  assert.ok(s.includes('await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit="'), "the list");
+  assert.ok(s.includes('await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&channel=" + encodeURIComponent(kenh || "web") +'), "the list");
   assert.ok(s.includes('fetch(sessUrl(s.id) + "/delete", { method: "POST" })'), "delete");
   assert.equal(s.split('fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd })').length - 1, 2, "rename from the menu and in the row");
   assert.ok(s.includes("function projectsOnFor(channel) { return !" + M + " &&"), "no projects");
   assert.ok(s.includes("async function loadProjects() {\n    if (" + M + ") return;"), "no /projects read");
-  assert.ok(s.includes("if (!sid || readTimers[sid] || " + M + ") return;"), "no unread marks");
+  assert.ok(s.includes('fetch(sessUrl(sid) + "/read", { method: "POST" })'), "its own read mark (2026-12-31)");
   assert.ok(s.includes("if (" + M + ') return smItem("rename", "pencil", "sess.rename") + smSep() + smItem("delete", "trash-2", "common.delete", { danger: true });'),
     "the row menu: rename and delete");
   assert.ok(s.includes("var gonNhe = !!o.chiHoiThoai || " + M + ";"), "the compact column: no Files tab");
-  assert.ok(s.includes("(" + M + " ? '' : '<input class=\"cside-search\""), "no search (an owner route)");
+  assert.ok(s.includes('? "/me/chat-search?q=" : "/sessions/search?q=")'), "its own search route (2026-12-31)");
   assert.ok(s.includes("if (!" + M + " && window.JavisGithubRepos"), "no GitHub icons");
   assert.ok(s.includes("if " + M + ' html = "";'), "no file drawer or share button in the title bar");
 });
@@ -293,7 +293,7 @@ check("sessions-ui.js: a member's list follows the server's cursor past any coun
   const c = await run();
   assert.equal(c.items.length, 221, "what it shows plus one, past the old 200 cap");
   assert.deepEqual(c.items.slice(-2).map((x) => x.id), ["c219", "c220"], "in order, no gap or repeat");
-  assert.ok(asked.length === 3 && asked.every((u) => u.startsWith("/me/sessions?brain=brain&limit=")), asked.join(" "));
+  assert.ok(asked.length === 3 && asked.every((u) => u.startsWith("/me/sessions?brain=brain&channel=web&limit=")), asked.join(" "));
   assert.ok(asked[1].includes("&before_id=c099") && asked[2].includes("&before_id=c199"), "the cursor of each page");
 });
 check("New chat: always drawn for a member, before and whatever the list answers", () => {

@@ -708,8 +708,12 @@
   // chọn skill, avatar... đều đã nằm ở đây). `opts.onSaved` thay cho loadAgents(): trang gọi
   // tự quyết vẽ lại cái gì, vì panel Studio có thể đang không tồn tại trong DOM.
   // (`opts.dsNhom` của bản cũ đã bỏ cùng ô chọn nhóm - xem khối NHÓM ở đầu file.)
+  // 2026-12-31: `opts.member` = {load(slug), save(form)}: the form of an account that is not the owner (the Partners page,
+  // workspace-member.js), for a partner it makes or made. Same form without what stays the owner's: documents, model,
+  // reasoning, call voice and an uploaded picture. Its save is a draft the owner approves.
   async function editAgent(a, opts) {
     opts = opts || {};
+    const mem = opts.member;
     // Có host thì KHÔNG đụng vào modal: mở/đóng nó sẽ che mất cả trang Cộng sự.
     const moDong = (mo) => { if (!opts.host) editor.classList.toggle("open", mo); };
     // Nói "đang tải" ngay: ở cột phải trang Cộng sự, khung này trống trơn suốt lúc chờ mạng
@@ -718,8 +722,12 @@
       opts.host.innerHTML = `<div class="empty pg-loading">${esc(t("common.loading"))}</div>`;
     }
     // Song song, không nối đuôi: hai lượt của form và một lượt lấy prompt cùng đi một nhịp.
-    const [dsForm, day] = await Promise.all([duLieuForm(), layAgentDay(a)]);
-    const [sd, st] = dsForm;
+    let sd, st = {}, day = null;
+    if (mem) {
+      const d = await mem.load(a ? a.slug : "").catch(() => null);
+      sd = d || {};
+      day = d && d.ok && (!a || d.agent) ? a && Object.assign({}, a, d.agent) : false;
+    } else [[sd, st], day] = await Promise.all([duLieuForm(), layAgentDay(a)]);
     if (day === false) {
       const hong = opts.host || document.getElementById("editorBox");
       if (hong && (!opts.host || hong.isConnected)) {
@@ -772,12 +780,12 @@
       <div class="agent-avatar-picker" id="agAvatar"></div>
       <label>${esc(t("studio.name"))}</label><input id="agName" value="${esc(a ? a.name : "")}">
       <label>${esc(t("studio.role"))}</label><input id="agRole" value="${esc(a ? a.role : "")}">
-      <label for="agAssets">${esc(t("studio.assets"))}${a && a.slug && JI ? JI.btn(t("info.more")) : ""}</label>
+      ${mem ? "" : `<label for="agAssets">${esc(t("studio.assets"))}${a && a.slug && JI ? JI.btn(t("info.more")) : ""}</label>
       <div class="ag-assets">
         <button type="button" class="s-btn-ghost" id="agAssets"${a && a.slug ? "" : " disabled"}>${ic("paperclip")} ${esc(t("studio.assets_open"))}</button>
         ${a && a.slug && JI ? "" : `<div class="dim ag-assets-hint">${esc(a && a.slug ? t("studio.assets_hint") : t("studio.assets_new"))}</div>`}
       </div>
-      ${a && a.slug && JI ? JI.body(`<div class="dim ag-assets-hint">${esc(t("studio.assets_hint"))}</div>`) : ""}
+      ${a && a.slug && JI ? JI.body(`<div class="dim ag-assets-hint">${esc(t("studio.assets_hint"))}</div>`) : ""}`}
       <label>${esc(t("studio.sys_prompt"))}</label><textarea id="agPrompt" rows="4">${esc(a ? (a.prompt || "") : "")}</textarea>
       <label>Skills</label>
       ${skills.length ? `<div class="sp-box">
@@ -786,7 +794,7 @@
           <button type="button" class="s-btn-ghost sp-clear" id="spClear">${esc(t("studio.sp_clear"))}</button></div>
         <div class="sp-groups" id="skillPick"></div>
       </div>` : `<div class="skill-pick"><span class="dim">${esc(t("studio.sp_none"))}</span></div>`}
-      <label for="agModelBtn">Model${coKetNoi && JI ? JI.btn(t("info.more")) : ""}</label>
+      ${mem ? `<div class="dim ag-member-note">${esc(t("ws.member_save_note"))}</div>` : `<label for="agModelBtn">Model${coKetNoi && JI ? JI.btn(t("info.more")) : ""}</label>
       <div class="ag-model-pick" id="agModelPick">
         <button type="button" class="ag-model-btn" id="agModelBtn">
           <span id="agModelTxt">${esc(nhanModel())}</span>${ic("chevron-down")}
@@ -801,7 +809,7 @@
       <div class="dim" style="font-size:12px;margin-top:4px">${esc(t("studio.call_voice_hint"))}</div>`}
       <label for="agReasoning">${esc(t("studio.reasoning"))}${JI ? JI.btn(t("info.more")) : ""}</label>
       <select id="agReasoning">${REASONING.map(([v, k]) => `<option value="${v}"${v === curReason ? " selected" : ""}>${esc(t(k))}</option>`).join("")}</select>
-      ${infoBody(`<div class="dim" style="font-size:12px">${esc(t("studio.reasoning_hint"))}</div>`)}
+      ${infoBody(`<div class="dim" style="font-size:12px">${esc(t("studio.reasoning_hint"))}</div>`)}`}
       <div class="editor-actions ag-save-bar" id="agSaveBar"><span class="ag-save-state" id="agSaveState" aria-live="polite"></span><button class="s-btn-ghost" id="cancelEd"${opts.host ? ' style="display:none"' : ""}>${esc(t("common.cancel"))}</button><button class="s-btn ag-save-btn" id="saveAg" title="${esc(t("studio.save_hint"))}">${ic("save")} ${esc(a ? t("studio.save_changes") : t("studio.create_agent"))}</button></div>`;
     // 0.298.0 (owner 23/10: "nút lưu trong cài đặt agent nữa cũng không thể hiện rõ"): the bar stays pinned at the bottom
     // of the form, says when something is unsaved, confirms "Saved" in place (the form beside the chat stays open after a
@@ -947,7 +955,7 @@
     box.querySelector("#saveAg").onclick = async () => {
       const name = box.querySelector("#agName").value.trim(); if (!name) return alert(t("studio.need_name"));
       const sk = [...chosen].join(",");
-      const raw = box.querySelector("#agModel").value;
+      const raw = mem ? "" : box.querySelector("#agModel").value;
       const cut = raw.indexOf(MODEL_SEP);
       const mProv = cut === -1 ? "" : raw.slice(0, cut);
       const mName = cut === -1 ? raw : raw.slice(cut + MODEL_SEP.length);
@@ -957,13 +965,20 @@
       try {
         // KHÔNG gửi `group`: form không còn ô nhóm, mà gửi một giá trị đoán ra là ghi đè nhóm
         // người dùng vừa đổi ở cột trái. Server thấy thiếu field là giữ nguyên nhóm đang có.
-        const saved = await api("/agents", { method: "POST", body: fd({ name, role: box.querySelector("#agRole").value,
+        const look = {};
+        if (mem && avatar) {
+          ["shape", "palette", "color", "eye", "eyeColor"].forEach(k => { if (avatar[k] != null) look[k] = avatar[k]; });
+          look.eyeSize = avatar.eyeSize || 1;      // back to the usual size is a change too
+        }
+        const saved = mem ? await mem.save({ slug: a ? a.slug : "", name, role: box.querySelector("#agRole").value,
+          prompt: box.querySelector("#agPrompt").value, skills: [...chosen], avatar: look })
+          : await api("/agents", { method: "POST", body: fd({ name, role: box.querySelector("#agRole").value,
           ...(a ? { initial_name: (a.name || "").trim(), initial_role: a.role || "" } : {}),
           prompt: box.querySelector("#agPrompt").value, skills: sk, model: mName, model_provider: mProv,
           reasoning: (box.querySelector("#agReasoning") || {}).value || "high",
           ...(a && a.system ? {} : { chatgpt_voice: (box.querySelector("#agCallVoice") || {}).value || "" }),
           slug: a ? a.slug : "", brain: brain(), ...(avatar ? window.JavisAvatar.formFields(avatar) : {}) }) });
-        if (!saved.ok) { datTrangThai(dirty ? "dirty" : ""); alert(loiLuu(saved.error)); return; }
+        if (!saved.ok) { datTrangThai(dirty ? "dirty" : ""); alert(mem && saved.error ? saved.error : loiLuu(saved.error)); return; }
         dirty = false;
         datTrangThai("saved");
         moDong(false);

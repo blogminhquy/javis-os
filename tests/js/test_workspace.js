@@ -216,6 +216,8 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
     tagsCua: W.tagsCua, tagCap: W.tagCap, laKhoa: W.laKhoa, demTag: W.demTag, coTag: W.coTag,
     khoaTag: W.khoaTag, dongChonTag: W.dongChonTag, TAG_NONE: W.TAG_NONE, TAG_AUTO: W.TAG_AUTO, laLocGia: W.laLocGia, autoBat: W.autoBat,
     TAB_PHAI: ["cai", "lichsu", "viec"],
+    // 2026-12-31: the owner's page; an account's is in tests/js/test_workspace_member.js.
+    M: () => null, elsewhereHtml: () => "", wireElsewhere() {},
     luuChon() {}, moPhien() {}, heptLai: () => false, chatReady() {}, active: true, opening: 0,
     // 2026-11-09: `daTai` (the list arrived at least once) and the "Loading..." line live outside the cut too.
     daTai: true, dangTaiHtml: (k) => '<div class="pg-loading">' + k + "</div>",
@@ -484,7 +486,7 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
   const tao = [];
   const ctx = {
     S: { loai: "agent", agents: [], workflows: [], chon: {}, el: { querySelector: (s) => nodes[s] || null } },
-    daTai: true, active: true,
+    daTai: true, active: true, M: () => null,
     danhSach: () => (ctx.S.loai === "agent" ? ctx.S.agents : ctx.S.workflows),
     taoMoi: (loai) => tao.push(loai), dangChon: () => null, taiDanhSach: async () => {},
     veTrai() {}, chonMacDinh() {}, cacBuoc: () => [], avatar: () => "<i></i>",

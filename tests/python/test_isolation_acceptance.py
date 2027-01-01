@@ -567,7 +567,8 @@ r = owner_web.get("/brains", headers=LOCAL)
 check("5. control: the same client setup reaches an owner route as the owner", r.status_code == 200
       and "Main" in r.text, r.status_code)
 (MAIN / "notes" / "owner.png").write_text("MARK-MAIN-NOTE picture", encoding="utf-8")
-ASK = {"/upload/raw": {"name": "plan.md"}, "/files/raw": {"path": "notes/owner.png"}}
+ASK = {"/upload/raw": {"name": "plan.md"}, "/files/raw": {"path": "notes/owner.png"},
+       "/me/agents/get": {"slug": "payroll"}}
 for key in sorted(k for k, v in table.items() if v == access.MEMBER and k.startswith("GET ")):
     path = concrete(key.split(" ", 1)[1])
     for who, client, headers in (("session", staff, LOCAL), ("token", tokened, TOKEN)):

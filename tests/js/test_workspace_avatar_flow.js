@@ -15,7 +15,7 @@ const deferred = () => { let resolve; const promise = new Promise(r => resolve =
   const ctx = {
     opening:0, ready:false, active:true, setTimeout, clearTimeout, S:{loai:'workflow',sessionCuaPhien:{}}, _phienGanNhat:{}, khoaGanNhat:x=>'test|workflow:'+x.slug,
     chatReady(v) { ctx.ready=v; }, veGiua(){}, vePhai(){}, phaiDaVeCho:()=>false, veBuoc(){}, toMoiLichSu(){}, luuViTri(){},
-    brain:()=> 'test', kenh:x=>'workflow:'+x.slug, fd:x=>x, t:k=>k,
+    M:()=>null, brain:()=> 'test', kenh:x=>'workflow:'+x.slug, fd:x=>x, t:k=>k,
     conDangXem:x=>x.slug===selected.slug, dangChon:()=>selected,
     tienDoHienTai:()=>progress, veLoi:e=>errors.push(e),
     document:{getElementById:()=>input},

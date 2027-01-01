@@ -10644,6 +10644,66 @@
  {
   "order": 1068,
   "type": "APIRoute",
+  "path": "/me/agents/get",
+  "name": "me_agents_get",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1069,
+  "type": "APIRoute",
+  "path": "/me/agents/save",
+  "name": "me_agents_save",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1070,
+  "type": "APIRoute",
+  "path": "/me/agents/pin",
+  "name": "me_agents_pin",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1071,
+  "type": "APIRoute",
+  "path": "/me/agents/avatar/{name}",
+  "name": "me_agents_avatar",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1072,
+  "type": "APIRoute",
+  "path": "/me/chat-search",
+  "name": "me_chat_search",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1073,
+  "type": "APIRoute",
+  "path": "/me/sessions/{session_id}/read",
+  "name": "me_session_read",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 1074,
+  "type": "APIRoute",
   "path": "/me/tasks",
   "name": "me_tasks",
   "methods": [
@@ -10652,7 +10712,7 @@
   "trong": null
  },
  {
-  "order": 1069,
+  "order": 1075,
   "type": "APIRoute",
   "path": "/me/tasks/{op}",
   "name": "me_tasks_change",
@@ -10662,7 +10722,7 @@
   "trong": null
  },
  {
-  "order": 1070,
+  "order": 1076,
   "type": "APIRoute",
   "path": "/team-tasks",
   "name": "team_tasks",
@@ -10672,7 +10732,7 @@
   "trong": null
  },
  {
-  "order": 1071,
+  "order": 1077,
   "type": "APIRoute",
   "path": "/team-tasks/cards",
   "name": "team_task_cards",
@@ -10682,7 +10742,7 @@
   "trong": null
  },
  {
-  "order": 1072,
+  "order": 1078,
   "type": "APIRoute",
   "path": "/team-tasks/{op}",
   "name": "team_tasks_change",
@@ -10692,7 +10752,7 @@
   "trong": null
  },
  {
-  "order": 1073,
+  "order": 1079,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sessions",
   "name": "account_sessions",
@@ -10702,7 +10762,7 @@
   "trong": null
  },
  {
-  "order": 1074,
+  "order": 1080,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sessions/{session_id}/messages",
   "name": "account_session_messages",
@@ -10712,7 +10772,7 @@
   "trong": null
  },
  {
-  "order": 1075,
+  "order": 1081,
   "type": "APIRoute",
   "path": "/view-as",
   "name": "view_as_page",
@@ -10722,7 +10782,7 @@
   "trong": null
  },
  {
-  "order": 1076,
+  "order": 1082,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -10730,37 +10790,37 @@
   "trong": null
  },
  {
-  "order": 1077,
+  "order": 1083,
   "type": "APIRoute",
   "path": "/key-box",
   "name": "key_box_list",
   "methods": [
    "GET"
   ],
-  "trong": 1076
+  "trong": 1082
  },
  {
-  "order": 1078,
+  "order": 1084,
   "type": "APIRoute",
   "path": "/key-box",
   "name": "key_box_save",
   "methods": [
    "POST"
   ],
-  "trong": 1076
+  "trong": 1082
  },
  {
-  "order": 1079,
+  "order": 1085,
   "type": "APIRoute",
   "path": "/key-box/action",
   "name": "key_box_action",
   "methods": [
    "POST"
   ],
-  "trong": 1076
+  "trong": 1082
  },
  {
-  "order": 1080,
+  "order": 1086,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -10768,207 +10828,207 @@
   "trong": null
  },
  {
-  "order": 1081,
+  "order": 1087,
   "type": "APIRoute",
   "path": "/me/brain/managed",
   "name": "managed",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1082,
+  "order": 1088,
   "type": "APIRoute",
   "path": "/me/brain/bots",
   "name": "bots",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1083,
+  "order": 1089,
   "type": "APIRoute",
   "path": "/me/brain/bots/new",
   "name": "bot_new",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1084,
+  "order": 1090,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/update",
   "name": "bot_update",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1085,
+  "order": 1091,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/enable",
   "name": "bot_enable",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1086,
+  "order": 1092,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/delete",
   "name": "bot_delete",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1087,
+  "order": 1093,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/try",
   "name": "bot_try",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1088,
+  "order": 1094,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/log",
   "name": "bot_log",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1089,
+  "order": 1095,
   "type": "APIRoute",
   "path": "/me/brain/bots/{bot_id}/chats",
   "name": "bot_chats",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1090,
+  "order": 1096,
   "type": "APIRoute",
   "path": "/me/brain/channels",
   "name": "channel_list",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1091,
+  "order": 1097,
   "type": "APIRoute",
   "path": "/me/brain/channels/new",
   "name": "channel_new",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1092,
+  "order": 1098,
   "type": "APIRoute",
   "path": "/me/brain/channels/{account_id}/update",
   "name": "channel_update",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1093,
+  "order": 1099,
   "type": "APIRoute",
   "path": "/me/brain/channels/{account_id}/delete",
   "name": "channel_delete",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1094,
+  "order": 1100,
   "type": "APIRoute",
   "path": "/me/brain/connections",
   "name": "connection_list",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1095,
+  "order": 1101,
   "type": "APIRoute",
   "path": "/me/brain/connections/new",
   "name": "connection_new",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1096,
+  "order": 1102,
   "type": "APIRoute",
   "path": "/me/brain/connections/{conn_id}/update",
   "name": "connection_update",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1097,
+  "order": 1103,
   "type": "APIRoute",
   "path": "/me/brain/connections/{conn_id}/test",
   "name": "connection_test",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1098,
+  "order": 1104,
   "type": "APIRoute",
   "path": "/me/brain/connections/{conn_id}/delete",
   "name": "connection_delete",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1099,
+  "order": 1105,
   "type": "APIRoute",
   "path": "/me/brain/settings",
   "name": "settings_get",
   "methods": [
    "GET"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1100,
+  "order": 1106,
   "type": "APIRoute",
   "path": "/me/brain/settings",
   "name": "settings_set",
   "methods": [
    "POST"
   ],
-  "trong": 1080
+  "trong": 1086
  },
  {
-  "order": 1101,
+  "order": 1107,
   "type": "APIRoute",
   "path": "/callback",
   "name": "local_mcp_callback",
@@ -10978,7 +11038,7 @@
   "trong": null
  },
  {
-  "order": 1102,
+  "order": 1108,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

@@ -296,7 +296,7 @@
     const had = _memberHas.tasks, first = !_memberRead;
     await Promise.all([
       ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
-      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0),
+      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0 || !!d.can),
       ask("tasks", "/me/background?menu=1", d => !!d.shown), ask("models", "/me/ai-accounts", d => !!d.on),
       ask("settings", "/me/brain/managed", d => (d.brains || []).length > 0),
       ask("teams", "/me/teams", d => (d.teams || []).length > 0 || !!d.create)]);
@@ -748,7 +748,7 @@
     // A page a member cannot open: the "only the owner" line in its place.
     if (!pageOpen(id)) {
       _refusedPage = id;
-      if (MEMBER_VIEWS[id]) loadMemberPages();   // it may be open by now
+      if (MEMBER_VIEWS[id] || id === "workspace") loadMemberPages();   // it may be open by now
       id = OWNER_ONLY_PAGE; tab = null;
     }
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
@@ -968,9 +968,9 @@
     resources: ["resources"],
     share: ["share"],
   };
-  // A member's own Chatbot (C6), Partners, Tasks, Models and (it runs a brain) Settings pages: [its lazy group, the owner's group, its module].
+  // A member's own Chatbot (C6), Tasks, Models and (it runs a brain) Settings pages: [its lazy group, the owner's group, its module].
   const MEMBER_VIEWS = { conversations: ["memberinbox", "hoithoai", "JavisMemberInbox"],
-    workspace: ["account", "congviec", "JavisMemberAgents"], tasks: ["account", "nhiemvu", "JavisMemberBackground"],
+    tasks: ["account", "nhiemvu", "JavisMemberBackground"],
     models: ["membermodels", "models", "JavisMemberModels"], settings: ["memberbrain", "settings", "JavisMemberBrain"] };
   for (const id in MEMBER_VIEWS) Object.defineProperty(NHOM_TRANG, id, { enumerable: true, get: () => [MEMBER_VIEWS[id][isMember() ? 0 : 1]] });
   // Team is one page for everybody (2026-12-31). What it takes from "congviec" is the owner's (an assistant's settings, jobs).

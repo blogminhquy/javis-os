@@ -160,7 +160,7 @@ function browser(worker) {
       fnSrc(APP, "persistSession"), fnSrc(APP, "recordTurn"), fnSrc(APP, "_saveUnacked"), fnSrc(APP, "_ghiCachePhien")].join("\n"), ctx);
     // workspace.js: the partner view and the chat each partner opened in.
     vm.runInContext([line(WS, /^ {2}var LAST_CHAT_KEY = [^\n]*$/m), line(WS, /^ {2}var VI_TRI_KEY = [^\n]*$/m),
-      'var _phienGanNhat = {}, _phienTruoc = null, S = { loai: "agent" }; function brain() { return "b"; } function dangChon() { return { slug: "vu" }; }',
+      'var _phienGanNhat = {}, _phienTruoc = null, S = { loai: "agent" }; function brain() { return "b"; } function whose() { return ""; } function dangChon() { return { slug: "vu" }; }',
       fnSrc(WS, "luuViTri"), fnSrc(WS, "rememberChat")].join("\n"), ctx);
     // teams.js: which messages calling the owner were read, per team chat.
     vm.runInContext([line(TEAMS, /^ {2}var AT_SEEN_KEY = [^\n]*$/m), "S.team = { team_id: " + JSON.stringify(TEAM_ID) + " }; S.atSeen = null;",
