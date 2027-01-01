@@ -217,6 +217,7 @@ import invites           # one-time links for an account to set its own password
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
+import chat_owner        # a chat of another account, asked for through the owner's own chat pages
 import member_models     # what each person chose on their Models page (2026-12-27)
 import account_agents       # 2026-12-22: agents and workflows of an account (the agent question)
 import channel_holder       # 2026-12-22: a channel account handed to one person (the plugin's holder call)
@@ -609,6 +610,11 @@ async def _auth_guard(request: Request, call_next):
                     renewed = request.cookies.get("javis_session", "")
             except Exception:  # noqa: BLE001
                 pass
+    # A chat of another account is not opened, changed or deleted through the owner's own chat routes (chat_owner.py).
+    _theirs = await chat_owner.route_refusal(identity.of(request), app, request.method, duong_dan_router(request),
+                                             get_store)
+    if _theirs:
+        return JSONResponse(_theirs, status_code=404)
     # For the code this request runs, which has no `request` at hand: the stores record who made a row from it
     # (identity.acting_user). The endpoint runs in a task started here, so it sees the value.
     _who_token = identity.bind_connection(identity.of(request))
@@ -25810,6 +25816,12 @@ async def voice_live_ws(ws: WebSocket, session_id: str = Query(""), brain: str =
         await ws.close(code=1008)
         return
     await ws.accept()
+    _theirs = await asyncio.to_thread(chat_owner.refusal, get_store(), session_id)
+    if _theirs:         # a call never reads or writes another account's chat
+        await ws.send_text(json.dumps({"type": "error", "code": _theirs["code"], "message": _theirs["message"]},
+                                      ensure_ascii=False))
+        await ws.close()
+        return
     # False once the call has ended (hang-up, silence, a dropped line). From then on nothing is sent on the socket:
     # a handoff still running finishes on its own and posts its answer to the chat (issue 1315, `_voice_after_call`).
     call = {"open": True}
@@ -28484,6 +28496,17 @@ async def _chat_socket(ws):
                 "again in a few minutes, and report it with the server log if it keeps failing.")})
             await send_client({"type": "turn_done", "session_id": sid})
 
+    async def _refuse_others_chat(payload, why):
+        """Answer a message sent into another account's chat. `code` and `account` sit on the ack for this version of
+        the page; the error and the end of the turn are for a page loaded before it."""
+        sid = str(payload.get("session_id") or "")
+        await send_client({"type": "chat_ack", "session_id": sid,
+                           "client_msg_id": str(payload.get("client_msg_id") or "").strip()[:64], "dup": False,
+                           "rejected": True, "code": why["code"], "account": why["account"]})
+        if payload.get("message"):
+            await send_client({"type": "error", "session_id": sid, "content": why["message"]})
+            await send_client({"type": "turn_done", "session_id": sid})
+
     class _SendProxy:
         """Đội lốt ws bên trong 1 lượt: mọi send_text tự gắn session_id của lượt + qua khoá ghi.
         Nhờ vậy toàn bộ code các nhánh engine bên dưới KHÔNG cần sửa mà vẫn định tuyến đúng phiên."""
@@ -31080,7 +31103,9 @@ async def _chat_socket(ws):
                     msgs = []
                 last = msgs[-1] if msgs else {}
                 if (not turn_ledger.resume_on() or not row["user_mid"] or last.get("role") != "user"
-                        or int(last.get("id") or 0) != int(row["user_mid"]) or _CHAT_RUNTIME.get_job(sid)):
+                        or int(last.get("id") or 0) != int(row["user_mid"]) or _CHAT_RUNTIME.get_job(sid)
+                        # an owner's turn cut in an account's chat, from before the owner could no longer write there
+                        or await asyncio.to_thread(chat_owner.account_of, store, sid)):
                     turn_ledger.drop(sid)
                     continue
                 why = ""
@@ -31134,6 +31159,13 @@ async def _chat_socket(ws):
                 if action == "reset":
                     continue                        # client tự quản phiên; reset KHÔNG còn giết lượt nào
                 _bound_sid = str(payload.get("session_id") or "")
+                if _bound_sid and action != "ping":
+                    # A tab still open on another account's chat (chat_owner.py): nothing runs in it and nothing is
+                    # written. A typed message goes back to the page, which leaves the chat.
+                    _theirs = await asyncio.to_thread(chat_owner.refusal, store, _bound_sid)
+                    if _theirs:
+                        await _refuse_others_chat(payload, _theirs)
+                        continue
                 if action == "stop" and cloud_runner.stop(_bound_sid):
                     continue
                 if (action in ("typing", "resume_now", "steer", "voice_answer", "stop")
@@ -43770,7 +43802,7 @@ async def agent_jobs_assign(slug: str, request: Request, brain: str = "brain"):
         # Ưu tiên phiên chưa lưu trữ và đã có tin (review trước phát hành 0.142.0).
         sid = agent_jobs.report_session(key, slug, _brain_keys(brain), ss, _resonance_store())
         if not sid:
-            sid = ss.create_session(brain=brain, channel=f"agent:{slug}", title=name[:120])
+            sid = ss.create_session(brain=brain, channel=f"agent:{slug}", title=name[:120], user_id=identity.OWNER_ID)
         tid = tasks_feature.enqueue(brain, agent_jobs.assign_title(name, text), prep["content"], chat_id=f"web:{sid}",
                                     idempotency_key=agent_jobs.assign_key(key, slug, nonce, kind, link),
                                     dedupe_title=False)
@@ -44041,7 +44073,7 @@ def _pulse_dm_session(key):
     ss = get_store()
     sid = agent_jobs.report_session(key, slug, _brain_keys(root), ss, _resonance_store())
     if not sid:
-        sid = ss.create_session(brain=root, channel=f"agent:{slug}", title=slug[:120])
+        sid = ss.create_session(brain=root, channel=f"agent:{slug}", title=slug[:120], user_id=identity.OWNER_ID)
     return sid, slug
 
 
@@ -44753,6 +44785,9 @@ async def share_chat(body: dict = Body(...)):
     hội thoại thì dời mốc tới hiện tại và giữ nguyên link. Đặt cuối file để bảng route chỉ thêm dòng."""
     sid = str(body.get("session_id") or "").strip()
     store = get_store()
+    theirs = await asyncio.to_thread(chat_owner.refusal, store, sid)
+    if theirs:      # another person's words never go out as a public link of the owner's
+        return JSONResponse({**theirs, "error": theirs["message"]}, status_code=404)
     sess = store.get_session(sid) if sid else None
     if not sess:
         return JSONResponse({"ok": False, "error": localefmt.chu("Hội thoại chưa có tin nào để chia sẻ.",
