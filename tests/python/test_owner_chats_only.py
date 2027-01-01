@@ -15,8 +15,8 @@ turn in it. Reading a person's chats has its own place, the read-only viewer (ro
 4. The owner's socket writes nothing into such a chat, starts no turn and hands the words back; a voice call does not
    open on one; an owner's turn cut there by a restart does not run again.
 5. The Javis Core chat of a brain is the owner's even when an account was acting when it was made.
-6. A chatbot's chat with a customer and a team chat are nobody's: never stored in the name of an account that was
-   acting, and the ones that were come back to the owner at the next start.
+6. A chatbot's chat with a customer, a team chat and a Javis Core chat are no account's: never stored in the name of
+   one that was acting, and the ones that were come back to the owner at the next start.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -353,20 +353,23 @@ check("5. one left in an account's name is given back to the owner", store.sessi
 # ---------------------------------------------------------------- 6. nobody's chats
 tok = identity.bind_connection(identity.user("lan", "session"))
 try:
-    made = {ch: store.create_session(brain="brain", channel=ch) for ch in ("bot:shop", "team:t1", "teammate:t1:a", "web")}
+    made = {ch: store.create_session(brain="brain", channel=ch) for ch in ("bot:shop", "team:t1", "teammate:t1:a", javis_core.CHANNEL, "web")}
 finally:
     identity.reset_connection(tok)
-check("6. a customer's chat with a bot and a team chat take no account's name",
-      [store.session_user(made[ch]) for ch in ("bot:shop", "team:t1", "teammate:t1:a")] == [identity.OWNER_ID] * 3)
+check("6. a customer's chat with a bot, a team chat and a Javis Core chat take no account's name",
+      [store.session_user(made[ch]) for ch in made if ch != "web"] == [identity.OWNER_ID] * 4)
+check("6. the store and Javis Core name the same channel", sessions.CORE_CHAT == javis_core.CHANNEL)
 check("6. a plain chat still does (control)", store.session_user(made["web"]) == "lan")
 old = Path(_STATE) / "old.db"
 st = sessions.SessionStore(old)
-rows = {ch: st.create_session(brain="brain", channel=ch, user_id="lan") for ch in ("bot:shop", "team:t1", "web", "member-agent:mia")}
+rows = {ch: st.create_session(brain="brain", channel=ch, user_id="lan") for ch in ("bot:shop", "team:t1", javis_core.CHANNEL, "web", "member-agent:mia",
+                                                                                         "agent:mia")}
 check("6. rows from before (control)", all(st.session_user(i) == "lan" for i in rows.values()))
 st.close()
 st = sessions.SessionStore(old)
 check("6. the next start gives them back, and only them", {ch: st.session_user(i) for ch, i in rows.items()}
-      == {"bot:shop": "owner", "team:t1": "owner", "web": "lan", "member-agent:mia": "lan"})
+      == {"bot:shop": "owner", "team:t1": "owner", javis_core.CHANNEL: "owner", "web": "lan", "member-agent:mia": "lan",
+          "agent:mia": "lan"})
 check("6. the owner's agent history lists the customer again",
       [r["id"] for r in st.list_sessions(channel="bot:shop")] == [rows["bot:shop"]])
 st.close()

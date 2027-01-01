@@ -765,8 +765,9 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
     gọi Live và link chia sẻ chat. Trả 404 với `code: "other_account"` kèm tên tài khoản; trang rời cuộc đó, trả chữ vừa gõ
     về ô nhập và chỉ sang trang xem `/view-as`, nơi việc đọc được ghi lại và người đó được báo.
   - Chat của tài khoản đã xoá (`removed-...`) cũng không nằm trong danh sách của chủ.
-  - Chat Javis Core của một brain luôn là của chủ, kể cả khi được tạo lúc một tài khoản đang thao tác
-    (`javis_core.default_session`). Test: `tests/python/test_owner_chats_only.py`.
+  - Chat của chatbot với khách, chat nhóm và chat Javis Core không bao giờ mang tên tài khoản đang thao tác lúc nó được tạo
+    (`sessions._not_an_accounts`); dòng ghi nhầm từ trước được gỡ lúc khởi động. Test:
+    `tests/python/test_owner_chats_only.py`.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
   (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>, "brain_kind": ...,
   "sub_brain_of": ...}`), kể cả brain mặc

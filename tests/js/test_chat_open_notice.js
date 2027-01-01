@@ -195,17 +195,20 @@ async function othersChat() {
     && v.area[0].children[0].textContent === "app.open_others_gone");
 
   // A message sent there is refused: nothing ran, the words and the files are in the input box again.
-  const send = (typedSince, onScreen, attached) => {
+  const send = (typedSince, onScreen, attached, more) => {
     const c = {
-      _unacked: [{ id: "m1", sid: "L", msg: "báo giá giúp tôi", atts: [{ name: "a.pdf" }], payload: {} }],
+      _unacked: [{ id: "m1", sid: "L", msg: "báo giá giúp tôi", atts: [{ name: "a.pdf", path: "/up/a.pdf" }], payload: {} }],
       turns: { L: { running: true } }, window: {}, savedSessionId: onScreen, chatInput: { value: typedSince },
       pendingAttachments: attached || [], left: [], chips: 0, closed: 0, said: [], ghiChuThoang(x) { c.said.push(x); },
+      thinking: true, turn: { turnDone: () => ["done"] }, runActions(x) { if (x[0] === "done") c.thinking = false; },
+      keepUnsentDraft() {},
       _dropUnacked(id) { c._unacked = c._unacked.filter((u) => u.id !== id); },
       _leaveOthersChat(id) { c.left.push(id); }, renderChips() { c.chips++; }, handleMessage() { c.closed++; },
     };
     vm.createContext(c);
     vm.runInContext(fnSrc("_onChatAck"), c);
     c.window.t = (k, v) => k + ":" + v.name;
+    if (more) more(c);
     vm.runInContext(fnSrc("_othersChatText"), c);
     c._onChatAck({ session_id: "L", client_msg_id: "m1", rejected: true, code: "other_account", account: { id: "lan", name: "Lan" } });
     return c;
@@ -214,6 +217,15 @@ async function othersChat() {
   check("a refused message comes back to the input box with its files", a.chatInput.value === "báo giá giúp tôi"
     && a.pendingAttachments.length === 1 && a.chips === 1 && a.left.join() === "L" && a._unacked.length === 0
     && a.said.length === 0, a);
+  check("and the page stops thinking", a.thinking === false);
+  a = send("", "L", null, (c) => {
+    c._unacked[0].payload = { execution: { effective_target: "local" } };
+    c.turns.L.restoreExecution = () => { c.chatInput.value = "báo giá giúp tôi"; };
+  });
+  check("words another path has put back already are not put back twice", a.chatInput.value === "báo giá giúp tôi"
+    && a.pendingAttachments.length === 0, a.chatInput.value);
+  check("a sent message is kept with the paths of its files, so they can be sent again",
+    /_trackUnacked\(sid, msg, atts\.map\(\(\{ name, kind, path, url,/.test(APP));
   a = send("đang gõ câu khác", "L", [{ name: "b.png" }]);
   check("words and files added since are kept after them", a.chatInput.value === "báo giá giúp tôi\nđang gõ câu khác"
     && a.pendingAttachments.map((f) => f.name).join() === "a.pdf,b.png", [a.chatInput.value, a.pendingAttachments]);

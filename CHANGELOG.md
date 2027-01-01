@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.821.3] - 2027-01-01
+### Sửa lỗi
+- **Khung chat của chủ chỉ còn chat của chủ.** Chat của nhân viên không còn lẫn vào lịch sử, ô tìm, chấm chưa đọc, dự án và mục Lưu trữ. Muốn đọc chat của ai thì mở trang xem của người đó. Máy không có tài khoản nhân viên thì không thấy gì đổi.
+- **Không gõ nhầm vào chat của nhân viên nữa.** Tab cũ còn mở chat của nhân viên sẽ báo đó là chat của ai, kèm nút Mở trang xem, và chữ vừa gõ quay lại ô nhập.
+- **Chat của khách với chatbot không còn bị ghi tên nhân viên.** Trước đây nhân viên vừa bật chatbot thì chat của khách sau đó nằm trong lịch sử của người đó. Nay chúng ở đúng chỗ, trong lịch sử của cộng sự nối với chatbot.
+
 ## [0.821.2] - 2026-12-31
 ### Sửa lỗi
 - **Đọc bằng giọng nói: câu đã nghe đúng không còn bị sửa thành sai.** Sau khi bấm dừng, model chỉ được sửa chỗ nghe gần giống lời bạn đã nói, như "lót code" thành "Claude Code". Từ nào nó tự bỏ, tự thêm hay tự đổi sang từ khác thì trả về như lúc nghe.

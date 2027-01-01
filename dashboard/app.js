@@ -2022,9 +2022,9 @@ function _onChatAck(d) {
   if (d.rejected && d.code === "other_account") {
     // Typed into another account's chat (a tab from before 2026-12-31): the words and files go back to the input box,
     // in front of anything typed since. When another chat is on screen by now, a line says why they are here.
-    if (d.session_id === savedSessionId) _leaveOthersChat(d.session_id, d.account);
+    if (d.session_id === savedSessionId) { _leaveOthersChat(d.session_id, d.account); runActions(turn.turnDone()); }
     else ghiChuThoang(_othersChatText(d.account));
-    if (waiting) {
+    if (waiting && !turns[d.session_id]?.executionRejected) {   // else restoreExecution has put them back already
       chatInput.value = [waiting.msg, chatInput.value.trim()].filter(Boolean).join("\n");
       pendingAttachments = (waiting.atts || []).concat(pendingAttachments);
       renderChips();
@@ -2427,7 +2427,9 @@ function sendMessage(text, opts) {
     // during the POST must not start this turn with the default model.
     if (!adaptiveMeta) {
       payload.client_msg_id = newSid();
-      _trackUnacked(sid, msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })), payload);
+      // With its path: a refused message hands its files back to the input box, and a file without one cannot be sent.
+      _trackUnacked(sid, msg, atts.map(({ name, kind, path, url, size, sources, attachments }) =>
+        ({ name, kind, path, url: url || "", size, sources, attachments })), payload);
       _sendUnacked(_unacked[_unacked.length - 1]);
       return;
     }
