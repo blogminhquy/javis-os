@@ -182,7 +182,7 @@ def who() -> dict:
         if not isinstance(turn, dict):
             return {}
         out = {}
-        user = identity.turn_user(turn)
+        user = identity.clean_user_id(turn.get("spent_by")) or identity.turn_user(turn)     # a view's: account_view.py
         if user:
             out["user"] = user
         brain = str(turn.get("brain_name") or "").strip()[:_WHO_MAX] or _brain_label(turn.get("brain"))

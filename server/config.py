@@ -1835,6 +1835,19 @@ def account_usable(user) -> bool:
         return False
 
 
+def may_sign_in(user) -> bool:
+    """May a session or an API token act as this account: a usable one that somebody signs in to. A test account
+    (accounts.is_test) is nobody's: it is only looked at from someone else's session (account_view.py), so a sign-in
+    kept from before a record was marked as one, or written into the files by hand, opens nothing."""
+    if not account_usable(user):
+        return False
+    try:
+        import accounts
+        return not accounts.is_test(user)
+    except Exception:  # noqa: BLE001 - account_usable just read the same store
+        return False
+
+
 def _key_user(key) -> str:
     """The account of a stored session: its user, else the owner."""
     return SESSION_USERS.get(key) or OWNER_USER
@@ -1916,7 +1929,7 @@ def valid_session(token):
         return False
     # A session of an account that was locked or removed is not a session. It is not deleted here: locking already
     # ends the sessions (accounts.set_status), and this line is what holds if the store was changed some other way.
-    return account_usable(_key_user(key))
+    return may_sign_in(_key_user(key))
 
 
 def live_session_key(token) -> str:
@@ -1929,7 +1942,7 @@ def session_key_alive(key) -> bool:
     """Is the session stored under `key` (from live_session_key) still one. The same answer valid_session gives
     for its token, but it reads only: nothing is removed or written, so it can be asked often."""
     return (bool(key) and key in SESSIONS and not _key_expired(key, _time.time())
-            and account_usable(_key_user(key)))
+            and may_sign_in(_key_user(key)))
 
 
 # Sliding expiry (2026-11-10). A session used to die exactly 30 days after login however often it was used, and the
@@ -2018,7 +2031,7 @@ def live_session_keys(user=None) -> list:
     now = _time.time()
     want = None if user is None else (_other_user(user) or OWNER_USER)
     return [k for k in list(SESSIONS) if not _key_expired(k, now)
-            and (want is None or _key_user(k) == want) and account_usable(_key_user(k))]
+            and (want is None or _key_user(k) == want) and may_sign_in(_key_user(k))]
 
 
 # ---- Which device each session belongs to (2026-11-09) ----
@@ -2266,7 +2279,7 @@ def verify_api_token(raw: str, path: str = ""):
     for x in _load_tokens():
         if secrets.compare_digest(str(x.get("hash") or ""), h):
             who = token_user(x)
-            if not who or not account_usable(who):
+            if not who or not may_sign_in(who):
                 # The token of an account that is locked or gone (it works again if the account reopens), or one
                 # whose stored account is not an id, which is nobody's.
                 return None

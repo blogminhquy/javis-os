@@ -105,6 +105,18 @@ class Refused(Exception):
         self.code, self.vi, self.en, self.status = code, vi, en, status
 
 
+# How a reminder of a person's own list is told from a notice about a task that others know of (`_tell`), in the bell.
+OWN_REMINDER = "mtask:own:"
+_TOLD = re.compile(r"^mtask:m_[A-Za-z0-9]{6,32}:")
+
+
+def is_own_reminder(item) -> bool:
+    """Is this bell item a reminder of somebody's own list? It can name a task kept private, so nobody who only looks at
+    that person's screen gets it (account_view.py). One kept from before the marker counts too."""
+    d = str((item or {}).get("dedup") or "")
+    return str((item or {}).get("source") or "") == "mytask" and not _TOLD.match(d)
+
+
 def on() -> bool:
     """Does this Javis have people's tasks at all: a provider that answers "member_task" is installed."""
     return access.kind_answered(KIND)
@@ -370,10 +382,20 @@ class MemberTasks:
             data["tasks"] = [t for t in data["tasks"] if not any(t is x for x in old)]
 
     # ---- the person's own list ----
-    def own_page(self, uid) -> dict:
-        data = self.engine.page(uid)
+    def own_page(self, uid, looking=False) -> dict:
+        """The list of one person. `looking`: somebody else looks at that person's screen (account_view.py), so what it
+        keeps to itself (private, habits, tags and stars, what was said about a task while it was private) stays out,
+        also from every number, and nothing is marked as seen. An administrator gets the tasks they are in charge of."""
+        data = self.engine.page(uid, visit=not looking)
         now, seen = time.time(), {}
-        if any(t.get("given") and not t.get("seen_at") for t in data["tasks"]):
+        if looking:
+            by = identity.held_viewer(uid)
+            data["tasks"] = [dict({k: v for k, v in t.items() if k != "star"}, tags=[], project="",
+                                  log=[e for e in t.get("log") or [] if not e.get("own")])
+                             for t in data["tasks"] if self._shared(t) and (not by or self._in_charge(by, uid, t))]
+            data.update(projects=[], coach={"date": "", "head": {}, "habits": {}}, clean={"days": {}, "over_clears": 0},
+                        done_total=my_tasks.done_total(data["tasks"]))
+        elif any(t.get("given") and not t.get("seen_at") for t in data["tasks"]):
             store = self._load(uid)
             for t in store["tasks"]:
                 if t.get("given") and not t.get("seen_at"):
@@ -540,9 +562,12 @@ class MemberTasks:
         teams = self._teams(viewer)
         led = {t["id"] for t in teams if t["view"]}
         people, give, names = [], [], {}
+        by = identity.held_viewer(viewer)           # who looks at this viewer's screen (account_view.py), if not the owner
         for acc in accounts.listed():
             uid = acc["id"]
-            if uid == viewer:
+            if uid == viewer or acc.get("test"):
+                continue
+            if by and uid != by and not access.member_task_allowed(by, "view", person=uid):
                 continue
             live = acc["status"] == "active" and has_own(uid)
             full = owner or access.member_task_allowed(viewer, "view", person=uid)
@@ -911,8 +936,8 @@ class MemberTasks:
         self._telling.add(job)
         job.add_done_callback(self._telling.discard)
 
-    async def own_list(self, uid) -> dict:
-        return await self._run(self.own_page, uid)
+    async def own_list(self, uid, looking=False) -> dict:
+        return await self._run(self.own_page, uid, looking)
 
     async def own_op(self, op, uid, p) -> dict:
         return await self._run(self.own, op, uid, p)
@@ -937,7 +962,7 @@ class MemberTasks:
     # ---- reminders ----
     async def _remind(self, _chat, text, brain="", dedup="", source="", ngan="") -> None:
         if self.deps.notify:
-            res = self.deps.notify(brain, _plain(text), f"mtask:{dedup}", True)
+            res = self.deps.notify(brain, _plain(text), f"{OWN_REMINDER}{dedup}", True)
             if asyncio.iscoroutine(res):
                 await res
 

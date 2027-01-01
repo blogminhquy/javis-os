@@ -410,6 +410,12 @@ class TeamApi:
         return team_people.rights(user_id, team, self.teams() if self.exists() else None, self.deps.member_brain,
                                   self.brain_name)
 
+    def reads(self, user_id: str, team_id: str) -> bool:
+        """May this person read a message sent in that team now. In a view, both must be in it (team_people.person_seen)."""
+        team = self.teams().get(str(team_id or "")) if self.exists() else None
+        return bool(team) and self.rights(user_id, team)["enter"] and team_people.person_seen(
+            self.teams().person(team["team_id"], user_id), self.teams()) is not None
+
     def may_enter(self, user_id: str, team: Optional[dict]) -> bool:
         return self.rights(user_id, team)["enter"]
 

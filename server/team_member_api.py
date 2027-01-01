@@ -82,7 +82,8 @@ def register(app, api) -> None:
         may = api.rights(call.uid, team) if team else dict(team_people.NO_RIGHTS)
         if not team or not team_access.holds(may, team_access.SEE):
             raise _gone()
-        call.team, call.may, call.person = team, may, api.teams().person(team_id, call.uid)
+        call.team, call.may = team, may
+        call.person = team_people.person_seen(api.teams().person(team_id, call.uid), api.teams())
         if not team_access.holds(may, need):
             raise Answer(403, *DENIED.get(need, DENIED["enter"]))
 
@@ -179,7 +180,7 @@ def register(app, api) -> None:
             return []
         rows, seen = [], set()
         for got in api.teams().teams_of_person(call.uid):
-            team, person = got["team"], got["person"]
+            team, person = got["team"], team_people.person_seen(got["person"], api.teams())
             may = api.rights(call.uid, team)
             seen.add(team["team_id"])
             if team_access.holds(may, team_access.SEE) and (team["status"] != "archived" or may["manage"]):
@@ -208,7 +209,7 @@ def register(app, api) -> None:
         return {"ok": True, "teams": sum(
             1 for got in api.teams().teams_of_person(call.uid)
             if got["team"]["status"] != "archived" and api.rights(call.uid, got["team"])["enter"]
-            and api.person_unread(got["team"], got["person"])["n"])}
+            and api.person_unread(got["team"], team_people.person_seen(got["person"], api.teams()))["n"])}
 
     def brains(call: Call) -> list:
         """[{"name", "label", "root"}] of the brains this account runs, where it may make a team of its own."""
@@ -451,7 +452,7 @@ def register(app, api) -> None:
     @twin("GET /me/teams/{team_id}/shared/{file_id}")
     def shared_file(call: Call):
         f = api.files().file(call.team["team_id"], call.path["file_id"])
-        if f and f["author"] != call.uid:
+        if f and (f["author"] != call.uid or identity.held_viewer(call.uid)):
             # Only what is in a message this person may read: not one from before they joined, not one still unsent.
             msg = deps.session_store().team_message(call.team["session_id"], f["message"]) if f["message"] else None
             if not msg or float(msg.get("ts") or 0) < call.since or (msg.get("meta") or {}).get("gone"):
@@ -528,6 +529,10 @@ def register(app, api) -> None:
         enter(call, call.team["team_id"], team_access.SEE)
         add = team_links.addable(call.uid, call.team["team_id"]) \
             if call.may["people"] and not team_api.company_team(call.team) else []
+        by = identity.held_viewer(call.uid) if add else ""
+        if by:                  # an administrator looks at this person's screen: only people both may add
+            known = {p.get("user_id") for p in team_links.addable(by, call.team["team_id"])}
+            add = [p for p in add if p.get("user_id") in known]
         return {"ok": True, "people": api.people_view(call.team["team_id"], call.uid, call.may), "add": add}
 
     @twin("GET /me/teams/{team_id}/people")

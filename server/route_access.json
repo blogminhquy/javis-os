@@ -1044,6 +1044,8 @@
 "POST /usage/ngan-sach": "owner",
 "POST /usage/refresh": "owner",
 "POST /vault/init": "owner",
+"POST /view/start": "member",
+"POST /view/stop": "public",
 "POST /watch": "owner",
 "POST /watch/action": "owner",
 "POST /webhooks": "owner",

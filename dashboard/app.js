@@ -1,6 +1,8 @@
 // Lấy host động → mở từ máy khác / đổi cổng vẫn chạy (không hardcode localhost)
 const WS_ORIGIN = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
-const WS_URL = `${WS_ORIGIN}/ws`;
+// On the page of a view (account_view.py) the socket names it, as every request of that page does (account-mode.js).
+const _wsView = typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.view ? window.JavisAccount.view() : null;
+const WS_URL = `${WS_ORIGIN}/ws${_wsView ? `?view=${encodeURIComponent(_wsView.id)}` : ""}`;
 let ws = null;
 let isProcessing = false;      // = phiên ĐANG XEM có lượt chạy không (dẫn xuất từ turns[savedSessionId])
 let cancelledTurn = false;     // (giữ để tương thích - không còn dùng)
@@ -1152,6 +1154,7 @@ async function _checkLoginAfterRefusal() {
   if (Date.now() - _loginCheckAt < 15000) return;
   _loginCheckAt = Date.now();
   const s = await _fetchAuthStatus(1, 0);
+  if (s && s.authed && window.JavisAccount?.check) window.JavisAccount.check(s);
   if (!(s && s.auth_required && !s.authed)) return;
   baoDutMang(false);
   await initAuthGate();

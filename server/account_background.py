@@ -444,12 +444,13 @@ def own_items(uid) -> dict:
         return out
     rf, lf, tf = _FEATURES.get("reminders"), _FEATURES.get("loops"), _FEATURES.get("tasks")
     seen = set()
+    held = bool(identity.held_viewer(uid))      # an administrator looking (account_view.py): only the brains both may open
     for brain in _brains():
         try:
             root = str(Path(rf.deps.brain_root(brain) if rf else lf.deps.brain_root(brain)).resolve())
         except Exception:  # noqa: BLE001
             continue
-        if root in seen:
+        if root in seen or held and not brain_open(uid, root):
             continue
         seen.add(root)
         label = _brain_label(root)
@@ -480,6 +481,8 @@ def own_items(uid) -> dict:
     if tf is not None:
         try:
             for t in tf.store.user_tasks(uid):
+                if held and not brain_open(uid, t["brain_root"]):
+                    continue
                 out["tasks"].append({"id": t["id"], "brain": t["brain_root"], "brain_name": _brain_label(t["brain_root"]),
                                      "title": str(t.get("title") or "")[:160], "status": t.get("status") or "",
                                      # handed over from someone who left (handover.py): it waits to be read

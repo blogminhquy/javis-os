@@ -1095,18 +1095,19 @@ class SessionStore:
 
     def user_sessions_page(self, user_id: str, *, brain: Any = None, limit: int = 30,
                            before: Optional[Tuple[float, str]] = None, channel: str = "",
-                           without: Any = ()) -> Dict[str, Any]:
+                           without: Any = (), also: str = "") -> Dict[str, Any]:
         """One page of the chats of an account other than the owner, newest first (member history, 2026-12-17):
         {"sessions": [...], "has_more": bool}. Only rows of `session_users` naming exactly this account, so the owner's
         chats (no row), another account's and a removed account's (`removed-...`) never show. `brain` narrows to one
         brain (a string or the list of its spellings, `loc_brain`). `before` is the (updated_at, id) of the last row
         of the previous page. The owner (or a malformed id) gets nothing: the owner's history is list_sessions.
-        `channel` keeps one channel (its chats with one partner), `without` leaves channels out (2026-12-31)."""
-        uid = identity.creator(user_id)
+        `channel` keeps one channel (its chats with one partner), `without` leaves channels out (2026-12-31).
+        `also`: a second id whose chats go in the same list, each marked `also` (a view's test chats, account_view.lane)."""
+        uid, more = identity.creator(user_id), identity.creator(also) if also else ""
         if not uid:
             return {"sessions": [], "has_more": False}
         limit = max(1, min(int(limit or 30), 200))
-        where, params = ["su.user_id = ?"], [uid]
+        where, params = ["su.user_id IN (?, ?)" if more else "su.user_id = ?"], [uid, more] if more else [uid]
         if channel:
             where.append("s.channel = ?")
             params.append(str(channel))
@@ -1122,13 +1123,23 @@ class SessionStore:
             where.append("(s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))")
             params += [float(before[0]), float(before[0]), str(before[1])]
         rows = self._read(
-            "SELECT s.id, s.title, s.brain, s.channel, s.created_at, s.updated_at, s.msg_count, s.archived, s.rowid AS _rid "
-            "FROM session_users su JOIN sessions s ON s.id = su.session_id WHERE " + " AND ".join(where) +
+            "SELECT s.id, s.title, s.brain, s.channel, s.created_at, s.updated_at, s.msg_count, s.archived, s.rowid AS _rid, "
+            "su.user_id AS _whose FROM session_users su JOIN sessions s ON s.id = su.session_id WHERE " + " AND ".join(where) +
             " ORDER BY s.updated_at DESC, s.id DESC LIMIT ?", (*params, limit + 1))
         has_more = len(rows) > limit
-        out = [{k: v for k, v in d.items() if k not in ("unread", "archived")}
-               for d in self._hydrate(rows[:limit])]
+        theirs = {r["id"] for r in rows if more and r["_whose"] == more}
+        out = [{**{k: v for k, v in d.items() if k not in ("unread", "archived", "_whose")},
+                **({"also": True} if d["id"] in theirs else {})} for d in self._hydrate(rows[:limit])]
         return {"sessions": out, "has_more": has_more}
+
+    def user_chats_naming(self, user_id: str, text: str) -> List[str]:
+        """The ids of the chats of an account, other than the owner, with a message that holds `text` as it is."""
+        uid = identity.creator(user_id)
+        if not uid or not text:
+            return []
+        return [r[0] for r in self._read(
+            "SELECT DISTINCT m.session_id FROM session_users su JOIN messages m ON m.session_id = su.session_id "
+            "WHERE su.user_id = ? AND instr(m.content, ?) > 0", (uid, str(text)))]
 
     def user_unread(self, user_id: str, *, brain: Any = None, prefix: str = "", skip: Any = None,
                     cap: int = 99) -> Dict[str, Dict[str, Any]]:

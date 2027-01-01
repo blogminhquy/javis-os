@@ -54,6 +54,7 @@ class Deps:
     brain_keys: Callable       # brain folder -> its spellings in the chat store
     slug_of: Callable          # name -> file name of a new partner
     language: Callable         # -> language code of the page
+    searched: Callable         # (request): its chats were searched, for the log of a look at its screen
 
 
 def _refusal(e: "member_agents.Refused") -> JSONResponse:
@@ -123,6 +124,7 @@ def register(app, deps: Deps) -> None:
     @app.get("/me/chat-search")
     async def me_chat_search(request: Request, q: str = "", brain: str = "", channel: str = "", limit: int = 40):
         def find(uid, root):
+            deps.searched(request)
             hits = deps.store().search(q[:200], limit=max(1, min(int(limit or 40), 100)), brain=deps.brain_keys(root),
                                        channel=channel[:200] or None, user_id=uid)
             return {"results": [{k: h.get(k) for k in HIT_KEYS} for h in hits]}

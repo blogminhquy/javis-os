@@ -615,6 +615,11 @@ _NOT_GRANTED = ("Tài khoản của bạn chưa được cấp kết nối này.
                 "This connection is not granted to your account. Ask the owner to grant it in user management.")
 
 
+def _test_account(who) -> bool:
+    import accounts
+    return accounts.is_test(who)
+
+
 def _guard(ent, fn, mode):
     """Bọc 1 route entry MCP thành async call có kiểm quyền + audit."""
     conn = ent["conn"]
@@ -638,7 +643,8 @@ def _guard(ent, fn, mode):
         # `strict` is passed on only for such an account, so the owner's calls are made exactly as before.
         perm, strict, whose = conn.get("perm"), (), {}
         if who:
-            whose = {"user_id": who}
+            by = identity.viewer_of(who)        # somebody looking at that account's screen made this call, not the person
+            whose = {"user_id": who, **({"viewer": by} if by else {})}
             granted = _account_level(who, conn)
             if not granted:
                 why = localefmt.chu(*_NOT_GRANTED)
@@ -650,6 +656,11 @@ def _guard(ent, fn, mode):
             perm, strict = mcp_catalog.stricter(perm, granted), ("write",)
         cls = mcp_catalog.classify(connector, tool, args, *strict)
         ok, why = mcp_catalog.allowed(connector, perm, mode, tool, args, *strict)
+        if ok and cls != "read" and who and send_receipt.is_send_tool(tool) and _test_account(who):
+            # 2026-12-31: a test account's level already stops what sends (access.connection_level), but a connection
+            # nobody described calls it a plain write. Customers never hear from a try-out.
+            ok, why = False, localefmt.chu("Đây là người thử nên Javis không gửi tin ra ngoài.",
+                                           "This is a test account, so Javis sends nothing outside.")
         gated_ask = False
         if mode == team_gate.HUB_MODE and cls != "read":
             # 0.207.0: a gated Team step. Anything that is not a read is an outside action (review: a custom
@@ -3012,7 +3023,10 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         tool_allowlist = tuple(sorted(set(tool_allowlist)))
         key = key[:-1] + (tool_allowlist,) + key[-1:]
     if who:
-        key = key[:-1] + ("account:" + who,) + key[-1:]      # the owner's keys stay as they were
+        # The owner's keys stay as they were. A view of the account (account_view.py) may do less than the account, so
+        # neither is ever handed the other's list.
+        by = identity.viewer_of(who)
+        key = key[:-1] + ("account:" + who + ("@" + by if by else ""),) + key[-1:]
     mt = _store_mtime()
     # Connections made from a saved key: in this turn's list or not. A background refresh runs outside the turn it was
     # started in, so it is told (`private`) and does not ask.

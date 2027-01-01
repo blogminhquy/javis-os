@@ -65,6 +65,13 @@ READ_ONLY_NOTE = (
     "write in.\n\n")
 
 
+# Added in a test chat: somebody looks at Javis as this user sees it (account_view.py, 2026-12-31).
+VIEW_NOTE = (
+    "# === THIS IS A TRY-OUT, NOTHING IS SENT OR CHANGED ===\n"
+    "The person writing is not this user: they are looking at Javis with this user's screen and rights to see what this "
+    "user can do. In this chat every tool that writes, sends, creates or deletes is off. Answer as you would answer this "
+    "user, look things up with the reading tools as usual, and when a request needs a tool that is off, say in one "
+    "sentence what you would do for this user and that it is held back in a try-out.\n\n")
 # An answer in a team chat to someone who may not open the team's brain (main._team_member_answer).
 NO_BRAIN_NOTE = (
     "# === NO BRAIN IN THIS TURN ===\nThis turn has no brain: no memory, no notes and no files to read, and the file "
@@ -162,12 +169,16 @@ def failed() -> str:
                          "keeps failing.")
 
 
-def session_refusal(owner_of_session, user_id, exists) -> str:
-    """Why the account may not write into this chat, "" when it may. A chat that does not exist yet is made for it."""
+def session_refusal(owner_of_session, user_id, exists, looking=False) -> str:
+    """Why the account may not write into this chat, "" when it may. A chat that does not exist yet is made for it.
+    `looking`: the writer looks at somebody's screen (account_view.py), so a chat that is not its own is theirs."""
     if not exists:
         return ""
     if identity.clean_user_id(owner_of_session) == identity.clean_user_id(user_id):
         return ""
+    if looking:
+        return localefmt.chu("Đây là đoạn chat thật nên chỉ xem được. Mở đoạn chat mới để chat thử.",
+                             "This is a real chat, so you can only read it. Start a new chat to try things out.")
     return localefmt.chu("Cuộc trò chuyện này không phải của tài khoản bạn. Mở một cuộc trò chuyện mới.",
                          "This chat does not belong to your account. Start a new chat.")
 

@@ -621,6 +621,15 @@
   // bookmark vẫn tới nơi.
   // 0.422.0: Kanban and Scheduled became the Tasks page; the old Scheduled link opens its Recurring list.
   const TRANG_GOP = { runtime: "usage", agents: "workspace", workflows: "workspace", kanban: "tasks", selfimprove: "tasks" };
+  // `#p=ext:<plugin>&at=<fragment>` names a place inside a plugin's page (2026-12-31), as a bell notice does with
+  // JavisExtHash: {id, hash}, or null. renderPluginPage opens only a page the menu really has.
+  function deepLinkExt(hash) {
+    const m = /^#p=(ext:[a-z0-9][a-z0-9._-]{0,63})(?:&at=([A-Za-z0-9%._~-]{1,300}))?$/.exec(String(hash == null ? "" : hash));
+    if (!m) return null;
+    let at = "";
+    try { at = m[2] ? "#" + decodeURIComponent(m[2]) : ""; } catch (e) {}
+    return { id: m[1], hash: at };
+  }
   // The page a `#p=<page id>` deep link opens (issue 1346), or "" when the hash is not one. Known ids are the rail's
   // (RAIL_ITEMS, hidden pages included) and the old ids above, which navigateTo sends on (kanban -> tasks). An
   // unknown id gives "" and the link is ignored quietly. Own keys only: "constructor" is not a page.
@@ -6574,6 +6583,9 @@
         if (tk) openTaskLink(tk);
         const cv = deepLinkConv(h);
         if (cv) openConvLink(cv);
+        const ex = deepLinkExt(h);
+        // The menu names the page, and a load reads it before this runs or right after.
+        if (ex) Promise.resolve(_pluginMenuP).catch(() => {}).then(() => { window.JavisExtHash = ex; Alpine.store("nav").go(ex.id); });
       } catch (e) {}
     };
     window.addEventListener("hashchange", runDeepLink);
