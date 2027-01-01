@@ -148,7 +148,9 @@ def state_of():
     return out
 
 
-vy.get("/me/chat/models", headers=H)            # an install notes when it first met each AI account; that is not the view's
+for key, what in account_view.ROUTES.items():     # the person's own page first: what an install notes the first time it is
+    if what == account_view.LOOK:               # read (when it met an AI account, where a program is) is not the view's
+        vy.get(re.sub(r"\{(\w+)\}", lambda m: FILL[m.group(1)], key.split(" ", 1)[1]), headers=H)
 before = state_of()
 for key, what in sorted(account_view.ROUTES.items()):
     method, tpl = key.split(" ", 1)
