@@ -212,6 +212,8 @@ check("words and looks: both dictionaries, 16px, no ring for a member, no owner 
   for (const k of ["mpick.owner_picks", "mpick.pin_off_title"]) assert.ok(vi[k] && en[k] && vi[k].length <= 100 && en[k].length <= 100, k);
   assert.match(read("style.css"), /\.mb-note \{[^}]*font-size: 16px;/);
   assert.match(read("style.css"), /\.is-member \.cp-sheet \.eff-pop \.eff-locked \{ font-size: 16px;/);
+  const small = /\.is-member #cpChips > \.mb-chip, \.is-member #cpChips > \.cp-eff,[^{]*\.mb-item, \.mb-prov[^{]*\.eff-head, \.eff-ends[^{]*\{ font-size: 16px; \}/;
+  assert.match(read("style.css"), small);
   assert.match(read("console.css"), /\.is-member #limitBtn/);
   assert.match(read("plan-limit.js"), /function setProvider\(p, m\) \{\s*if \(member\(\)\) return;/);
   const A = require("../../dashboard/account-mode.js");

@@ -3019,6 +3019,9 @@ textarea.dict-blank::placeholder { color: transparent !important; }
 .mb-note { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 8px; font-size: 16px; line-height: 1.5;
   color: var(--text2); }
 .mb-note svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--text3); }
+/* That person's picker reads at 16px, as their Models page does (member-models.css). */
+.is-member #cpChips > .mb-chip, .is-member #cpChips > .cp-eff, .is-member .cp-sheet .mb-pop :is(.mb-search, .mb-item, .mb-prov, .mb-empty),
+.is-member .cp-sheet .eff-pop :is(.eff-head, .eff-ends, .eff-rec) { font-size: 16px; }
 .mb-pop { position: absolute; bottom: calc(100% + 6px); left: 8px; z-index: 60; width: 340px;
   max-height: 62vh; overflow: auto; background: var(--bg2); border: 1px solid var(--border);
   border-radius: 12px; box-shadow: var(--shadow-3); padding: 8px; }
