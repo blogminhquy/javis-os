@@ -1,14 +1,10 @@
 // model-list.js - DANH SÁCH CHỌN MODEL dùng chung.
 //
 // Hai chỗ trong app cần đúng một danh sách này: thanh model dưới khung chat
-// (model-picker.js) và ô Model trong Cài đặt trợ lý (studio.js). Tới 0.62.2 ô của trợ lý là
-// một <select> thuần: không có ô tìm, và nhà chưa cắm key thì bị LỌC MẤT hẳn thay vì hiện ra
-// có ổ khoá - nên người dùng không biết là có nhà đó mà chưa mở được (chủ repo báo 21/09).
-//
-// Đáng lẽ chỉ cần chép markup sang, nhưng chép là hai bản trôi lệch nhau ngay lần sửa sau.
-// Nên phần thân (ô tìm + nhóm theo nhà + hàng model + hàng khoá) nằm ở đây, mỗi bên tự lo
-// phần riêng của mình: thanh chat thêm hàng Effort và chuyện ghim phiên, trợ lý thêm hàng
-// "Mặc định" và hàng "model đang lưu".
+// (model-picker.js, cả của chủ lẫn của tài khoản không phải chủ) và ô Model trong Cài đặt
+// trợ lý (studio.js). Phần thân (ô tìm + nhóm theo nhà + hàng model + hàng khoá) nằm ở đây để
+// hai bản không trôi lệch nhau; mỗi bên tự lo phần riêng: thanh chat lo Effort và chuyện ghim
+// phiên, trợ lý thêm hàng "Mặc định" và hàng "model đang lưu".
 //
 // CSS vẫn là các lớp .mb-* trong style.css, không đẻ bộ lớp thứ hai.
 (function () {
@@ -21,14 +17,15 @@
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const T = (k) => (window.t ? window.t(k) : k);
+  // An account that is not the owner: only the models it was granted, and no way to fix a card.
+  const member = () => !!(window.JavisAccount && window.JavisAccount.member());
   const IC = (n, o) => (window.ic ? window.ic(n, o) : "");
 
   // Danh sách model của một nhà. Hỏng thì trả mảng rỗng chứ không ném: một nhà chết không
   // được kéo cả bảng chọn chết theo.
   //
   // Cache HẾT HẠN thì trả ngay bản cũ và làm mới NGẦM (stale-while-revalidate). Trước đây
-  // hết 5 phút là lần bấm sau phải chờ trọn một lượt tải live - với Codex (ép refresh=1) là
-  // vài giây popup trống trơn, chủ repo báo 27/09 "ấn vào danh sách model load rất chậm".
+  // hết 5 phút là lần bấm sau phải chờ trọn một lượt tải live, vài giây popup trống trơn.
   const IN_FLIGHT = {};                 // provider id -> the request on its way (repeat calls share it)
   // 2026-11-13: an EMPTY answer is not a list to keep. It used to sit in the cache for five minutes and then be
   // handed out once more while the refresh ran, so one slow gateway (or a card fixed a moment ago on the Models
@@ -39,9 +36,9 @@
   function load(pid) {
     if (IN_FLIGHT[pid]) return IN_FLIGHT[pid];
     // Codex: catalog tĩnh của nó vốn rỗng nên phải ép lấy live.
-    const force = pid === "openai-oauth" ? "&refresh=1" : "";
+    const force = !member() && pid === "openai-oauth" ? "&refresh=1" : "";
     const gen = GEN;
-    const p = fetch("/provider/models?provider=" + encodeURIComponent(pid) + force)
+    const p = fetch((member() ? "/me/models" : "/provider/models") + "?provider=" + encodeURIComponent(pid) + force)
       .then((r) => r.json())
       .then((d) => {
         const ids = (d && d.models) || [];
@@ -115,9 +112,8 @@
   // Sau khi gọi, o.cho là mảng Promise của những nhà còn đang tải (lúc tìm kiếm, hoặc noWait).
   // Người gọi đợi chúng rồi vẽ lại; KHÔNG chặn cả bảng chờ mạng.
   //
-  // Ba luật chủ repo chốt 27/09:
+  // Ba luật (27/09):
   // - Nhà ĐÃ KẾT NỐI đứng đầu, nhà còn khoá xuống dưới (giữ thứ tự gốc trong mỗi nhóm).
-  //   Trước đây nhà khoá xen giữa, phải cuộn qua mới thấy nhà dùng được.
   // - expanded rỗng = không nhà nào sổ ra. Bấm lại tên nhà đang mở là thu lại (người gọi đặt
   //   expanded = ""), để OpenRouter hơn 300 model không chắn lối sang nhà khác.
   // - Có chữ tìm thì tìm TRÊN MỌI nhà đã kết nối, không chỉ nhà đang mở. Chữ trùng tên nhà thì
@@ -170,7 +166,7 @@
     const khongCoDanhSach = (p) => {
       const lyDo = why(p.id);
       return `<div class="mb-empty">${esc(T("mpick.no_list"))}${lyDo ? " " + esc(lyDo) : ""}</div>`
-        + `<div class="mb-link" data-goto="models">${esc(T("mpick.fix_on_models"))}</div>`;
+        + (member() ? "" : `<div class="mb-link" data-goto="models">${esc(T("mpick.fix_on_models"))}</div>`);
     };
 
     let html = `<input class="mb-search" id="${esc(o.searchId || "mlSearch")}" `

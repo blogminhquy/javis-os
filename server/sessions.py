@@ -59,6 +59,16 @@ KENH_BOT = ("bot:",)
 # Nhóm chat team: phiên chung của nhóm (`team:<id>`) và mạch engine riêng của từng thành viên (`teammate:<id>:<mã>`).
 # Chúng thuộc trang Nhóm, không hiện ở lịch sử trang Trò chuyện.
 KENH_TEAM = ("team:", "teammate:")
+# Chats that are never an account's own, so they are not stored in the name of whoever happened to be acting: a bot an
+# account switches on starts its poller inside that request, and every customer who then wrote became that account's.
+# A brain's Javis Core chat (javis_core.CHANNEL) is the owner's: accounts chat with partners on `member-agent:`.
+NOBODYS_CHAT = KENH_BOT + KENH_TEAM
+CORE_CHAT = "agent:javis-core"
+
+
+def _not_an_accounts(channel: Optional[str]) -> bool:
+    ch = str(channel or "")
+    return ch.startswith(NOBODYS_CHAT) or ch == CORE_CHAT
 # The owner's talk with a bot's agent about one customer (`inbox@<slug>`, 2026-11-30): it lives in the side panel of the
 # Conversations page and in that agent's history, not in the Chat page's list.
 INBOX_AGENT_CHANNELS = ("inbox@",)
@@ -95,6 +105,12 @@ _UNREAD_TABLE_SQL = (
     "CREATE TABLE IF NOT EXISTS session_unread (session_id TEXT PRIMARY KEY, brain TEXT NOT NULL, "
     "channel TEXT NOT NULL) WITHOUT ROWID")
 _UNREAD_COLUMNS = {"session_id", "brain", "channel"}
+# 2026-12-31: every list, count and search of this store is the owner's, so it holds the owner's own chats only. A chat
+# of another account (a row in `session_users`, a removed account's included) sits on the same channel and often in the
+# same brain, and used to show there with nothing saying whose it was. An account's own chats are read through
+# user_sessions_page. For the `sessions` row aliased `s`; one primary-key probe. Read it through SessionStore._owners_only,
+# which leaves it out while no account has a chat: then the counts still come off their index alone, as before.
+OWNERS_CHAT_SQL = "NOT EXISTS (SELECT 1 FROM session_users su WHERE su.session_id = s.id)"
 _UNREAD_FILL_SQL = ("INSERT OR IGNORE INTO session_unread(session_id, brain, channel) "
                     "SELECT s.id, s.brain, s.channel FROM sessions s")
 
@@ -869,6 +885,12 @@ class SessionStore:
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_read'").fetchone()
             self._conn.executescript(_READ_SQL)
             self._conn.executescript(_USERS_SQL)
+            # Before 2026-12-31 such a chat could be stored in an account's name (NOBODYS_CHAT, CORE_CHAT), which would
+            # now hide it from the owner.
+            for like in [p + "%" for p in NOBODYS_CHAT] + [CORE_CHAT]:
+                self._conn.execute("DELETE FROM session_users WHERE session_id IN (SELECT su.session_id "
+                                   "FROM session_users su JOIN sessions s ON s.id = su.session_id "
+                                   "WHERE s.channel LIKE ?)", (like,))
             self._conn.executescript(_PREFS_SQL)
             import cloud_store
             self._conn.executescript(cloud_store.SCHEMA)
@@ -1016,9 +1038,12 @@ class SessionStore:
                         cli_session_id: Optional[str] = None,
                         codex_thread_id: Optional[str] = None,
                         channel: str = "web", user_id: Optional[str] = None) -> str:
-        """`user_id` is the account the chat belongs to; left out, it is whoever is acting now (identity.py)."""
+        """`user_id` is the account the chat belongs to; left out, it is whoever is acting now (identity.py), except a
+        chatbot's chat with a customer, a team chat and a Javis Core chat (_not_an_accounts)."""
         sid = session_id or uuid.uuid4().hex
         now = time.time()
+        if user_id is None and _not_an_accounts(channel):
+            user_id = identity.OWNER_ID
         owner_of_chat = identity.creator(user_id)
 
         def _do(conn):
@@ -1044,6 +1069,11 @@ class SessionStore:
         rows = self._read("SELECT user_id FROM session_users WHERE session_id = ?", (str(session_id or ""),))
         return identity.created_by(rows[0][0] if rows else "")
 
+    def give_to_owner(self, session_id: str) -> None:
+        """Make a chat the owner's own. For a chat of the system that carries an account's name by mistake
+        (javis_core.default_session), never for a chat the person wrote."""
+        self._write(lambda conn: conn.execute("DELETE FROM session_users WHERE session_id = ?", (str(session_id or ""),)))
+
     def owner_chats(self, ids) -> Dict[str, Dict[str, Any]]:
         """{id: {title, channel, brain}} of those `ids` that are the owner's own chats and still exist (the usage table). Chats of
         other accounts, of chatbots with customers and the engine threads of a team are not in it."""
@@ -1064,17 +1094,27 @@ class SessionStore:
         return [r[0] for r in self._read("SELECT session_id FROM session_users WHERE user_id = ?", (uid,))]
 
     def user_sessions_page(self, user_id: str, *, brain: Any = None, limit: int = 30,
-                           before: Optional[Tuple[float, str]] = None) -> Dict[str, Any]:
+                           before: Optional[Tuple[float, str]] = None, channel: str = "",
+                           without: Any = (), also: str = "") -> Dict[str, Any]:
         """One page of the chats of an account other than the owner, newest first (member history, 2026-12-17):
         {"sessions": [...], "has_more": bool}. Only rows of `session_users` naming exactly this account, so the owner's
         chats (no row), another account's and a removed account's (`removed-...`) never show. `brain` narrows to one
         brain (a string or the list of its spellings, `loc_brain`). `before` is the (updated_at, id) of the last row
-        of the previous page. The owner (or a malformed id) gets nothing: the owner's history is list_sessions."""
-        uid = identity.creator(user_id)
+        of the previous page. The owner (or a malformed id) gets nothing: the owner's history is list_sessions.
+        `channel` keeps one channel (its chats with one partner), `without` leaves channels out (2026-12-31).
+        `also`: a second id whose chats go in the same list, each marked `also` (a view's test chats, account_view.lane)."""
+        uid, more = identity.creator(user_id), identity.creator(also) if also else ""
         if not uid:
             return {"sessions": [], "has_more": False}
         limit = max(1, min(int(limit or 30), 200))
-        where, params = ["su.user_id = ?"], [uid]
+        where, params = ["su.user_id IN (?, ?)" if more else "su.user_id = ?"], [uid, more] if more else [uid]
+        if channel:
+            where.append("s.channel = ?")
+            params.append(str(channel))
+        without = [str(c) for c in (without or ()) if c][:500]
+        if without:
+            where.append("COALESCE(s.channel, '') NOT IN (" + ",".join("?" * len(without)) + ")")
+            params += without
         bsql, bparams = loc_brain(brain)
         if bsql:
             where.append(bsql)
@@ -1083,13 +1123,57 @@ class SessionStore:
             where.append("(s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))")
             params += [float(before[0]), float(before[0]), str(before[1])]
         rows = self._read(
-            "SELECT s.id, s.title, s.brain, s.channel, s.created_at, s.updated_at, s.msg_count, s.archived, s.rowid AS _rid "
-            "FROM session_users su JOIN sessions s ON s.id = su.session_id WHERE " + " AND ".join(where) +
+            "SELECT s.id, s.title, s.brain, s.channel, s.created_at, s.updated_at, s.msg_count, s.archived, s.rowid AS _rid, "
+            "su.user_id AS _whose FROM session_users su JOIN sessions s ON s.id = su.session_id WHERE " + " AND ".join(where) +
             " ORDER BY s.updated_at DESC, s.id DESC LIMIT ?", (*params, limit + 1))
         has_more = len(rows) > limit
-        out = [{k: v for k, v in d.items() if k not in ("unread", "archived")}
-               for d in self._hydrate(rows[:limit])]
+        theirs = {r["id"] for r in rows if more and r["_whose"] == more}
+        out = [{**{k: v for k, v in d.items() if k not in ("unread", "archived", "_whose")},
+                **({"also": True} if d["id"] in theirs else {})} for d in self._hydrate(rows[:limit])]
         return {"sessions": out, "has_more": has_more}
+
+    def user_chats_naming(self, user_id: str, text: str) -> List[str]:
+        """The ids of the chats of an account, other than the owner, with a message that holds `text` as it is."""
+        uid = identity.creator(user_id)
+        if not uid or not text:
+            return []
+        return [r[0] for r in self._read(
+            "SELECT DISTINCT m.session_id FROM session_users su JOIN messages m ON m.session_id = su.session_id "
+            "WHERE su.user_id = ? AND instr(m.content, ?) > 0", (uid, str(text)))]
+
+    def user_unread(self, user_id: str, *, brain: Any = None, prefix: str = "", skip: Any = None,
+                    cap: int = 99) -> Dict[str, Dict[str, Any]]:
+        """The chats of one account whose channel starts with `prefix`: {channel: {"last_at": time of its newest chat with
+        a message, "n": unread replies (at most `cap`), "ids": the chats that hold them, "chats": every chat id}}
+        (2026-12-31, the Partners page of an account). A chat counts only from its first read mark on (mark_read, sent
+        when the account opens it): one never opened since marks exist reads as read. `skip`: chats not counted (running,
+        or open on screen). `session_unread` stays the owner's: its rule leaves these channels out."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return {}
+        where, params = ["su.user_id = ?"], [uid]
+        if prefix:
+            where.append("substr(s.channel, 1, ?) = ?")
+            params += [len(prefix), prefix]
+        bsql, bparams = loc_brain(brain)
+        if bsql:
+            where.append(bsql)
+            params += bparams
+        rows = self._read(
+            "SELECT s.id, s.channel, s.updated_at, s.msg_count, r.read_at, CASE WHEN r.read_at IS NULL THEN 0 ELSE "
+            "(SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id AND m.role = 'assistant' AND m.ts > r.read_at) "
+            "END AS fresh FROM session_users su JOIN sessions s ON s.id = su.session_id "
+            "LEFT JOIN session_read r ON r.session_id = s.id WHERE " + " AND ".join(where), tuple(params))
+        left_out, out = {str(x) for x in (skip or ())}, {}
+        for r in rows:
+            got = out.setdefault(str(r["channel"] or ""), {"last_at": 0.0, "n": 0, "ids": [], "chats": []})
+            got["chats"].append(r["id"])
+            if r["msg_count"]:
+                got["last_at"] = max(got["last_at"], float(r["updated_at"] or 0))
+            if r["fresh"] and r["id"] not in left_out:
+                got["n"] = min(max(1, int(cap)), got["n"] + int(r["fresh"]))
+                got["ids"].append(r["id"])
+        return out
 
     def detach_user(self, user_id: str, to: str) -> int:
         """An account was removed (accounts.remove): its chats move to `to`, an id no account can ever take, so a later
@@ -1990,6 +2074,9 @@ class SessionStore:
         holds every red dot. Only the history column asks for it: "the latest chat to continue" (limit=1) and every
         other caller keep plain newest first.
 
+        Whatever the channel, "*" included, only the owner's own chats (OWNERS_CHAT_SQL): another account's are read
+        through user_sessions_page.
+
         Performance (2026-12-14): the cost follows `limit`, not the number of chats stored (_list_page).
         """
         return self._hydrate(self._list_page(limit, brain, include_archived, project, channel, also_channels,
@@ -2019,7 +2106,7 @@ class SessionStore:
         if limit < 0:               # SQLite reads a negative LIMIT as "no limit"; so did the single query this replaces
             limit = 2 ** 62
         where_sql, params = self._list_where(brain, include_archived, project, channel, also_channels, archived_only)
-        and_sql = (where_sql + " AND ") if where_sql else "WHERE "
+        and_sql = where_sql + " AND "
         rows = self._read(
             f"""
             SELECT {self._LIST_COLS} FROM sessions s INDEXED BY idx_sessions_pinned
@@ -2052,7 +2139,8 @@ class SessionStore:
         states = (1,) if archived_only else ((0, 1) if include_archived else (0,))
         ungrouped = " AND (s.project_id IS NULL OR s.project_id = '')" if project == "none" else ""
         sql = (f"SELECT {self._LIST_COLS} FROM sessions s INDEXED BY idx_sessions_scope "
-               f"WHERE s.brain = ? AND s.channel = ? AND s.archived = ? AND s.pinned IS NOT 1{ungrouped} {self._NEWEST}")
+               f"WHERE s.brain = ? AND s.channel = ? AND s.archived = ? AND s.pinned IS NOT 1 AND {self._owners_only()}"
+               f"{ungrouped} {self._NEWEST}")
         return [(sql, (b, ch, a)) for b, ch in self._scopes(brain, channel, also_channels) for a in states]
 
     def _scopes(self, brain, channel, also_channels) -> List[Tuple[str, str]]:
@@ -2185,16 +2273,23 @@ class SessionStore:
                               tuple(params))
             return int(rows[0]["n"]) if rows else 0
         ungrouped = " AND (s.project_id IS NULL OR s.project_id = '')" if project == "none" else ""
-        n = 0
+        n, owners_only = 0, self._owners_only()
         for b, ch in self._scopes(brain, channel, also_channels):
             rows = self._read("SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_scope "
-                              "WHERE s.brain = ? AND s.channel = ? AND s.archived = 1" + ungrouped, (b, ch))
+                              f"WHERE s.brain = ? AND s.channel = ? AND s.archived = 1 AND {owners_only}{ungrouped}",
+                              (b, ch))
             n += int(rows[0][0] or 0) if rows else 0
         return n
 
+    def _owners_only(self) -> str:
+        """The condition that keeps other accounts' chats out of the owner's lists (OWNERS_CHAT_SQL), or one that is
+        always true on an install where no account has a chat."""
+        # `user_id > ''` is every row, asked as a seek into the index instead of a scan of the table.
+        return OWNERS_CHAT_SQL if self._read("SELECT 1 FROM session_users WHERE user_id > '' LIMIT 1") else "1 = 1"
+
     def _list_where(self, brain, include_archived, project, channel, also_channels, archived_only):
         """The WHERE of list_sessions and count_archived, so the list and its count never disagree."""
-        where = []
+        where = [self._owners_only()]
         params: list = []
         cond, bparams = loc_brain(brain)
         if cond:
@@ -2222,8 +2317,7 @@ class SessionStore:
             for tien_to in self._list_skip_prefixes(channel):
                 where.append("s.channel NOT LIKE ?")
                 params.append(tien_to + "%")
-        where_sql = ("WHERE " + " AND ".join(where)) if where else ""
-        return where_sql, params
+        return "WHERE " + " AND ".join(where), params
 
     def unread_summary(self, brain: Any = None, skip: Any = None) -> Dict[str, int]:
         """Unread chats per rail entry (2026-11-19): `chat` (the Chat page's own list) and `workspace` (partner and
@@ -2238,7 +2332,8 @@ class SessionStore:
         cond, bparams = loc_brain(brain)
         pre = " OR ".join("s.channel LIKE ?" for _ in KENH_CONG_SU)
         q = (f"SELECT COUNT(*) FROM {_UNREAD_FROM} "
-             + _unread_where(f"WHERE s.archived = 0 AND ({pre})" + (f" AND {cond}" if cond else "")) + skip_sql)
+             + _unread_where(f"WHERE s.archived = 0 AND {self._owners_only()} AND ({pre})" + (f" AND {cond}" if cond else ""))
+             + skip_sql)
         ws = self._read(q, [p + "%" for p in KENH_CONG_SU] + list(bparams) + skip_params)
         return {"chat": chat, "workspace": int(ws[0][0] or 0) if ws else 0}
 
@@ -2257,7 +2352,8 @@ class SessionStore:
         pre = " OR ".join("s.channel LIKE ?" for _ in prefixes)
         rows = self._read(
             "SELECT s.id, s.channel, COALESCE((SELECT r.read_at FROM session_read r WHERE r.session_id = s.id), 0) AS ra "
-            f"FROM {_UNREAD_FROM} " + _unread_where(f"WHERE s.archived = 0 AND ({pre})" + (f" AND {cond}" if cond else ""))
+            f"FROM {_UNREAD_FROM} " + _unread_where(f"WHERE s.archived = 0 AND {self._owners_only()} AND ({pre})"
+                                                    + (f" AND {cond}" if cond else ""))
             + skip_sql,
             [p + "%" for p in prefixes] + list(bparams) + skip_params)
         cap = max(1, int(cap))
@@ -2293,6 +2389,14 @@ class SessionStore:
             "ON CONFLICT(session_id) DO UPDATE SET read_at = excluded.read_at WHERE session_read.read_at < excluded.read_at",
             (session_id, when, session_id)).rowcount))
 
+    def mark_user_read(self, session_id: str) -> bool:
+        """`mark_read` for a chat of another account: True when it held a reply that account had not read (the rule of
+        `user_unread`), so its other tabs are told only then."""
+        rows = self._read("SELECT 1 FROM messages m JOIN session_read r ON r.session_id = m.session_id WHERE m.session_id"
+                          " = ? AND m.role = 'assistant' AND m.ts > r.read_at LIMIT 1", (session_id,))
+        self.mark_read(session_id)
+        return bool(rows)
+
     def mark_unread(self, session_id: str) -> bool:
         """"Mark as unread" from the chat's menu (2026-11-09): forget when it was read, so its replies count as new
         again and the dot comes back. Only chats whose channel shows a dot at all (UNREAD_SQL) get one."""
@@ -2313,11 +2417,15 @@ class SessionStore:
 
         KHÔNG dùng `list_sessions(limit=1)` cho việc này: hàm kia xếp mục GHIM lên đầu, nên
         phiên đầu danh sách có thể là một cuộc ghim từ tháng trước ở brain khác hẳn.
+
+        2026-12-31: only the owner's own chats count. A chat another account wrote in last moved the owner's tools to
+        that account's brain.
         """
         rows = self._read(
-            "SELECT brain FROM sessions "
-            "WHERE archived = 0 AND brain IS NOT NULL AND TRIM(brain) != '' "
-            "ORDER BY updated_at DESC LIMIT 1")
+            "SELECT s.brain FROM sessions s "
+            "WHERE s.archived = 0 AND s.brain IS NOT NULL AND TRIM(s.brain) != '' "
+            f"AND {self._owners_only()} "
+            "ORDER BY s.updated_at DESC LIMIT 1")
         return (rows[0]["brain"] if rows else "") or ""
 
     def moc_cap_nhat_theo_kenh(self, brain: Any, tien_to: str) -> Dict[str, float]:
@@ -2448,8 +2556,8 @@ class SessionStore:
             "(SELECT 1 FROM cloud_bindings WHERE sid=? AND locked_at IS NOT NULL)",
             (pid, session_id, session_id)).rowcount == 1)
 
-    def frequent_chat_models(self, brain) -> list:
-        """One vote per manually pinned web chat of the current user. Recent activity breaks ties."""
+    def frequent_chat_models(self, brain, user_id=None) -> list:
+        """One vote per manually pinned web chat of the current user (or of `user_id`). Recent activity breaks ties."""
         where, args = loc_brain(brain)
         if not where:
             return []
@@ -2459,12 +2567,23 @@ class SessionStore:
             "LEFT JOIN session_users u ON u.session_id=s.id "
             "WHERE s.channel='web' AND s.pinned_provider IS NOT NULL "
             "AND COALESCE(u.user_id, '')=? "
-            f"AND {where} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 30", (identity.creator(), *args))
+            f"AND {where} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 30", (identity.creator(user_id), *args))
         counts = {}
         for row in rows:
             pair = (row[0], row[1] or "")
             counts[pair] = counts.get(pair, 0) + 1
         return sorted(counts, key=counts.get, reverse=True)
+
+    def last_chat_pick(self, user_id: str, brain: str, channel: str) -> Dict[str, str]:
+        """{"provider", "model", "reasoning"} of the last chat this account picked a model or an effort in on one channel
+        of one brain ({} for none): what its next chat there opens on."""
+        rows = self._read(
+            "SELECT s.pinned_provider, s.pinned_model, p.pinned_reasoning FROM sessions s "
+            "JOIN session_users u ON u.session_id=s.id AND u.user_id=? "
+            "JOIN session_prefs p ON p.session_id=s.id "
+            "WHERE s.channel=? AND s.brain=? AND (s.pinned_provider IS NOT NULL OR p.pinned_reasoning IS NOT NULL) "
+            "ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 1", (identity.creator(user_id), channel, brain))
+        return {"provider": rows[0][0] or "", "model": rows[0][1] or "", "reasoning": rows[0][2] or ""} if rows else {}
 
     def set_initial_model(self, session_id: str, provider: str, model: str, brain: str) -> bool:
         """A delayed suggestion cannot replace a manual pick or change an existing conversation."""
@@ -2542,8 +2661,8 @@ class SessionStore:
         `session_count`: the chats of the project that history lists once the project is picked (archived ones left
         out, as the list leaves them out). Without `channel` that is the Chat page's own list; with `channel`
         (+ `also_channels`) it is one assistant's history on the Partners page (2026-11-30, owner: one assistant working
-        on several projects). `total_count`: every chat of the project on every channel, archived included, because
-        deleting a project unlinks all of them.
+        on several projects). `total_count`: every chat of the owner's in the project on every channel, archived
+        included, because deleting a project unlinks all of them.
         Unread counts use the same history's channel/archive rules and cover every page, minus `skip` (chats still
         running or open on screen, see _skip_sql).
         """
@@ -2552,15 +2671,13 @@ class SessionStore:
                              else ("", ()))
         count_where, count_params = self._list_where(None, False, None, channel, also_channels, False)
         unread_where, unread_params = self._list_where(None, False, None, channel, also_channels, False)
-        # _list_where always holds a channel rule here; the fallback only keeps the SQL valid if that ever changes.
-        count_where = count_where or "WHERE 1 = 1"
-        unread_where = unread_where or "WHERE 1 = 1"
         skip_sql, skip_params = _skip_sql(skip)
+        owners_only = self._owners_only()
         rows = self._read(
             f"""
             SELECT p.id, p.name, p.icon, p.brain, p.pinned, p.created_at, p.updated_at,
                    (SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_project_count
-                    WHERE s.project_id = p.id) AS total_count,
+                    WHERE s.project_id = p.id AND {owners_only}) AS total_count,
                    (SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_project_count {count_where}
                     AND s.project_id = p.id) AS session_count,
                    (SELECT COUNT(*) FROM project_files f WHERE f.project_id = p.id) AS file_count,
@@ -3368,10 +3485,15 @@ class SessionStore:
 
     def search(self, query: str, limit: int = 30,
                brain: Any = None, channel: Optional[str] = None,
-               also_channels: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+               also_channels: Optional[List[str]] = None, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Full-text search nội dung mọi hội thoại. FTS5 nếu có, fallback LIKE.
 
+        `user_id` (2026-12-31): only the chats of this account (`session_users`), and only their words and Javis's
+        answers. A malformed id or the owner's finds nothing. None is the owner's search, as before.
+
         `brain` nhận cả danh sách bí danh, cùng luật với `list_sessions`.
+
+        Without `user_id` only the owner's own chats, like every list here (OWNERS_CHAT_SQL).
 
         `channel`: bỏ trống = tìm trong MỌI kênh (giữ nguyên hành vi cũ của thanh tìm ở trang
         Trò chuyện); có giá trị = chỉ đúng kênh đó, cho ô tìm ở cột lịch sử của một cộng sự -
@@ -3383,7 +3505,8 @@ class SessionStore:
             return []
 
         _bcond, _bparams = loc_brain(brain)
-        brain_clause = (" AND " + _bcond) if _bcond else ""
+        owners = "" if user_id is not None else f" AND {self._owners_only()}"     # an account's chats: below
+        brain_clause = owners + ((" AND " + _bcond) if _bcond else "")
         ch = str(channel or "").strip()
         if ch:
             chs = [ch] + [c for c in (also_channels or []) if c and c != ch]
@@ -3397,6 +3520,13 @@ class SessionStore:
             # vào phiên nhóm bằng bộ não chính, lẫn với tin của các thành viên.
             brain_clause += (" AND COALESCE(s.channel, '') NOT LIKE 'team:%'"
                              " AND COALESCE(s.channel, '') NOT LIKE 'teammate:%'")
+        if user_id is not None:
+            uid = identity.creator(user_id)
+            if not uid:
+                return []
+            brain_clause += (" AND m.role IN ('user', 'assistant') AND EXISTS (SELECT 1 FROM session_users su "
+                             "WHERE su.session_id = s.id AND su.user_id = ?)")
+            _bparams = list(_bparams) + [uid]
         if self._fts_enabled:
             fts_q = self._sanitize_fts(q)
             if fts_q:

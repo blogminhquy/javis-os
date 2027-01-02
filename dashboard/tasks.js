@@ -2426,6 +2426,7 @@
     buzz(star ? [10, 40, 14] : 12);
     await new Promise(function (res) { setTimeout(res, 450); });
     var r = await act(mine({ __url: "/my-tasks/check", id: m.id, date: date }), "", null);
+    if (S && r && r.ok === false) render();          // not ticked after all (no network, or somebody else's screen is viewed)
     if (!r || r.ok === false || !S) return r;
     var p1 = pulse();
     toast(star ? tw("nv.pu.ok_star", { a: p1.starDone, b: p1.star.length }) : tw("nv.ok.done", { t: it.title }), function () { mine({ __url: "/my-tasks/uncheck", id: m.id, date: date }).then(load).then(render); });

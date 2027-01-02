@@ -240,7 +240,8 @@
     if (window.JavisAccount && window.JavisAccount.member()) {
       // Its own chat when the notice points at one (the server sends session_id only then), else just read.
       closePanel();
-      if (item.session_id) moPhien(item.session_id);
+      if (item.session_id && !congSuCuaThu(item)) moPhien(item.session_id);   // 2026-12-31: else its partner, on the Partners page
+      else if (item.session_id) setTimeout(function () { moThuTiep(item); }, chuyenBrainNeuCan(item) ? 450 : 0);
       return;
     }
     // 0.191.0 (owner, 16/10/2026): a notice with no chat of its own opens in Javis Core (copied there with its source

@@ -29,6 +29,9 @@ Rules this module holds:
   chose, so somebody else knows it. While the flag is set the account's requests are held to setting its own password
   (main._auth_guard); `change_own_password` clears it. An invite link (invites.py) is the other way in: the account has
   no password until the person sets one through the link, and nobody else ever sees it.
+- A test account (`create(..., test=True)`, 2026-12-31) is nobody: it has a name and whatever rights the permission
+  provider gives it, and no way in. It never gets a password, a temporary one or an invite link, so it is only ever
+  used through a view (account_view.py). The mark is set when it is made and cannot be taken off.
 """
 import json
 import os
@@ -51,6 +54,8 @@ _NAME_MAX = 60
 # links) moves to an id with this prefix and a random tail, which `create` never accepts, so a later account with
 # the same name inherits nothing and those rows never read as the owner's either (2026-12-17).
 REMOVED_PREFIX = "removed-"
+# The ids that hold the test chats of a view (account_view.lane_of, 2026-12-31): never an account either.
+VIEW_PREFIX = "viewing-"
 
 _lock = threading.RLock()
 # Called with the account id after it is locked or removed (`on_closed`): main.py stops that account's running turns.
@@ -59,7 +64,7 @@ _CLOSED_LISTENERS: list = []
 
 class AccountError(ValueError):
     """`code` says what was refused; the caller words it for the screen. One of: bad_id, taken, unknown,
-    owner_has_no_password, weak_password, bad_status, bad_avatar, unreadable (the store file is there but cannot be read, so
+    owner_has_no_password, weak_password, test_account (a test account never gets a way to sign in), bad_status, bad_avatar, unreadable (the store file is there but cannot be read, so
     nothing is written over it), wrong_password (change_own_password: the current password is not right),
     same_password (the new password is the temporary one again)."""
 
@@ -139,6 +144,9 @@ def _load() -> tuple:
             # exactly true reads as not set.
             "must_change_password": rec.get("must_change_password") is True and bool(rec.get("password_hash")),
         }
+        if rec.get("test") is True:
+            # Nobody signs in as a test account, whatever else the file says about it.
+            out[user_id].update(test=True, password_hash="", salt="", must_change_password=False)
     return out, True
 
 
@@ -188,7 +196,7 @@ def _write(records: dict) -> None:
 def _public(rec: dict) -> dict:
     return {"id": rec["id"], "name": rec["name"], "status": rec["status"], "created": rec["created"],
             "has_password": bool(rec["password_hash"]), "avatar": rec.get("avatar") or "",
-            "must_change_password": bool(rec.get("must_change_password"))}
+            "must_change_password": bool(rec.get("must_change_password")), **({"test": True} if rec.get("test") else {})}
 
 
 def listed() -> list:
@@ -228,6 +236,11 @@ def must_change_password(user_id) -> bool:
     return bool(rec and rec.get("must_change_password"))
 
 
+def is_test(user_id) -> bool:
+    """Is this a test account: nobody's, with no way to sign in (see the module)."""
+    return bool((_all().get(identity.clean_user_id(user_id)) or {}).get("test"))
+
+
 def since(user_id) -> float:
     """When this account record was made (`created`), 0 when there is none. An invite link is bound to it, so a link
     made for an id that was removed and given out again does not open the new account (invites.py)."""
@@ -255,13 +268,16 @@ def _checked_password(password) -> str:
     return password
 
 
-def create(user_id, name="", password="", must_change=False) -> dict:
+def create(user_id, name="", password="", must_change=False, test=False) -> dict:
     """Add an account. With no password it exists but cannot sign in until `set_password` (or an invite link,
-    invites.py). `must_change`: the password given is a temporary one, to be replaced at the first sign-in."""
+    invites.py). `must_change`: the password given is a temporary one, to be replaced at the first sign-in. `test`: a
+    test account, which nobody ever signs in as; it takes no password."""
+    if test and str(password or ""):
+        raise AccountError("test_account")
     with _lock:
         clean = identity.clean_user_id(user_id)
         if (not clean or clean == identity.OWNER_ID or clean != str(user_id or "").strip().lower()
-                or clean.startswith(REMOVED_PREFIX)):
+                or clean.startswith((REMOVED_PREFIX, VIEW_PREFIX))):
             raise AccountError("bad_id")
         if not cfgmod.auth_enabled():
             raise AccountError("owner_has_no_password")
@@ -275,6 +291,8 @@ def create(user_id, name="", password="", must_change=False) -> dict:
             rec["password_hash"], rec["salt"] = cfgmod.hash_password(_checked_password(password))
             rec["password_changed"] = rec["created"]
             rec["must_change_password"] = bool(must_change)
+        if test:
+            rec["test"] = True
         records[clean] = rec
         _write(records)
     # Leftovers of an account of the same name removed before 0.756 (or by hand): the new one starts with nothing.
@@ -319,6 +337,8 @@ def set_password(user_id, password, must_change=False) -> dict:
     password = _checked_password(password)
 
     def edit(rec):
+        if rec.get("test"):
+            raise AccountError("test_account")
         rec["password_hash"], rec["salt"] = cfgmod.hash_password(password)
         rec["password_changed"] = time.time()
         rec["must_change_password"] = bool(must_change)
@@ -407,7 +427,7 @@ def _closed(user_id) -> None:
             print(f"[accounts] closed listener for {user_id}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
-def _forget_everywhere(clean) -> None:
+def _forget_everywhere(clean, since=0.0) -> None:
     """Everything else keyed by a removed account's id (2026-12-17). Ids are sign-in names and can be reused, so
     without this a new account with the same name would inherit the old one's teams, chats, jobs, links, bell, uploads
     and the record of its engine grants. Its team rows turn "removed"; its chats, jobs and links move to a
@@ -427,6 +447,12 @@ def _forget_everywhere(clean) -> None:
     def chats():
         import sessions
         sessions.get_store().detach_user(clean, gone)
+
+    def test_chats():
+        # What was tried out in a view of this account, or by it (account_view.py): nobody can open those again.
+        import account_view
+        import sessions
+        account_view.drop_lanes(clean, since, sessions.get_store())
 
     def jobs():
         import task_store
@@ -473,7 +499,7 @@ def _forget_everywhere(clean) -> None:
         import member_tasks
         member_tasks.forget(clean, state)
 
-    for step in (team_rows, chats, jobs, links, bell, uploads, grants, sub_brains, invite_links, own_tasks):
+    for step in (team_rows, chats, test_chats, jobs, links, bell, uploads, grants, sub_brains, invite_links, own_tasks):
         try:
             step()
         except Exception as e:  # noqa: BLE001 - the account is gone either way
@@ -488,7 +514,7 @@ def remove(user_id) -> bool:
         clean = identity.clean_user_id(user_id)
         if clean not in records:
             return False
-        picture = records[clean].get("avatar") or ""
+        picture, made = records[clean].get("avatar") or "", records[clean].get("created") or 0.0
         del records[clean]
         _write(records)
     cfgmod.drop_user_sessions(clean)
@@ -503,7 +529,7 @@ def remove(user_id) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"[accounts] channel links of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     _closed(clean)
-    _forget_everywhere(clean)
+    _forget_everywhere(clean, made)
     if picture:
         try:
             import profile_picture

@@ -185,7 +185,7 @@ check("a turn that starts during the delete stops it (409, the chat stays)",
 src = (SERVER / "main.py").read_text(encoding="utf-8")
 check("the member turn asks again that its chat exists once it holds its running entry",
       "if row and not await asyncio.to_thread(store.get_session, conv_sid):" in src
-      and src.index('_MEMBER_RUNNING[conv_sid] = {"user": uid') < src.index("if row and not await asyncio.to_thread(store.get_session, conv_sid):"))
+      and src.index('_MEMBER_RUNNING[conv_sid] = {"user": mine') < src.index("if row and not await asyncio.to_thread(store.get_session, conv_sid):"))
 check("delete of its own chat", lan.post(f"/me/sessions/{lan_sids[3]}/delete").json()["ok"]
       and store.get_session(lan_sids[3]) is None)
 

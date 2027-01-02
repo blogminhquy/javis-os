@@ -153,7 +153,7 @@ async function workspace() {
     chatReady(v) { ctx.ready = v; }, veGiua() {}, vePhai() { order.push("vePhai"); }, phaiDaVeCho: () => ctx.drawnFor === "a",
     veBuoc() {}, luuViTri() {}, daDoc() {}, coTinChuaDoc: () => false, ganCongHuong() {},
     brain: () => "b", kenh: (x) => "agent:" + x.slug, fd: (x) => x, t: (k) => k,
-    conDangXem: () => true, dangChon: () => ({ slug: "a" }), tienDoHienTai: () => ({}), veLoi() {},
+    M: () => null, conDangXem: () => true, dangChon: () => ({ slug: "a" }), tienDoHienTai: () => ({}), veLoi() {},
     api: (url) => { order.push("api"); return new Promise((r) => reqs.push(r)); },
     window: { JavisSessions: { current: () => current, new: () => { current = null; }, blank: () => { order.push("blank"); },
       open: async (id, still, opts) => { order.push("open:" + id + (opts && opts.empty ? ":empty" : "")); current = id; } } },
@@ -195,7 +195,7 @@ async function workspace() {
       localStorage: { setItem: (k, v) => { store[k] = String(v); } }, errors: [], opened: [], cur: null,
       chatReady(v) { c.ready = v; }, veGiua() {}, vePhai() {}, phaiDaVeCho: () => false, veBuoc() {}, luuViTri() {},
       ganCongHuong() {}, brain: () => "b", kenh: (x) => "agent:" + x.slug, fd: (x) => x, t: (k) => k,
-      conDangXem: () => true, dangChon: () => ({ slug: "a" }), tienDoHienTai: () => ({}),
+      M: () => null, conDangXem: () => true, dangChon: () => ({ slug: "a" }), tienDoHienTai: () => ({}),
       veLoi(m) { c.errors.push(m); }, clearOpenError() {}, reconnecting: () => false, CORE_SESSION_WAIT_MS: 15000,
       api: (url) => (failing(url) ? Promise.reject(new Error("502")) : Promise.resolve({ sessions: [{ id: "s-9" }] })),
     };

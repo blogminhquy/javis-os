@@ -6,6 +6,34 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.824.0] - 2027-01-01
+### Thêm mới
+- **Xem như một người trong nhà.** Máy có nhân viên (gói Javis Business) thì chủ mở được cả màn hình Javis đúng như người đó thấy: menu, đoạn chat, việc, hộp thư khách. Thanh màu cam trên cùng luôn nói đang xem như ai, bấm Thoát là về.
+- **Xem mà không đụng vào việc của họ.** Nút gửi, sửa, xoá được giữ lại và Javis nói rõ là chưa có gì thay đổi. Chat thử thì được, và đoạn chat thử chỉ mình bạn thấy.
+- **Người được xem biết.** Chuông của họ ghi ai đã xem và lúc nào. Mật khẩu, khoá và tài khoản AI của họ vẫn đóng.
+- **Máy chỉ có một mình bạn thì không có gì khác.**
+
+## [0.823.0] - 2027-01-01
+### Thêm mới
+- **Nhân viên có trang Cộng sự giống của chủ.** Với Javis Business, nhân viên vào trang Cộng sự là chat ngay tại chỗ với từng cộng sự: có ảnh đại diện, giờ nhắn gần nhất, chấm chưa đọc, vòng đang trả lời, lịch sử riêng theo từng cộng sự, ô tìm, lọc theo tag và ghim của riêng mình. Ai được quyền tạo thì tạo và sửa cộng sự của mình bằng đúng trình sửa của chủ, chờ chủ duyệt rồi người khác mới dùng được. Quyền vẫn do chủ cấp: nhân viên không thấy chỉ dẫn của cộng sự chỉ được dùng, không thấy chat của người khác, và chỉ chủ chạy quy trình. Máy không dùng Javis Business không có gì đổi.
+- **Nhân viên tìm được trong chat của mình.** Cột lịch sử của nhân viên có ô tìm, ở trang Trò chuyện và trong từng cộng sự.
+### Cải thiện
+- **Cộng sự trả lời nhân viên sát hơn.** Cộng sự biết tên skill và tài liệu đã gắn cho nó khi nhân viên hỏi, và tự mở khi cần, vẫn trong quyền đọc của nhân viên đó.
+- **Chỉ dẫn của cộng sự kín hơn.** Nhân viên nhờ Javis đọc, liệt kê hay tìm trong file cộng sự và quy trình không phải của mình thì không mở được nữa. Chủ xoá hay tạo lại một cộng sự thì người từng tạo nó không còn quyền với nó, và bản nháp chờ duyệt hiện đủ nội dung để chủ đọc hết trước khi duyệt.
+
+## [0.822.0] - 2027-01-01
+### Thêm mới
+- **Nhân viên chọn model và Effort ngay trong khung chat.** Người dùng chung máy của bạn có hai nút model và Effort dưới khung chat như chủ, chỉ gồm những model bạn đã cấp cho họ. Chọn gì thì chỉ đổi cuộc chat đang mở, và quyền được kiểm lại ở mỗi tin nhắn.
+- **Chưa được cấp thì nói rõ.** Hai nút hiện model đang chạy kèm ổ khoá; bấm vào có câu nhắc nhờ chủ máy bật quyền.
+### Sửa lỗi
+- **Effort chọn trước tin nhắn đầu tiên có hiệu lực ngay từ tin đó.** Trước đây tin đầu có thể chạy trước khi mức vừa chọn kịp lưu.
+
+## [0.821.3] - 2027-01-01
+### Sửa lỗi
+- **Khung chat của chủ chỉ còn chat của chủ.** Chat của nhân viên không còn lẫn vào lịch sử, ô tìm, chấm chưa đọc, dự án và mục Lưu trữ. Muốn đọc chat của ai thì mở trang xem của người đó. Máy không có tài khoản nhân viên thì không thấy gì đổi.
+- **Không gõ nhầm vào chat của nhân viên nữa.** Tab cũ còn mở chat của nhân viên sẽ báo đó là chat của ai, kèm nút Mở trang xem, và chữ vừa gõ quay lại ô nhập.
+- **Chat của khách với chatbot không còn bị ghi tên nhân viên.** Trước đây nhân viên vừa bật chatbot thì chat của khách sau đó nằm trong lịch sử của người đó. Nay chúng ở đúng chỗ, trong lịch sử của cộng sự nối với chatbot.
+
 ## [0.821.2] - 2026-12-31
 ### Sửa lỗi
 - **Đọc bằng giọng nói: câu đã nghe đúng không còn bị sửa thành sai.** Sau khi bấm dừng, model chỉ được sửa chỗ nghe gần giống lời bạn đã nói, như "lót code" thành "Claude Code". Từ nào nó tự bỏ, tự thêm hay tự đổi sang từ khác thì trả về như lúc nghe.

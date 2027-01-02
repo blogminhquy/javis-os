@@ -423,6 +423,9 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - `brain_admin` (2026-12-30): `access.brain_admin(who, brain)` hỏi thêm `brain`, `brain_kind`, `sub_brain_of`, trả có/không.
   Không khai: không. Chỉ hỏi khi tài khoản đang mở được brain đó và ghi được vào đó; Sub Brain riêng của một người thì luôn
   không. Xem mục "Người quản trị một brain".
+- `view_as` (2026-12-31): `access.view_allowed(who, person)` hỏi thêm `person`, trả có/không: `who` mở được màn hình của
+  `person` không. Không khai: không. Chủ xem được mọi người trừ chính mình; không ai xem được chủ hay chính mình; hai câu đó
+  lõi tự trả, không hỏi. Xem mục "Xem như một tài khoản".
 - `team` (2026-12-31): `access.team_rights(who, team_id, brain, **about)` hỏi thêm `team`, `brain`, trả một dict các quyền
   `access.TEAM_ACTIONS` (chỉ `True` mới là được) và `role` (`lead`, `member`) cho nhãn. Trả `None` cho team gói không giữ:
   lõi áp luật cũ của chính nó. Không khai: không quyền nào. Xem mục "Một trang Team cho mọi người".
@@ -734,13 +737,37 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   hay xoá tài khoản còn dừng ngay lượt đang chạy của nó (`accounts.on_closed` gọi `main._member_account_closed`): lượt
   dashboard bị huỷ, lượt kênh ngoài chỉ dừng tiến trình engine (huỷ task thì giết cả bộ xử lý kênh) và hub từ chối lần
   đọc kế.
+- Model và Effort trong khung chat (2026-12-31): đúng bộ chọn của chủ (`dashboard/model-picker.js`, `model-list.js`,
+  `effort-slider.js`), chỉ đổi đường: `GET /me/chat/models` (thay `/settings`), `GET /me/chat/route`,
+  `GET /me/sessions/{id}/meta`, `POST /me/sessions/{id}/model`, `POST /me/sessions/{id}/reasoning`, và
+  `GET /me/models?provider=` cho tên model. Mỗi đường trả đúng hình dạng đường của chủ mà nó thay, nên sửa bộ chọn là cả
+  hai bên cùng có; thêm một lần đọc của chủ vào bộ chọn thì thêm đường `/me/...` cùng hình dạng. Không tên, mã, khoá,
+  gói, hạn mức của tài khoản AI nào đi ra: thẻ dự phòng chỉ nói "hết lượt" kèm giờ, hoặc "chưa chạy được".
+  - Chọn gì thì chỉ cuộc chat đó đổi (cột ghim của phiên, như chủ). Chat mới mở bằng model người đó hay chọn nhất trong
+    brain đó; chat mới với một cộng sự (`member-agent:<slug>`, qua `POST /me/sessions/new`) mở bằng lựa chọn gần nhất
+    với cộng sự đó. Còn lại theo trang Models riêng của họ, rồi tới model của máy.
+  - Ghim không cấp quyền gì. `main._member_chat_pick` hỏi lại ở mỗi lượt (đã nối, `access.model_allowed`, còn tài khoản
+    AI cho người đó) rồi `member_models.for_chat` đặt nó lên trước lựa chọn riêng của họ; không qua thì lượt chạy như
+    các chat khác, ghim vẫn nằm đó và có lại khi được cấp lại. Đường chạy lượt mới của tài khoản phải truyền hàng của
+    phiên vào `_member_engine(..., chat=row)`.
+  - Người chưa được cấp thẻ nào thấy hai chip kèm ổ khoá và một câu nói chủ máy đang chọn giúp.
 - Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
   không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
 - Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
   cũng bỏ qua cuộc trò chuyện của tài khoản khác: không thì chữ của họ vào lượt của chủ với nhãn "chat cũ của chính
   người dùng này". Tên file có dấu `:` cũng bị từ chối với tài khoản (luồng NTFS `CLAUDE.local.md::$DATA`).
-- Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
-  lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
+- Khung chat của chủ chỉ có chat của chủ (2026-12-31). Chat của tài khoản khác nằm chung kênh, thường chung brain, nên mọi
+  danh sách, số đếm và ô tìm của `SessionStore` lọc bằng một luật: chat có dòng trong `session_users` thì không phải của
+  chủ (`OWNERS_CHAT_SQL`, đọc qua `_owners_only()`; không tài khoản nào có chat thì câu truy vấn y như cũ). Hàm mới liệt kê
+  hay đếm chat cho chủ thì thêm luật đó; chat của một tài khoản đọc qua `user_sessions_page`.
+  - Id cũ vẫn tới được từ tab đang mở, bản lưu trong trình duyệt hay một link, nên `server/chat_owner.py` chặn ở bốn lối vào:
+    mọi route dưới `/sessions/{id}` (một chỗ trong `_auth_guard`, route thêm sau cũng được chặn), socket chat của chủ, cuộc
+    gọi Live và link chia sẻ chat. Trả 404 với `code: "other_account"` kèm tên tài khoản; trang rời cuộc đó, trả chữ vừa gõ
+    về ô nhập và chỉ sang trang xem `/view-as`, nơi việc đọc được ghi lại và người đó được báo.
+  - Chat của tài khoản đã xoá (`removed-...`) cũng không nằm trong danh sách của chủ.
+  - Chat của chatbot với khách, chat nhóm và chat Javis Core không bao giờ mang tên tài khoản đang thao tác lúc nó được tạo
+    (`sessions._not_an_accounts`); dòng ghi nhầm từ trước được gỡ lúc khởi động. Test:
+    `tests/python/test_owner_chats_only.py`.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
   (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>, "brain_kind": ...,
   "sub_brain_of": ...}`), kể cả brain mặc
@@ -1088,6 +1115,17 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
   khoản dùng bản nháp của nó; bot khách chỉ chọn được mục trong brain.
 - Sub Brain: mục đọc từ brain chính chỉ thấy qua `sub_brain.readable_parent`, và hỏi `use` trên brain chính (cả Sub
   Brain riêng của tài khoản); tạo mục trùng tên mục của brain chính thì bị từ chối.
+- Lượt chat của tài khoản **không mở file** cộng sự hay quy trình nó không tạo (2026-12-31, `account_agents.read_gate`, hub
+  `_account_item_gate`): đọc, liệt kê và tìm đều bỏ qua, cả thư mục cũ `Javis/agents`, brain chính của Sub Brain, và thứ chủ
+  dạy riêng cho cộng sự (`memory/agents/`, `Javis/learned/agents/`). "use" là chat với cộng sự, không phải đọc chỉ dẫn của
+  nó; `javis_workflow` cũng không in việc của từng bước cho tài khoản.
+- Mục là của ai thì hỏi `account_agents.maker_of(root, brain, what, slug)`, không hỏi thẳng sổ (`author_of`). File trong
+  brain chỉ là của tài khoản khi chính lần duyệt đặt nó vào (`live` trong sổ); file chủ tự tạo, chép hay tạo lại sau khi xoá
+  là của chủ dù trùng tên: sổ bỏ dòng đó, bản nháp đang chờ vào thùng rác (`owner_took`). Đường tạo, xoá của chủ gọi luôn
+  `_owners_item` (main) cho chắc; xoá, đổi tên ở trang File gọi `settle`; xoá brain gọi `forget_brain`. Mọi thay đổi file của
+  mục đi trong `items_lock`, lấy trước `_authors_lock`.
+- Chủ chỉ duyệt được bản nháp đọc hết (tối đa `DRAFT_CHARS`, đầu file đọc được bằng `read_header`); ký tự không nhìn thấy
+  hiện thành `[U+200B]` (`seen_text`). Đầu file do tài khoản viết thì đọc bằng `read_header`, đừng gọi yaml thẳng.
 - Xoá (`POST /me/agents/delete`, cần `delete` và là mục của nó): bản nháp và bản đã duyệt vào thùng rác
   `STATE_DIR/account-trash/` 30 ngày, chủ bấm Khôi phục (`POST /account-items/restore`).
 - Hỏi nhà cấp quyền: mỗi câu một lần trong một request (`account_agents.Asker`, `channel_holder.may_edit(memo)`);
@@ -1103,11 +1141,28 @@ plugin, hay plugin không khai loại câu hỏi mới, thì mọi thứ như tr
 - Route member: `GET /me/agents`, `POST /me/agents/delete` (cần `delete`), `GET /me/channel-bots`,
   `POST /me/channel-bots/{bot_id}`. Bot sửa được khi mọi tài khoản kênh của bot được `manage`; chỉ các trường
   `channel_holder.MEMBER_FIELDS`, gửi trường khác là bị từ chối cả gói; đổi cộng sự trả lời còn phải được `use` cộng
-  sự đó. Người đó có trang Cộng sự riêng trong menu (id `workspace`, hiện
-  khi `GET /me/agents?brain=*`, gồm mọi brain được mở, có mục, `console.js loadMemberPages`) và thẻ Kênh bạn phụ trách ở trang Tài khoản
-  (`dashboard/member-agents.js`). Mỗi mục của `brain=*` mang
-  `brain_path` (thư mục brain), gửi nguyên lại cho route; đừng gửi `brain_ui` (giá trị ô chọn brain, `path:<thư mục>`
-  hoặc `brain`), route của member hiểu sai hoặc từ chối.
+  sự đó. Trang Cộng sự (id `workspace`) có trong menu của người đó khi `GET /me/agents?brain=*&first=1` có mục hoặc
+  `can` (được tạo cộng sự ở một brain), `console.js loadMemberPages`; thẻ Kênh bạn phụ trách ở trang Tài khoản
+  (`dashboard/member-agents.js`). Mỗi mục của `brain=*` mang `brain_path` (thư mục brain), gửi nguyên lại cho route;
+  `brain_ui` (giá trị ô chọn brain, `path:<thư mục>` hoặc `brain`) chỉ để đổi ô chọn brain, đừng gửi cho route của
+  member: route hiểu sai hoặc từ chối.
+- **Một trang Cộng sự cho cả chủ và tài khoản** (2026-12-31): `dashboard/workspace.js`. Trước đó tài khoản có một danh sách
+  riêng. Đừng dựng lại trang thứ hai: thứ mới thêm ở trang của chủ tới luôn tài khoản. Chỗ nào hai bên khác nhau thì hỏi
+  `M()` (là `dashboard/workspace-member.js` khi tài khoản đang đăng nhập, còn lại `null`); phần khác nằm hết trong file đó.
+  Thứ chỉ chủ có (Auto, công việc, tắt báo, sửa tag, nhập, Store, tài liệu, dự án, ảnh tự tải, duyệt bản nháp) ẩn ở
+  khối `.is-member` của `console.css` và không có route nào cho tài khoản. Thêm nút mới gọi route của chủ thì thêm nó vào
+  khối đó, hoặc viết route `/me/` hỏi quyền.
+  - Máy chủ: `server/member_agents.py`, `server/routes/member_agents.py`. `GET /me/agents?brain=` trả danh sách kèm ảnh, tag,
+    ghim riêng (`user_prefs.partner_pins`), giờ nhắn, chưa đọc, đang trả lời và `can`; `GET /me/agents/get` (cộng sự chỉ
+    được dùng thì không có chỉ dẫn, model, danh sách skill của brain); `POST /me/agents/save` (đúng các trường name, role,
+    prompt, skills, avatar; ghi bản nháp qua cùng cửa với lượt chat); `POST /me/agents/pin`; `GET /me/agents/avatar/{name}`;
+    `GET /me/chat-search`; `POST /me/sessions/{id}/read`.
+  - Chat: `GET /me/sessions?channel=member-agent:<slug>` là chat với một cộng sự, `channel=web` là phần còn lại (cộng sự
+    không còn được dùng thì chat cũ hiện lại ở trang Trò chuyện). Chưa đọc tính từ lần đầu mở chat
+    (`SessionStore.user_unread`).
+  - Lượt chat của tài khoản với cộng sự có tên skill và tài liệu đã gắn (`account_agents._resources_note`), chỉ tên: mở
+    bằng công cụ của lượt, hub vẫn xét quyền đọc. Không có link, trí nhớ, bài học, model riêng.
+  - Test: `tests/python/test_member_agents_page.py`, `tests/js/test_workspace_member.js`.
 - Plugin gọi được: `ctx.register_channel_holder(fn)` (`fn(id) -> id tài khoản | ""`, chỉ tính khi plugin là nhà cấp
   quyền và đã khai `channel_account`; người giữ phải còn mở và còn thấy hội thoại kênh đó), `ctx.channel_accounts()`
   (`[{id, name, channel}]`), `ctx.register_page_slot(slot, script)` (script `.js` dưới `/ext/<slug>/` của chính plugin;
@@ -1187,8 +1242,8 @@ Chỉ chủ máy đọc được chat của một người, mỗi lần đọc �
   lần nữa): `GET /accounts/{id}/sessions` (danh sách chat của người đó, trang theo `next`) và
   `GET /accounts/{id}/sessions/{session_id}/messages` (chữ của người và của Javis, không dòng tool; trang cũ hơn theo
   con trỏ `before` mà trang trước trả, vì một trang có thể toàn dòng bị bỏ). Lọc tin dùng chung
-  `member_chat.visible_messages` với trang của chính người đó (`/me/sessions`), để hai bên không lệch nhau. Đọc thẳng kho phiên, không dùng
-  `Principal.acting_as`: người đọc vẫn là chủ. Tài khoản không có, mã của chủ, chat không phải của người đó: 404. Tài
+  `member_chat.visible_messages` với trang của chính người đó (`/me/sessions`), để hai bên không lệch nhau. Đọc thẳng kho phiên, không mở
+  màn hình của người đó (mục "Xem như một tài khoản"): người đọc vẫn là chủ. Tài khoản không có, mã của chủ, chat không phải của người đó: 404. Tài
   khoản bị khoá vẫn xem được; không cần nhà cấp quyền (D12 chỉ đóng cửa của tài khoản).
   - Đọc có tác dụng phụ mà cookie phiên là SameSite=lax, nên cả ba route từ chối yêu cầu do trang khác khởi xướng
     (`Sec-Fetch-Site` là `cross-site` hay `same-site`, `web_security.started_elsewhere`): hai route dữ liệu trả 403,
@@ -1209,6 +1264,58 @@ Chỉ chủ máy đọc được chat của một người, mỗi lần đọc �
   - File trong Sub Brain riêng của người đó: chủ đã mở được mọi brain (Sub Brain riêng chỉ của người đó và chủ,
     `own_sub_brain.py`), nên không cần gì mới. Việc mở brain không ghi `viewed_as`.
 - Test: `tests/python/test_audit_view_as.py`, `tests/js/test_view_as.js`.
+
+## Xem như một tài khoản (từ 2026-12-31)
+
+Chủ, hay người nhà cấp quyền cho (loại `view_as`), mở Javis đúng như một tài khoản khác thấy rồi quay về bằng một nút,
+không ai phải đăng xuất. Lõi lo cơ chế (`server/account_view.py`, `dashboard/account-view.js`); gói quản lý người dùng
+đặt nút và quyết định ai xem được ai. Máy không có tài khoản nào thì không có gì khác.
+
+- **Ở đâu.** Trong bộ nhớ của máy chủ, gắn với phiên đăng nhập của người xem. Cookie không đổi. Khởi động lại, đăng xuất,
+  một giờ không dùng, tám giờ tất cả, tài khoản bị khoá hay xoá, hết quyền xem: lần xem tự hết, trình duyệt lại là của người
+  xem. Mỗi yêu cầu hỏi lại từ đầu.
+- **Quyền của ai.** Yêu cầu, socket và lượt chat chạy với quyền của người được xem (`identity.view`: `user_id` là người đó,
+  `viewer` là người thật sự ngồi đấy), nên không bao giờ hơn. Người xem không phải chủ thì `access.py` trả phần HẸP hơn của
+  hai người ở mọi câu hỏi (`_in_view`). Riêng Sub Brain của chính người được xem thì mở cùng màn hình đó, chỉ để đọc, vì đoạn chat của họ nằm ở
+  đấy; ngoài lần xem nó vẫn đóng với người xem. Code mới cứ hỏi `access.*` như thường là đúng; muốn biết ai đang ngồi đó thì hỏi
+  `identity.viewer_of(uid)`.
+- **Làm được gì: `account_view.ROUTES`.** Danh sách đóng trên mọi route lớp `member`: xem, thử riêng (đoạn chat), chỉ tài
+  khoản thử, tự gửi (đã đọc), hay không bao giờ (khách đọc, đăng nhập và khoá, đồ dùng chung). **Thêm một route `member` là
+  phải thêm một dòng ở đây**, thiếu thì route đó bị giữ lại và `test_account_view.py` đỏ. Trang của plugin (`/ext/...`) chỉ
+  đọc; GET của plugin mà làm thay đổi thứ gì thì plugin phải tự hỏi.
+- **Đoạn chat thử.** Nằm dưới mã `viewing-...` (`account_view.lane`), không ai đăng nhập được bằng mã đó. Người được xem
+  không thấy, chủ không thấy trong danh sách của mình; chỉ người xem thấy, lúc đang xem đúng người đó. Lượt chat khi xem một
+  người thật chỉ đọc, không chạy bằng tài khoản AI người đó tự đăng nhập, và tính tiền cho người xem.
+- **Tài khoản thử** (`accounts.create(..., test=True)`): một tài khoản không bao giờ có mật khẩu, không gắn được Telegram hay
+  Zalo, không ai nhận thông báo. Xem như nó thì bấm thật được, trừ thứ khách đọc và thứ người khác dùng chung. Gói quản lý
+  người dùng tự lo việc không đếm nó vào số người. Phiên hay token ghi cho một tài khoản thử không bao giờ mở được gì
+  (`config.may_sign_in`). **Việc nền nó hẹn chạy sau đó bằng quyền của chính nó**, không còn hẹp theo
+  người xem nữa, nên gói chỉ mở cho một người không phải chủ tài khoản thử có quyền không hơn người đó.
+- **Danh sách nào giữ sẵn theo tài khoản** (cache, khoá là mã người) thì phải thêm người xem vào khoá (`identity.viewer_of`),
+  không thì bản hẹp và bản đủ lẫn vào nhau. Hỏi về một người ngoài yêu cầu của họ (gói WS, việc chạy sau) thì mang theo ngữ
+  cảnh của lần xem (`main._member_frame_open`), và mã nào lấy `user_id` ra rồi dựng lại `Principal` thì giữ `viewer`.
+- **Chỉ của người đó, ai xem cũng không thấy**: chat Telegram, Zalo đã gắn, tài khoản AI tự đăng nhập, việc riêng tư, lời ghi
+  lúc việc còn riêng tư, nhãn và sao. Chuông của quản trị viên chỉ hiện thông báo nói rõ nó thuộc về đâu mà cả hai cùng mở được
+  (`main._both_may_read`): loại thông báo mới thì mặc định không hiện.
+- **Trang Team.** Quản trị viên đang xem như một người chỉ thấy team cả hai cùng ở, từ lúc cả hai đã vào
+  (`team_people.rights`, `team_people.person_seen`): lời trong đó còn là của người khác.
+- **Hai màn, một cookie.** Trang ghi tên lần xem nó được vẽ cho (`X-Javis-View` ở mỗi yêu cầu, `?view=` ở socket). Yêu cầu có
+  thay đổi mà tên không khớp thì trả 409 `view_changed`, trang tự tải lại: tab cũ không bao giờ làm thay người nó không hiện.
+  Trang của plugin không ghi tên lần xem, nên lần xem vừa hết thì mọi lệnh ghi `/ext/...` của phiên đó bị từ chối cho tới khi
+  trình duyệt tải lại một trang (`account_view.drawn_before`).
+- **Thanh trên cùng.** `account-mode.js` thấy `view` trong `javis-fresh` thì nạp nhóm `accountview`: thanh "Đang xem như" luôn
+  nằm trên mọi lớp. **Lớp phủ kín màn hình mới phải thêm vào danh sách trong `account-view.css`**, không thì thanh che mất
+  đầu của nó (`test_account_view.js` đỏ và chỉ tên lớp). Bản sao của người xem trong trình duyệt được cất riêng rồi trả lại
+  (`chat-cache.js`, `javis.aside`).
+- **Ai được báo.** Nhật ký bảo mật ghi lúc vào, lúc ra (kèm lý do, kể cả khi tự hết) và từng đoạn chat được mở (`viewed_as`). Người được xem thấy trong
+  chuông ai đã xem, một lần mỗi giờ. Tài khoản thử thì không ai để báo.
+- **Từ trang của gói**: `parent.JavisAccount.viewAs(mã, {label, short, back, test})`. `label` là vài chữ cạnh tên trên máy tính (tên
+  nhóm quyền), `short` là tên gọi ngắn cho ô chat và bảng "Chưa có gì thay đổi". `back` là địa chỉ để quay về, `test` là địa chỉ mở tài khoản thử (nút "Bấm thật bằng Người thử"). Một chỗ
+  trong trang của plugin viết là `/#p=ext:<mã gói>&at=<phần sau dấu # đã mã hoá>`. Lõi cũ không có hàm đó: gói giữ cách cũ. Trang của gói
+  tự gửi yêu cầu nên tự báo khi bị giữ lại: gặp `blocked: "view"` thì gọi `parent.JavisAccount.answered(thân, true)` nếu là
+  người bấm, bảng của lõi sẽ hiện.
+- Test: `tests/python/test_account_view.py`, `tests/python/test_account_view_limits.py` (những đường vòng đã thử),
+  `tests/js/test_account_view.js`.
 
 ## Người trong nhóm chat team (G1, từ 2026-12-17)
 

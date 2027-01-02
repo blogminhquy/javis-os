@@ -88,7 +88,7 @@ check("picker tick, effort lock, Fast bolt, plan ring and /model use the running
 // 25/11/2026 (owner): a fallback card always shows and runs its own setting, an assistant's chat included; otherwise the
 // window's own effort, then the assistant's level or the card's.
 check("Effort chip and slider show the fallback card's own level, else the window's own, else its default",
-  /const shownEffort = \(\) => \(onFallback\(\) \? route\.reasoning : sessionEff \|\| pendingEff\s*\|\| \(agentEff \? agentEff\.level : state\.reasoning\)\);/.test(mp)
+  /const shownEffort = \(\) => \(onFallback\(\) \? route\.reasoning : sessionEff \|\| pendingEff\s*\|\| \(agentEff \? agentEff\.level : \(provOf\(effective\(\)\.provider\) \|\| \{\}\)\.reasoning \|\| state\.reasoning\)\);/.test(mp)
   && /const lvl = shownEffort\(\);/.test(mp) && /value: shownEffort\(\),/.test(mp));
 check("moving the slider on a fallback saves that card's own effort, not the chosen card's",
   /async function saveEffort\(v\) \{[\s\S]*?if \(onFallback\(\)\) \{[\s\S]*?saveModel\(\{ profile: \{ provider: pid, reasoning: v \} \}\);[\s\S]*?return;\s*\}[\s\S]*?pinEffort\(sid, v\)/.test(mp)

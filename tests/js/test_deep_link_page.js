@@ -50,6 +50,17 @@ check("not a #p= hash: nothing", page("#tasks") === "" && page("") === "" && pag
   && page("#open=wiki%2Fa.md") === "" && page("#cs=agent:x") === "");
 check("junk after the id is not a page", page("#p=tasks/x") === "" && page("#p=tasks?x=1") === "" && page("#p=tasks&b=1") === "");
 
+// A plugin's page, and a place in it (2026-12-31): what leaving somebody's screen goes back to (account-view.js).
+const exStart = CONSOLE.indexOf("  function deepLinkExt(hash) {");
+const exSrc = exStart < 0 ? "" : CONSOLE.slice(exStart, CONSOLE.indexOf("\n  }\n", exStart) + 4);
+const ext = vm.runInNewContext(exSrc + "\ndeepLinkExt;");
+const extOf = (h) => JSON.stringify(ext(h));
+check("CANARY: #p=ext:<plugin>&at= names a place in the plugin's page",
+  extOf("#p=ext:javis.business&at=person%3Dvy") === '{"id":"ext:javis.business","hash":"#person=vy"}', extOf("#p=ext:javis.business&at=person%3Dvy"));
+check("without a place it is the page itself", extOf("#p=ext:javis.business") === '{"id":"ext:javis.business","hash":""}');
+check("anything else is not such a link", [null, "", "#p=tasks", "#p=ext:", "#p=ext:../x", "#p=ext:a&at=", "#p=ext:a&at=b c", "#p=ext:a&b=1"].every((h) => ext(h) === null));
+check("a broken escape opens the page alone", extOf("#p=ext:a&at=%E0%A4%A") === '{"id":"ext:a","hash":""}');
+
 // ============================================================
 // 2. runDeepLink: one handler for load and hashchange
 // ============================================================
@@ -93,6 +104,22 @@ check("going back to an earlier hash handles it again",
 check("the handler never writes the hash itself (no loop with the #p= fallbacks)",
   !/location\.hash\s*=/.test(rdSrc) && !/history\.(push|replace)State/.test(rdSrc));
 
+(async () => {
+  let menu;
+  const ectx = { location: { hash: "#p=ext:javis.business&at=person%3Dvy" }, window: {}, deepLinkPage: page, deepLinkExt: ext,
+    deepLinkTask: () => "", deepLinkConv: () => 0, _pluginMenuP: new Promise((ok) => { menu = ok; }),
+    Alpine: { store: () => ({ go: (id) => calls.push("go:" + id + " " + ectx.window.JavisExtHash.hash) }) } };
+  vm.createContext(ectx);
+  calls.length = 0;
+  vm.runInContext(rdSrc + "\nrunDeepLink();", ectx);
+  await new Promise((ok) => setTimeout(ok, 0));
+  check("a plugin's page waits for the menu that names it", calls.length === 0, calls);
+  menu();
+  await new Promise((ok) => setTimeout(ok, 0));
+  check("CANARY: then it opens at that place", calls.join() === "go:ext:javis.business #person=vy", calls);
+  end();
+})();
+
 // ============================================================
 // 3. The fallbacks of other modules now write a hash that works
 // ============================================================
@@ -109,6 +136,8 @@ for (const [file, want] of [
     !/location\.hash = "#(?!p=)/.test(src));
 }
 
+function end() {
 console.log("");
 if (fails.length) { console.log(fails.length + " FAILED: " + fails.join(", ")); process.exit(1); }
 console.log("OK - test_deep_link_page: all pass");
+}

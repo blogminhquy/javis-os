@@ -227,7 +227,7 @@ async function wiring() {
     && loads.filter((x) => /, true\)$/.test(x)).length === loads.length - 2 && /batcher\.aside\(ask\)/.test(app), loads);
   const ws = read("dashboard/workspace.js");
   check("the Partners page asks which chat is newest before the remembered chat opens",
-    /var newest = api\("\/sessions\?brain=" \+ b \+ "&channel="[^\n]*\n\s+openEarly\(\);\n\s+var r = null;\n\s+try \{ r = await newest; \}/.test(ws));
+    /var newest = M\(\) \? M\(\)\.newest\(S\.meBrain, ch\) : api\("\/sessions\?brain=" \+ b \+ "&channel="[^\n]*\n\s+openEarly\(\);\n\s+var r = null;\n\s+try \{ r = await newest; \}/.test(ws));
   // What signing out removes from this browser: tests/js/test_sign_out_cleanup.js.
   check("the Partners page ends the chat moment before it reads the partner clicked",
     /chatReady\(false\); veGiua\(item\);\s*\n[^\n]*\n\s*try \{ if \(window\.JavisFetchGop && window\.JavisFetchGop\.endMoment\) window\.JavisFetchGop\.endMoment\("chat"\); \}/.test(read("dashboard/workspace.js")));

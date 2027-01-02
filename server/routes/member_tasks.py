@@ -20,6 +20,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 import access
+import account_view
 import identity
 import localefmt
 import member_chat
@@ -62,7 +63,9 @@ def register(app, feature: "member_tasks.MemberTasks", member_only: Callable, re
     @app.get("/me/tasks")
     async def me_tasks(request: Request):
         uid, refusal = await own(request)
-        return refusal if refusal is not None else _answer(await feature.own_list(uid))
+        if refusal is not None:
+            return refusal
+        return _answer(await feature.own_list(uid, account_view.of_person(identity.of(request))))
 
     @app.post("/me/tasks/{op}")
     async def me_tasks_change(request: Request, op: str):

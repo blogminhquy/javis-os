@@ -77,7 +77,8 @@ function browser(worker) {
 
   // o.bare: the set-password page of its own, which loads none of the dashboard's scripts. o.account: whose page the
   // server made ("owner" when not given, "" for nobody). o.fromStore: sw.js's own copy of "/". o.session: the
-  // sessionStorage of the tab this page opens in (a Map, passed on from the page before).
+  // sessionStorage of the tab this page opens in (a Map, passed on from the page before). o.view: what the server says
+  // on the page of a view (account_view.py): {id, from}.
   function tab(o) {
     o = o || {};
     const bare = !!o.bare, account = o.account === undefined ? "owner" : o.account, session = o.session || new Map();
@@ -124,7 +125,7 @@ function browser(worker) {
       encodeURIComponent, parseInt, clearTimeout, navigator: worker ? { serviceWorker: worker } : {}, Object, Number,
       // A script added to the page loads the real file (set-password.js fetches chat-cache.js this way).
       document: { hidden: false, documentElement: { style: {}, hasAttribute: (n) => n === "data-kept-page" && !!o.fromStore },
-        getElementById: (id) => (id === "javis-fresh" && !bare ? { textContent: JSON.stringify({ version: "1", account }) } : null),
+        getElementById: (id) => (id === "javis-fresh" && !bare ? { textContent: JSON.stringify({ version: "1", account, view: o.view }) } : null),
         addEventListener: (n, f) => pageEvents.addEventListener(n, f), createElement: () => ({}), head: { appendChild(el) {
         t.net.push("GET " + el.src);
         setImmediate(() => { vm.runInContext(read("dashboard" + el.src.replace(/^\/static/, "").replace(/\?.*$/, "")), ctx); el.onload(); });
@@ -160,7 +161,7 @@ function browser(worker) {
       fnSrc(APP, "persistSession"), fnSrc(APP, "recordTurn"), fnSrc(APP, "_saveUnacked"), fnSrc(APP, "_ghiCachePhien")].join("\n"), ctx);
     // workspace.js: the partner view and the chat each partner opened in.
     vm.runInContext([line(WS, /^ {2}var LAST_CHAT_KEY = [^\n]*$/m), line(WS, /^ {2}var VI_TRI_KEY = [^\n]*$/m),
-      'var _phienGanNhat = {}, _phienTruoc = null, S = { loai: "agent" }; function brain() { return "b"; } function dangChon() { return { slug: "vu" }; }',
+      'var _phienGanNhat = {}, _phienTruoc = null, S = { loai: "agent" }; function brain() { return "b"; } function whose() { return ""; } function dangChon() { return { slug: "vu" }; }',
       fnSrc(WS, "luuViTri"), fnSrc(WS, "rememberChat")].join("\n"), ctx);
     // teams.js: which messages calling the owner were read, per team chat.
     vm.runInContext([line(TEAMS, /^ {2}var AT_SEEN_KEY = [^\n]*$/m), "S.team = { team_id: " + JSON.stringify(TEAM_ID) + " }; S.atSeen = null;",

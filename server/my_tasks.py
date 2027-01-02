@@ -765,14 +765,15 @@ class MyTasks:
         return next((t for t in data.get("tasks", []) if t.get("id") == tid), None)
 
     # ---- operations (sync, call under self._io) ----
-    def page(self, brain: str) -> dict:
-        """What the Tasks page reads of one store (GET /my-tasks, and GET /me/tasks for an account, member_tasks.py)."""
+    def page(self, brain: str, visit: bool = True) -> dict:
+        """What the Tasks page reads of one store (GET /my-tasks, and GET /me/tasks for an account, member_tasks.py).
+        `visit`: the person of this list is the one looking, so the days since the last visit are judged."""
         tz = self.deps.tz() if self.deps.tz else None
         today = datetime.now(tz).date().isoformat()
         d = self.load(brain)
         c = self.load_coach(brain)
         # Clean days (2026-11-04): the days since the last visit are judged once, here, and kept.
-        if judge_clean_days(d, today, tz):
+        if visit and judge_clean_days(d, today, tz):
             self.save(brain, d)
         coach = {"date": c.get("date") or "", "head": c.get("head") or {},
                  "habits": {k: {"frozen": v.get("frozen", "")} for k, v in (c.get("habits") or {}).items() if v.get("frozen")}}

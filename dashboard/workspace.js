@@ -35,6 +35,9 @@
   }
   function fd(o) { var f = new FormData(); Object.keys(o).forEach(function (k) { f.append(k, o[k]); }); return f; }
 
+  // 2026-12-31: an account that is not the owner gets this very page. `M()` is workspace-member.js while such an account
+  // is signed in, else null; each place the two differ asks it (what the account may do comes with its list, S.can).
+  function M() { var A = window.JavisAccount; return A && A.member && A.member() ? window.JavisWorkspaceMember || null : null; }
   function avatar(a, size, state) { return window.JavisAvatar ? window.JavisAvatar.html(a, size, state) : ic("bot"); }
   function agentOf(slug) { return S.agents.find(function (a) { return a.slug === slug || a.name === slug; }) || {slug: slug || ""}; }
   // daTai = đã tải được danh sách ÍT NHẤT MỘT LẦN. Phân biệt "brain mới tinh, chưa có cộng sự
@@ -340,6 +343,9 @@
             el: null, tienDo: {}, sessionCuaPhien: {}, tabPhai: "lichsu",
             // T0 nhóm chat team: trạng thái Cộng hưởng theo slug, và các dòng đang chờ server trả lời.
             rs: {}, rsSaving: {}, packSaving: {},
+            // An account's page (workspace-member.js): the folder its routes take back, what it may make in this brain,
+            // and the partners of its other brains.
+            meBrain: "", can: {}, other: [],
             // 2026-12-22: reads of that state asked so far, the one on screen, and switches just saved (takeResonance).
             rsAsked: 0, rsShown: 0, rsKept: {},
             // Huy hiệu việc theo slug (Đang làm, Cần bạn), tách khỏi công tắc Auto: Auto tắt vẫn có thể có việc Đang làm.
@@ -367,16 +373,18 @@
     var keptLast = JSON.parse(localStorage.getItem(LAST_CHAT_KEY) || "{}");
     if (keptLast && typeof keptLast === "object" && !Array.isArray(keptLast)) _phienGanNhat = keptLast;
   } catch (e) {}
-  function khoaGanNhat(item) { return brain() + "|" + kenh(item); }
+  // An account's entry carries whose it is: two accounts on one browser never open each other's remembered chat.
+  function whose() { return M() ? "|" + (window.JavisAccount.user ? window.JavisAccount.user() : "") : ""; }
+  function khoaGanNhat(item) { return brain() + "|" + kenh(item) + whose(); }
 
   function danhSach() { return S.loai === "agent" ? S.agents : S.workflows; }
-  function kenh(item) { return (S.loai === "agent" ? "agent:" : "workflow:") + item.slug; }
+  function kenh(item) { return (S.loai !== "agent" ? "workflow:" : M() ? "member-agent:" : "agent:") + item.slug; }
   function dangChon() { var slug = S.chon[S.loai]; return danhSach().find(function (x) { return x.slug === slug; }) || null; }
   var VI_TRI_KEY = "javis_workspace_view";
   function docViTri() {
     try {
       var v = JSON.parse(localStorage.getItem(VI_TRI_KEY) || "null");
-      return v && v.brain === brain() && v.sessionId ? v : null;
+      return v && v.brain === brain() && v.sessionId && (v.who || "") === whose() ? v : null;
     } catch (e) { return null; }
   }
   function luuViTri(id) {
@@ -386,7 +394,7 @@
       // Signed out since this page loaded (chat-cache.js, "Leaving"): no chat id is stored from then on.
       if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left()) return;
       localStorage.setItem(VI_TRI_KEY, JSON.stringify({
-        brain: brain(), kind: S.loai, slug: item.slug, sessionId: id,
+        brain: brain(), who: whose() || undefined, kind: S.loai, slug: item.slug, sessionId: id,
         mainSessionId: _phienTruoc,
       }));
     } catch (e) {}
@@ -419,6 +427,7 @@
   // Đọc trạng thái Cộng hưởng RIÊNG, sau khi danh sách đã hiện: chậm hay lỗi không làm cột trái trống (review cuối T0,
   // Important 2). Bỏ kết quả của brain cũ hay của lần dựng trang cũ.
   async function loadResonance() {
+    if (M()) return false;   // Auto is the owner's
     var round = lanDung, b0 = brain(), seq = ++S.rsAsked;
     var j = await api("/resonance/agents?brain=" + encodeURIComponent(b0)).catch(function () { return null; });
     if (round !== lanDung || b0 !== brain()) return false;
@@ -485,6 +494,12 @@
     var round = lanDung, b0 = brain();
     if (_unDang) { _unLai = true; return false; }
     _unDang = true;
+    if (M()) {   // an account's unread counts, running turns and list are one answer
+      var ok = false;
+      try { ok = await taiDanhSach(); } catch (e) {} finally { _unDang = false; }
+      if (_unLai) { _unLai = false; setTimeout(henUnread, 0); }
+      return ok;
+    }
     var d = null;
     try { d = await api("/agents/unread?brain=" + encodeURIComponent(b0) + unreadSkip()); } catch (e) { d = null; } finally { _unDang = false; }
     if (_unLai) { _unLai = false; setTimeout(henUnread, 0); }
@@ -593,6 +608,7 @@
     if (active) veDanhSach();
   }
   function henDemViec() {
+    if (M()) { henUnread(); return; }
     // Chỉ đọc khi danh sách trợ lý đang hiện và tab trình duyệt đang mở (review 0.142.0, #6): đếm việc tốn một lượt đọc
     // mỗi trợ lý, không cần chạy cho mọi gói nhóm khi đang xem Quy trình hay tab ẩn. Quay lại thì taiDanhSach đọc lại.
     if (!active || S.loai !== "agent" || (typeof document !== "undefined" && document.hidden)) return;
@@ -665,9 +681,21 @@
     if (listTimer) return;
     listTimer = setTimeout(function () { listTimer = 0; if (active && S.el) veDanhSach(); }, 0);
   }
+  var meAsked = 0, meShown = 0;      // an account's list: asked so far, and the newest one on screen
   async function taiDanhSach() {
     var lan = lanDung, b0 = brain();
     var b = encodeURIComponent(b0);
+    if (M()) {
+      var ask = ++meAsked, mine = await M().load(b0, unreadSkip(), wantFresh);
+      if (lan !== lanDung || b0 !== brain()) return false;
+      if (ask < meShown) return true;      // a list asked for later is on screen already
+      meShown = ask;
+      S.meBrain = mine.brain; S.can = mine.can; S.un = mine.un; S.jc = mine.jc;
+      S.agents = sapXep(mine.agents, "last_chat_at"); S.workflows = sapXep(mine.workflows, "last_run_at");
+      daTai = true;
+      loadElsewhere(lan);
+      return true;
+    }
     // `prompt=0` = danh sách NHẸ. Đo trên brain 14 trợ lý: kèm system prompt là 366 KB, bỏ ra
     // còn 2.9 KB - 99% số byte là thứ cột trái không bao giờ hiện. Qua mạng nhà, 366 KB là cả
     // giây cột trái trống trơn mỗi lần mở trang (chủ dự án 22/09: mở trang Cộng sự từ linh vật
@@ -689,6 +717,40 @@
     S.workflows = sapXep(r[1].workflows.filter(function (w) { return w.status === "active"; }), "last_run_at");
     daTai = true;
     return true;
+  }
+
+  // The partners of an account's other brains, once per drawing of the page and only when it has another brain: they
+  // stand under the list and on the start screen, and a press goes to that brain and opens the partner there.
+  var otherFor = 0;
+  function loadElsewhere(lan) {
+    var gs = document.getElementById("graphSource");
+    if (otherFor === lan || !gs || Array.prototype.filter.call(gs.options || [], function (o) { return !o.disabled; }).length < 2) return;
+    otherFor = lan;
+    M().loadElsewhere(S.meBrain, S.agents).then(function (rows) {
+      if (lan !== lanDung || !active || !rows.length) return;
+      S.other = rows; veDanhSach();
+      if (S.loai === "agent" && !S.agents.length) veKhoiDau(true);
+    }).catch(function () {});
+  }
+  function elsewhereHtml() {
+    var q = S.loai === "agent" && !S.nhom ? loc(S.other, S.q, "", true) : [];
+    if (!q.length) return "";
+    return '<div class="ws-glabel">' + esc(t("ws.elsewhere")) + "</div>" + q.map(function (x) {
+      return '<button type="button" class="ws-item ws-item-else" data-else="' + S.other.indexOf(x) + '"><span class="ws-item-ic">' + avatar(x, 40) +
+        '</span><span class="ws-item-text"><span class="ws-item-top"><strong>' + esc(x.name) + "</strong></span><small>" + esc(x.brain_name) + "</small></span></button>";
+    }).join("");
+  }
+  function wireElsewhere(host) {
+    host.querySelectorAll("[data-else]").forEach(function (b) {
+      b.onclick = function () {
+        var x = S.other[+b.dataset.else], gs = document.getElementById("graphSource");
+        if (!x || !gs || !Array.prototype.some.call(gs.options, function (o) { return o.value === x.brain_ui && !o.disabled; })) return;
+        pendingCommand = { kind: "agent", slug: x.slug, sid: "", resolve: function () {} };
+        gs.value = x.brain_ui;
+        try { localStorage.setItem("javis.graphSource", x.brain_ui); } catch (e) {}
+        gs.dispatchEvent(new Event("change"));   // console.js draws this page again on the new brain
+      };
+    });
   }
 
   // ---------- what accounts made (server/account_agents.py, 2026-12-22) ----------
@@ -817,7 +879,8 @@
     dongMenu();            // menu nổi của lần dựng trước neo vào <body>, không chết theo DOM cũ
     _phienTruoc = null;
     S.sessionCuaPhien = {}; S.tienDo = {}; S.lanChay = {};
-    S.agents = []; S.workflows = []; daTai = false;
+    S.agents = []; S.workflows = []; S.other = []; daTai = false;
+    S.meBrain = ""; S.can = {};      // of the brain before: nothing is made or saved until this brain's list is here
     el.innerHTML =
       '<div class="wspage" id="wsPage">' +
         '<aside class="ws-left" id="wsLeft">' +
@@ -849,7 +912,7 @@
           '<div class="ws-list" id="wsList">' + dangTaiHtml("ws.loading_list") + '</div>' +
           '<div class="ws-resize ws-resize-left" data-resize="left" role="separator" aria-orientation="vertical" tabindex="0" ' +
             'aria-label="' + esc(t("ws.resize_list")) + '" title="' + esc(t("ws.resize_hint")) + '"></div>' +
-          '<div class="ws-left-foot"><button type="button" class="ws-btn" id="wsNew">' + ic("plus") + ' ' + esc(t("ws.new_item")) + '</button>' +
+          '<div class="ws-left-foot"><button type="button" class="ws-btn" id="wsNew"' + (M() ? " hidden" : "") + '>' + ic("plus") + ' ' + esc(t("ws.new_item")) + '</button>' +
           '<button type="button" class="ws-btn" id="wsImport">' + ic("upload-cloud") + ' ' + esc(t("ws.upload_agent")) + '</button>' +
           '<button type="button" class="ws-btn" id="wsStore">' + ic("package") + ' Javis Store</button></div>' +
         '</aside>' +
@@ -1073,14 +1136,14 @@
   function chonTabPhai(tab) {
     var el = S.el; if (!el) return;
     S.tabPhai = TAB_PHAI.indexOf(tab) >= 0 ? tab : "cai";
-    if (S.tabPhai === "viec" && S.loai !== "agent") S.tabPhai = "cai";
+    if (S.tabPhai === "viec" && (S.loai !== "agent" || M())) S.tabPhai = M() ? "lichsu" : "cai";   // jobs are the owner's
     if (S.tabCua) S.tabCua[S.loai] = S.tabPhai;
     // Tab của quy trình chỉ sống trong lần mở trang này (xem S.tabCua), không ghi xuống.
     if (S.loai !== "workflow") { try { localStorage.setItem("javis_ws_rtab", S.tabPhai); } catch (e) {} }
     el.querySelectorAll("[data-rtab]").forEach(function (b) { b.classList.toggle("active", b.dataset.rtab === S.tabPhai); });
     el.querySelectorAll("[data-rpane]").forEach(function (p) { p.classList.toggle("on", p.dataset.rpane === S.tabPhai); });
     var jb = el.querySelector('[data-rtab="viec"]');
-    if (jb) jb.hidden = S.loai !== "agent";
+    if (jb) jb.hidden = S.loai !== "agent" || !!M();
     drawRtabDots(el);
     // Bản cũ mượn cây thư mục ở đây; trả lại phòng khi một phiên trước còn giữ nó.
     traCayThuMuc();
@@ -1129,6 +1192,7 @@
   var KHOA_NHOM_TRONG = "javis_ws_nhom_trong";
   function khoaTrong() { return brain() + "|" + S.loai; }
   function docNhomTrong() {
+    if (M()) return [];      // the owner's empty groups of this browser; an account has no groups to make
     try { var o = JSON.parse(localStorage.getItem(KHOA_NHOM_TRONG) || "{}") || {}; return (o[khoaTrong()] || []).slice(); }
     catch (e) { return []; }
   }
@@ -1191,11 +1255,13 @@
     ds.forEach(function (g) {
       rows.push({ label: g, icon: "folder", right: String(dem[g] || 0), on: S.nhom === g,
                   run: function () { chonNhom(g); },
-                  acts: [{ icon: "ellipsis-vertical", title: t("ws.group_acts"),
+                  acts: M() ? null : [{ icon: "ellipsis-vertical", title: t("ws.group_acts"),
                            run: function () { moChucNangNhom(neo, g); } }] });
     });
-    rows.push({ sep: true });
-    rows.push({ label: t("ws.group_new_row"), run: function () { taoNhomMoi(); } });
+    if (!M()) {
+      rows.push({ sep: true });
+      rows.push({ label: t("ws.group_new_row"), run: function () { taoNhomMoi(); } });
+    }
     cs.menu(neo, rows);
   }
   // Hộp chức năng của MỘT nhóm, đi sâu trong cùng bảng nổi (như project bên Trò chuyện).
@@ -1218,7 +1284,7 @@
         '<span class="cs-proj-name">' + ic(icNhom) + ' ' + esc(nhanNhom(S.nhom)) + '</span>' +
         '<span class="cs-proj-caret">' + ic("chevron-down") + '</span></button>' +
       (S.nhom ? '<button type="button" class="cs-proj-x" title="' + esc(t("ws.group_clear_title")) + '">' + ic("x") + '</button>' : '') +
-      '<button type="button" class="cs-proj-add" title="' + esc(t("ws.group_add_title")) + '">' + ic("folder-plus") + '</button>';
+      (M() ? "" : '<button type="button" class="cs-proj-add" title="' + esc(t("ws.group_add_title")) + '">' + ic("folder-plus") + '</button>');
     var cur = bar.querySelector(".cs-proj-cur"); if (cur) cur.onclick = function (e) { moBangNhom(e.currentTarget); };
     var x = bar.querySelector(".cs-proj-x"); if (x) x.onclick = function () { chonNhom(""); };
     var add = bar.querySelector(".cs-proj-add"); if (add) add.onclick = function () { taoNhomMoi(); };
@@ -1283,7 +1349,7 @@
       { label: t("ws.tag_none"), icon: "circle", right: String(dem.khong), on: S.nhom === TAG_NONE,
         run: function () { chonNhom(TAG_NONE); } },
     ];
-    if (window.JavisResonanceAgent) {
+    if (window.JavisResonanceAgent && !M()) {
       var soAuto = danhSach().filter(function (x) { return autoBat(S.rs, x.slug); }).length;
       rows.push({ label: t("ws.tag_auto"), icon: "zap", right: String(soAuto), on: S.nhom === TAG_AUTO,
         run: function () { chonNhom(TAG_AUTO); } });
@@ -1292,10 +1358,10 @@
     dem.tags.forEach(function (g) {
       rows.push({ label: g.ten, icon: "tag", right: String(g.n), on: S.nhom === g.key,
                   run: function () { chonNhom(g.key); },
-                  acts: [{ icon: "ellipsis-vertical", title: t("ws.tag_acts"), run: function () { moChucNangTag(neo, g); } }] });
+                  acts: M() ? null : [{ icon: "ellipsis-vertical", title: t("ws.tag_acts"), run: function () { moChucNangTag(neo, g); } }] });
     });
     // 0.454.0: drag the tags into the owner's own order.
-    if (dem.tags.length > 1 && window.JavisReorder) {
+    if (dem.tags.length > 1 && window.JavisReorder && !M()) {
       rows.push({ sep: true });
       rows.push({ label: t("reorder.menu_tags"), icon: "arrow-up-down", run: function () {
         var R = window.JavisReorder;
@@ -1358,6 +1424,12 @@
 
   function veTrai() {
     var el = S.el; if (!el) return;
+    if (M()) {
+      if (S.loai === "workflow" && daTai && !S.workflows.length) S.loai = "agent";
+      el.querySelector(".ws-seg").hidden = !S.workflows.length;
+      el.querySelector("#wsNew").hidden = S.loai !== "agent" || !S.can.agent;
+      el.querySelector("#wsPage").classList.toggle("ws-readonly", S.loai === "workflow");
+    }
     el.querySelectorAll("[data-loai]").forEach(function (b) { b.classList.toggle("on", b.dataset.loai === S.loai); });
     drawTabUnread(el);
     var lbl = el.querySelector(".ws-files-lbl"); if (lbl) lbl.textContent = nhanNutTaiLieu();
@@ -1415,7 +1487,8 @@
     if (!ds.length && !trong.length) {
       var nhomTrong = !laTag && !!(S.nhom && !S.q && docNhomTrong().indexOf(S.nhom) >= 0);
       anTheMini(); host.__wsHtml = null;
-      host.innerHTML = '<div class="ws-empty">' + esc(t(nhomTrong ? "ws.group_empty_hint" : "ws.empty")) + '</div>';
+      host.innerHTML = '<div class="ws-empty">' + esc(t(nhomTrong ? "ws.group_empty_hint" : M() ? "ws.member_empty" : "ws.empty")) + '</div>' + elsewhereHtml();
+      wireElsewhere(host);
       return;
     }
     if (S.hien < TRANG) S.hien = TRANG;
@@ -1446,7 +1519,7 @@
     html += tong > S.hien
       ? '<button type="button" class="ws-more" id="wsMore">' +
           esc(t("sess.more", { so: Math.min(TRANG, tong - S.hien) })) + '</button>'
-      : "";
+      : elsewhereHtml();
     // 2026-11-13: the same list again is not drawn again. Opening the page asked for this list five times in a row
     // (the list, the default choice, then the Auto state, the job counts and the unread marks as each arrived), and
     // every one replaced all the rows, bound every row's handlers again and measured every card's tags, with a forced
@@ -1471,12 +1544,13 @@
   // Hàng tiêu đề của MỘT nhóm: nút thu gọn/mở (tên + số người) và nút "..." quản lý.
   // Hai nút ngang hàng trong một khối, không lồng nhau (button trong button là HTML sai).
   function nhomHtml(g, n, thu) {
+    // An account's list: groups fold, renaming one is the owner's.
     return '<div class="ws-glabel ws-grp' + (thu ? " thu" : "") + '" data-nhom="' + esc(g) + '">' +
       '<button type="button" class="ws-grp-tog" aria-expanded="' + (thu ? "false" : "true") +
         '" title="' + esc(t("ws.group_toggle")) + '">' + ic("chevron-down") +
         '<span class="ws-grp-name">' + esc(g) + '</span><span class="ws-grp-n">' + n + '</span></button>' +
-      '<button type="button" class="ws-grp-more" data-gmore="' + esc(g) + '" title="' + esc(t("ws.group_manage")) +
-        '" aria-label="' + esc(t("ws.group_manage")) + '">' + ic("ellipsis-vertical") + '</button>' +
+      (M() ? "" : '<button type="button" class="ws-grp-more" data-gmore="' + esc(g) + '" title="' + esc(t("ws.group_manage")) +
+        '" aria-label="' + esc(t("ws.group_manage")) + '">' + ic("ellipsis-vertical") + '</button>') +
       '</div>';
   }
   // 2026-11-08: an assistant card's second line, under the name and right beside the avatar, carries the System badge
@@ -1484,8 +1558,10 @@
   // 2026-12-21: the card no longer draws tag chips. They repeated what the card already shows, so tags now live only in
   // the "Tất cả cộng sự" filter (one row per tag), the card's tooltip and its (i) panel.
   var CORE_BADGE_MIN = 44;   // px: the System badge cut to its first letters (CSS min-width 2.6em plus its padding)
+  // What an account made and the owner has not approved yet says so in the same place.
   function cardSubHtml(x, he) {
-    return he ? '<span class="ws-item-sub"><span class="ws-sys">' + esc(t("ws.system_badge")) + '</span></span>' : "";
+    var word = he ? "ws.system_badge" : x.pending ? "mag.pending" : "";
+    return word ? '<span class="ws-item-sub"><span class="ws-sys">' + esc(t(word)) + '</span></span>' : "";
   }
   // The room on that line ends where the time / Auto corner starts, and the corner's width moves with the time, the
   // unread pill and the column width. So after each draw, and when the column is resized, the badge line is capped at
@@ -1551,6 +1627,7 @@
     // assistant's role is no longer a cut-off grey line under the name. It opens whole in the (i) next to the name.
     var phu = S.loai === "agent" ? "" : (x.group || "Chung") + " · " + cacBuoc(x).length + " " + t("studio.steps");
     if (chay) phu += " · " + t("ws.running");
+    if (phu && x.pending) phu += " · " + t("mag.pending");
     // Nút "..." KHÔNG được lồng trong nút chọn mục: button trong button là HTML sai và
     // trình duyệt tự tách thẻ ra, làm cú bấm rơi vào chỗ không ai ngờ. Nên bọc cả hai trong
     // một khối và để chúng là hai nút ngang hàng.
@@ -1646,6 +1723,7 @@
     host.querySelectorAll("[data-gmore]").forEach(function (b) {
       b.onclick = function (e) { e.stopPropagation(); moMenuCuaNhom(b.dataset.gmore, b); };
     });
+    wireElsewhere(host);
     // T0 nhóm chat team: công tắc Cộng hưởng trên dòng. Khoá trong lúc chờ server (bấm hai lần không gửi hai lệnh);
     // chỉ server xác nhận mới đổi; lỗi thì nói lý do và vẽ lại theo trạng thái thật (toggleAgent luôn phát sự kiện).
     host.querySelectorAll(".ws-rs-toggle").forEach(function (box) {
@@ -1767,6 +1845,17 @@
   }
   function veMenuGoc(item, m) {
     var ghim = !!item.pinned, laTag = S.loai === "agent";
+    if (M()) {   // an account pins for itself, and edits or deletes what it made while it may
+      m.innerHTML = '<div class="ws-menu-head">' + esc(item.name) + '</div>' +
+        nutMenu("pin", ghim ? t("ws.unpin") : t("ws.pin"), "ghim") +
+        (laTag && item.edit ? nutMenu("pencil", t("ws.edit"), "sua") : "") +
+        (item["delete"] ? nutMenu("trash-2", t("common.delete"), "xoa") : "");
+      var on = function (act, fn) { var b = m.querySelector('[data-act="' + act + '"]'); if (b) b.onclick = function () { dongMenu(); fn(); }; };
+      on("ghim", function () { pinMine(item, !ghim); });
+      on("sua", function () { suaMuc(item); });
+      on("xoa", function () { xoaMuc(item); });
+      return;
+    }
     // Mục Auto (0.142.0): cùng trạng thái với công tắc trên thẻ. Chỉ trợ lý đang hoạt động mới bật, tắt được ở đây.
     var rsRow = laTag ? S.rs[item.slug] : null;
     var coAuto = !!(rsRow && rsRow.status !== "missing" && rsRow.status !== "retired");
@@ -1899,6 +1988,12 @@
   // Sửa MỘT PHẦN frontmatter (ghim / nhóm) rồi tải lại danh sách. Đi đường /capability/meta
   // chứ không POST /agents: endpoint đó nhận cả prompt/steps, gửi thiếu một field là ghi lại
   // file thiếu nội dung.
+  async function pinMine(item, on) {
+    var r = await M().pin(S.meBrain, S.loai, item.slug, on);
+    if (!r.ok) { veLoi(r.error || t("ws.err_meta")); return; }
+    await taiDanhSach();
+    if (active) veTrai();
+  }
   async function datMeta(item, fields) {
     var body = { kind: S.loai, slug: item.slug, brain: brain() };
     Object.keys(fields).forEach(function (k) { body[k] = fields[k]; });
@@ -1916,7 +2011,7 @@
   // tác "Sửa" cần, và cùng đường với nút Sửa quy trình ở cột phải.
   function suaMuc(item) {
     if (!window.JavisStudio) return;
-    var xong = { onSaved: async function () { await sauLuu(item, S.loai); } };
+    var xong = { onSaved: async function () { await sauLuu(item, S.loai); }, member: memberForm() };
     if (S.loai === "agent") window.JavisStudio.editAgent(item, xong);
     else window.JavisStudio.editWorkflow(item, xong);
   }
@@ -1924,12 +2019,20 @@
     var hoi = S.loai === "agent" ? t("studio.del_ag", { ten: item.name })
                                  : t("studio.del_wf", { ten: item.name });
     if (!confirm(hoi)) return;
-    await api(S.loai === "agent" ? "/agents/delete" : "/workflows/delete",
+    if (M()) {
+      var r = await M().remove(S.meBrain, S.loai, item.slug);
+      if (!r.ok) { veLoi(r.error || t("mag.err")); return; }
+    } else await api(S.loai === "agent" ? "/agents/delete" : "/workflows/delete",
               { method: "POST", body: fd({ slug: item.slug, brain: brain() }) });
     if (S.chon[S.loai] === item.slug) S.chon[S.loai] = null;
     await taiDanhSach();
     if (!active) return;
     chonSan(); veTrai(); chonMacDinh();
+  }
+  // The settings form of an account (studio.js `opts.member`): its own routes in the brain on screen; undefined for the owner.
+  function memberForm() {
+    var mem = M(), b = S.meBrain;
+    return mem ? { load: function (slug) { return mem.detail(b, slug); }, save: function (form) { return mem.save(b, form); } } : undefined;
   }
   // The default choice, settled BEFORE the list is drawn (2026-11-13). veTrai() used to draw the list with nothing
   // chosen and chonMacDinh() drew it again a moment later with the first row lit: two full draws for one opening.
@@ -1997,6 +2100,7 @@
     // The reads below belong to this open, not to the chat that is leaving the screen (fetch-gop.js endMoment).
     try { if (window.JavisFetchGop && window.JavisFetchGop.endMoment) window.JavisFetchGop.endMoment("chat"); } catch (e) {}
     if (!item) return false;
+    if (M() && S.loai === "workflow") return true;   // read here (veGiua), run by the owner: no chat to open
     var still = function () { return active && ticket === opening && conDangXem(item); };
     // 2026-11-08 (customer report: "chỉ bấm vào chat là không được"): the chat box stays locked until this open ends,
     // so an open that hangs (a read that never answers) left a locked box with no word on screen. Past OPEN_WAIT_MS the
@@ -2047,7 +2151,7 @@
       if (!id && !moiHan) {
         // Sent before the early open, like the Core request above: sent after it, this read joined the chat's recorded
         // reads under THIS partner's channel, and quick clicks left one such read per partner in the next batch.
-        var newest = api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1");
+        var newest = M() ? M().newest(S.meBrain, ch) : api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1");
         openEarly();
         var r = null;
         try { r = await newest; }
@@ -2062,7 +2166,8 @@
         // history column. The chat is born in it, so its first turn already has the project's instructions, documents
         // and GitHub repos. The server ignores a project that is gone.
         var pid = (window.JavisProjects && window.JavisProjects.forChannel) ? window.JavisProjects.forChannel(ch) : "";
-        var n = await api("/sessions/new", { method: "POST", body: fd({ brain: brain(), channel: ch, project_id: pid || "" }) });
+        var n = M() ? await M().newChat(S.meBrain, item.slug)
+          : await api("/sessions/new", { method: "POST", body: fd({ brain: brain(), channel: ch, project_id: pid || "" }) });
         if (!still()) return false;
         // Câu lỗi của server (vd "channel phải là agent:<slug>...") là chữ cho NHẬT KÝ, không
         // phải chữ cho màn hình: nó nói về khuôn dữ liệu bên trong, không nói người dùng phải
@@ -2165,11 +2270,19 @@
       if (nhac) { var o = document.getElementById("chatInput"); if (o) o.placeholder = nhac; }
       return;
     }
+    if (M() && S.loai === "workflow") drawMemberWorkflow(item);
     el.innerHTML = (S.loai === "agent" ? avatar(item, 24) : ic("workflow")) + '<div><strong>' + esc(item.name) + '</strong></div>';
     var inp = document.getElementById("chatInput");
     if (inp) inp.placeholder = S.loai === "agent" ? t("ws.ph_agent", { ten: item.name }) : t("ws.ph_workflow");
   }
 
+  // A workflow on an account's page: its steps in the place of the chat, which stays hidden (`onboard-on`).
+  function drawMemberWorkflow(item) {
+    var host = S.el.querySelector("#wsOnboard");
+    S.el.querySelector(".ws-main").classList.add("onboard-on");
+    host.hidden = false;
+    host.innerHTML = M().workflowHtml(item, agentOf);
+  }
   // ---------- màn khởi đầu ----------
   // Brain mới tinh (hay tab Quy trình khi chưa có quy trình nào): cột giữa không có gì để trò
   // chuyện, ô nhập đã khoá từ chonMacDinh, mà màn hình chỉ nói một câu "chưa có cộng sự nào"
@@ -2183,6 +2296,17 @@
     if (!host) return;
     host.hidden = !hien;
     if (!hien) { host.innerHTML = ""; return; }
+    if (M()) {
+      host.innerHTML = ic("bot", { cls: "ws-ob-ic", size: "34px" }) +
+        '<h3>' + esc(t(S.can.agent ? "ws.start_title" : "ws.start_no_agent")) + (S.can.agent ? infoBtn() : "") + '</h3>' +
+        (S.can.agent ? infoBody(esc(t("ws.member_start_desc"))) +
+          '<div class="ws-ob-acts"><button type="button" class="ws-btn primary" id="wsObAgent">' + ic("plus") + ' ' + esc(t("ws.new_agent")) + '</button></div>'
+          : S.other.length ? "" : '<p>' + esc(t("mag.none")) + '</p>') +
+        (S.other.length ? '<div class="wm-else">' + elsewhereHtml() + '</div>' : "");
+      var nm = host.querySelector("#wsObAgent"); if (nm) nm.onclick = function () { taoMoi("agent"); };
+      wireElsewhere(host);
+      return;
+    }
     var trong = !S.agents.length && !S.workflows.length;
     var tieu = trong ? t("ws.start_title") : t(S.loai === "agent" ? "ws.start_no_agent" : "ws.start_no_workflow");
     host.innerHTML = ic("bot", { cls: "ws-ob-ic", size: "34px" }) +
@@ -2394,6 +2518,10 @@
     // khỏi phải nhớ chỗ nào được phép ghi đè chỗ nào không.
     traCayThuMuc();
     if (!item) { host.innerHTML = ""; veLichSu(null); chonTabPhai(tabTheoLoai()); return; }
+    if (M()) {
+      if (S.loai === "agent") { drawMemberSettings(host, item); veLichSu(item); chonTabPhai(tabTheoLoai()); }
+      return;
+    }
     if (S.loai === "agent") {
       // 0.190.0 (owner, 16/10/2026: "tối giản nhất, người ta không cần hiểu gì về cài đặt cũng dùng được"): the column
       // opens on what every assistant app has (picture, name, role, instructions, documents, skills, model). The Auto
@@ -2454,6 +2582,23 @@
     }
     veLichSu(item);
     chonTabPhai(tabTheoLoai());
+  }
+  // The settings column of an account: the owner's own form for a partner it made and may edit (studio.js), else a card
+  // that says what the partner is. Its instructions are not in the answer for the card (member_agents.detail).
+  async function drawMemberSettings(host, item) {
+    if (item.edit && window.JavisStudio && window.JavisStudio.editAgent) {
+      host.innerHTML = '<div class="ws-form" id="wsAgentForm"></div>' + (item["delete"] ? '<div class="ws-acts">' +
+        '<button type="button" class="ws-btn danger" id="wsDel">' + esc(t("common.delete")) + '</button></div>' : "");
+      window.JavisStudio.editAgent(item, { host: host.querySelector("#wsAgentForm"), member: memberForm(),
+        onSaved: async function () { await sauLuu(item, "agent"); } });
+      var del = host.querySelector("#wsDel"); if (del) del.onclick = function () { xoaMuc(item); };
+      return;
+    }
+    host.innerHTML = dangTaiHtml("common.loading");
+    var key = S.phaiCua, d = null;
+    try { d = await M().detail(S.meBrain, item.slug); } catch (e) {}
+    if (S.phaiCua !== key || !host.isConnected) return;
+    host.innerHTML = d && d.agent ? M().cardHtml(d.agent) : '<div class="ws-empty">' + esc((d && d.error) || t("mag.err")) + '</div>';
   }
   // Khối Cộng hưởng của trợ lý (resonance-agent.js). Biết phiên đang mở để server nói được phiên này dùng được mã
   // hiện tại không; "Mở cuộc trò chuyện mới" đi đúng đường mở phiên của trang (moPhien), không tự chuyển phiên cũ.
@@ -2661,7 +2806,7 @@
     };
     // Không truyền `host`: tạo mới vẫn mở modal của Studio (cột phải đang là form của mục
     // đang chọn, vẽ đè lên đó thì người dùng tưởng mình đang sửa mục cũ).
-    if (loai === "agent") window.JavisStudio.editAgent(null, { onSaved: sau });
+    if (loai === "agent") window.JavisStudio.editAgent(null, { onSaved: sau, member: memberForm() });
     else window.JavisStudio.editWorkflow(null, { onSaved: sau });
   }
 

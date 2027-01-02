@@ -153,7 +153,8 @@ def connection_audit(user_ids=None, since=None, limit: int = 200) -> list:
             conn = str(rec.get("conn_id") or "")
             if not conn or conn in _NOT_CONNECTIONS:
                 continue
-            uid = _audit_user(rec.get("user_id"))
+            # A call made in a view of an account (account_view.py) is the doing of whoever looked at its screen.
+            uid = _audit_user(rec.get("viewer") or rec.get("user_id"))
             if want is not None and uid not in want:
                 continue
             keys = rec.get("args_keys")

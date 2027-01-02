@@ -151,9 +151,25 @@ def rights(user_id: str, team: Optional[dict], store: Any,
         if team.get("status") == "archived":
             for a in ("send", "files", "agents", "people", "chat"):
                 got[a] = False
+        by = identity.held_viewer(uid)
+        if by:                  # an administrator looks at this person's screen (account_view.py): what both may do
+            theirs = rights(by, team, store, brain_check, brain_name)
+            got = dict(got, **{a: got[a] and theirs[a] for a in access.TEAM_ACTIONS})
         return got
     except Exception:  # noqa: BLE001
         return dict(NO_RIGHTS)
+
+
+def person_seen(row: Optional[dict], store: Any) -> Optional[dict]:
+    """A person's row in a team as it counts for what is shown now: from when on the chat is read. While an administrator
+    looks at that person's screen, from when both were in the team; None when the administrator is not in it."""
+    by = identity.held_viewer(row["user_id"]) if row else ""
+    if not by:
+        return row
+    theirs = store.person(row["team_id"], by)
+    if not theirs or theirs.get("status") != "active":
+        return None
+    return dict(row, joined_at=max(float(row["joined_at"] or 0), float(theirs["joined_at"] or 0)))
 
 
 def may_enter(user_id: str, team: Optional[dict], store: Any,

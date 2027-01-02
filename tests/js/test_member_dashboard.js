@@ -67,9 +67,12 @@ check("routeOk: member and public routes pass, owner routes do not", () => {
     // member essentials (2026-12-17)
     ["GET", "/app-version"], ["GET", "/sw.js"], ["GET", "/me/sessions"], ["GET", "/me/sessions/abc"], ["POST", "/me/sessions/new"],
     ["GET", "/me/sessions/abc/messages"], ["POST", "/me/sessions/abc/rename"], ["POST", "/me/sessions/abc/delete"],
+    // model and effort in the chat box (2026-12-31)
+    ["GET", "/me/chat/models"], ["GET", "/me/chat/route"], ["GET", "/me/sessions/abc/meta"], ["POST", "/me/sessions/abc/model"],
+    ["POST", "/me/sessions/abc/reasoning"],
     ["GET", "/me/inbox"], ["POST", "/me/inbox/read"]].forEach(([m, p]) => assert.ok(A.routeOk(m, p), m + " " + p));
   [["GET", "/settings"], ["GET", "/sessions"], ["DELETE", "/me/prefs"], ["GET", "/me/teams/a/b/messages"], ["GET", "/inbox"],
-    ["POST", "/inbox/read"], ["GET", "/sessions/abc"], ["POST", "/me/sessions/abc/pin"], ["GET", "/me/sessions/abc/meta"],
+    ["POST", "/inbox/read"], ["GET", "/sessions/abc"], ["POST", "/me/sessions/abc/pin"], ["GET", "/chat/route"], ["GET", "/provider/models"], ["POST", "/sessions/abc/model"],
     ["POST", "/batch"], ["POST", "/auth/setup"], ["GET", "/static"]].forEach(([m, p]) => assert.ok(!A.routeOk(m, p), m + " " + p));
 });
 
@@ -126,7 +129,7 @@ check("index.html: account-mode.js runs right after fetch-gop.js, before every f
 });
 
 check("console.js: a page a member cannot use shows the owner-only line, by link, voice or saved page", () => {
-  assert.ok(/if \(!pageOpen\(id\)\) \{\s+_refusedPage = id;\s+if \(MEMBER_VIEWS\[id\]\) loadMemberPages\(\);[^\n]*\s+id = OWNER_ONLY_PAGE; tab = null;/.test(consoleSrc), "navigateTo, the one door of every page change");
+  assert.ok(/if \(!pageOpen\(id\)\) \{\s+_refusedPage = id;\s+if \(MEMBER_VIEWS\[id\] \|\| id === "workspace"\) loadMemberPages\(\);[^\n]*\s+id = OWNER_ONLY_PAGE; tab = null;/.test(consoleSrc), "navigateTo, the one door of every page change");
   assert.ok(consoleSrc.includes("if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);"), "renderPage, also on a redraw");
   assert.ok(consoleSrc.includes('let id = isMember() ? "chat" : "home";'), "a member lands on Chat");
   assert.ok(consoleSrc.includes('<p data-i18n="\' + k + \'">') && consoleSrc.includes('? "rail.owner_only" : "common.loading"') && /data-i18n="rail\.back_to_chat"/.test(consoleSrc));
@@ -171,8 +174,10 @@ check("words in both dictionaries; 17px text, 48px button; owner-only widgets hi
   // #2763: + stays for a member and opens the file picker directly; the owner's menu behind it does not.
   assert.ok(!css.includes(".is-member #plusBtn") && /classList\.contains\("is-member"\)\) \{ if \(window\.JavisAttach\) window\.JavisAttach\.pick\(\); return; \}/
     .test(read("composer-plus.js")));
-  ["#plusMenu", ".mb-chip", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
+  ["#plusMenu", "#limitBtn", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
     assert.ok(css.includes(".is-member " + s), s));
+  // 2026-12-31: the model and Effort chips are a member's too (tests/js/test_member_model_picker.js).
+  [".mb-chip", "#mbOpen", "#effBtn", "#cpUnder"].forEach(s => assert.ok(!css.includes(".is-member " + s), s));
   // Member essentials (2026-12-17): the bell, the history column with its New chat, the drawer button and the reset
   // button are a member's too.
   ["#notificationTrigger", "#notificationPanel", "#chatPageSide", ".cp-side-toggle", "#resetBtn", ".cside-new"].forEach(s =>

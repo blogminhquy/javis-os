@@ -38,6 +38,8 @@ function dung() {
     loadUnread: () => Promise.resolve(false),
     // 2026-12-22: and the partners accounts wrote, for the owner to approve. Not about the order either.
     loadAcc: () => {},
+    // 2026-12-31: the owner's page (an account's reads its own route, tests/js/test_workspace_member.js).
+    M: () => null,
   };
   vm.createContext(ctx);
   vm.runInContext(fn + "\nglobalThis.taiDanhSach = taiDanhSach;", ctx);

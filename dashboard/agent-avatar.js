@@ -114,7 +114,7 @@
     // để chớp hay liếc nên không mang các biến đó; lớp has-img để vòng vẽ lại theo chủ đề bỏ qua.
     if (a.image) {
       return '<span class="agent-avatar has-img" data-state="' + esc(state) + '" style="--avatar-size:' + Number(size) + 'px">' +
-        '<img src="/avatars/' + esc(a.image) + '" alt="" loading="lazy" decoding="async" draggable="false"></span>';
+        '<img src="' + (window.JavisAccount && window.JavisAccount.member() ? '/me/agents/avatar/' : '/avatars/') + esc(a.image) + '" alt="" loading="lazy" decoding="async" draggable="false"></span>';
     }
     const o = opts || {};
     const svg = svgOf(a, o);

@@ -35,7 +35,7 @@ check("blocks: Javis Core alone in the first block, above needs-you and pinned",
 // 2026-11-05 (owner): "keep Javis Core exactly like the other agents; only it is the system one you cannot remove, it
 // starts with my system prompt, and Auto is on and cannot be turned off".
 check("row: System badge, Auto switch always on and locked, no ... menu",
-  /var he = laAgent && !!x\.system;/.test(src) && /function cardSubHtml\(x, he\) \{\s*return he \? '<span class="ws-item-sub"><span class="ws-sys">' \+ esc\(t\("ws\.system_badge"\)\)/.test(src)
+  /var he = laAgent && !!x\.system;/.test(src) && /function cardSubHtml\(x, he\) \{\s*var word = he \? "ws\.system_badge" : x\.pending \? "mag\.pending" : "";\s*return word \? '<span class="ws-item-sub"><span class="ws-sys">' \+ esc\(t\(word\)\)/.test(src)
   && /\(laAgent \? cardSubHtml\(x, he\) : ""\)/.test(src)
   && /rowToggleHtml\(he \? coreAutoRow\(x\) : S\.rs\[x\.slug\],\s*\{ saving: !he && !!S\.rsSaving\[x\.slug\], locked: he \}\)/.test(src)
   && /function coreAutoRow\(x\) \{[\s\S]{0,200}enabled: true, status: "active"/.test(src)

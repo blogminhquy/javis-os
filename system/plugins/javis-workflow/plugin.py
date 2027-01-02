@@ -120,7 +120,9 @@ def _xem(args, ctx, who: str = "") -> str:
     # chung, nên chỉ in _TRAN_BUOC bước đầu rồi báo còn bao nhiêu, giống cách op=runs báo "+N việc".
     for s in buoc[:_TRAN_BUOC]:
         kc = "" if s.get("verified") is None else (chu(" · kiểm chứng đạt", " · verified") if s.get("verified") else chu(" · kiểm chứng CHƯA đạt", " · check failed"))
-        ra.append(chu("Bước ", "Step ") + f"{int(s.get('i', 0)) + 1} · {s.get('agent') or '?'}{kc}: {_cat(s.get('task'), _TRAN_TASK)}")
+        # An account reads what a step gave back, not what the owner told it to do (2026-12-31, account_agents.read_gate).
+        viec = "" if who else f": {_cat(s.get('task'), _TRAN_TASK)}"
+        ra.append(chu("Bước ", "Step ") + f"{int(s.get('i', 0)) + 1} · {s.get('agent') or '?'}{kc}{viec}")
         if s.get("output"):
             ra.append("  -> " + str(s["output"])[:800])
         if s.get("error"):
