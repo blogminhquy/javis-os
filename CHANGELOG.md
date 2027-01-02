@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.825.0] - 2027-01-02
+### Thêm mới
+- **Sửa từng ô Excel và CSV** trong cuộc trò chuyện hoặc trang Tệp tin. Bấm Tải về để lấy bản đã lưu.
+- Với tệp .xls cũ, tạo bản .xlsx từ giá trị các ô để sửa và giữ nguyên bản gốc.
+
 ## [0.824.0] - 2027-01-01
 ### Thêm mới
 - **Xem như một người trong nhà.** Máy có nhân viên (gói Javis Business) thì chủ mở được cả màn hình Javis đúng như người đó thấy: menu, đoạn chat, việc, hộp thư khách. Thanh màu cam trên cùng luôn nói đang xem như ai, bấm Thoát là về.

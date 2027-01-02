@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.825.0] - 2027-01-02
+### Added
+- **Edit individual Excel and CSV cells** in chat or Files. Select Download to get the saved file.
+- Open an older .xls file and make an editable .xlsx copy of its cell values without changing the original.
+
 ## [0.824.0] - 2027-01-01
 ### Added
 - **See Javis as one of your people does.** On a machine with staff (the Javis Business pack), the owner can open the whole screen as that person sees it: menu, chats, tasks, customer inbox. The orange bar on top always says whose screen it is, and Leave takes you back.
