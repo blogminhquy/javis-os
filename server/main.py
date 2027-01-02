@@ -688,6 +688,7 @@ mimetypes.add_type("image/webp", ".webp")
 # Office files (#898): a slim image without /etc/mime.types does not know .xlsx/.docx/.pptx, so /files/raw sent them as
 # application/octet-stream and the browser could not tell what it was saving.
 for _mt, _ext in (("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"),
+                  ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlxs"),
                   ("application/vnd.ms-excel", ".xls"),
                   ("application/vnd.ms-excel.sheet.macroEnabled.12", ".xlsm"),
                   ("text/csv", ".csv"),
@@ -12988,7 +12989,8 @@ async def upload_raw(request: Request, name: str = Query(...), dl: int = Query(0
     if not f.is_file() or not await asyncio.to_thread(_upload_shown, identity.of(request), f.name):
         return JSONResponse({"error": localefmt.chu("File tạm đã hết hạn hoặc đã được dọn", "The temporary file expired or was cleaned up")}, status_code=404)
     if dl:
-        return FileResponse(str(f), filename=f.name)
+        name = f.with_suffix(".xlsx").name if f.suffix.lower() == ".xlxs" else f.name
+        return FileResponse(str(f), filename=name)
     mt, _ = mimetypes.guess_type(f.name)
     resp = FileResponse(str(f), media_type=mt or "application/octet-stream")
     resp.headers["Content-Disposition"] = "inline"
@@ -15890,7 +15892,7 @@ async def files_write(brain: str = Form("brain"), path: str = Form(...), content
         f = _safe_path(brain, path)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    if f.suffix.lower() in (".xls", ".xlsx", ".xlsm"):
+    if f.suffix.lower() in (".xls", ".xlsx", ".xlsm", ".xlxs"):
         return JSONResponse({"error": localefmt.chu("Hãy sửa bằng bảng tính.", "Use the spreadsheet editor.")},
                             status_code=415)
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -16277,7 +16279,8 @@ def raw_file_response(brain: str, path: str, dl: bool = False, page: str = ""):
 def _raw_file(f: Path, dl: bool = False):
     """The answer that carries the file `f`: shown in the browser, or saved when `dl`."""
     if dl:
-        return FileResponse(str(f), filename=f.name)   # ép tải (giữ tên, kể cả tên tiếng Việt)
+        name = f.with_suffix(".xlsx").name if f.suffix.lower() == ".xlxs" else f.name
+        return FileResponse(str(f), filename=name)   # ép tải (giữ tên, kể cả tên tiếng Việt)
     mt, _ = mimetypes.guess_type(f.name)
     # inline WITH the file name (#898): a browser that cannot show the type (.xlsx) saves it, and with a bare "inline"
     # it named the file after the last URL segment ("raw", no extension). Starlette writes a non-ASCII name as

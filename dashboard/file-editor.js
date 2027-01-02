@@ -341,15 +341,15 @@
   // its own card when the file cannot be shown; this function only steps in when the viewer itself did not load, or when
   // there is no file at that path.
   var DOC_VIEW = [".xlsx", ".xlsm", ".docx"];
-  DOC_VIEW.push(".xls", ".csv");
+  DOC_VIEW.push(".xls", ".csv", ".xlxs");
   function openUpload(name) {
-    if (!/\.(?:xls[xm]?|csv)$/i.test(name)) return;
+    if (!/\.(?:xls[xm]?|xlxs|csv)$/i.test(name)) return;
     moModal(name, "");
     renderDocView(brain(), name, name, extOf(name), true);
   }
   function renderDocView(b, ceil, brainRel, ext, staged) {
     var url = staged ? "/upload/raw?name=" + encodeURIComponent(ceil) : rawUrl(b, ceil), ten = baseOf(brainRel);
-    var grid = /\.(?:xls[xm]?|csv)$/i.test(ext);
+    var grid = /\.(?:xls[xm]?|xlxs|csv)$/i.test(ext);
     // The grid downloads the latest file. The iOS share helper caches the version from before editing.
     if (!grid) {
       if (laIOS()) elActions.appendChild(taiVeIOS(url, ten));

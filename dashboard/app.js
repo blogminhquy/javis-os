@@ -3332,7 +3332,7 @@ function attachHtml(attachments) {
     // Ảnh KHÔNG còn URL nào (tin cũ lưu từ bản trước, chỉ có tên + loại): nói thẳng là hết
     // xem lại được, chứ đừng giả vờ nó là một file đính kèm bình thường.
     if (a.kind === "image") return anhHetHan(a.name);
-    if (/^\/upload\/raw\?name=[^&#]+$/.test(url) && /\.(?:xls[xm]?|csv)$/i.test(a.name || "")) {
+    if (/^\/upload\/raw\?name=[^&#]+$/.test(url) && /\.(?:xls[xm]?|xlxs|csv)$/i.test(a.name || "")) {
       const name = new URLSearchParams(url.split("?")[1]).get("name");
       const href = "/upload/raw?name=" + encodeURIComponent(name) + "&amp;dl=1";
       const label = escapeHtml(a.name);

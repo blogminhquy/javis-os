@@ -74,7 +74,9 @@
       h += (at < d.frozen ? `<tr class="dv-fz" style="--dv-i:${at}">` : "<tr>") + `<th class="dv-rn" scope="row">${row.r}</th>`;
       for (let c = 0; c < d.cols; c++) {
         const v = row.c[c];
-        h += v ? `<td${numeric && numeric.has(c) ? ' class="dv-num"' : ""}>${esc(v)}</td>` : "<td></td>";
+        const formula = row.f && row.f[c];
+        const attr = formula ? ` data-formula="${esc(formula)}"` : "";
+        h += `<td${attr}${numeric && numeric.has(c) ? ' class="dv-num"' : ""}>${esc(v)}</td>`;
       }
       h += "</tr>";
     });
@@ -157,11 +159,18 @@
       : "";
     if (window.JavisPin && d.abs) window.JavisPin.set({ name: o.name, rel: d.path, abs: d.abs });
     host.innerHTML = '<div class="dv-tools"><span class="dv-status" role="status"></span>'
-      + '<a class="dv-more" download href="' + esc(o.dlUrl) + '">' + esc(t("common.download")) + "</a></div>"
+      + '<a class="dv-more" download="' + esc(o.name || "") + '" href="' + esc(o.dlUrl) + '">' + esc(t("common.download")) + "</a></div>"
       + '<div class="dv-cellbar" hidden><b class="dv-ref"></b><div class="dv-val"></div></div>'
       + `<div class="dv-scroll" tabindex="0"></div>${tabs}`;
     const box = host.querySelector(".dv-scroll");
     const bar = host.querySelector(".dv-cellbar");
+    if (/Android/i.test(navigator.userAgent) && navigator.share && navigator.canShare) {
+      const link = host.querySelector(".dv-tools a");
+      const send = link.cloneNode(false);
+      send.dataset.sheetShare = "1";
+      send.textContent = t("ebar.share");
+      link.after(send);
+    }
     // One listener for every cell: a tap shows the whole content in the bar above the grid, the way a formula bar does.
     box.addEventListener("click", (e) => {
       const td = e.target.closest ? e.target.closest("td") : null;
@@ -170,7 +179,14 @@
       if (!td) { bar.hidden = true; return; }
       td.classList.add("dv-sel");
       bar.querySelector(".dv-ref").textContent = columnName(td.cellIndex - 1) + td.parentNode.firstChild.textContent;
-      bar.querySelector(".dv-val").textContent = td.textContent;
+      const val = bar.querySelector(".dv-val");
+      const formula = td.dataset.formula;
+      val.textContent = formula && formula === td.textContent ? t("dv.no_result") : td.textContent;
+      if (formula) {
+        const expr = document.createElement("code");
+        expr.textContent = formula;
+        val.appendChild(expr);
+      }
       bar.hidden = false;
     });
     host.querySelectorAll(".dv-tab").forEach((btn) => {

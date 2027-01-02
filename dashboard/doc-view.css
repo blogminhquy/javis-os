@@ -94,7 +94,7 @@
 @media (max-width: 860px) {
   .dv-page { padding: 16px 16px 36px; }
   .dv-grid td { max-width: 200px; }
-  .dv-sheet { --dv-row: 38px; }
+  .dv-sheet { --dv-row: 44px; }
 }
 
 /* Spreadsheet actions stay visible when the grid scrolls horizontally. */
@@ -110,3 +110,10 @@
   border-radius: 8px; box-sizing: border-box; background: var(--bg2); color: var(--text); font: 400 17px var(--font); }
 .dv-edit button + button { margin-left: 8px; border-color: var(--accent); color: var(--accent); }
 .dv-grid td { cursor: pointer; min-width: 46px; }
+
+.dv-val code { display: block; color: var(--text2); font-size: 14px; white-space: pre-wrap; }
+.dv-tools a[download]:not([data-sheet-share]) { font-weight: 600; color: var(--accent); border-color: var(--accent-line); }
+@media (max-width: 480px) {
+  .dv-tools .dv-status { flex-basis: 100%; font-size: 14px; }
+  .dv-tools a, .dv-tools button { flex: 1 0 auto; justify-content: center; padding: 0 10px; }
+}

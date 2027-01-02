@@ -14,6 +14,64 @@
     return b;
   }
 
+  // Fetch on tap so a download immediately after an edit cannot share an earlier version.
+  // Safari may expire the tap while bytes arrive. Offer a new gesture with the File ready.
+  async function saveSheet(url, name, ios) {
+    const modal = document.createElement("dialog");
+    modal.className = "jv-sheet-save";
+    const title = document.createElement("strong");
+    title.textContent = name;
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    status.textContent = t("dv.preparing");
+    const share = document.createElement("button");
+    share.className = "share";
+    share.hidden = true;
+    share.textContent = t("ebar.share");
+    const direct = document.createElement("a");
+    direct.href = url;
+    direct.download = name;
+    direct.target = "_blank";
+    direct.rel = "noopener";
+    direct.textContent = t("dv.direct");
+    const cancel = document.createElement("button");
+    cancel.textContent = t("common.cancel");
+    cancel.onclick = () => modal.close();
+    const controller = new AbortController();
+    modal.onclose = () => { controller.abort(); modal.remove(); };
+    modal.append(title, status, share, direct, cancel);
+    document.body.appendChild(modal);
+    modal.showModal();
+    try {
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store",
+        redirect: "error", signal: controller.signal });
+      if (!response.ok || /^(text\/html|application\/json)/i.test(response.headers.get("content-type") || "")) {
+        status.textContent = t(response.status === 404 ? "cs.ne_notfound" : "dv.err_network");
+        return;
+      }
+      const blob = await response.blob();
+      if (!modal.open) return;
+      const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+      if (!navigator.canShare({ files: [file] })) { status.textContent = t("dv.direct_hint"); return; }
+      status.textContent = t(ios ? "dv.ios_save" : "dv.direct_hint");
+      share.hidden = false;
+      const send = async () => {
+        share.disabled = true;
+        try {
+          await navigator.share({ files: [file] });
+          modal.close();
+        } catch (err) {
+          if (err.name === "AbortError") modal.close();
+          else share.disabled = false;
+        }
+      };
+      share.onclick = send;
+      if (!navigator.userActivation || navigator.userActivation.isActive) await send();
+    } catch (err) {
+      if (modal.open) status.textContent = t("dv.err_network");
+    }
+  }
+
   function attach(host, o, d, reload) {
     const state = host._dvState;
     const live = () => host.isConnected && host._dvState === state;
@@ -101,5 +159,5 @@
     grid.ondblclick = (e) => { if (live() && e.target.closest("td")) edit.click(); };
   }
 
-  window.JavisSheetEdit = { attach };
+  window.JavisSheetEdit = { attach, saveSheet };
 })();

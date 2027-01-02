@@ -6601,3 +6601,13 @@ select.bp-parent { cursor: pointer; }
   #executionOpen { width: 44px; }
   .hud-voice:has(#executionNote) { --cp-under-h: 46px; --cp-ctx-h: 46px; }
 }
+
+/* Mobile spreadsheets. Keep the direct download available even when file sharing fails. */
+.jv-sheet-save { margin: auto; width: min(360px, 92vw); box-sizing: border-box; padding: 20px; color: var(--text);
+  background: var(--panel-solid); border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }
+.jv-sheet-save::backdrop { background: rgb(0 0 0 / 45%); }
+.jv-sheet-save p { margin: 10px 0 16px; line-height: 1.45; color: var(--text2); }
+.jv-sheet-save button:not([hidden]), .jv-sheet-save a { display: flex; justify-content: center; align-items: center;
+  font: inherit; min-height: 46px; border-radius: 10px; background: var(--bg2); width: 100%; margin-top: 8px;
+  border: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.jv-sheet-save button.share:not([hidden]) { color: var(--accent); font-weight: 600; }

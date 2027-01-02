@@ -326,7 +326,7 @@
   }
   // Finished files and media in the brain download on a click in chat; .md and text sources open the editor, http(s)
   // URLs a new tab. Not .html (0.24.5): a source file, and the editor has both Open in new tab and Download.
-  var DOWNLOAD_EXT_RE = /\.(?:svg|png|jpe?g|gif|webp|bmp|ico|mp4|webm|mov|avi|mkv|m4v|mp3|wav|m4a|ogg|flac|pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz)$/i;
+  var DOWNLOAD_EXT_RE = /\.(?:svg|png|jpe?g|gif|webp|bmp|ico|mp4|webm|mov|avi|mkv|m4v|mp3|wav|m4a|ogg|flac|pdf|docx?|xlsx?|xlxs|pptx?|zip|rar|7z|tar|gz)$/i;
   var AUDIO_EXT_RE = /\.(?:mp3|wav|m4a|ogg|oga|opus)$/i, VIDEO_EXT_RE = /\.(?:mp4|webm|mov|m4v)$/i;
   function isDownloadFile(rawpath) {
     var clean = String(rawpath || "").split(/[?#]/)[0].replace(/\/+$/, "");
@@ -342,7 +342,7 @@
   // Ctrl/giua chuot mo tab trinh duyet moi cung nhay dung cho; bam thuong -> mo trong app.
   // Duoi file MO RA SUA DUOC. Giu khop voi VT_TEXT_EXTS trong console.js - danh sach nay chi
   // dung de dat CHU cho dung, con quyet dinh mo o dau thi console.js lo.
-  var EDIT_EXT_RE = /\.(?:md|txt|json|ya?ml|csv|xls[xm]?|js|ts|py|html?|css|toml|ini|log|sh|bat|xml|svg|env)$/i;
+  var EDIT_EXT_RE = /\.(?:md|txt|json|ya?ml|csv|xls[xm]?|xlxs|js|ts|py|html?|css|toml|ini|log|sh|bat|xml|svg|env)$/i;
   function vaultLoc(rawpath, extraCls) {
     var clean = String(rawpath || "").replace(/^\.?\//, "");
     // Noi dung chuot dung viec cu bam do LAM: file sua duoc thi mo trinh sua, thu muc thi ve
@@ -364,7 +364,7 @@
   // A spreadsheet opens in the grid and has a separate direct download. Never add a second
   // link to an editable note: saving the note would otherwise duplicate the original link.
   function vaultAnchor(path, label, brainOverride, cls) {
-    if (!_choTrinhSua && /\.(?:xls[xm]?|csv)$/i.test(path) && (brainOverride == null || brainOverride === brainPath())) {
+    if (!_choTrinhSua && /\.(?:xls[xm]?|xlxs|csv)$/i.test(path) && (brainOverride == null || brainOverride === brainPath())) {
       return "<a " + vaultLoc(path, cls) + ">" + label + "</a> · <a " + vaultDownload(path, "", brainOverride)
         + ">" + esc(tw("common.download")) + "</a>";
     }
@@ -1409,7 +1409,7 @@
       .catch(function () { return ""; });
   }
   // Chi coi la "co duoi file" voi duoi THAT (ten note co dau cham kieu "Job ads N.bk" van la note .md)
-  var WK_EXT = /\.(md|markdown|txt|json|ya?ml|csv|pdf|png|jpe?g|gif|webp|bmp|svg|html?|css|js|ts|py|xls[xm]?|docx?|pptx?|mp[34]|wav|zip)$/i;
+  var WK_EXT = /\.(md|markdown|txt|json|ya?ml|csv|pdf|png|jpe?g|gif|webp|bmp|svg|html?|css|js|ts|py|xls[xm]?|xlxs|docx?|pptx?|mp[34]|wav|zip)$/i;
   function wkResolve(target) {
     var b = brainPath();
     var t = String(target || "").split("#")[0].trim().replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "");
@@ -1954,19 +1954,9 @@
       e.stopPropagation();
       moTuLink(a);
     }, true);
-    // TAI FILE TREN IPHONE (0.64.46). App cai ra man hinh chinh (standalone) KHONG co nut Back.
-    // Mot link tai file (<a download>, hay link toi /files/raw, /files/zip, /upload/raw) ma di
-    // trong CUNG cua so thi iOS khong tai gi ca: no THAY ca app bang trang xem file ("Open in
-    // Preview / More..."), va khong con duong nao quay lai Javis ngoai tat app (chu repo gui anh
-    // 24/09). Moi cho tai file deu roi vao day: link trong chat, nut Tai ve cua lightbox, trang
-    // Tep tin (_dlGo, tai ca thu muc zip), trinh sua file, tai khoi code.
-    //   - anh trong chat  -> mo lightbox ngay trong app (co nut Dong, nut Back cung dong duoc)
-    //   - file con lai    -> mo o CUA SO MOI: tren iOS do la lop Safari noi len co nut "Xong",
-    //                        xem truoc/luu/chia se o day roi bam Xong la ve dung cho cu
-    //   - blob:/data:     -> bang chia se cua iOS (Luu vao Tep), vi cua so moi khong doc duoc blob
-    // May tinh va Android giu nguyen: o do <a download> tai file binh thuong, khong roi trang.
+    // TAI FILE TREN IPHONE. Keep the app open even in standalone mode without a Back button.
     document.addEventListener("click", function (e) {
-      if (!laIOS()) return;
+      if (!laIOS() && !/Android/i.test(navigator.userAgent)) return;
       if (e.defaultPrevented) return;
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
       var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -1976,11 +1966,21 @@
       var xem = href.replace(/([?&])dl=1(&|$)/, function (m, dau, sau) { return sau ? dau : ""; });
       var ten = a.getAttribute("data-vault-path") || a.getAttribute("download") || "";
       ten = (ten || decodeURIComponent((/[?&](?:path|name)=([^&]*)/.exec(href) || [0, ""])[1] || "")).split("/").pop();
-      // PDF (video iPad cua chu repo 05/11/2026): link PDF trong chat co target="_blank", truoc day cho
-      // iOS tu mo. Tren iPad cai ra man hinh chinh, iOS KHONG mo lop Safari co nut Xong ma THAY
-      // ca app bang trang PDF: khong nut quay lai, khong nut tai, phai tat app. Nen PDF (bam xem
-      // hay bam tai deu vay) mo trong khung xem NGAY TRONG APP: nut Dong, nut Back, nut Tai ve
-      // qua bang chia se cua iOS. Khung xem do khong co link nao nen khong quay lai day.
+      if (/\.(?:xls[xm]?|xlxs|csv)$/i.test(ten) && /[?&]dl=1(&|$)/.test(href)) {
+        const u = new URL(href, location.href);
+        if (u.origin !== location.origin || !/^\/(files|upload)\/raw$/.test(u.pathname)) return;
+        a.download = ten.replace(/\.xlxs$/i, ".xlsx");
+        const share = laIOS() || a.hasAttribute("data-sheet-share") || /; wv\)|Zalo|FBAV|Instagram/i.test(navigator.userAgent);
+        if (!share || a.closest(".jv-sheet-save") || !window.JavisNapCham || !navigator.share ||
+            !navigator.canShare || typeof HTMLDialogElement === "undefined") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.JavisNapCham.goi("sheetedit", () => window.JavisSheetEdit.saveSheet(href, a.download, laIOS()))
+          .catch(() => localToast(tw("dv.err_network"), true));
+        return;
+      }
+      if (!laIOS()) return;
+      // In standalone mode, PDF previews must stay inside Javis even for target="_blank".
       var moPdf = window.JavisFileEditor && window.JavisFileEditor.openPdf;
       if (DUOI_PDF_RE.test(ten || xem.split("?")[0]) && typeof moPdf === "function" && !/^(blob|data):/i.test(href)) {
         e.preventDefault();
