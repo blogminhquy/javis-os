@@ -9,9 +9,8 @@ Three shapes come back, all plain JSON the dashboard draws itself:
   doc    headings, paragraphs, list items and tables in reading order (.docx)
   pages  the text of each page, a few pages at a time (.pdf)
 
-Standard library only for XLSX and Word (the same choice doc_text.py made, and the same guards: a size cap on every
-part once uncompressed, and no DTD). A sheet is read as a stream and reading stops at the row cap, so a large workbook
-never has to sit in memory whole. A failure is a short code under "error"; the dashboard owns the wording.
+XLSX and Word use the same size and DTD guards as doc_text. Only missing Excel results need the calculator.
+The grid reads each sheet as a stream and stops at the row cap. A failure is a short code under "error"; the dashboard owns the wording.
 """
 from __future__ import annotations
 
@@ -331,7 +330,7 @@ def _shown(c, shared: list, formats: list, date1904: bool, lang: str) -> tuple:
     if kind == "b":
         return ("TRUE" if raw == "1" else "FALSE" if raw == "0" else raw), False
     if kind in ("e", "str"):
-        return (raw or formula if kind == "str" else raw), False
+        return raw, False
     if not raw:
         return formula, False          # a formula no program has calculated yet: show what the cell holds
     try:
@@ -370,6 +369,7 @@ def _load_sheet(p: Path, index: int, lang: str) -> dict:
         date1904 = any(_local(el.tag) == "workbookPr" and (el.get("date1904") or "").lower() in ("1", "true")
                        for el in wb.iter())
         rows, ncols, frozen, last = [], 0, 0, 0
+        formulas, resolve = {}, doc_text._formula_results(p)
         rows_cut = cols_cut = False
         for _, el in _stream(z, sheets[index][1]):
             tag = _local(el.tag)
@@ -396,8 +396,11 @@ def _load_sheet(p: Path, index: int, lang: str) -> dict:
                 if col >= MAX_COLS:
                     cols_cut = True
                     break
+                f = resolve(c, sheets[index][0])
+                if f is not None and f.text:
+                    formulas.setdefault(number, {})[str(col)] = "=" + f.text[:MAX_CELL_CHARS]
                 text, is_number = _shown(c, shared, formats, date1904, lang)
-                if text == "":
+                if text == "" and f is None:
                     continue
                 if len(cells) <= col:
                     cells.extend([""] * (col + 1 - len(cells)))
@@ -416,7 +419,7 @@ def _load_sheet(p: Path, index: int, lang: str) -> dict:
     if frozen and [r[0] for r in rows[:frozen]] != list(range(1, frozen + 1)):
         frozen = 0
     return {"sheets": [{"id": i, "name": sheets[i][0]} for i in shown], "sheet": index, "rows": rows, "cols": ncols,
-            "frozen": frozen, "rows_cut": rows_cut, "cols_cut": cols_cut}
+            "frozen": frozen, "formulas": formulas, "rows_cut": rows_cut, "cols_cut": cols_cut}
 
 
 def _sheet_page(p: Path, index: int, offset: int, limit: int, lang: str) -> dict:
@@ -444,6 +447,8 @@ def _sheet_page(p: Path, index: int, offset: int, limit: int, lang: str) -> dict
         row = {"r": number, "c": cells}
         if numeric:
             row["n"] = numeric
+        if number in data.get("formulas", {}):
+            row["f"] = data["formulas"][number]
         rows.append(row)
     total = len(data["rows"])
     return {"kind": "sheet", "version": sheet_edit.version(st), "sheets": data["sheets"], "sheet": data["sheet"], "cols": data["cols"], "total": total,

@@ -23,8 +23,8 @@ import xml.etree.ElementTree as ET
 from html import unescape
 from pathlib import Path
 
-SUFFIXES = (".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".csv")
-XLSX_SUFFIXES = (".xlsx", ".xlsm")
+SUFFIXES = (".pdf", ".docx", ".xlsx", ".xlsm", ".xlxs", ".xls", ".csv")
+XLSX_SUFFIXES = (".xlsx", ".xlsm", ".xlxs")
 MAX_PDF_PAGES = 300
 MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
 # Excel caps: one sheet part (uncompressed), rows per sheet, and the whole text handed back.
@@ -254,6 +254,33 @@ def _cell_value(c, shared: list, date_styles: set, date1904: bool) -> tuple:
     return val, formula
 
 
+def _formula_results(p):
+    """Use an existing value first, and compute missing entries once for this read."""
+    calculated = None
+
+    def resolve(cell, sheet):
+        nonlocal calculated
+        formula = cell.find("{*}f")
+        if formula is None:
+            return None
+        value = cell.find("{*}v")
+        if value is None or (not value.text and cell.get("t") != "str"):
+            if calculated is None:
+                import sheet_calc
+                import sheet_edit
+                calculated = {}
+                if p.stat().st_size <= sheet_edit.MAX_BYTES:
+                    calculated = sheet_calc.results(p.read_bytes())
+            entry = calculated.get(sheet, {}).get(cell.get("r"))
+            if entry:
+                if value is None:
+                    value = ET.SubElement(cell, "v")
+                cell.set("t", entry[0])
+                value.text = entry[1]
+        return formula
+    return resolve
+
+
 def _xlsx(p: Path) -> str:
     with zipfile.ZipFile(p) as z:
         try:
@@ -269,6 +296,7 @@ def _xlsx(p: Path) -> str:
         date1904 = any(_local(el.tag) == "workbookPr" and (el.get("date1904") or "").lower() in ("1", "true")
                        for el in wb.iter())
         blocks, total, cut = [], 0, False
+        resolve = _formula_results(p)
         for name, part, hidden in sheets:
             root = _xml_part(z, part)
             head = f"--- Sheet: {name}{' (ẩn)' if hidden else ''} ---"
@@ -283,6 +311,7 @@ def _xlsx(p: Path) -> str:
                 for c in row:
                     if _local(c.tag) != "c":
                         continue
+                    resolve(c, name)
                     val, formula = _cell_value(c, shared, date_styles, date1904)
                     ref = c.get("r") or "?"
                     if c.get("t") == "e":

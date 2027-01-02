@@ -850,7 +850,7 @@
     // Không có dấu chấm trong tên = thư mục, cùng luật với openFilesAt và chat-render.js.
     const laThuMuc = /\/$/.test(raw) || !base || base.indexOf(".") < 0;
     const duoi = base.indexOf(".") >= 0 ? "." + base.split(".").pop().toLowerCase() : "";
-    if (!laThuMuc && ((VT_TEXT_EXTS.includes(duoi) || VT_VIDEO_EXTS.includes(duoi)) || /^\.xls[xm]?$/.test(duoi))) {
+    if (!laThuMuc && ((VT_TEXT_EXTS.includes(duoi) || VT_VIDEO_EXTS.includes(duoi)) || /^\.(?:xls[xm]?|xlxs)$/.test(duoi))) {
       // Màn rộng: trình sửa đính bên cây. Màn hẹp: modal của file-editor.js - ở đây người dùng
       // bấm ĐÚNG một file nên đừng chặn như nhánh node đồ thị.
       // A page with no place for the docked editor (see _neCanDock) also gets the popup.
@@ -4996,7 +4996,7 @@
   const VT_VIDEO_EXTS = [".mp4", ".webm", ".mov", ".m4v"];   // played in place (the same list as file-editor.js)
   // 2026-12-14: viewed inside Javis (doc-view.js), no longer a download card.
   const VT_DOC_EXTS = [".xlsx", ".xlsm", ".docx"];
-  VT_DOC_EXTS.push(".xls", ".csv");
+  VT_DOC_EXTS.push(".xls", ".csv", ".xlxs");
   const VT_TEXT_EXTS = [".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".js", ".ts", ".py",
     ".html", ".css", ".toml", ".ini", ".log", ".sh", ".bat", ".xml", ".svg", ".env"];
   let _vtHome = "";            // đường dẫn (theo trần duyệt) của gốc brain

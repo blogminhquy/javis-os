@@ -16,7 +16,7 @@ from pathlib import Path
 MAX_BYTES = 20 * 1024 * 1024
 MAX_CELLS = 500_000
 _LOCK = threading.Lock()
-OFFICE = (".xlsx", ".xlsm", ".xls")
+OFFICE = (".xlsx", ".xlsm", ".xlxs", ".xls")
 UNSUPPORTED = "unsupported"
 
 
@@ -297,7 +297,8 @@ def _excel(p, sheet, ref, value, old):
                         raise SheetError("too_big")
     with warnings.catch_warnings():
         warnings.filterwarnings("error", category=UserWarning, module="openpyxl.*")
-        book = load_workbook(p, keep_vba=p.suffix.lower() == ".xlsm", rich_text=True)
+        with p.open("rb") as source:
+            book = load_workbook(source, keep_vba=p.suffix.lower() == ".xlsm", rich_text=True)
         try:
             if isinstance(sheet, int):
                 if not 0 <= sheet < len(book.sheetnames):
@@ -319,6 +320,9 @@ def _excel(p, sheet, ref, value, old):
             with zipfile.ZipFile(io.BytesIO(data)) as saved:
                 if names - set(saved.namelist()) - {"xl/sharedStrings.xml", "xl/calcChain.xml"}:
                     raise SheetError("complex")
+            if any(c.data_type == "f" for tab in book.worksheets for c in tab._cells.values()):
+                import sheet_calc
+                data = sheet_calc.cache_after_save(data, [tab.title for tab in book.worksheets])
             return current, data
         finally:
             book.close()
@@ -366,7 +370,7 @@ def cell_value(p: Path, sheet, cell, value=None, *, expected=None, old=None):
         suffix = p.suffix.lower()
         if suffix == ".csv" and sheet in (0, ""):
             current, data = _change_csv(p, row, col, value, old)
-        elif suffix in (".xlsx", ".xlsm"):
+        elif suffix in (".xlsx", ".xlsm", ".xlxs"):
             current, data = _excel(p, sheet, ref, value, old)
         else:
             raise SheetError(UNSUPPORTED)
