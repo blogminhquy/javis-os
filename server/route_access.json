@@ -622,6 +622,7 @@
 "POST /files/mkdir": "owner",
 "POST /files/open-local": "owner",
 "POST /files/rename": "owner",
+"POST /files/sheet": "owner",
 "POST /files/taskadd": "owner",
 "POST /files/taskcheck": "owner",
 "POST /files/tree-prefs": "owner",

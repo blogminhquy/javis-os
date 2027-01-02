@@ -342,7 +342,7 @@
   // Ctrl/giua chuot mo tab trinh duyet moi cung nhay dung cho; bam thuong -> mo trong app.
   // Duoi file MO RA SUA DUOC. Giu khop voi VT_TEXT_EXTS trong console.js - danh sach nay chi
   // dung de dat CHU cho dung, con quyet dinh mo o dau thi console.js lo.
-  var EDIT_EXT_RE = /\.(?:md|txt|json|ya?ml|csv|js|ts|py|html?|css|toml|ini|log|sh|bat|xml|svg|env)$/i;
+  var EDIT_EXT_RE = /\.(?:md|txt|json|ya?ml|csv|xls[xm]?|js|ts|py|html?|css|toml|ini|log|sh|bat|xml|svg|env)$/i;
   function vaultLoc(rawpath, extraCls) {
     var clean = String(rawpath || "").replace(/^\.?\//, "");
     // Noi dung chuot dung viec cu bam do LAM: file sua duoc thi mo trinh sua, thu muc thi ve
@@ -360,6 +360,15 @@
     p = String(p == null ? "" : p);
     var m = LINE_SUFFIX_RE.exec(p);
     return m ? { path: p.slice(0, m.index), suffix: m[0] } : { path: p, suffix: "" };
+  }
+  // A spreadsheet opens in the grid and has a separate direct download. Never add a second
+  // link to an editable note: saving the note would otherwise duplicate the original link.
+  function vaultAnchor(path, label, brainOverride, cls) {
+    if (!_choTrinhSua && /\.(?:xls[xm]?|csv)$/i.test(path) && (brainOverride == null || brainOverride === brainPath())) {
+      return "<a " + vaultLoc(path, cls) + ">" + label + "</a> · <a " + vaultDownload(path, "", brainOverride)
+        + ">" + esc(tw("common.download")) + "</a>";
+    }
+    return "<a " + vaultLink(path, cls, brainOverride) + ">" + label + "</a>";
   }
   function vaultLink(rawpath, extraCls, brainOverride) {
     var sp = splitLineSuffix(rawpath);
@@ -637,7 +646,7 @@
     if (!player) return "";
     var name = esc(alt || String(path).split(/[?#]/)[0].split("/").pop());
     var href = safeHref(u);
-    if (vault) return player + "<a " + vaultLink(path) + ">" + name + "</a>";
+    if (vault) return player + vaultAnchor(path, name);
     if (!href) return name;
     var link = '<a href="' + esc(href) + '" title="' + esc(href) + '" target="_blank" rel="noopener">' + name + "</a>";
     return (_chatForRender && remoteImageHost(u)) ? link : player + link;
@@ -1012,9 +1021,9 @@
       // Full path outside the brain: a link shows the name, the path in the tooltip; where it cannot open, plain code.
       var lt = codeLocalTarget(c);
       if (lt && lt.local) return put(canOpenLocal() ? "<a " + localLinkAttrs(lt.local, "jv-fcode") + "><code>" + esc(localName(lt.local)) + "</code></a>" : code);
-      if (lt && lt.vault) return put("<a " + vaultLink(lt.vault, "jv-fcode") + ">" + code + "</a>");
+      if (lt && lt.vault) return put(vaultAnchor(lt.vault, code, null, "jv-fcode"));
       var p = codeFilePath(c);
-      if (p) return put("<a " + vaultLink(p, "jv-fcode") + ">" + code + "</a>");
+      if (p) return put(vaultAnchor(p, code, null, "jv-fcode"));
       return put(code);
     });
     // 2b) cong thuc toan (sau code de `$x$` trong code giu nguyen). Trinh sua bo qua: turndown khong doc nguoc duoc KaTeX.
@@ -1073,12 +1082,12 @@
       var lt = localTarget(href);
       if (lt && lt.local && canOpenLocal()) return put('<a ' + localLinkAttrs(lt.local) + ">" + chuLink(t) + "</a>");
       if (lt && lt.local && !_choTrinhSua) return put(chuLink(t) + " <code>" + esc(lt.local) + "</code>");
-      if (lt && lt.vault) return put('<a ' + vaultLink(lt.vault) + ">" + chuLink(t) + "</a>");
+      if (lt && lt.vault) return put(vaultAnchor(lt.vault, chuLink(t)));
       var appRef = appFileRef(href);
-      if (appRef) return put('<a ' + vaultLink(appRef.path, "", appRef.brain) + ">" + chuLink(t) + "</a>");
+      if (appRef) return put(vaultAnchor(appRef.path, chuLink(t), appRef.brain));
       // file:// to another brain or unresolved: still a vault link, so a click shows "not found" with near names.
       var fu = fileUriPath(href);
-      if (fu != null) return put('<a ' + vaultLink(fu.replace(/^\/+/, "")) + ">" + chuLink(t) + "</a>");
+      if (fu != null) return put(vaultAnchor(fu.replace(/^\/+/, ""), chuLink(t)));
       // "#cs=<agent|workflow>:<slug>[:<session>]": the server links the partner chat that did the work. Not a new tab.
       if (/^#cs=/.test(href)) {
         var spec = href.slice(4);
@@ -1101,7 +1110,7 @@
       // Only vault paths are decoded (they name a file on disk); real URLs keep their encoding. See decodeVaultPath.
       if (isVaultRel(href)) {
         var vp = decodeVaultPath(href);
-        var lk = '<a ' + vaultLink(vp) + ">" + chuLink(t) + "</a>";
+        var lk = vaultAnchor(vp, chuLink(t));
         // An audio file in the brain (a voice note, server/voice_note.py) gets a player by its link; a video one too (#2241).
         return put(playerHtml(vp, fileUrl(vp.replace(/^\.?\//, ""))) + lk);
       }
@@ -1400,7 +1409,7 @@
       .catch(function () { return ""; });
   }
   // Chi coi la "co duoi file" voi duoi THAT (ten note co dau cham kieu "Job ads N.bk" van la note .md)
-  var WK_EXT = /\.(md|markdown|txt|json|ya?ml|csv|pdf|png|jpe?g|gif|webp|bmp|svg|html?|css|js|ts|py|xlsx?|docx?|pptx?|mp[34]|wav|zip)$/i;
+  var WK_EXT = /\.(md|markdown|txt|json|ya?ml|csv|pdf|png|jpe?g|gif|webp|bmp|svg|html?|css|js|ts|py|xls[xm]?|docx?|pptx?|mp[34]|wav|zip)$/i;
   function wkResolve(target) {
     var b = brainPath();
     var t = String(target || "").split("#")[0].trim().replace(/\\/g, "/").replace(/^\.?\//, "").replace(/\/+$/, "");

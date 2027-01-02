@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from html import unescape
 from pathlib import Path
 
-SUFFIXES = (".pdf", ".docx", ".xlsx", ".xlsm", ".xls")
+SUFFIXES = (".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".csv")
 XLSX_SUFFIXES = (".xlsx", ".xlsm")
 MAX_PDF_PAGES = 300
 MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
@@ -44,9 +44,14 @@ def extract(path) -> str:
             return _pdf(p)
         if suf in XLSX_SUFFIXES:
             return _xlsx(p)
-        if suf == ".xls":
-            return (f"ERROR: '{p.name}' là file Excel đời cũ (.xls), Javis chỉ đọc được .xlsx. Mở file bằng Excel hoặc "
-                    f"Google Sheets rồi lưu lại thành .xlsx.")
+        if suf in (".csv", ".xls"):
+            import sheet_edit
+            if suf == ".csv":
+                return sheet_edit.csv_text(p)[0]
+            try:
+                return sheet_edit.legacy_text(p, MAX_XLSX_ROWS, MAX_XLSX_CHARS)
+            except sheet_edit.SheetError:
+                return f"ERROR: Không đọc được '{p.name}'. Mở bằng Excel rồi lưu lại thành .xlsx."
         return _docx(p)
     except Exception as e:      # noqa: BLE001 - file hỏng hay lạ: nói thẳng, đừng làm sập lượt chat
         return f"ERROR: không bóc được chữ từ '{p.name}': {type(e).__name__}: {e}"

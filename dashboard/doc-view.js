@@ -28,6 +28,7 @@
 
   async function load(o, extra) {
     const q = new URLSearchParams({ brain: o.brain, path: o.rel, lang: lang() });
+    if (o.staged) q.set("staged", "1");
     Object.keys(extra || {}).forEach((k) => q.set(k, extra[k]));
     let resp;
     try { resp = await fetch("/files/view?" + q.toString()); } catch (e) { return { error: "network" }; }
@@ -86,10 +87,30 @@
     const state = { sheet: d.sheet, loaded: d.offset + d.rows.length, total: d.total, busy: false };
     host._dvState = state;
     bar.hidden = true;
-    if (!d.rows.length) {
+    if (d.version && window.JavisNapCham) {
+      window.JavisNapCham.goi("sheetedit", () => {
+        if (host.isConnected && host._dvState === state) {
+          window.JavisSheetEdit.attach(host, o, d, async () => {
+            const top = box.scrollTop, left = box.scrollLeft;
+            const fresh = await load(o, { sheet: d.sheet });
+            if (!host.isConnected || host._dvState !== state) return;
+            if (fresh.kind !== "sheet") { fail(host, o, fresh.error); return; }
+            drawGrid(host, o, fresh);
+            const current = host._dvState;
+            while (host._dvState === current && current.loaded < Math.min(state.loaded, current.total)) {
+              if (current.busy || !current.more) break;
+              await current.more();
+            }
+            if (host._dvState === current) { box.scrollTop = top; box.scrollLeft = left; }
+          });
+        }
+      }).catch(() => { host.querySelector(".dv-status").textContent = t("dv.err_network"); });
+    }
+    if (!d.rows.length && !d.version) {
       box.innerHTML = `<div class="dv-empty">${esc(t("dv.sheet_empty"))}</div>`;
       return;
     }
+    if (!d.rows.length) { d.cols = 1; d.rows = [{ r: 1, c: [""] }]; }
     let head = '<tr><th class="dv-corner"></th>';
     for (let c = 0; c < d.cols; c++) head += `<th scope="col">${columnName(c)}</th>`;
     box.innerHTML = `<table class="dv-grid"><thead>${head}</tr></thead><tbody>${rowsHtml(d)}</tbody></table>`
@@ -113,11 +134,17 @@
       state.busy = false;
       if (host._dvState !== state || !body.isConnected) return;
       if (next.error || next.missing || !next.rows || !next.rows.length) { state.total = state.loaded; drawFoot(); return; }
+      if (next.version !== d.version) {
+        state.total = state.loaded;
+        foot.textContent = t("dv.changed");
+        return;
+      }
       next.frozen = d.frozen; next.cols = d.cols;
       body.insertAdjacentHTML("beforeend", rowsHtml(next));
       state.loaded = next.offset + next.rows.length;
       drawFoot();
     }
+    state.more = more;
     drawFoot();
     watchFoot(box, foot, more);
   }
@@ -128,7 +155,10 @@
       ? `<div class="dv-tabs" role="tablist">${d.sheets.map((s) => `<button type="button" role="tab" class="dv-tab`
         + `${s.id === d.sheet ? " on" : ""}" data-id="${s.id}" aria-selected="${s.id === d.sheet}">${esc(s.name)}</button>`).join("")}</div>`
       : "";
-    host.innerHTML = '<div class="dv-cellbar" hidden><b class="dv-ref"></b><div class="dv-val"></div></div>'
+    if (window.JavisPin && d.abs) window.JavisPin.set({ name: o.name, rel: d.path, abs: d.abs });
+    host.innerHTML = '<div class="dv-tools"><span class="dv-status" role="status"></span>'
+      + '<a class="dv-more" download href="' + esc(o.dlUrl) + '">' + esc(t("common.download")) + "</a></div>"
+      + '<div class="dv-cellbar" hidden><b class="dv-ref"></b><div class="dv-val"></div></div>'
       + `<div class="dv-scroll" tabindex="0"></div>${tabs}`;
     const box = host.querySelector(".dv-scroll");
     const bar = host.querySelector(".dv-cellbar");
@@ -137,7 +167,7 @@
       const td = e.target.closest ? e.target.closest("td") : null;
       const old = box.querySelector(".dv-sel");
       if (old) old.classList.remove("dv-sel");
-      if (!td || !td.textContent) { bar.hidden = true; return; }
+      if (!td) { bar.hidden = true; return; }
       td.classList.add("dv-sel");
       bar.querySelector(".dv-ref").textContent = columnName(td.cellIndex - 1) + td.parentNode.firstChild.textContent;
       bar.querySelector(".dv-val").textContent = td.textContent;
@@ -147,6 +177,7 @@
       btn.onclick = async () => {
         if (btn.classList.contains("on")) return;
         host.querySelectorAll(".dv-tab").forEach((x) => { x.classList.toggle("on", x === btn); x.setAttribute("aria-selected", x === btn); });
+        bar.hidden = true;
         const wanted = {};
         host._dvState = wanted;       // a slow answer for the tab left behind is dropped
         box.innerHTML = `<div class="dv-empty">${esc(t("cs.ne_opening"))}</div>`;

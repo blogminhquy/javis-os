@@ -688,6 +688,9 @@ mimetypes.add_type("image/webp", ".webp")
 # Office files (#898): a slim image without /etc/mime.types does not know .xlsx/.docx/.pptx, so /files/raw sent them as
 # application/octet-stream and the browser could not tell what it was saving.
 for _mt, _ext in (("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"),
+                  ("application/vnd.ms-excel", ".xls"),
+                  ("application/vnd.ms-excel.sheet.macroEnabled.12", ".xlsm"),
+                  ("text/csv", ".csv"),
                   ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"),
                   ("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx")):
     mimetypes.add_type(_mt, _ext)
@@ -15837,21 +15840,36 @@ def files_read(brain: str = Query("brain"), path: str = Query(...)):
             "editable": f.suffix.lower() in _TEXT_EXTS, "ext": f.suffix.lower()}
 
 
+def _uploaded_sheet(request, name):
+    import sheet_edit
+    # Same boundary as /upload/raw. Never interpret an upload name as a vault path.
+    who = _staging_who(identity.of(request))
+    if who != "":
+        raise ValueError("forbidden")
+    f = _duong_staging(name, who)
+    if f.suffix.lower() not in sheet_edit.OFFICE + (".csv",):
+        raise sheet_edit.SheetError(sheet_edit.UNSUPPORTED)
+    return f
+
+
 @app.get("/files/view")
-def files_view(brain: str = Query("brain"), path: str = Query(...), sheet: int = Query(-1), offset: int = Query(0),
-               limit: int = Query(0), lang: str = Query("")):
+def files_view(request: Request, brain: str = Query("brain"), path: str = Query(...), sheet: int = Query(-1), offset: int = Query(0),
+               limit: int = Query(0), lang: str = Query(""), staged: bool = Query(False)):
     """A read-only view of an Excel, Word or PDF file as JSON the dashboard draws (doc_view.py, 2026-12-14): one sheet a
     page of rows at a time, a document as headings, paragraphs, lists and tables, a PDF as the text of its pages. The
     path goes through the same guard as /files/raw. A file that exists but cannot be shown answers 200 with a short
     code under "error", so the dashboard falls back to the download card with the reason."""
     try:
-        f = _safe_serve_path(brain, path)
+        f = _uploaded_sheet(request, path) if staged else _safe_serve_path(brain, path)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     if not f.is_file():
         return JSONResponse({"error": localefmt.chu("Không tìm thấy file", "File not found")}, status_code=404)
     import doc_view
-    return doc_view.view(f, sheet=sheet, offset=offset, limit=limit, lang=lang)
+    data = doc_view.view(f, sheet=sheet, offset=offset, limit=limit, lang=lang)
+    if data.get("kind") == "sheet" and not staged:
+        data.update(abs=str(f), path=_files_rel(_files_root(brain), f))
+    return data
 
 
 def _name_taken_response():
@@ -15872,6 +15890,9 @@ async def files_write(brain: str = Form("brain"), path: str = Form(...), content
         f = _safe_path(brain, path)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    if f.suffix.lower() in (".xls", ".xlsx", ".xlsm"):
+        return JSONResponse({"error": localefmt.chu("Hãy sửa bằng bảng tính.", "Use the spreadsheet editor.")},
+                            status_code=415)
     f.parent.mkdir(parents=True, exist_ok=True)
     if create.strip().lower() in ("1", "true", "yes", "on"):
         # Mode "x" is O_CREAT | O_EXCL: the file system picks one winner, so two requests for the same name at the
@@ -46209,6 +46230,31 @@ async def local_mcp_callback(request: Request, state: str = "", code: str = "",
     if not oauth_mcp.short_callback_allowed(state, peer, request.headers):
         return Response(status_code=404)
     return await _oauth_callback_response(state, code, error, error_description)
+
+
+@app.post("/files/sheet")
+def files_sheet(request: Request, brain: str = Form("brain"), path: str = Form(...), version: str = Form(...),
+                sheet: int = Form(0), cell: str = Form(""), value: str = Form(""),
+                staged: bool = Form(False), save: bool = Form(False), convert: bool = Form(False)):
+    """Fetch an unformatted cell, save it or import a legacy sheet into a new workbook."""
+    import sheet_edit
+    try:
+        f = _uploaded_sheet(request, path) if staged else _safe_path(brain, path)
+    except ValueError:
+        return JSONResponse({"error": sheet_edit.UNSUPPORTED}, status_code=400)
+    if not f.is_file():
+        return JSONResponse({"error": "missing"}, status_code=404)
+    try:
+        if convert:
+            dest = sheet_edit.convert(f, version)
+            return {"path": dest.name if staged else _files_rel(_files_root(brain), dest), "name": dest.name}
+        current = sheet_edit.cell_value(f, sheet, cell, value if save else None, expected=version)
+        return {"ok": True, "value": current}
+    except sheet_edit.SheetError as e:
+        code = str(e)
+        return JSONResponse({"error": code}, status_code=409 if code in ("changed", "exists") else 400)
+    except Exception:  # noqa: BLE001 - third-party parsers may include private cell values in their errors
+        return JSONResponse({"error": "unreadable"}, status_code=400)
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

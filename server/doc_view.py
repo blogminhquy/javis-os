@@ -9,7 +9,7 @@ Three shapes come back, all plain JSON the dashboard draws itself:
   doc    headings, paragraphs, list items and tables in reading order (.docx)
   pages  the text of each page, a few pages at a time (.pdf)
 
-Standard library only for Excel and Word (the same choice doc_text.py made, and the same guards: a size cap on every
+Standard library only for XLSX and Word (the same choice doc_text.py made, and the same guards: a size cap on every
 part once uncompressed, and no DTD). A sheet is read as a stream and reading stops at the row cap, so a large workbook
 never has to sit in memory whole. A failure is a short code under "error"; the dashboard owns the wording.
 """
@@ -24,9 +24,10 @@ from collections import OrderedDict
 from pathlib import Path
 
 import doc_text
+import sheet_edit
 from doc_text import _local, _sheet_targets, _text_of, _xml_part
 
-SHEET_SUFFIXES = doc_text.XLSX_SUFFIXES
+SHEET_SUFFIXES = doc_text.XLSX_SUFFIXES + ('.xls', '.csv')
 SUFFIXES = SHEET_SUFFIXES + (".docx", ".pdf")
 
 MAX_ROWS = doc_text.MAX_XLSX_ROWS      # rows with data read from one sheet
@@ -70,10 +71,10 @@ def view(path, sheet: int = -1, offset: int = 0, limit: int = 0, lang: str = "")
             return _doc(p)
         if suf == ".pdf":
             return _pdf_pages(p, offset, limit)
-        if suf in (".xls", ".doc"):
+        if suf == ".doc":
             return {"error": "old_format"}
         return {"error": "unsupported"}
-    except _Refused as e:
+    except (_Refused, sheet_edit.SheetError) as e:
         return {"error": e.args[0]}
     except zipfile.BadZipFile:
         return {"error": "locked_or_old" if _starts_with(p, _OLE_MAGIC) else "unreadable"}
@@ -420,16 +421,19 @@ def _load_sheet(p: Path, index: int, lang: str) -> dict:
 
 def _sheet_page(p: Path, index: int, offset: int, limit: int, lang: str) -> dict:
     st = p.stat()
-    key = (str(p), st.st_mtime_ns, st.st_size, index, lang)
+    key = (str(p), sheet_edit.version(st), index, lang)
     with _cache_lock:
         data = _cache.get(key)
         if data is not None:
             _cache.move_to_end(key)
     if data is None:
-        data = _load_sheet(p, index, lang)
+        if p.suffix.lower() in (".csv", ".xls"):
+            data = sheet_edit.table(p, index, MAX_ROWS, MAX_COLS, MAX_CELL_CHARS)
+        else:
+            data = _load_sheet(p, index, lang)
         with _cache_lock:
             _cache[key] = data
-            _cache[(str(p), st.st_mtime_ns, st.st_size, data["sheet"], lang)] = data
+            _cache[(str(p), sheet_edit.version(st), data["sheet"], lang)] = data
             while len(_cache) > _CACHE_SIZE:
                 _cache.popitem(last=False)
     offset = max(0, offset)
@@ -442,7 +446,7 @@ def _sheet_page(p: Path, index: int, offset: int, limit: int, lang: str) -> dict
             row["n"] = numeric
         rows.append(row)
     total = len(data["rows"])
-    return {"kind": "sheet", "sheets": data["sheets"], "sheet": data["sheet"], "cols": data["cols"], "total": total,
+    return {"kind": "sheet", "version": sheet_edit.version(st), "sheets": data["sheets"], "sheet": data["sheet"], "cols": data["cols"], "total": total,
             "offset": offset, "rows": rows, "more": offset + len(part) < total, "frozen": data["frozen"],
             "rows_cut": data["rows_cut"], "cols_cut": data["cols_cut"]}
 

@@ -229,6 +229,7 @@
     });
     document.addEventListener("keydown", function (e) {
       if (!isOpen()) return;
+      if (e.target?.closest?.(".dv-edit")) return;
       if (e.key === "Escape") { e.stopPropagation(); close(); return; }
       if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
         e.preventDefault(); e.stopPropagation(); if (curSave) curSave();
@@ -340,17 +341,31 @@
   // its own card when the file cannot be shown; this function only steps in when the viewer itself did not load, or when
   // there is no file at that path.
   var DOC_VIEW = [".xlsx", ".xlsm", ".docx"];
-  function renderDocView(b, ceil, brainRel, ext) {
-    var url = rawUrl(b, ceil), ten = baseOf(brainRel);
-    if (laIOS()) elActions.appendChild(taiVeIOS(url, ten));
-    else { elActions.appendChild(openLink(b, ceil)); elActions.appendChild(dlLink(b, ceil)); }
+  DOC_VIEW.push(".xls", ".csv");
+  function openUpload(name) {
+    if (!/\.(?:xls[xm]?|csv)$/i.test(name)) return;
+    moModal(name, "");
+    renderDocView(brain(), name, name, extOf(name), true);
+  }
+  function renderDocView(b, ceil, brainRel, ext, staged) {
+    var url = staged ? "/upload/raw?name=" + encodeURIComponent(ceil) : rawUrl(b, ceil), ten = baseOf(brainRel);
+    var grid = /\.(?:xls[xm]?|csv)$/i.test(ext);
+    // The grid downloads the latest file. The iOS share helper caches the version from before editing.
+    if (!grid) {
+      if (laIOS()) elActions.appendChild(taiVeIOS(url, ten));
+      else { elActions.appendChild(openLink(b, ceil)); elActions.appendChild(dlLink(b, ceil)); }
+    }
     elActions.appendChild(closeBtn());
     elBody.innerHTML = '<div class="dv"></div>';
     var host = elBody.firstChild;
     var fallback = function (msg) {
       if (!host.isConnected) return;
       elActions.innerHTML = "";
-      if (ext === ".pdf") renderPdf(url, ten);
+      if (staged || grid) {
+        elBody.innerHTML = '<div class="jvfe-note">' + esc(msg || tw("fedit.read_err")) + '</div>';
+        elActions.appendChild(dlLinkUrl(url, ten));
+        elActions.appendChild(closeBtn());
+      } else if (ext === ".pdf") renderPdf(url, ten);
       else renderError(b, ceil, brainRel, typeof msg === "string" ? msg : null);
     };
     if (!window.JavisNapCham) { fallback(); return; }
@@ -358,8 +373,8 @@
       if (!host.isConnected) return null;
       if (!window.JavisDocView) { fallback(); return null; }
       return window.JavisDocView.mount(host, { brain: b, rel: ceil, ext: ext, name: ten, rawUrl: url,
-        dlUrl: rawUrl(b, ceil, 1) }).then(function (res) {
-        if (res === "missing" && host.isConnected) { elActions.innerHTML = ""; renderError(b, ceil, brainRel, tw("cs.ne_notfound")); }
+        staged: !!staged, openCopy: function (copy) { if (staged) openUpload(copy.name); else open(copy.path); }, dlUrl: url + "&dl=1" }).then(function (res) {
+        if (res === "missing" && host.isConnected) fallback(tw(staged ? "dv.expired" : "cs.ne_notfound"));
       });
     }).catch(fallback);
   }
@@ -827,6 +842,7 @@
   if (typeof window !== "undefined") {
     window.JavisEditFile = open;
     window.JavisFileEditor = { open: open, close: close, openPdf: openPdf };
+    window.JavisFileEditor.openUpload = openUpload;
     // Trinh sua dinh (console.js) dung lai DUNG cai nut nay, khong chep lai logic:
     // mot cho sua la ca hai khung cung doi.
     window.JavisShareBtn = shareBtn;
