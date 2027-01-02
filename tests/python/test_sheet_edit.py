@@ -68,7 +68,7 @@ def change(f, rev, **data):
 with (
     patch.object(main, "_files_root", return_value=root),
     patch.object(main, "_brain_root", return_value=str(root)),
-    patch.object(main.identity, "of", return_value=type("Owner", (), {"is_owner": True})()),
+    patch.object(main.identity, "of", return_value=main.identity.owner("session")),
 ):
     with patch.object(main, "STAGING", root / "uploads"):
         main.STAGING.mkdir()
@@ -80,11 +80,7 @@ with (
         assert change(staged, data["version"], cell="A2", value="99", staged=1).is_success
         assert client.get("/upload/raw", params={"name": staged.name, "dl": 1}).content == b"price,count\n99,2"
         assert client.get("/files/view", params={"path": "../" + csv.name, "staged": 1}).is_error
-        with patch.object(
-            main.identity,
-            "of",
-            return_value=type("Member", (), {"known": True, "is_owner": False, "user_id": "peer"})(),
-        ):
+        with patch.object(main.identity, "of", return_value=main.identity.user("peer", "session")):
             assert client.get("/files/view", params=params).is_error
             assert change(staged, data["version"], cell="A2", value="10", staged=1).is_error
     for f in (csv, xls, xlsx):
