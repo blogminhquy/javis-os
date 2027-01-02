@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.825.1] - 2027-01-02
+### Sửa lỗi
+- Trên iPhone, có thể chọn Lưu vào Tệp qua menu chia sẻ hoặc tải trực tiếp. Bản tải về bao gồm dữ liệu vừa lưu.
+- Bảng Excel hiển thị kết quả của các công thức được hỗ trợ. Chạm vào ô để xem công thức. Tệp Excel mang đuôi .xlxs được tải về với đuôi .xlsx.
+
 ## [0.825.0] - 2027-01-02
 ### Thêm mới
 - **Sửa từng ô Excel và CSV** trong cuộc trò chuyện hoặc trang Tệp tin. Bấm Tải về để lấy bản đã lưu.
