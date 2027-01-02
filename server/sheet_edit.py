@@ -17,6 +17,7 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_CELLS = 500_000
 _LOCK = threading.Lock()
 OFFICE = (".xlsx", ".xlsm", ".xls")
+UNSUPPORTED = "unsupported"
 
 
 class SheetError(ValueError):
@@ -203,7 +204,7 @@ def convert(p, expected):
     from openpyxl import Workbook
 
     if p.suffix.lower() != ".xls":
-        raise SheetError("unsupported")
+        raise SheetError(UNSUPPORTED)
     _check(p, expected)
     with _legacy(p) as source:
         book = Workbook()
@@ -300,7 +301,7 @@ def _excel(p, sheet, ref, value, old):
         try:
             if isinstance(sheet, int):
                 if not 0 <= sheet < len(book.sheetnames):
-                    raise SheetError("unsupported")
+                    raise SheetError(UNSUPPORTED)
                 sheet = book.sheetnames[sheet]
             ws = book[sheet]
             if not isinstance(ws, Worksheet) or ws.sheet_state != "visible" or ws.protection.sheet:
@@ -329,7 +330,7 @@ def _change_csv(p, row, col, value, old):
     text, bom, codec = csv_text(p)
     rows, delim = _csv(text)
     if row > len(rows) + 1 or col > 200:
-        raise SheetError("unsupported")
+        raise SheetError(UNSUPPORTED)
     if row > len(rows):
         rows.append([])
     cells = rows[row - 1]
@@ -356,7 +357,7 @@ def cell_value(p: Path, sheet, cell, value=None, *, expected=None, old=None):
 
     ref = cell.upper()
     if not re.fullmatch("[A-Z]{1,3}[1-9][0-9]{0,6}", ref):
-        raise SheetError("unsupported")
+        raise SheetError(UNSUPPORTED)
     row, col = coordinate_to_tuple(ref)
     if row > 1048576 or col > 16384 or (value is not None and len(value) > 32767):
         raise SheetError("too_big")
@@ -368,7 +369,7 @@ def cell_value(p: Path, sheet, cell, value=None, *, expected=None, old=None):
         elif suffix in (".xlsx", ".xlsm"):
             current, data = _excel(p, sheet, ref, value, old)
         else:
-            raise SheetError("unsupported")
+            raise SheetError(UNSUPPORTED)
         if data is not None:
             if len(data) > MAX_BYTES:
                 raise SheetError("too_big")

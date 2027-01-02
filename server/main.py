@@ -15841,13 +15841,14 @@ def files_read(brain: str = Query("brain"), path: str = Query(...)):
 
 
 def _uploaded_sheet(request, name):
+    import sheet_edit
     # Same boundary as /upload/raw. Never interpret an upload name as a vault path.
     who = _staging_who(identity.of(request))
     if who != "":
         raise ValueError("forbidden")
     f = _duong_staging(name, who)
-    if f.suffix.lower() not in (".csv", ".xls", ".xlsx", ".xlsm"):
-        raise ValueError("unsupported")
+    if f.suffix.lower() not in sheet_edit.OFFICE + (".csv",):
+        raise sheet_edit.SheetError(sheet_edit.UNSUPPORTED)
     return f
 
 
@@ -46231,14 +46232,6 @@ async def local_mcp_callback(request: Request, state: str = "", code: str = "",
     return await _oauth_callback_response(state, code, error, error_description)
 
 
-# Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one
-# finishes. read_batch.py. Registered at the end so the route table only grows at the end.
-@app.post("/batch")
-async def batch_reads(request: Request):
-    import read_batch
-    return await read_batch.handle(app, request)
-
-
 @app.post("/files/sheet")
 def files_sheet(request: Request, brain: str = Form("brain"), path: str = Form(...), version: str = Form(...),
                 sheet: int = Form(0), cell: str = Form(""), value: str = Form(""),
@@ -46248,7 +46241,7 @@ def files_sheet(request: Request, brain: str = Form("brain"), path: str = Form(.
     try:
         f = _uploaded_sheet(request, path) if staged else _safe_path(brain, path)
     except ValueError:
-        return JSONResponse({"error": "unsupported"}, status_code=400)
+        return JSONResponse({"error": sheet_edit.UNSUPPORTED}, status_code=400)
     if not f.is_file():
         return JSONResponse({"error": "missing"}, status_code=404)
     try:
@@ -46262,3 +46255,11 @@ def files_sheet(request: Request, brain: str = Form("brain"), path: str = Form(.
         return JSONResponse({"error": code}, status_code=409 if code in ("changed", "exists") else 400)
     except Exception:  # noqa: BLE001 - third-party parsers may include private cell values in their errors
         return JSONResponse({"error": "unreadable"}, status_code=400)
+
+
+# Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one
+# finishes. read_batch.py. Registered at the end so the route table only grows at the end.
+@app.post("/batch")
+async def batch_reads(request: Request):
+    import read_batch
+    return await read_batch.handle(app, request)

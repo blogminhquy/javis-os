@@ -11060,8 +11060,8 @@
  {
   "order": 1110,
   "type": "APIRoute",
-  "path": "/batch",
-  "name": "batch_reads",
+  "path": "/files/sheet",
+  "name": "files_sheet",
   "methods": [
    "POST"
   ],
@@ -11070,8 +11070,8 @@
  {
   "order": 1111,
   "type": "APIRoute",
-  "path": "/files/sheet",
-  "name": "files_sheet",
+  "path": "/batch",
+  "name": "batch_reads",
   "methods": [
    "POST"
   ],
