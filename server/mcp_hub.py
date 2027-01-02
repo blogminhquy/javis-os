@@ -1628,10 +1628,10 @@ _EN_TOOL_DESCRIPTIONS = {
         "Read a vault-relative file or an absolute attachment path. Extract text from PDF, Word or Excel "
         "(all sheets, formula values and errors). Read long files in numbered chunks with offset and limit."),
     "javis_list_dir": "List vault files and folders. Leave path blank for the vault root.",
-    "javis_write_file": "Create or overwrite a note, report or draft in the vault. No external actions.",
+    "javis_write_file": "Create or overwrite a note, report or draft in the vault. To create a NEW .xlsx supply CSV text. No external actions.",
     "javis_edit_file": (
         "Edit an existing file. Copy a unique old_string verbatim and supply new_string. Prefer this for small "
-        "edits. Set replace_all=true for every match. Returns a diff."),
+        "edits. Set replace_all=true for every match. For .xlsx/.xlsm or CSV set cell (B2), optional sheet name and exact old and new cell values."),
     "javis_search_files": (
         "Search content by regex or files by glob or partial name. Path defaults to the workspace or brain root. "
         "Use file_glob to filter and context for surrounding lines."),
@@ -1911,7 +1911,14 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                 return chan
             canh_bao = _moc_truoc(p, f"ghi {(args or {}).get('path')}")
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(noi_dung, encoding="utf-8")
+        import sheet_edit
+        if p.suffix.lower() in sheet_edit.OFFICE:
+            try:
+                await asyncio.to_thread(sheet_edit.create_xlsx, p, noi_dung)
+            except Exception:  # noqa: BLE001 - keep workbook errors and private data out of tool responses
+                return "ERROR: Chỉ tạo tệp .xlsx mới từ CSV. Để sửa, dùng javis_edit_file kèm sheet và cell."
+        else:
+            p.write_text(noi_dung, encoding="utf-8")
         account_agents.wrote(p)          # an account's draft: its author and a log line, after the write only
         if _sid_coding and _trong_lam_viec(p):
             coding_files.ghi_nhan_ghi(_sid_coding, p)
@@ -1926,9 +1933,24 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         if not p.is_file():
             return (f"ERROR: không có file '{args.get('path')}'. Tạo file mới thì dùng javis_write_file.")
         canh_bao = _moc_truoc(p, f"sửa {args.get('path')}") if (_sid_coding and _trong_lam_viec(p)) else ""
-        ra = await asyncio.to_thread(
-            coding_files.sua_file, p, str(args.get("old_string") or ""), str(args.get("new_string") or ""),
-            bool(args.get("replace_all")), _sid_coding if _trong_lam_viec(p) else "", str(args.get("path") or p.name))
+        import sheet_edit
+        if p.suffix.lower() in sheet_edit.OFFICE or (p.suffix.lower() == ".csv" and args.get("cell")):
+            if p.suffix.lower() == ".xls":
+                return "ERROR: Mở tệp trong Javis và tạo bản .xlsx để sửa. Giữ nguyên bản .xls."
+            if not args.get("cell") or "old_string" not in args or "new_string" not in args:
+                return "ERROR: Cần cell (ví dụ B2), old_string và new_string."
+            try:
+                await asyncio.to_thread(sheet_edit.cell_value, p, args.get("sheet") or 0, str(args["cell"]),
+                                        str(args["new_string"]), old=str(args["old_string"]))
+            except sheet_edit.SheetError as e:
+                return f"ERROR: {e}. Đọc lại giá trị ô và kiểm tra tên sheet."
+            except Exception:  # noqa: BLE001 - keep workbook errors and private data out of tool responses
+                return "ERROR: Không sửa được bảng tính."
+            ra = f"Đã sửa {p.name} ({args['cell']})"
+        else:
+            ra = await asyncio.to_thread(
+                coding_files.sua_file, p, str(args.get("old_string") or ""), str(args.get("new_string") or ""),
+                bool(args.get("replace_all")), _sid_coding if _trong_lam_viec(p) else "", str(args.get("path") or p.name))
         if _sid_coding and _trong_lam_viec(p) and not ra.startswith("ERROR"):
             _da_doi(p)
         if not ra.startswith("ERROR"):
@@ -2072,21 +2094,22 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
 
     add("javis_read_file", "Đọc 1 file trong vault (Second Brain). path tương đối so với gốc vault; "
         "nhận CẢ đường dẫn tuyệt đối của file người dùng vừa đính kèm/dán vào khung chat. PDF, Word, Excel "
-        "(.xlsx: mọi sheet, giá trị công thức, ô lỗi) được bóc thành chữ. File dài: "
+        "(.xlsx, .xlsm, .xls) và CSV được bóc thành chữ. File dài: "
         "đọc từng đoạn bằng offset/limit (có số dòng).",
         {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}},
         ["path"], _read)
     add("javis_list_dir", "Liệt kê file/thư mục trong vault. path tương đối, bỏ trống = gốc vault.",
         {"path": {"type": "string"}}, [], _ls)
     add("javis_write_file", "Ghi/tạo file trong vault (ghi đè nếu có). Dùng khi cần lưu ghi chú, "
-        "báo cáo, nháp. KHÔNG dùng cho hành động ra ngoài.",
+        "báo cáo, nháp. Tạo .xlsx mới bằng nội dung CSV. KHÔNG dùng cho hành động ra ngoài.",
         {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"], _write,
         effect="write")
     add("javis_edit_file", "Sửa MỘT đoạn trong file có sẵn: thay old_string (chép nguyên văn từ file, đủ "
         "dài để chỉ khớp một chỗ) bằng new_string. Sửa vài dòng thì LUÔN dùng tool này, đừng ghi đè cả "
-        "file bằng javis_write_file. replace_all=true để thay mọi chỗ khớp. Trả về diff.",
+        "file bằng javis_write_file. replace_all=true để thay mọi chỗ khớp. Với .xlsx, .xlsm và CSV, truyền cell (B2), tên sheet (nếu cần), old_string và new_string là giá trị nguyên ô.",
         {"path": {"type": "string"}, "old_string": {"type": "string"},
-         "new_string": {"type": "string"}, "replace_all": {"type": "boolean"}},
+         "new_string": {"type": "string"}, "replace_all": {"type": "boolean"},
+         "sheet": {"type": "string"}, "cell": {"type": "string"}},
         ["path", "old_string", "new_string"], _edit, effect="write")
     add("javis_search_files", "Tìm trong file: target='content' tìm theo nội dung (regex), target='files' "
         "tìm theo tên file (glob như '*.py' hoặc một đoạn tên). path: thư mục để tìm (bỏ trống = thư mục "

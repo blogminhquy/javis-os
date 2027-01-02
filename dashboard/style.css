@@ -2431,6 +2431,10 @@ textarea.dict-blank::placeholder { color: transparent !important; }
 .msg-attach { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg-attach img { max-width: 160px; max-height: 120px; border-radius: 8px; border: 1px solid var(--border); }
 .msg-attach .att-img { display: block; line-height: 0; cursor: zoom-in; }
+.msg-attach :is(button,a).file-tag {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer;
+  max-width: 100%; overflow-wrap: anywhere; font-size: 16px;
+}
 .msg-attach .file-tag {
   font-size: 13px; background: var(--bg); border: 1px solid var(--border);
   border-radius: 6px; padding: 4px 8px; font-family: var(--font); color: var(--text2);

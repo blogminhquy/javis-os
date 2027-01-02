@@ -3283,9 +3283,23 @@ function attachHtml(attachments) {
     // Ảnh KHÔNG còn URL nào (tin cũ lưu từ bản trước, chỉ có tên + loại): nói thẳng là hết
     // xem lại được, chứ đừng giả vờ nó là một file đính kèm bình thường.
     if (a.kind === "image") return anhHetHan(a.name);
+    if (/^\/upload\/raw\?name=[^&#]+$/.test(url) && /\.(?:xls[xm]?|csv)$/i.test(a.name || "")) {
+      const name = new URLSearchParams(url.split("?")[1]).get("name");
+      const href = "/upload/raw?name=" + encodeURIComponent(name) + "&amp;dl=1";
+      const label = escapeHtml(a.name);
+      const member = typeof window !== "undefined" && window.JavisAccount?.member();
+      const open = member ? label : `<button class="file-tag" type="button" data-sheet-upload="${escapeHtml(name)}">${ic("file-text")} ${label}</button>`;
+      return open + `<a class="file-tag" href="${href}" download="${label}">${escapeHtml(t("common.download"))}</a>`;
+    }
     return `<span class="file-tag">${ic("file-text")} ${escapeHtml(a.name || "")}</span>`;
   }).join("") + `</div>`;
 }
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.(".msg-attach button[data-sheet-upload]");
+  if (!button) return;
+  window.JavisNapCham.goi("editor", () => window.JavisFileEditor.openUpload(button.dataset.sheetUpload))
+    .catch(() => window.JavisToast?.(t("dv.err_network")));
+});
 // `data-i18n*` đi KÈM chữ đã dịch sẵn, không thay nó: từ điển nạp bằng fetch nên tin dựng lại
 // lúc F5 có thể vẽ TRƯỚC khi từ điển về, và khi đó `t()` trả về chính cái khoá. Có thuộc tính
 // này thì lượt quét `applyDom()` lúc từ điển về sẽ chữa lại - đúng lưới đã dựng ở 0.52.2.

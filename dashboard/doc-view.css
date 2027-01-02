@@ -9,7 +9,7 @@
 .dv-foot { position: sticky; left: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
   padding: 14px 14px 22px; color: var(--text3); font-size: 14px; box-sizing: border-box; max-width: 100vw; }
 .dv-more, .dv-orig { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border);
-  background: var(--bg2); color: var(--text); font: 500 15px var(--font); cursor: pointer; }
+  background: var(--bg2); color: var(--text); font: 500 16px var(--font); cursor: pointer; }
 .dv-more:hover, .dv-orig:hover { border-color: var(--accent); color: var(--accent); }
 
 /* The file could not be shown: the reason, then the two ways to still get at it. */
@@ -20,7 +20,7 @@
 .dv-fail-links a { color: var(--text); min-height: 44px; display: inline-flex; align-items: center; }
 
 /* ---- Excel ---- */
-.dv-sheet { --dv-head: 28px; --dv-row: 36px; --dv-line: var(--border); }
+.dv-sheet { --dv-head: 28px; --dv-row: 44px; --dv-line: var(--border); }
 /* The whole content of the tapped cell, the way a formula bar shows it. */
 .dv-cellbar { flex: 0 0 auto; display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px;
   border-bottom: 1px solid var(--dv-line); background: var(--bg2); font-size: 15px; line-height: 1.45; }
@@ -28,7 +28,7 @@
 .dv-ref { flex: 0 0 auto; min-width: 38px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dv-val { flex: 1 1 auto; min-width: 0; max-height: 5.8em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   -webkit-user-select: text; user-select: text; }
-.dv-grid { border-collapse: separate; border-spacing: 0; font-size: 15px; line-height: 1.3; }
+.dv-grid { border-collapse: separate; border-spacing: 0; font-size: 16px; line-height: 1.3; }
 .dv-grid th, .dv-grid td { box-sizing: border-box; height: var(--dv-row); padding: 0 10px; white-space: nowrap;
   border-right: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); }
 .dv-grid td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: left; background: var(--panel-solid);
@@ -53,7 +53,8 @@
 .dv-tabs::-webkit-scrollbar { display: none; }
 .dv-tab { flex: 0 0 auto; min-height: 40px; max-width: 220px; padding: 0 14px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-radius: 9px; border: 1px solid transparent; background: none; color: var(--text2);
-  font: 500 15px var(--font); cursor: pointer; }
+  font: 500 16px var(--font); cursor: pointer; }
+@media (pointer: coarse) { .dv-tab { min-height: 44px; } }
 .dv-tab:hover { color: var(--text); }
 .dv-tab.on { background: var(--panel-solid); color: var(--accent); border-color: var(--accent-line); }
 
@@ -95,3 +96,17 @@
   .dv-grid td { max-width: 200px; }
   .dv-sheet { --dv-row: 38px; }
 }
+
+/* Spreadsheet actions stay visible when the grid scrolls horizontally. */
+.dv-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 10px;
+  background: var(--panel-solid); border-bottom: 1px solid var(--border); }
+.dv-status { flex: 1 1 130px; color: var(--text2); font-size: 16px; }
+.dv-tools a { display: inline-flex; align-items: center; text-decoration: none; }
+.dv-edit { margin: auto; width: min(420px, 92vw); border-radius: 14px; background: var(--panel-solid); color: var(--text);
+  border: 1px solid var(--border); padding: 18px; font: 500 16px var(--font); text-align: right; }
+.dv-edit::backdrop { background: rgb(0 0 0 / 40%); }
+.dv-edit label, .dv-edit [role="alert"] { display: block; text-align: left; margin-bottom: 12px; }
+.dv-edit textarea { display: block; width: 100%; margin-top: 8px; padding: 10px; border: 1px solid var(--border);
+  border-radius: 8px; box-sizing: border-box; background: var(--bg2); color: var(--text); font: 400 17px var(--font); }
+.dv-edit button + button { margin-left: 8px; border-color: var(--accent); color: var(--accent); }
+.dv-grid td { cursor: pointer; min-width: 46px; }
