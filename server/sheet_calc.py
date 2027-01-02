@@ -12,6 +12,8 @@ import threading
 import zipfile
 from xml.sax.saxutils import escape
 
+import winproc
+
 _LIMIT = 20 * 1024 * 1024
 _slots = threading.BoundedSemaphore(2)
 
@@ -79,6 +81,7 @@ def results(data):
                 stderr=subprocess.DEVNULL,
                 timeout=6,
                 check=True,
+                creationflags=winproc.no_window(),
             )
         finally:
             _slots.release()
@@ -89,7 +92,8 @@ def results(data):
 
 # Only match openpyxl's own output after a save. Other XML, styles, macros and formulas
 # stay byte-for-byte intact. Do not touch array formulas, existing results or text cells.
-_PLACEHOLDER = re.compile(rb'<c r="([A-Z]+[0-9]+)"((?: s="[0-9]+")?)>(<f>[^<]*</f>)<v></v></c>')
+# lxml writes <v></v>, while openpyxl's standard library writer emits <v />.
+_PLACEHOLDER = re.compile(rb'<c r="([A-Z]+[0-9]+)"((?: s="[0-9]+")?)>(<f>[^<]*</f>)(?:<v></v>|<v\s*/>)</c>')
 
 
 def cache_after_save(data, sheets):
